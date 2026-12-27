@@ -685,15 +685,15 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     override fun signedOut(origin: String) = forgetLanguage()
 
-    /** What users shared from Apps goes with a session. */
-    private fun dropShared() {
-        scope.launch(Dispatchers.IO) { NativeDevice.shared(app).deleteRecursively() }
+    /** What users shared from the Apps of [origin] goes with its session. */
+    private fun dropShared(origin: String) {
+        scope.launch(Dispatchers.IO) { NativeDevice.dropShared(origin) }
     }
 
     override suspend fun willSignOut(origin: String, token: String?) {
         opens.drop(origin)
         downloads.stopAll(origin)
-        dropShared()
+        dropShared(origin)
         // Here too: [appsSignedOut] does not run where the start of the sign-out could not be saved.
         glances.headless.stop(origin)
         tasks.host.signedOut(origin)
@@ -720,14 +720,14 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         forgetLanguage()
         opens.drop(origin)
         downloads.stopAll(origin)
-        dropShared()
+        dropShared(origin)
         glances.expired(origin)
         scope.launch { tasks.host.expired(origin) }
     }
 
     override suspend fun removed(origin: String) {
         downloads.stopAll(origin)
-        dropShared()
+        dropShared(origin)
         // A check or App load under way is given up first, so nothing writes the files back.
         glances.headless.stop(origin)
         tasks.host.signedOut(origin)

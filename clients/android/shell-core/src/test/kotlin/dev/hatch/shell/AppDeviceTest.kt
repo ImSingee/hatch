@@ -299,11 +299,11 @@ class AppDeviceTest {
             listOf(
                 DeviceCall.Share("Beds", link),
                 DeviceCall.SharePicked("t", hold("a b.csv", "1".toByteArray())),
-                DeviceCall.ShareContent("t", "own".toByteArray(), "../own.txt"),
+                DeviceCall.ShareContent("t", "own".toByteArray(), "../own", "text/x-own"),
                 DeviceCall.ShareFrom("t", "/x/%E8%8F%9C.csv?a=/c", null),
             )
         for (call in calls) assertEquals(mapOf<String, Any?>("ok" to true), device.call(call))
-        assertEquals(listOf("Beds $link", "a b.csv text/csv: 1", "own.txt : own", "菜.csv : a,b"), shell.shared)
+        assertEquals(listOf("Beds $link", "a b.csv text/csv: 1", "own text/x-own: own", "菜.csv : a,b"), shell.shared)
         assertEquals(listOf("Bearer sample"), requests.map { it.headers["authorization"] })
         // Who gets a file may read it after the App ended.
         assertTrue(shell.toShare.size == 3 && shell.toShare.all { it.exists() })

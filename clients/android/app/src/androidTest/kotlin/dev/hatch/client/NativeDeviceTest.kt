@@ -105,6 +105,9 @@ class NativeDeviceTest {
     private lateinit var scenario: ActivityScenario<EngineTestActivity>
     private lateinit var device: NativeDevice
 
+    /** An App of another instance. */
+    private lateinit var other: NativeDevice
+
     /** The system's pickers under way. */
     private val picks = CopyOnWriteArrayList<Pair<Intent, (List<Uri>?) -> Unit>>()
     private val offered = CopyOnWriteArrayList<String>()
@@ -129,8 +132,10 @@ class NativeDeviceTest {
         scenario.onActivity { activity ->
             val view = View(activity)
             activity.setContentView(view)
-            device =
-                NativeDevice(context, view, "https://hatch.example", downloads, { intent, answer -> picks.isEmpty().also { if (it) picks += intent to answer } }, { _, _ -> }, {})
+            fun device(origin: String) =
+                NativeDevice(context, view, origin, downloads, { intent, answer -> picks.isEmpty().also { if (it) picks += intent to answer } }, { _, _ -> }, {})
+            device = device("https://hatch.example")
+            other = device("https://other.example")
         }
         until { device.isOnScreen }
     }
@@ -232,6 +237,43 @@ class NativeDeviceTest {
         assertEquals(emptyList(), told)
     }
 
+    /** One that counted as shown while its file comes would run in the background without end. */
+    @Test
+    fun anAppPicksOnceItsFileIsThereAndNotBefore() {
+        val (asked, there) = CountDownLatch(1) to CountDownLatch(1)
+        val saves =
+            background.submit<SavedFile> {
+                device.save(HttpCancellation()) { into, _ ->
+                    asked.countDown()
+                    there.await()
+                    File(into, "a.txt").apply { writeText("new") }
+                }
+            }
+        assertTrue(asked.await(10, TimeUnit.SECONDS))
+        var picking = true
+        onMain { picking = device.isPicking }
+        there.countDown()
+        until { offered.size == 1 }
+        assertFalse(picking)
+        onMain { picking = device.isPicking }
+        assertTrue(picking)
+        onMain { downloads.picked(document.uri) }
+        assertEquals(SavedFile.Saved, saves.get(10, TimeUnit.SECONDS))
+        assertFalse(device.isPicking)
+    }
+
+    @Test
+    fun whatIsSharedGoesWithItsOwnInstanceOnly() {
+        val (mine, theirs) = device.beginShare() to other.beginShare()
+        NativeDevice.dropShared("https://hatch.example")
+        assertFalse(mine.exists())
+        assertTrue(theirs.exists())
+        // The user may sign in again.
+        assertTrue(device.beginShare().exists())
+        for (origin in listOf("https://hatch.example", "https://other.example")) NativeDevice.dropShared(origin)
+        assertFalse(theirs.exists())
+    }
+
     @Test
     fun aCancelEndsAFileThatStoppedComing() {
         ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { server ->
@@ -273,6 +315,9 @@ class NativeDeviceTest {
         val send = sent(DeviceShare.Content(file, ""))
         assertTrue(send.type!!.startsWith("text/"), send.type)
         assertEquals("image/png", sent(DeviceShare.Content(file, "image/png")).type)
+        // An App writes what it likes; the apps to share with are found by the plain type.
+        assertEquals("text/html", sent(DeviceShare.Content(file, "Text/HTML; charset=utf-8")).type)
+        for (none in listOf("*/*", "pdf")) assertTrue(sent(DeviceShare.Content(file, none)).type!!.startsWith("text/"), none)
         assertTrue(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
         assertEquals(0, send.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         val uri = send.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)!!

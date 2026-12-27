@@ -31,6 +31,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
 /**
@@ -89,7 +90,7 @@ class NativeDevice(
         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", text))
 
     override fun beginShare(): File {
-        val directory = File(shared(context), UUID.randomUUID().toString())
+        val directory = File(places.getOrPut(origin) { File(shared(context), UUID.randomUUID().toString()) }, UUID.randomUUID().toString())
         if (!directory.mkdirs()) throw IOException("There is no room for it.")
         return directory
     }
@@ -101,8 +102,9 @@ class NativeDevice(
             is DeviceShare.Content -> {
                 // An address only the app the user picks may read, and the share sheet to show it.
                 val uri = FileProvider.getUriForFile(context.applicationContext, "${context.packageName}.shared", share.file)
+                val given = Intent.normalizeMimeType(share.type)?.takeIf(TYPE::matches)
                 send
-                    .setType(share.type.ifEmpty { context.applicationContext.contentResolver.getType(uri) ?: "application/octet-stream" })
+                    .setType(given ?: context.applicationContext.contentResolver.getType(uri) ?: "application/octet-stream")
                     .putExtra(Intent.EXTRA_STREAM, uri)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     .clipData = ClipData.newRawUri("", uri)
@@ -129,13 +131,17 @@ class NativeDevice(
         val outcome = CompletableFuture<SavedFile>()
         main.post {
             if (given.isCancelled) return@post Unit.also { outcome.complete(SavedFile.Cancelled) }
-            waiting += 1
+            var asks = false
             val done = { saved: SavedFile ->
-                waiting -= 1
+                if (asks) waiting -= 1
                 outcome.complete(saved)
                 Unit
             }
-            val drop = downloads.hand(origin, this, done, fetch)
+            val asked = {
+                asks = true
+                waiting += 1
+            }
+            val drop = downloads.hand(origin, this, asked, done, fetch)
             if (drop == null) done(SavedFile.Failed("Too many files are on their way.")) else given.onCancel { main.post(drop) }
         }
         return outcome.get().also { returned() }
@@ -241,8 +247,22 @@ class NativeDevice(
         private const val RETURN_NANOS = 3_000_000_000L
         private const val MAX_NAME = 1024
 
-        /** Files users share from Apps, a directory for each; `res/xml/shared_files.xml` names it too. */
+        /** The type before any `;` of one an App or another app wrote. */
+        private val TYPE = Regex("[\\w.+-]+/[\\w.+-]+")
+
+        /**
+         * The directory of each instance in [shared], whose name tells the
+         * apps that get a file nothing. A launch starts with none.
+         */
+        private val places = ConcurrentHashMap<String, File>()
+
+        /** Files users share from Apps, a directory for each in that of its instance; `res/xml/shared_files.xml` names it too. */
         fun shared(context: Context) = File(context.applicationContext.cacheDir, "shared")
+
+        /** Its session ended: what users shared from the Apps of [origin] goes. Off the main thread. */
+        fun dropShared(origin: String) {
+            places.remove(origin)?.deleteRecursively()
+        }
 
         /** Copies of what users picked in Apps. */
         fun copies(context: Context) = File(context.cacheDir, "picked")

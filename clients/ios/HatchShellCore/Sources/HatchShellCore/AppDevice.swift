@@ -1,6 +1,7 @@
 import Foundation
 import HatchAppCore
 import OSLog
+import UniformTypeIdentifiers
 
 /// What the user picked, copied into a directory of the session's own.
 public struct PickedCopy: Sendable {
@@ -209,7 +210,11 @@ public final class AppDevice: DeviceCallHandler {
             if case .backend(let path) = source { url = try webhook(path) }
             try shown()
             return try await transferred(id) { transfer in
-                try await self.share(transfer) { try await self.obtain(source, from: url, name, $0, transfer) }
+                try await self.share(transfer) {
+                    let obtained = try await self.obtain(source, from: url, name, $0, transfer)
+                    guard case .file(let file) = obtained, case .content(_, let type) = source else { return obtained }
+                    return .file(Self.typed(file, type))
+                }
             }
         }
         return ["ok": true]
@@ -322,6 +327,18 @@ public final class AppDevice: DeviceCallHandler {
         }
     }
 
+    /// The system, and who gets a file, know what it is by the ending of its
+    /// name only: one that says nothing gets that of `type`.
+    nonisolated private static func typed(_ file: URL, _ type: String) -> URL {
+        let plain = type.prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces).lowercased()
+        guard UTType(filenameExtension: file.pathExtension)?.isDeclared != true,
+            let ending = UTType(mimeType: plain)?.preferredFilenameExtension
+        else { return file }
+        let named = file.appendingPathExtension(ending)
+        // A name may be too long for more.
+        return (try? FileManager.default.moveItem(at: file, to: named)) == nil ? file : named
+    }
+
     /// What became of a file for the user: it is there, or the backend
     /// answered something else.
     private enum Obtained {
@@ -340,7 +357,7 @@ public final class AppDevice: DeviceCallHandler {
             guard (200..<300).contains(answer.status) else { return .answer(try judged(answer)) }
             named = named ?? answer.disposition.flatMap(DownloadFile.suggested)
                 ?? url.absoluteString.prefix { $0 != "?" }.split(separator: "/").last.map(DownloadFile.percentDecoded)
-        } else if case .content(let content) = source {
+        } else if case .content(let content, _) = source {
             try await Task.detached { try content.write(to: file) }.value
         }
         let whole = directory.appendingPathComponent(DownloadFile.name(named ?? ""))
@@ -544,6 +561,18 @@ private final class DeviceRequests: NSObject, URLSessionDataDelegate, URLSession
         work.body = body.count + data.count > Self.maxAnswer ? nil : body + data
         // What it is does not matter any more.
         if work.body == nil { dataTask.cancel() }
+    }
+
+    /// A file may have any size, what the backend says instead of one may not.
+    func urlSession(
+        _ session: URLSession, downloadTask task: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64
+    ) {
+        guard totalBytesWritten > Self.maxAnswer, let work = work(task),
+            let status = (task.response as? HTTPURLResponse)?.statusCode, !(200..<300).contains(status)
+        else { return }
+        work.body = nil
+        task.cancel()
     }
 
     func urlSession(

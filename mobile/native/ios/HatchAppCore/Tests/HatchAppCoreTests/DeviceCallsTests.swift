@@ -73,6 +73,7 @@ final class DeviceCallsTests: XCTestCase {
         for arguments: [String: Any] in [
             ["text": "a", "url": link], ["url": link, "text": NSNull()], ["transfer": "t", "id": "f"],
             ["transfer": "t", "path": "/a"], ["transfer": "t", "name": "a.txt", "content": "YQ=="],
+            ["transfer": "t", "name": "report", "type": "application/pdf", "content": "YQ=="],
         ] { _ = await bridge.call("hatch.share.open", arguments) }
         XCTAssertEqual(
             device.calls,
@@ -80,6 +81,7 @@ final class DeviceCallsTests: XCTestCase {
                 .share(text: "a", url: URL(string: link)), .share(text: nil, url: URL(string: link)),
                 .sharePicked(transfer: "t", id: "f"), .shareFile(transfer: "t", from: .backend("/a"), name: nil),
                 .shareFile(transfer: "t", from: .content(Data("a".utf8)), name: "a.txt"),
+                .shareFile(transfer: "t", from: .content(Data("a".utf8), type: "application/pdf"), name: "report"),
             ])
         for (arguments, code) in [
             ([:], "invalid_argument"), (["text": ""], "invalid_argument"), (["id": "f"], "invalid_argument"),
@@ -92,7 +94,7 @@ final class DeviceCallsTests: XCTestCase {
             let answer = await bridge.call("hatch.share.open", arguments)
             XCTAssertEqual(answer["code"] as? String, code)
         }
-        XCTAssertEqual(device.calls.count, 5)
+        XCTAssertEqual(device.calls.count, 6)
     }
 
     func testWhatIsTooLargeIsRefused() async {

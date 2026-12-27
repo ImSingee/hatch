@@ -13,8 +13,17 @@ import UniformTypeIdentifiers
 final class NativeDevice: NSObject, DeviceShell, DownloadPage {
     /// Copies of what users picked, a directory for each App session.
     static let picked = FileManager.default.temporaryDirectory.appendingPathComponent("Picked", isDirectory: true)
-    /// Files users share from Apps, a directory for each. No backup takes them.
+    /// Files users share from Apps, a directory for each in that of its
+    /// instance. No backup takes them.
     static let shared = FileManager.default.temporaryDirectory.appendingPathComponent("Shared", isDirectory: true)
+    /// Its session ended: what users shared from the Apps of `origin` goes.
+    static func dropShared(_ origin: String) {
+        guard let place = places.removeValue(forKey: origin) else { return }
+        try? FileManager.default.removeItem(at: place)
+    }
+    /// The directory of each instance in `shared`, whose name tells nobody
+    /// which one it is. A launch starts with none.
+    private static var places: [String: URL] = [:]
     /// How long one stays for those who get it, who tell nobody when they
     /// have read it.
     var sharedFor: TimeInterval = 60 * 60
@@ -89,7 +98,9 @@ final class NativeDevice: NSObject, DeviceShell, DownloadPage {
     // MARK: - What the user shares
 
     func beginShare() throws -> URL {
-        let directory = Self.shared.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let place = Self.places[origin] ?? Self.shared.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        Self.places[origin] = place
+        let directory = place.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory
     }

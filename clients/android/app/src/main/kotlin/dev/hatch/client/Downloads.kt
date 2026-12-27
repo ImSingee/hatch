@@ -76,6 +76,8 @@ class Downloads(
         var hidden: Boolean,
         /** Hears once what came of it, instead of the user ([hand]). */
         var outcome: ((SavedFile) -> Unit)?,
+        /** Hears that the user is asked where it goes. */
+        val asked: () -> Unit,
     ) {
         lateinit var file: File
         var job: Job? = null
@@ -120,13 +122,14 @@ class Downloads(
      * which a page's user is told here.
      */
     fun start(origin: String, page: Page? = null, refused: () -> Unit = {}, fetch: suspend (File) -> File?): Boolean =
-        begin(origin, page, null, refused, fetch) != null
+        begin(origin, page, null, {}, refused, fetch) != null
 
     /** The download it began, which may have ended already; null when too many are under way. */
     private fun begin(
         origin: String,
         page: Page?,
         outcome: ((SavedFile) -> Unit)?,
+        asked: () -> Unit,
         refused: () -> Unit = {},
         fetch: suspend (File) -> File?,
     ): Item? {
@@ -137,7 +140,7 @@ class Downloads(
             return null
         }
         saidFull -= listOfNotNull(page)
-        val item = Item(origin, page, File(directory, UUID.randomUUID().toString()), hidden, outcome)
+        val item = Item(origin, page, File(directory, UUID.randomUUID().toString()), hidden, outcome, asked)
         running += item
         item.job =
             // Under way at once: one cancelled before it began would never end.
@@ -179,14 +182,21 @@ class Downloads(
 
     /**
      * Like [start], for a native App ([page]), which tells its user itself:
-     * [outcome] hears once what came of it. [fetch] blocks off the main
+     * [asked] hears when the system's picker shows for the file, which not
+     * every one gets to, and [outcome] once what came of it. [fetch] blocks off the main
      * thread until its file is there, null when there is none to save.
      * Answers what ends it, until the user is asked where the file goes; null
      * when too many are under way already.
      */
-    fun hand(origin: String, page: Page, outcome: (SavedFile) -> Unit, fetch: (File, HttpCancellation) -> File?): (() -> Unit)? {
+    fun hand(
+        origin: String,
+        page: Page,
+        asked: () -> Unit,
+        outcome: (SavedFile) -> Unit,
+        fetch: (File, HttpCancellation) -> File?,
+    ): (() -> Unit)? {
         val item =
-            begin(origin, page, outcome) { directory -> blockingToEnd(executor, LIMIT_MILLIS) { fetch(directory, it) } }
+            begin(origin, page, outcome, asked) { directory -> blockingToEnd(executor, LIMIT_MILLIS) { fetch(directory, it) } }
                 ?: return null
         return {
             item.job?.cancel()
@@ -312,7 +322,7 @@ class Downloads(
         saving = item
         // An ending the system does not know keeps the name as it is.
         val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(item.file.extension.lowercase()) ?: "application/octet-stream"
-        if (screen.saveFile(item.file.name, type)) return
+        if (screen.saveFile(item.file.name, type)) return item.asked()
         saving = null
         failed(item, text(R.string.download_no_picker))
         discard(item)

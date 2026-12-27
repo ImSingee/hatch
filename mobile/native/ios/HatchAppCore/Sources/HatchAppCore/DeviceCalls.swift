@@ -23,8 +23,9 @@ public enum DeviceCall: Equatable, Sendable {
     public enum Source: Equatable, Sendable {
         /// A path of the App's webhook.
         case backend(String)
-        /// What the App made.
-        case content(Data)
+        /// What the App made; `type` is its media type as the App wrote it,
+        /// empty when it gave none.
+        case content(Data, type: String = "")
     }
 
     case pick(DevicePick)
@@ -84,7 +85,7 @@ public enum DeviceCall: Equatable, Sendable {
         func outgoing(_ shape: String) throws -> (Source, String?) {
             let file = given("name") == nil ? nil : try text("name", shape)
             if let file, !(1...maxName).contains(file.utf8.count) { throw invalid(shape) }
-            if given("type") != nil { _ = try text("type", shape) }
+            let type = given("type") == nil ? "" : try text("type", shape)
             if given("path") != nil {
                 guard given("content") == nil else { throw invalid(shape) }
                 return (.backend(try text("path", shape)), file)
@@ -97,7 +98,7 @@ public enum DeviceCall: Equatable, Sendable {
             guard content.utf8.count / 4 * 3 <= maxContent + 2 else { throw tooLarge }
             guard let bytes = Data(base64Encoded: content) else { throw invalid("content as base64") }
             guard bytes.count <= maxContent else { throw tooLarge }
-            return (.content(bytes), file)
+            return (.content(bytes, type: type), file)
         }
         switch name {
         case "hatch.files.pick":

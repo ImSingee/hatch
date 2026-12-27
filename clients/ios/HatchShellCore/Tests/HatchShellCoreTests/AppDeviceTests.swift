@@ -205,6 +205,19 @@ final class AppDeviceTests: XCTestCase {
         XCTAssertEqual(shell.saved, [:])
     }
 
+    /// Nothing says how much more of it comes, or when.
+    func testARefusalIsNotLoadedPastWhatAnAppGets() async throws {
+        server.answer = { _ in .init(status: 500, body: Data(count: 8 << 20), standsAfter: 4 << 20) }
+        var answers: [[String: Any]] = []
+        let calls = [
+            DeviceCall.save(transfer: "s", from: .backend("/a"), name: nil),
+            .shareFile(transfer: "t", from: .backend("/a"), name: nil),
+        ]
+        for call in calls { Task { answers.append(await device.call(call)) } }
+        for _ in 0..<100 where answers.count < calls.count { try await Task.sleep(nanoseconds: 100_000_000) }
+        XCTAssertEqual(answers.map(code), ["failed", "failed"])
+    }
+
     func testTheTokenGoesNowhereElse() async throws {
         let id = try await hold("a", Data("a".utf8))
         for path in ["/../../a2/hook/a", "https://evil.example/a", "a", "//evil.example/a"] {
@@ -288,6 +301,16 @@ final class AppDeviceTests: XCTestCase {
         }
         XCTAssertEqual(shell.shared, ["Beds https://example.com/", "a b.csv: 1", "own.txt: own", "菜.csv: a,b"])
         XCTAssertEqual(server.requests.map(\.token), ["Bearer sample"])
+        // A file is what the ending of its name says.
+        for (name, type) in [
+            ("report", "application/pdf"), ("v1.2", "Text/HTML; charset=utf-8"), ("a.csv", "application/pdf"),
+            ("notes", "x/none"), ("raw", "application/octet-stream"),
+        ] {
+            _ = await device.call(.shareFile(transfer: "t", from: .content(Data("1".utf8), type: type), name: name))
+        }
+        XCTAssertEqual(shell.shared.suffix(5), ["report.pdf: 1", "v1.2.html: 1", "a.csv: 1", "notes: 1", "raw: 1"])
+        shell.shared.removeLast(5)
+        shell.toShare.removeLast(5)
         // Who gets a file may read it after the App ended.
         XCTAssertEqual(shell.toShare.count, 3)
         XCTAssertTrue(shell.toShare.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })

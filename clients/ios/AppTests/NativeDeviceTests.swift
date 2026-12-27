@@ -178,6 +178,19 @@ final class NativeDeviceTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: place.path))
     }
 
+    func testWhatIsSharedGoesWithItsOwnInstanceOnly() throws {
+        let other = NativeDevice(
+            engine: engine, origin: "https://other.example", downloads: downloads, unauthorized: {})
+        let (mine, theirs) = (try device.beginShare(), try other.beginShare())
+        NativeDevice.dropShared("https://hatch.example")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: mine.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: theirs.path))
+        // The user may sign in again.
+        XCTAssertTrue(FileManager.default.fileExists(atPath: try device.beginShare().path))
+        for origin in ["https://hatch.example", "https://other.example"] { NativeDevice.dropShared(origin) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: theirs.path))
+    }
+
     func testTheSystemsNamesForWhatAnAppTakes() throws {
         XCTAssertEqual(PickedTypes.types([]), [.data])
         XCTAssertEqual(PickedTypes.types(["image/*", ".csv", "application/pdf"]), [.image, .commaSeparatedText, .pdf])

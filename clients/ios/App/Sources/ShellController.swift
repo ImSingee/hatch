@@ -565,7 +565,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     /// ended or was replaced.
     func sessionEnding(_ origin: String, token: String? = nil) {
         downloads.stopAll(from: origin)
-        try? FileManager.default.removeItem(at: NativeDevice.shared)
+        NativeDevice.dropShared(origin)
         if let token { closingSessions.insert(token) }
         pushRevisions[origin, default: 0] += 1
         forgetSession(origin)

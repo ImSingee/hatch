@@ -60,8 +60,8 @@ sealed interface DeviceCall {
     /** A file of the App's webhook at [path]. */
     data class ShareFrom(val transfer: String, val path: String, val name: String?) : DeviceCall
 
-    /** What the App made. */
-    class ShareContent(val transfer: String, val content: ByteArray, val name: String) : DeviceCall
+    /** What the App made; [type] is its media type as the App wrote it, empty when it gave none. */
+    class ShareContent(val transfer: String, val content: ByteArray, val name: String, val type: String = "") : DeviceCall
 
     companion object {
         /** The most a file the App reads or makes itself may hold. */
@@ -86,10 +86,10 @@ sealed interface DeviceCall {
             fun transfer(shape: String): String =
                 text("transfer", shape).also { if (it.toByteArray().size !in 1..MAX_ID) throw invalid(shape) }
             // A file of the backend, or of the App's making.
-            fun outgoing(shape: String, backend: (String, String?) -> DeviceCall, made: (ByteArray, String) -> DeviceCall): DeviceCall {
+            fun outgoing(shape: String, backend: (String, String?) -> DeviceCall, made: (ByteArray, String, String) -> DeviceCall): DeviceCall {
                 val file = if (given("name") == null) null else text("name", shape)
                 if (file != null && file.toByteArray().size !in 1..MAX_NAME) throw invalid(shape)
-                if (given("type") != null) text("type", shape)
+                val type = if (given("type") == null) "" else text("type", shape)
                 if (given("path") != null) {
                     if (given("content") != null) throw invalid(shape)
                     return backend(text("path", shape), file)
@@ -105,7 +105,7 @@ sealed interface DeviceCall {
                         throw invalid("content as base64")
                     }
                 if (bytes.size > MAX_CONTENT) throw tooLarge
-                return made(bytes, file ?: throw invalid(shape))
+                return made(bytes, file ?: throw invalid(shape), type)
             }
             return when (name) {
                 "hatch.files.pick" -> {
@@ -135,7 +135,7 @@ sealed interface DeviceCall {
                 "hatch.files.save" -> {
                     val shape = "{ transfer, path, name? } or { transfer, name, type?, content }"
                     val id = transfer(shape)
-                    outgoing(shape, { path, file -> SaveFrom(id, path, file) }, { content, file -> SaveContent(id, content, file) })
+                    outgoing(shape, { path, file -> SaveFrom(id, path, file) }, { content, file, _ -> SaveContent(id, content, file) })
                 }
                 "hatch.files.cancel" -> Cancel(transfer("{ transfer }"))
                 "hatch.files.release" ->
@@ -161,7 +161,7 @@ sealed interface DeviceCall {
                     if (isPicked) return SharePicked(transfer(shape), text("id", shape))
                     if (isFile) {
                         val id = transfer(shape)
-                        return outgoing(shape, { path, file -> ShareFrom(id, path, file) }, { content, file -> ShareContent(id, content, file) })
+                        return outgoing(shape, { path, file -> ShareFrom(id, path, file) }, { content, file, type -> ShareContent(id, content, file, type) })
                     }
                     val words = if (given("text") == null) null else text("text", shape)
                     val url = if (given("url") == null) null else text("url", shape)

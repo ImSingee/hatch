@@ -51,7 +51,7 @@ sealed interface DeviceShare {
     /** A text, a link or both. */
     data class Words(val text: String?, val url: String?) : DeviceShare
 
-    /** [type] is its media type, empty when nobody knows. */
+    /** [type] is its media type as an App or another app wrote it, empty when nobody knows. */
     data class Content(val file: File, val type: String) : DeviceShare
 }
 
@@ -211,7 +211,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
             }
             is DeviceCall.ShareContent -> {
                 shown()
-                return transferred(call.transfer) { transfer -> share(transfer) { directory -> made(call.content, call.name, directory) } }
+                return transferred(call.transfer) { transfer -> share(transfer, call.type) { directory -> made(call.content, call.name, directory) } }
             }
         }
         return mapOf("ok" to true)

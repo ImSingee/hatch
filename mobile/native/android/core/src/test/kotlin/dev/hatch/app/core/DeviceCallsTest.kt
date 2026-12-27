@@ -77,9 +77,9 @@ class DeviceCallsTest {
             listOf(DeviceCall.Share("a", link), DeviceCall.Share(null, link), DeviceCall.SharePicked("t", "f"), DeviceCall.ShareFrom("t", "/a", null)),
             calls.toList(),
         )
-        share("transfer" to "t", "name" to "a.txt", "content" to "YQ==")
+        share("transfer" to "t", "name" to "report", "type" to "application/pdf", "content" to "YQ==")
         val made = calls.last() as DeviceCall.ShareContent
-        assertEquals("a.txt" to "a", made.name to String(made.content))
+        assertEquals(listOf("report", "application/pdf", "a"), listOf(made.name, made.type, String(made.content)))
         val refused =
             listOf(
                 share() to "invalid_argument",
