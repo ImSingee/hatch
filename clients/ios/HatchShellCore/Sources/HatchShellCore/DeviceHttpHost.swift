@@ -7,8 +7,9 @@ extension DeviceHttp {
         /// An App that starts its server as it opens, until the UI shows it.
         var shown = 15.0
         /// Between two looks at the grant of an App with a server: nothing
-        /// tells this app that it changed.
-        var again = 60.0
+        /// tells this app that it changed. A revoke is promised to end a server
+        /// within a minute, the request for the grant included.
+        var again = 50.0
         /// Until a grant that could not be read is asked for again; then
         /// twice as long each time, at most `again`.
         var first = 5.0

@@ -802,7 +802,7 @@ generic feature; no App ever needs a shell build of its own.
   already running keeps its grant until then. There is no pushed event, but
   an App's [server](device-http.md) does not outlast its grant: Hatch for Mac
   reads the grant again when the instance says that Apps changed, the iOS app
-  every minute while there is a server. A missing or malformed field is no grant; the open fails only when `GetApp`
+  every 50 seconds while there is a server. A missing or malformed field is no grant; the open fails only when `GetApp`
   itself fails.
 - **Offering.** Each shell has the set of capabilities it implements: the
   native iOS client offers `background-task`

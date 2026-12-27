@@ -219,7 +219,7 @@ neither.
 - **The device stays awake** while an App's server listens: a device that
   locks itself answers nobody.
 - **The grant is asked for**, as the app hears no events of the instance:
-  every minute while an App has a server or its question is open, as an App
+  every 50 seconds while an App has a server or its question is open, as an App
   opens and as the app comes to the front. So a revoke ends a server within a
   minute, and an instance that does not answer for two minutes pauses it
   (`unconfirmed`), on the Mac only after an event.
