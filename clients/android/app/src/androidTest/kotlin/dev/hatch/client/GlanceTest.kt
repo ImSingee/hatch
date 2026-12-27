@@ -17,6 +17,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.longbridge.nsh.NshView
 import dev.hatch.app.core.AppDescription
+import dev.hatch.app.core.AppRequest
+import dev.hatch.app.core.AppRequestOutcome
 import dev.hatch.app.core.GlanceActionDispatcher
 import dev.hatch.app.core.GlanceActionRequest
 import dev.hatch.app.core.GlanceActionResult
@@ -157,13 +159,16 @@ class GlanceTest {
 
                 override fun locked() = false
 
-                override suspend fun windowless(origin: String, account: String, request: GlanceActionRequest): GlanceActionResult {
+                override suspend fun windowless(origin: String, account: String, request: AppRequest): AppRequestOutcome {
                     own.incrementAndGet()
-                    return GlanceActionResult.TimedOut
+                    return AppRequestOutcome.TimedOut
                 }
             }
         val taps = GlanceTaps(apps)
-        fun tap(action: String) = runBlocking(Dispatchers.Main) { taps.run(ORIGIN, "nobody", GlanceActionRequest(APP, action, GlanceActionSource.Widget("water")), System.currentTimeMillis()) }
+        fun tap(action: String): GlanceActionResult {
+            val request = GlanceActionRequest(APP, action, GlanceActionSource.Widget("water"))
+            return GlanceActionResult.of(request, runBlocking(Dispatchers.Main) { taps.run(ORIGIN, "nobody", request.appRequest, System.currentTimeMillis()) })
+        }
         ActivityScenario.launch(EngineTestActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val device =
@@ -196,8 +201,8 @@ class GlanceTest {
                 assertTrue(ready.await(30, TimeUnit.SECONDS), "the App listens")
                 opens.join(30_000)
                 assertEquals(GlanceActionResult.Ok, early.get())
-                assertTrue(runner!!.takesGlanceActions("widget"))
-                assertFalse(runner!!.takesGlanceActions("live-activity"), "it was opened without it")
+                assertTrue(runner!!.takesRequests("widget"))
+                assertFalse(runner!!.takesRequests("live-activity"), "it was opened without it")
                 assertEquals(GlanceActionResult.Ok, tap("water.add"))
                 assertEquals(GlanceActionDispatcher.ACTION_FAILED, (tap("water.fail") as GlanceActionResult.Failed).code)
                 // Also while it is off screen.
@@ -211,7 +216,7 @@ class GlanceTest {
                 instrumentation.runOnMainSync { runner!!.stop() }
                 waits.join(5_000)
                 assertEquals("unavailable", (ended.get() as? GlanceActionResult.Failed)?.code)
-                assertFalse(runner!!.takesGlanceActions("widget"))
+                assertFalse(runner!!.takesRequests("widget"))
             } finally {
                 // Closing a scenario that is off screen waits 45 s for nothing.
                 scenario.moveToState(Lifecycle.State.RESUMED)

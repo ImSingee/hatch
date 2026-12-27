@@ -1,0 +1,344 @@
+package dev.hatch.shell
+
+import dev.hatch.app.core.AppAction
+import dev.hatch.app.core.AppActionFailure
+import dev.hatch.app.core.AppActions
+import dev.hatch.app.core.AppAnswer
+import dev.hatch.app.core.AppRequest
+import dev.hatch.app.core.AppRequestOutcome
+import dev.hatch.app.core.PlatformException
+import java.io.File
+import java.io.IOException
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AppActionCenterTest {
+    private class Ran(val origin: String, val account: String, val request: AppRequest, val at: Long)
+
+    /** The app around the center: its instances, sessions and Apps. */
+    private class Played : AppActionCenter.Shell {
+        val sessions = linkedMapOf(ONE to ("t1" to HostUser("u1", "Avery", null)), TWO to ("t2" to HostUser("u1", "Avery", null)))
+        val expired = mutableSetOf<String>()
+        val offers = mutableMapOf<String, suspend () -> List<AppActions>>()
+        val icons = mutableMapOf<String, ByteArray>()
+        val asked = mutableListOf<String>()
+        val ran = mutableListOf<Ran>()
+        val refused = mutableListOf<String>()
+        var changes = 0
+        var outcome: suspend () -> AppRequestOutcome = { AppRequestOutcome.Answered(AppAnswer(true, mapOf("say" to "Logged.")), open = false) }
+
+        override val origins
+            get() = listOf(ONE, TWO)
+
+        override fun session(origin: String) = sessions[origin]
+
+        override fun isExpired(origin: String) = origin in expired
+
+        override fun source(origin: String, token: String) =
+            object : AppActionSource {
+                override suspend fun offers(appId: String?): List<AppActions> {
+                    asked += "$origin ${appId ?: "*"}"
+                    return (offers[origin]?.invoke() ?: emptyList()).filter { appId == null || it.appId == appId }
+                }
+
+                override suspend fun icon(path: String) = icons[path]
+            }
+
+        override suspend fun run(origin: String, account: String, request: AppRequest, at: Long): AppRequestOutcome {
+            ran += Ran(origin, account, request, at)
+            return outcome()
+        }
+
+        override fun refused(origin: String, token: String) {
+            refused += token
+            sessions -= origin
+            expired += origin
+        }
+
+        override fun changed() {
+            changes += 1
+        }
+    }
+
+    private companion object {
+        const val ONE = "https://one.example"
+        const val TWO = "https://two.example:8443"
+    }
+
+    private val folder = File.createTempFile("actions", "").apply { delete() }
+    private val shell = Played()
+    private val water =
+        AppAction(
+            "log-water",
+            "Log water",
+            "droplet",
+            listOf(
+                AppAction.Input("amount", AppAction.Kind.NUMBER, "Amount", "How many millilitres?"),
+                AppAction.Input("drink", AppAction.Kind.CHOICE, "Drink", options = listOf("Water", "Tea"), fallback = "Water"),
+            ),
+        )
+
+    @AfterTest
+    fun clean() {
+        folder.deleteRecursively()
+    }
+
+    private fun TestScope.center(only: String? = null) =
+        AppActionCenter(
+            folder,
+            shell,
+            backgroundScope,
+            own = { _, app -> only == null || app == only },
+            onlyApp = only,
+            io = StandardTestDispatcher(testScheduler),
+            now = { currentTime },
+            failed = { throw it },
+        )
+
+    private fun app(id: String, name: String, vararg actions: AppAction = arrayOf(water), icon: String? = null) = AppActions(id, "$id-slug", name, icon, actions.toList())
+
+    private fun offers(origin: String, vararg apps: AppActions) {
+        shell.offers[origin] = { apps.toList() }
+    }
+
+    private fun id(app: String = "garden", action: String = "log-water", origin: String = ONE) = ActionId(origin, app, action)
+
+    private fun titles(shortcuts: List<ActionShortcut>) = shortcuts.map { "${it.title} | ${it.app}" }
+
+    @Test
+    fun `ids are read as they are written`() {
+        assertEquals("$TWO#garden#log-water", id(origin = TWO).toString())
+        assertEquals(id(origin = TWO), ActionId.parse("$TWO#garden#log-water"))
+        for (bad in listOf("", "#", "$ONE#garden", "#garden#log", "$ONE#../x#log", "a#garden#", "a#garden#Log", "$ONE#garden#log#more")) assertNull(ActionId.parse(bad), bad)
+    }
+
+    /** Four in all and two of an App; a name that several Apps have says which one it is. */
+    @Test
+    fun `the icon shows what was opened last`() = runTest {
+        val more = arrayOf(water, AppAction("next", "When next?"), AppAction("third", "Third"))
+        offers(ONE, app("atlas", "Atlas"), app("garden", "Garden", *more), app("garden2", "Garden"))
+        offers(TWO, app("garden", "Garden"), app("zoo", "Zoo"))
+        val center = center()
+        center.refresh()
+        assertEquals(listOf("Log water | Atlas"), titles(center.shortcuts().onIcon()).take(1))
+        delay(1)
+        center.opened(TWO, "zoo")
+        delay(1)
+        center.opened(ONE, "garden")
+        assertEquals(
+            listOf(
+                "Log water | Garden · garden-slug · one.example",
+                "When next? | Garden · garden-slug · one.example",
+                "Log water | Zoo",
+                "Log water | Atlas",
+            ),
+            titles(center.shortcuts().onIcon()),
+        )
+        // Signed out of, or refused: nothing of that instance.
+        shell.sessions -= ONE
+        assertEquals(listOf("Log water | Zoo", "Log water | Garden"), titles(center.shortcuts().onIcon()))
+    }
+
+    @Test
+    fun `a pinned action is gone only where its instance says so`() = runTest {
+        offers(ONE, app("garden", "Garden"))
+        val center = center()
+        // Nothing is known yet.
+        assertFalse(center.shortcuts().isGone(id()))
+        assertFalse(center.shortcuts().isGone(id("gone")))
+        center.read(ONE)
+        assertEquals("Log water", center.shortcuts().find(id())?.title)
+        assertTrue(center.shortcuts().isGone(id("gone")))
+        assertTrue(center.shortcuts().isGone(id(action = "gone")))
+        assertFalse(center.shortcuts().isGone(id("gone", origin = TWO)))
+        assertFalse(center.shortcuts().isGone(id("gone", origin = "https://removed.example")))
+        // An instance that does not answer, or not for all, takes nothing away.
+        shell.offers[ONE] = { throw IOException("no way there") }
+        center.read(ONE)
+        assertFalse(center.shortcuts().isGone(id()))
+        shell.sessions -= ONE
+        assertFalse(center.shortcuts().isGone(id("gone")))
+    }
+
+    @Test
+    fun `the app of one App has nothing of another`() = runTest {
+        offers(ONE, app("atlas", "Atlas"), app("garden", "Garden"))
+        center().read(ONE)
+        val center = center(only = "garden")
+        assertEquals(listOf("Log water | null"), titles(center.shortcuts().onIcon()))
+        assertTrue(center.shortcuts().isGone(id("atlas")))
+        assertEquals(AppActionFailure.Gone, assertFailsWith<AppActionException> { center.run(id("atlas")) }.failure)
+        shell.asked.clear()
+        center.read(ONE)
+        assertEquals(listOf("$ONE garden"), shell.asked)
+    }
+
+    @Test
+    fun `lists and icons are kept for their account`() = runTest {
+        val png = byteArrayOf(1, 2, 3)
+        shell.icons["/icon?v=1"] = png
+        offers(ONE, app("garden", "Garden", icon = "/icon?v=1"))
+        center().read(ONE)
+        shell.offers[ONE] = { throw IOException("offline") }
+        // Another process.
+        val kept = center()
+        val shortcut = kept.shortcuts().find(id())!!
+        assertTrue(png.contentEquals(shortcut.image!!.readBytes()))
+        // Another account on the instance sees nothing of it, and the first account's goes as that one signs in.
+        shell.sessions[ONE] = "t3" to HostUser("u2", "Blake", null)
+        assertNull(center().shortcuts().find(id()))
+        kept.signedOut(ONE, except = "u2")
+        assertFalse(shortcut.image!!.exists())
+        shell.sessions[ONE] = "t1" to HostUser("u1", "Avery", null)
+        assertNull(center().shortcuts().find(id()))
+    }
+
+    @Test
+    fun `an icon that is gone is not shown`() = runTest {
+        shell.icons["/icon?v=1"] = byteArrayOf(1)
+        offers(ONE, app("garden", "Garden", icon = "/icon?v=1"))
+        val center = center()
+        center.read(ONE)
+        val file = center.shortcuts().find(id())!!.image!!
+        offers(ONE, app("garden", "Garden"))
+        center.read(ONE)
+        assertNull(center.shortcuts().find(id())!!.image)
+        assertFalse(file.exists())
+    }
+
+    /** An answer that comes after a sign-out, to whom it was for or not, changes nothing. */
+    @Test
+    fun `only an answer to the session there is now counts`() = runTest {
+        val center = center()
+        val answer = CompletableDeferred<Unit>()
+        shell.offers[ONE] = { answer.await(); listOf(app("garden", "Garden")) }
+        val reading = launch { center.read(ONE) }
+        runCurrent()
+        shell.sessions -= ONE
+        center.signedOut(ONE)
+        shell.sessions[ONE] = "t9" to HostUser("u1", "Avery", null)
+        answer.complete(Unit)
+        reading.join()
+        assertNull(center.shortcuts().find(id()))
+        assertFalse(File(folder, InstanceKeys.of(ONE)).walk().any { it.isFile })
+    }
+
+    @Test
+    fun `lists are read at most every 30 seconds`() = runTest {
+        val center = center()
+        center.refresh()
+        center.refresh()
+        assertEquals(2, shell.asked.size)
+        delay(AppActionCenter.INTERVAL_MILLIS)
+        center.refresh()
+        assertEquals(4, shell.asked.size)
+        // A new session does not wait, and joins a read under way.
+        listOf(async { center.read(ONE) }, async { center.read(ONE) }).forEach { it.await() }
+        assertEquals(5, shell.asked.size)
+    }
+
+    @Test
+    fun `a run asks for what is missing and then runs once`() = runTest {
+        offers(ONE, app("garden", "Garden"))
+        val center = center()
+        val ask = assertIs<ActionRun.Ask>(center.run(id()))
+        assertEquals(listOf("amount"), ask.inputs.map { it.name })
+        assertEquals("Garden", ask.app)
+        assertTrue(shell.ran.isEmpty())
+        // The time counts from the answer.
+        delay(60_000)
+        val done = assertIs<ActionRun.Done>(center.run(id(), AppAction.Fields(number = 250.0), ask.account))
+        assertEquals("Logged.", done.say)
+        val ran = shell.ran.single()
+        assertEquals(60_000, ran.at)
+        assertEquals(ONE to "u1", ran.origin to ran.account)
+        assertEquals(mapOf("amount" to 250.0, "drink" to "Water"), ran.request.payload("r1")["values"])
+    }
+
+    /** What was asked for may have changed by the time the user answers. */
+    @Test
+    fun `a run is checked again after its questions`() = runTest {
+        offers(ONE, app("garden", "Garden"))
+        val center = center()
+        val ask = assertIs<ActionRun.Ask>(center.run(id()))
+        val fields = AppAction.Fields(number = 250.0)
+        offers(ONE, app("garden", "Garden", water.copy(inputs = water.inputs + AppAction.Input("note", AppAction.Kind.TEXT, "Note"))))
+        assertEquals(listOf("note"), assertIs<ActionRun.Ask>(center.run(id(), fields, ask.account)).inputs.map { it.name })
+        offers(ONE)
+        assertEquals(AppActionFailure.Gone, assertFailsWith<AppActionException> { center.run(id(), fields, ask.account) }.failure)
+        // Another account answers for nobody.
+        offers(ONE, app("garden", "Garden"))
+        shell.sessions[ONE] = "t3" to HostUser("u2", "Blake", null)
+        assertEquals(AppActionFailure.SignedOut, assertFailsWith<AppActionException> { center.run(id(), fields, ask.account) }.failure)
+        assertTrue(shell.ran.isEmpty())
+    }
+
+    /** What a run learns of its App, the shortcuts follow. */
+    @Test
+    fun `a run renews what is shown`() = runTest {
+        offers(ONE, app("garden", "Garden"))
+        val center = center()
+        center.read(ONE)
+        offers(ONE)
+        val gone = assertFailsWith<AppActionException> { center.run(id()) }
+        assertEquals("Garden", gone.app)
+        assertTrue(center.shortcuts().isGone(id()))
+        offers(ONE, app("garden", "Yard"))
+        center.run(id(), AppAction.Fields(number = 1.0))
+        assertEquals("Yard", center.shortcuts().find(id())?.app)
+    }
+
+    @Test
+    fun `the user hears why a run failed`() = runTest {
+        offers(ONE, app("garden", "Garden", water.copy(inputs = emptyList())))
+        val center = center()
+        suspend fun failure(): AppActionFailure = assertFailsWith<AppActionException> { center.run(id()) }.failure
+        for ((outcome, expected) in
+            listOf(
+                AppRequestOutcome.TimedOut to AppActionFailure.TooLong,
+                AppRequestOutcome.Failed("app_error", "x is not a function") to AppActionFailure.CouldNot,
+                AppRequestOutcome.Answered(AppAnswer(false, mapOf("error" to mapOf("code" to "unknown_action"))), open = true) to AppActionFailure.Reopen,
+                AppRequestOutcome.Failed("x", "x", IOException("no way there")) to AppActionFailure.Unreachable,
+                AppRequestOutcome.Failed("x", "x", PlatformException("permission_denied", message = "no")) to AppActionFailure.Gone,
+                AppRequestOutcome.Failed("x", "x", PlatformException("failed_precondition", "APP_ARCHIVED", "no")) to AppActionFailure.Gone,
+                AppRequestOutcome.Failed("x", "x", PlatformException("permission_denied", message = "a proxy", guessed = true)) to AppActionFailure.Unreachable,
+                AppRequestOutcome.Failed("x", "x", AppOpenFailure(AppOpenFailure.UNTRUSTED_PACKAGE, "no")) to AppActionFailure.CouldNot,
+                AppRequestOutcome.Failed("x", "x", AppOpenFailure(AppOpenFailure.NOT_DEPLOYED, "no")) to AppActionFailure.Gone,
+            )) {
+            shell.outcome = { outcome }
+            assertEquals(expected, failure())
+        }
+        // Signed out while it ran.
+        shell.outcome = { shell.sessions -= ONE; AppRequestOutcome.Failed("unauthenticated", "The session ended.") }
+        assertEquals(AppActionFailure.SignedOut, failure())
+        assertEquals(AppActionFailure.SignedOut, failure())
+        shell.sessions[ONE] = "t1" to HostUser("u1", "Avery", null)
+        // The instance is asked first, and refuses the session.
+        shell.offers[ONE] = { throw PlatformException("unauthenticated", message = "no", guessed = true) }
+        assertEquals(AppActionFailure.Unreachable, failure())
+        shell.offers[ONE] = { delay(60_000); emptyList() }
+        assertEquals(AppActionFailure.Unreachable, failure())
+        assertTrue(shell.refused.isEmpty())
+        shell.offers[ONE] = { throw PlatformException("unauthenticated", message = "no") }
+        assertEquals(AppActionFailure.Expired, failure())
+        assertEquals(listOf("t1"), shell.refused)
+        assertEquals("one.example", assertFailsWith<AppActionException> { center.run(id()) }.host)
+    }
+}

@@ -262,6 +262,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                 opens = {
                     shell.tasks.host.userOpens(origin, it)
                     shell.glances.taps.userOpens(origin, it)
+                    shell.actions.center.opened(origin, it)
                 },
                 described = {
                     shell.alarms.standing.learned(account, it)

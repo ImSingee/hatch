@@ -16,8 +16,9 @@ import dev.hatch.app.core.BackgroundTasks
 import dev.hatch.app.core.BridgeShell
 import dev.hatch.app.core.EngineSetup
 import dev.hatch.app.core.FullscreenRule
-import dev.hatch.app.core.GlanceActionRequest
-import dev.hatch.app.core.GlanceActionResult
+import dev.hatch.app.core.AppAction
+import dev.hatch.app.core.AppRequest
+import dev.hatch.app.core.AppRequestOutcome
 import dev.hatch.app.core.HandOff
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.HostEvents
@@ -35,7 +36,7 @@ import dev.hatch.app.core.WidgetSurface
 import dev.hatch.app.core.cancelledBy
 import dev.hatch.shell.BackgroundTaskRequest
 import dev.hatch.shell.BackgroundTaskResult
-import dev.hatch.shell.GlanceTapCalls
+import dev.hatch.shell.OpenAppCalls
 import dev.hatch.shell.HostContract
 import dev.hatch.shell.MediaCalls
 import dev.hatch.shell.OpenAppTask
@@ -146,9 +147,9 @@ class NativeAppRunner(
     /** What its sound and video are asked of. */
     private val media: MediaCalls
 
-    /** The glance taps it runs, and the capabilities it can answer them for. */
+    /** The glance taps and actions it runs, and the capabilities it can answer them for. */
     private val taps = OpenAppTaps()
-    private val tapCapabilities: Set<String>
+    private val requestCapabilities: Set<String>
 
     /** Whether the call this thread answers began while the App ran a task. */
     private val inTask = ThreadLocal<Boolean>()
@@ -171,9 +172,11 @@ class NativeAppRunner(
         val surface = if (widget == null) MediaCalls.Surface.App { this.token != null && shell.inFront() } else MediaCalls.Surface.Widget
         media = player.calls(origin, token, app.appId, surface, { if (this.token != null) engine.send(Media.EVENT, it) }) { engine.isOnScreen }
         val shown = Glances.offered(activity)
-        // A Desk widget's engine is not the App's: it runs neither its tasks nor its taps.
-        val glanceTaps = if (widget == null) shown.associateWith { GlanceTapCalls(it, taps) } else emptyMap()
-        tapCapabilities = glanceTaps.keys.filter(app.nativeGrants::holds).toSet()
+        // A Desk widget's engine is not the App's: it runs neither its tasks nor what the user has it do.
+        val answers =
+            if (widget != null) emptyMap()
+            else shown.associateWith { OpenAppCalls(it, taps) } + (AppAction.CAPABILITY to OpenAppCalls(AppAction.CAPABILITY, taps, strict = false))
+        requestCapabilities = answers.keys.filter(app.nativeGrants::holds).toSet()
         bridge =
             HostBridge(
                 origin,
@@ -181,9 +184,9 @@ class NativeAppRunner(
                 { this.token },
                 http,
                 Bridge(),
-                offered = shown + shell.device.offered + Media.CAPABILITY + if (widget == null) setOf(BackgroundTasks.CAPABILITY) else emptySet(),
+                offered = shown + shell.device.offered + Media.CAPABILITY + if (widget == null) setOf(BackgroundTasks.CAPABILITY, AppAction.CAPABILITY) else emptySet(),
                 capabilityHandlers =
-                    shell.device.handlers(::asksOnScreen) + glanceTaps + (Media.CAPABILITY to media) + (FullscreenRule.CAPABILITY to fullscreen) +
+                    shell.device.handlers(::asksOnScreen) + answers + (Media.CAPABILITY to media) + (FullscreenRule.CAPABILITY to fullscreen) +
                         if (widget == null) mapOf(BackgroundTasks.CAPABILITY to shell.device.tasks(task)) else emptyMap(),
                 consent = NativeConsentGate(shell.device.consents, questions ?: NativeConsentPrompt.NEVER),
             )
@@ -354,10 +357,10 @@ class NativeAppRunner(
     override suspend fun backgroundTask(request: BackgroundTaskRequest): BackgroundTaskResult =
         if (token == null || widget != null) BackgroundTaskResult.SKIPPED else task.run(request) { engine.send(BackgroundTasks.EVENT, it) }
 
-    override fun takesGlanceActions(capability: String): Boolean = token != null && capability in tapCapabilities
+    override fun takesRequests(capability: String): Boolean = token != null && capability in requestCapabilities
 
-    override suspend fun glanceAction(request: GlanceActionRequest): GlanceActionResult =
-        if (takesGlanceActions(request.source.capability)) taps.run(request) { engine.send(GlanceActionRequest.EVENT, it) } else super.glanceAction(request)
+    override suspend fun request(request: AppRequest): AppRequestOutcome =
+        if (takesRequests(request.capability)) taps.run(request) { engine.send(request.event, it) } else super.request(request)
 
     override fun widgetUnits(units: WidgetUnits) {
         if (token != null && widget != null) engine.send(HostEvents.WIDGET_UNITS, units.json)

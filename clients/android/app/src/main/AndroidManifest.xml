@@ -94,6 +94,14 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.NoDisplay" />
 
+        <!-- An App's action, chosen in the launcher (docs/app-actions.md): the system starts it for this app's shortcuts, no other app can. -->
+        <activity
+            android:name=".ActionActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Hatch.Action" />
+
         <!-- The shortcuts of the icon of an app made for one App: the system starts it for them. -->
         <activity
             android:name=".ShortcutActivity"
