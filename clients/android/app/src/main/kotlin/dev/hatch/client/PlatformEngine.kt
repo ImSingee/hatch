@@ -262,6 +262,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                         { onScreen -> shell.questions.Run(origin, onScreen) },
                         shell.alarms.consents(account),
                         { onScreen -> mapOf(AlarmHost.CAPABILITY to shell.alarms.calls(account, slug, onScreen)) },
+                        { task -> shell.tasks.calls(account, token, task) },
                         shell.health?.let { store ->
                             { onScreen, running ->
                                 HealthCalls(
@@ -269,7 +270,6 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                                 )
                             }
                         },
-                        { task -> shell.tasks.calls(account, token, task) },
                     )
                 },
                 opens = {

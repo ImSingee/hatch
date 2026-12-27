@@ -107,10 +107,10 @@ class NativeAppRunner(
         val questions: (onScreen: () -> Boolean) -> ConsentQuestions.Run,
         val consents: NativeConsentStore,
         val handlers: (onScreen: () -> Boolean) -> Map<String, NativeCapabilityHandler>,
-        /** The device's health data, for an engine in a window; null where there is none. */
-        val health: ((onScreen: () -> Boolean, running: () -> Boolean) -> NativeCapabilityHandler)?,
         /** The App's background tasks, for an engine that runs them; not offered to a Desk widget's. */
         val tasks: (OpenAppTask) -> NativeCapabilityHandler,
+        /** The device's health data, for an engine in a window; null where there is none. */
+        val health: ((onScreen: () -> Boolean, running: () -> Boolean) -> NativeCapabilityHandler)? = null,
     )
 
     private val context = AppContext(activity)

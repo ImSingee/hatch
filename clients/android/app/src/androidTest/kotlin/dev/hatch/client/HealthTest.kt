@@ -132,7 +132,7 @@ class HealthTest {
     /** Hatch's own records of the days here. */
     private fun clear() = call {
         val range = TimeInstantRangeFilter.Builder().setStartTime(Instant.ofEpochMilli(start - 10 * DAY)).setEndTime(Instant.ofEpochMilli(start + 5 * DAY)).build()
-        for (type in types) system<Void?> { manager.deleteRecords(HealthRecords.of(type).record, range, Runnable::run, it) }
+        for (type in types.filter { it.isWritable }) system<Void?> { manager.deleteRecords(HealthRecords.of(type).record, range, Runnable::run, it) }
     }
 
     private fun insert(vararg records: Record) = call { system<InsertRecordsResponse> { manager.insertRecords(records.toList(), Runnable::run, it) } }
@@ -241,7 +241,7 @@ class HealthTest {
     fun aWorkoutIsWithoutItsPauses() {
         val at = Instant.ofEpochMilli(start + 9 * HOUR)
         val pause = ExerciseSegment.Builder(at.plusSeconds(600), at.plusSeconds(1_500), ExerciseSegmentType.EXERCISE_SEGMENT_TYPE_PAUSE).build()
-        val other = ExerciseSegment.Builder(at.plusSeconds(1_500), at.plusSeconds(3_600), ExerciseSegmentType.EXERCISE_SEGMENT_TYPE_RUNNING).build()
+        val other = ExerciseSegment.Builder(at.plusSeconds(1_500), at.plusSeconds(3_600), ExerciseSegmentType.EXERCISE_SEGMENT_TYPE_RUNNING_TREADMILL).build()
         insert(ExerciseSessionRecord.Builder(mark(), at, at.plusSeconds(3_600), ExerciseSessionType.EXERCISE_SESSION_TYPE_RUNNING_TREADMILL).setSegments(listOf(pause, other)).build())
         val read = call { store.starting(HealthType.WORKOUTS, start, start + DAY, 10) }.single().json(HealthType.WORKOUTS, "garden")
         assertEquals(listOf<Any?>("running", 45.0, false), listOf(read["activity"], read["minutes"], read["own"]))
