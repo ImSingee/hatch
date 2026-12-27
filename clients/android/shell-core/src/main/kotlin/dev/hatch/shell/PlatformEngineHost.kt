@@ -238,7 +238,7 @@ class PlatformEngineHost(
                         } catch (error: IOException) {
                             throw Refusal(error.message ?: "The consents cannot be read.")
                         }.map {
-                            mapOf("appId" to it.appId, "capability" to it.capability, "at" to it.at?.toString())
+                            mapOf("appId" to it.appId, "capability" to it.capability, "params" to it.params, "at" to it.at?.toString())
                         }
                 )
             HostCall.ConsentsWithdraw ->

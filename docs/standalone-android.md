@@ -72,9 +72,11 @@ It writes `hatch-app.json` and `icon.png` and changes nothing on the platform:
 }
 ```
 
-`native` lists the native capabilities the App declares now. The Android build
-needs it in the file and changes nothing by it: the app can do what Hatch can on
-Android.
+`native` lists the native capabilities the App declares now. Only with `health`
+among them has the app Android's permissions for [health data](health.md).
+Otherwise the Android build changes nothing by it: the app can do what Hatch can
+on Android. Where the App declares `health` later, write the folder and build
+the app again.
 
 With `--ios-bundle-id` as well, one folder serves both builds. The two ids may be
 the same, but not every bundle id can be an application id: that one has at least

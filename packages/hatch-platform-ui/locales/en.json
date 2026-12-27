@@ -876,11 +876,11 @@
       "health": "Health data",
       "healthRead": "Can read: %{types}",
       "healthWrite": "Can add: %{types}",
-      "withdrawHealth": "Once you withdraw this, it can no longer use your health data. What it added stays in the Health app, where you can delete it. It can ask you again.",
+      "withdrawHealth": "Once you withdraw this, it can no longer use your health data. What it added stays with the health data of this device, where you can delete it. It can ask you again.",
       "healthSeparator": ", ",
       "healthTypes": {
         "steps": "Steps",
-        "distance": "Walking and running distance",
+        "distance": "Distance",
         "cyclingDistance": "Cycling distance",
         "floors": "Floors climbed",
         "activeEnergy": "Active energy",
