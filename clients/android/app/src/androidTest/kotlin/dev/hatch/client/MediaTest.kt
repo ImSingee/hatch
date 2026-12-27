@@ -9,13 +9,17 @@ import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.PlaybackState
+import android.graphics.Color
 import android.os.Build
+import android.util.Base64
+import android.widget.FrameLayout
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.hatch.app.core.Media
 import dev.hatch.app.core.MediaAddresses
 import dev.hatch.app.core.MediaPlayback
+import dev.hatch.shell.MediaCalls
 import dev.hatch.shell.MediaCommand
 import dev.hatch.shell.MediaLoad
 import dev.hatch.shell.MediaReport
@@ -62,6 +66,7 @@ class MediaTest {
                                 when (lines[0].split(' ')[1].substringAfterLast('/')) {
                                     "tone.wav" -> "206 Partial Content" to tone(3)
                                     "words.wav" -> "206 Partial Content" to "These are words, and no sound. ".repeat(200).toByteArray()
+                                    "red.mp4" -> "206 Partial Content" to Base64.decode(RED, Base64.DEFAULT)
                                     else -> "401 Unauthorized" to ByteArray(0)
                                 }
                             val head = "HTTP/1.1 $status\r\nConnection: close\r\nContent-Length: ${body.size - from}\r\nContent-Range: bytes $from-${body.size - 1}/${body.size}\r\n\r\n"
@@ -101,7 +106,7 @@ class MediaTest {
     }
 
     private fun load(name: String, seconds: Double = 0.0) = onMain {
-        device.load(MediaLoad(addresses.request("/$name", MediaAddresses.Use.PATH)!!, addresses, "token", video = false, seconds, rate = 1.0, plays = true))
+        device.load(MediaLoad(addresses.request("/$name", MediaAddresses.Use.PATH)!!, addresses, "token", video = name.endsWith(".mp4"), seconds, rate = 1.0, plays = true))
     }
 
     private fun next(what: String) = assertNotNull(reports.poll(30, TimeUnit.SECONDS), what)
@@ -168,6 +173,27 @@ class MediaTest {
     }
 
     @Test
+    fun aVideosPictureIsShownWholeWhereTheAppPutsIt() = ActivityScenario.launch(EngineTestActivity::class.java).use { scenario ->
+        lateinit var component: MediaPictureComponent
+        scenario.onActivity { activity ->
+            component = MediaPictureComponent(activity, device, app.shell.media.calls("https://hatch.example.test", "test", "none", MediaCalls.Surface.Widget, {}))
+            activity.setContentView(FrameLayout(activity).apply { addView(component.view(), FrameLayout.LayoutParams(300, 300)) })
+            component.show(true)
+        }
+        load("red.mp4")
+        fun middle(): Int {
+            var color = 0
+            onMain { color = component.texture.bitmap?.let { it.getPixel(it.width / 2, it.height / 2) } ?: 0 }
+            return color
+        }
+        eventually("the picture is there") { middle().let { Color.red(it) > 200 && Color.green(it) < 60 } }
+        // Twice as wide as it is high.
+        eventually("it keeps its shape") { component.texture.run { width == 300 && height == 150 && top == 75 } }
+        onMain { component.show(false) }
+        eventually("nothing stays of it") { !component.texture.isAttachedToWindow }
+    }
+
+    @Test
     fun theSystemsControlsShowTheQueueAndReachIt() = inFront {
         if (Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
         val commands = LinkedBlockingQueue<MediaCommand>()
@@ -206,5 +232,28 @@ class MediaTest {
 
         onMain { controls.show(null) }
         eventually("nothing is left") { notification() == null && controls.session == null }
+    }
+
+    private companion object {
+        /** Two seconds of red, 64 by 32. */
+        const val RED =
+            """
+            AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAMnbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAB9AAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAA
+            AAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAnZ0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAB9AAAAAAAAAAAAAAAAAAAAAAAAEAAAAA
+            AAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAEAAAAAgAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAfQAAAAAAABAAAAAAHubWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAAAo
+            AAAAUABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABmW1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAA
+            AQAAAAx1cmwgAAAAAQAAAVlzdGJsAAAAuXN0c2QAAAAAAAAAAQAAAKlhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAAEAAIABIAAAASAAAAAAAAAABDExhdmMgbGlieDI2NAAAAAAA
+            AAAAAAAAAAAAAAAAAAAAGP//AAAAL2F2Y0MBQsAK/+EAF2dCwArZBFsBEAAAAwAQAAADAKDxImSAAQAFaMuDyyAAAAAQcGFzcAAAAAEAAAABAAAAFGJ0cnQAAAAAAAALsAAAAAAAAAAY
+            c3R0cwAAAAAAAAABAAAACgAACAAAAAAUc3RzcwAAAAAAAAABAAAAAQAAABxzdHNjAAAAAAAAAAEAAAABAAAACgAAAAEAAAA8c3RzegAAAAAAAAAAAAAACgAAApIAAAAKAAAACgAAAAoA
+            AAAKAAAACgAAAAoAAAAKAAAACgAAAAoAAAAUc3RjbwAAAAAAAAABAAADVwAAAD11ZHRhAAAANW1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAACGlsc3QA
+            AAAIZnJlZQAAAvRtZGF0AAACcAYF//9s3EXpvebZSLeWLNgg2SPu73gyNjQgLSBjb3JlIDE2NSByMzIyMiBiMzU2MDVhIC0gSC4yNjQvTVBFRy00IEFWQyBjb2RlYyAtIENvcHlsZWZ0
+            IDIwMDMtMjAyNSAtIGh0dHA6Ly93d3cudmlkZW9sYW4ub3JnL3gyNjQuaHRtbCAtIG9wdGlvbnM6IGNhYmFjPTAgcmVmPTMgZGVibG9jaz0xOjA6MCBhbmFseXNlPTB4MToweDExMSBt
+            ZT1oZXggc3VibWU9NyBwc3k9MSBwc3lfcmQ9MS4wMDowLjAwIG1peGVkX3JlZj0xIG1lX3JhbmdlPTE2IGNocm9tYV9tZT0xIHRyZWxsaXM9MSA4eDhkY3Q9MCBjcW09MCBkZWFkem9u
+            ZT0yMSwxMSBmYXN0X3Bza2lwPTEgY2hyb21hX3FwX29mZnNldD0tMiB0aHJlYWRzPTEgbG9va2FoZWFkX3RocmVhZHM9MSBzbGljZWRfdGhyZWFkcz0wIG5yPTAgZGVjaW1hdGU9MSBp
+            bnRlcmxhY2VkPTAgYmx1cmF5X2NvbXBhdD0wIGNvbnN0cmFpbmVkX2ludHJhPTAgYmZyYW1lcz0wIHdlaWdodHA9MCBrZXlpbnQ9MjUwIGtleWludF9taW49NSBzY2VuZWN1dD00MCBp
+            bnRyYV9yZWZyZXNoPTAgcmNfbG9va2FoZWFkPTQwIHJjPWNyZiBtYnRyZWU9MSBjcmY9MjMuMCBxY29tcD0wLjYwIHFwbWluPTAgcXBtYXg9NjkgcXBzdGVwPTQgaXBfcmF0aW89MS40
+            MCBhcT0xOjEuMDAAgAAAABpliIQEfEYoAApJxwABI5jgAC2tJycnXXXXgAAAAAZBmjgI+JgAAAAGQZpUAj4mAAAABkGaYBHxMAAAAAZBmoAR8TAAAAAGQZqgEfEwAAAABkGawBHxMAAA
+            AAZBmuAR8TAAAAAGQZsAEPEwAAAABkGbID/EwA==
+            """
     }
 }

@@ -63,7 +63,7 @@ class AppMedia(app: HatchApplication, private val shell: Shell) : MediaApps {
 
 /** `HatchMediaView`: the picture of the App's video, whole and centred. Empty while the App plays none. */
 class MediaPictureComponent(context: Context, private val device: ExoMediaDevice, calls: MediaCalls) : NshComponent, MediaPicture, ExoMediaDevice.Screen {
-    override val texture = TextureView(context)
+    override val texture = TextureView(context).apply { isOpaque = false }
     private var ratio = 0f
     private var shows = false
 
@@ -83,8 +83,6 @@ class MediaPictureComponent(context: Context, private val device: ExoMediaDevice
         }
 
     init {
-        frame.addView(texture)
-        texture.visibility = View.INVISIBLE
         calls.add(this)
     }
 
@@ -97,13 +95,22 @@ class MediaPictureComponent(context: Context, private val device: ExoMediaDevice
         draw()
     }
 
+    /**
+     * The texture is there only while it is needed: one that is hidden gives the player nothing to draw on, and one that
+     * stays keeps the last frame of the video before.
+     */
     private fun draw() {
-        if (shows && frame.isAttachedToWindow) device.show(this) else device.hide(this)
+        if (shows && frame.isAttachedToWindow) {
+            if (texture.parent == null) frame.addView(texture)
+            device.show(this)
+        } else {
+            device.hide(this)
+            frame.removeView(texture)
+        }
     }
 
     override fun shaped(ratio: Float) {
         this.ratio = ratio
-        texture.visibility = if (ratio > 0) View.VISIBLE else View.INVISIBLE
         place()
     }
 

@@ -190,7 +190,8 @@ class SystemMediaControls(private val context: Context) : MediaControls {
                     .addIf(Player.COMMAND_SEEK_BACK, !shown.queue)
                     .addIf(Player.COMMAND_SEEK_FORWARD, !shown.queue)
                     .build()
-            val metadata = MediaMetadata.Builder().setTitle(shown.title).setArtist(shown.artist).setAlbumTitle(shown.album)
+            // Without an artist the system writes "null" below the title.
+            val metadata = MediaMetadata.Builder().setTitle(shown.title).setArtist(shown.artist ?: "").setAlbumTitle(shown.album)
             picture?.let { metadata.setArtworkData(it, MediaMetadata.PICTURE_TYPE_FRONT_COVER) }
             val item =
                 MediaItemData.Builder(shown.itemId)
