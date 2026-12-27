@@ -24,6 +24,7 @@ const {
   setAppIcon,
 } = await import('./icon');
 const { appIconDir } = await import('~agent/paths');
+const { subscribePlatformEvents } = await import('~server/platform-events');
 
 const APP_ID = 'icon-test-app';
 const image = (
@@ -125,6 +126,22 @@ describe('App icon storage', () => {
     });
     expect(await readAppIcon(APP_ID, 64)).toBeNull();
     expect(await readdir(appIconDir(APP_ID))).toEqual([]);
+  });
+
+  it('tells the clients that the Apps changed', async () => {
+    const events: unknown[] = [];
+    const stop = subscribePlatformEvents((event) => events.push(event));
+    try {
+      await setAppIcon(APP_ID, await image(128, 128, 'png'));
+      expect(events).toEqual([{ type: 'apps.updated' }]);
+      await clearAppIcon(APP_ID);
+      expect(events).toHaveLength(2);
+      // Nothing to clear, nothing to tell.
+      await clearAppIcon(APP_ID);
+      expect(events).toHaveLength(2);
+    } finally {
+      stop();
+    }
   });
 
   it('removes every icon file when an App is deleted', async () => {
