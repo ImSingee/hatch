@@ -51,6 +51,9 @@ class NativeDevice(
 ) : DeviceShell, Downloads.Page {
     private val main = Handler(Looper.getMainLooper())
 
+    /** How long a file stays for those the user shares it with, who tell nobody when they have read it. */
+    var sharedMillis = 60 * 60 * 1000L
+
     /** How many of the system's screens the App waits for, each an app of its own that sends this one to the background. Main thread. */
     private var waiting = 0
     val isPicking: Boolean
@@ -88,12 +91,10 @@ class NativeDevice(
     override fun beginShare(): File {
         val directory = File(shared(context), UUID.randomUUID().toString())
         if (!directory.mkdirs()) throw IOException("There is no room for it.")
-        // Who gets the file tells nobody when they have read it.
-        main.postDelayed({ thread { directory.deleteRecursively() } }, SHARED_MILLIS)
         return directory
     }
 
-    override fun share(share: DeviceShare) {
+    override fun share(share: DeviceShare, wanted: () -> Boolean) {
         val send = Intent(Intent.ACTION_SEND)
         when (share) {
             is DeviceShare.Words -> send.setType("text/plain").putExtra(Intent.EXTRA_TEXT, listOfNotNull(share.text, share.url).joinToString("\n"))
@@ -111,6 +112,7 @@ class NativeDevice(
         val shown = onMain {
             when {
                 waiting > 0 -> refusal = DeviceRefusal("busy", "A picker is open.")
+                !wanted() -> refusal = DeviceRefusal("cancelled", "The App cancelled this.")
                 !view.isOnScreen -> refusal = DeviceRefusal("not_in_front", "The App is not on screen.")
                 else -> {
                     context.startActivity(Intent.createChooser(send, null))
@@ -120,6 +122,7 @@ class NativeDevice(
             false
         }
         if (!shown) throw refusal
+        if (share is DeviceShare.Content) main.postDelayed({ thread { share.file.parentFile?.deleteRecursively() } }, sharedMillis)
     }
 
     override fun save(given: HttpCancellation, fetch: (File, HttpCancellation) -> File?): SavedFile {
@@ -237,9 +240,6 @@ class NativeDevice(
         private const val MAIN_MILLIS = 5_000L
         private const val RETURN_NANOS = 3_000_000_000L
         private const val MAX_NAME = 1024
-
-        /** How long a file stays for those the user shares it with. */
-        private const val SHARED_MILLIS = 60 * 60 * 1000L
 
         /** Files users share from Apps, a directory for each; `res/xml/shared_files.xml` names it too. */
         fun shared(context: Context) = File(context.applicationContext.cacheDir, "shared")

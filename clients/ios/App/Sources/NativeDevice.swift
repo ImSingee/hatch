@@ -17,7 +17,7 @@ final class NativeDevice: NSObject, DeviceShell, DownloadPage {
     static let shared = FileManager.default.temporaryDirectory.appendingPathComponent("Shared", isDirectory: true)
     /// How long one stays for those who get it, who tell nobody when they
     /// have read it.
-    private static let sharedFor: UInt64 = 60 * 60 * 1_000_000_000
+    var sharedFor: TimeInterval = 60 * 60
     /// How long a dialog on its way in or out has to get there. A picker, a
     /// process of its own, takes seconds to go on a busy device.
     var arrival: TimeInterval = 10
@@ -91,18 +91,15 @@ final class NativeDevice: NSObject, DeviceShell, DownloadPage {
     func beginShare() throws -> URL {
         let directory = Self.shared.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        Task.detached {
-            try? await Task.sleep(nanoseconds: Self.sharedFor)
-            try? FileManager.default.removeItem(at: directory)
-        }
         return directory
     }
 
-    func share(_ share: DeviceShare) async throws {
+    func share(_ share: DeviceShare, wanted: @MainActor () -> Bool) async throws {
         guard picking == nil, !opening else { throw Unpicked.busy }
         opening = true
         defer { opening = false }
         let top = try await free()
+        guard wanted() else { throw CancellationError() }
         let items: [Any]
         switch share {
         case .words(let text, let url): items = [text, url].compactMap { $0 }
@@ -131,6 +128,12 @@ final class NativeDevice: NSObject, DeviceShell, DownloadPage {
             }
         }
         guard shows else { throw Unpicked.busy }
+        if case .file(let file) = share {
+            Task.detached { [sharedFor] in
+                try? await Task.sleep(nanoseconds: UInt64(sharedFor * 1e9))
+                try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+            }
+        }
         // The App left meanwhile.
         if ended { Self.takeAway(controller) }
     }
@@ -193,6 +196,7 @@ final class NativeDevice: NSObject, DeviceShell, DownloadPage {
                     || top is UIImagePickerController || top is UIActivityViewController
                     || top is SFSafariViewController
                 if isDialog { break }
+                guard isOnScreen else { throw Unpicked.notInFront }
                 return top
             }
             try await Task.sleep(nanoseconds: 100_000_000)

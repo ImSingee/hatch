@@ -51,8 +51,12 @@ final class AppDeviceTests: XCTestCase {
             try FileManager.default.createDirectory(at: toShare.last!, withIntermediateDirectories: true)
             return toShare.last!
         }
-        func share(_ share: DeviceShare) async throws {
+        /// What happens before the sheet can show.
+        var preparing: () async -> Void = {}
+        func share(_ share: DeviceShare, wanted: @MainActor () -> Bool) async throws {
             if let unshared { throw unshared }
+            await preparing()
+            guard wanted() else { throw CancellationError() }
             switch share {
             case .words(let text, let url): shared.append("\(text ?? "-") \(url?.absoluteString ?? "-")")
             case .file(let file): shared.append("\(file.lastPathComponent): \(try String(contentsOf: file, encoding: .utf8))")
@@ -307,6 +311,34 @@ final class AppDeviceTests: XCTestCase {
         XCTAssertEqual(shell.shared.count, 4)
         XCTAssertFalse(shell.toShare[3...].contains { FileManager.default.fileExists(atPath: $0.path) })
         XCTAssertEqual(shell.running, 0)
+    }
+
+    /// Calls are answered apart, so a cancel may come before what it ends.
+    func testACancelThatComesFirstStillEndsWhatItIsFor() async throws {
+        let id = try await hold("a", Data("a".utf8))
+        let own = DeviceCall.Source.content(Data("a".utf8))
+        for call in [
+            .upload(transfer: "t", id: id, path: "/files", method: "PUT"),
+            .save(transfer: "t", from: .backend("/a"), name: nil), .save(transfer: "t", from: own, name: "a"),
+            .sharePicked(transfer: "t", id: id), .shareFile(transfer: "t", from: own, name: "a"),
+        ] as [DeviceCall] {
+            _ = await device.call(.cancel(transfer: "t"))
+            let answer = await device.call(call)
+            XCTAssertEqual(code(answer), "cancelled", "\(call)")
+        }
+        XCTAssertEqual(server.requests.count, 0)
+        XCTAssertEqual(shell.saved, [:])
+        XCTAssertEqual(shell.shared, [])
+        let next = await device.call(.save(transfer: "t", from: own, name: "a"))
+        XCTAssertEqual(next["result"] as? String, "saved")
+    }
+
+    func testNoSheetShowsForWhatTheAppCancelledMeanwhile() async throws {
+        shell.preparing = { [device] in _ = await device!.call(.cancel(transfer: "t")) }
+        let answer = await device.call(.shareFile(transfer: "t", from: .content(Data("a".utf8)), name: "a"))
+        XCTAssertEqual(code(answer), "cancelled")
+        XCTAssertEqual(shell.shared, [])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: shell.toShare[0].path))
     }
 
     func testTheUserStopsASave() async throws {

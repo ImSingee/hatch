@@ -68,11 +68,16 @@ interface DeviceShell {
 
     fun copy(text: String)
 
-    /** A new directory for a file to share, which stays for a while: who gets the file may still read it. */
+    /** A new directory for a file to share. It is the caller's until the share sheet has the file. */
     fun beginShare(): File
 
-    /** Shows the share sheet, and does not wait for the user; throws a [DeviceRefusal] when it cannot. */
-    fun share(share: DeviceShare)
+    /**
+     * Shows the share sheet, and does not wait for the user; throws a
+     * [DeviceRefusal] when it cannot. None shows once it is not [wanted], which
+     * is asked last of all, on the main thread. A file it has stays for a
+     * while: who gets it may still read it.
+     */
+    fun share(share: DeviceShare, wanted: () -> Boolean)
 
     /**
      * Runs [fetch], showing that a file is on its way, and asks the user where
@@ -115,6 +120,9 @@ class AppDevice(private val origin: String, private val appId: String, private v
     private val files = mutableMapOf<String, PickedFile>()
     private val transfers = mutableMapOf<String, Transfer>()
 
+    /** Transfers cancelled before their own call came here, which may take longer to read than the cancel; the oldest first. */
+    private val early = LinkedHashSet<String>()
+
     override fun call(call: DeviceCall): Map<String, Any?> {
         if (session.isCancelled) return over().envelope
         return try {
@@ -135,6 +143,8 @@ class AppDevice(private val origin: String, private val appId: String, private v
         moving.forEach { it.stop(over()) }
         held.forEach(PickedFile::release)
     }
+
+    private fun cancelled() = DeviceRefusal("cancelled", "The App cancelled this.")
 
     private fun over() = DeviceRefusal("unavailable", "The App stopped.")
 
@@ -159,7 +169,11 @@ class AppDevice(private val origin: String, private val appId: String, private v
                 }
             }
             is DeviceCall.Cancel ->
-                synchronized(files) { transfers[call.transfer] }?.stop(DeviceRefusal("cancelled", "The App cancelled this."))
+                synchronized(files) {
+                    transfers[call.transfer].also {
+                        if (it == null && early.add(call.transfer) && early.size > MAX_EARLY) early.remove(early.first())
+                    }
+                }?.stop(cancelled())
             is DeviceCall.Release -> synchronized(files) { call.ids.mapNotNull(files::remove) }.forEach(PickedFile::release)
             is DeviceCall.Open -> {
                 shown()
@@ -171,7 +185,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
             }
             is DeviceCall.Share -> {
                 shown()
-                shell.share(DeviceShare.Words(call.text, call.url))
+                shell.share(DeviceShare.Words(call.text, call.url)) { true }
             }
             is DeviceCall.SharePicked -> {
                 val file = held(call.id)
@@ -259,7 +273,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
             val file = fetched.file ?: return fetched.answer.orEmpty()
             transfer.stopped?.let { throw it }
             shown()
-            shell.share(DeviceShare.Content(file, type))
+            shell.share(DeviceShare.Content(file, type)) { transfer.stopped == null }
             shows = true
             return mapOf("ok" to true)
         } catch (error: IOException) {
@@ -285,6 +299,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
         val transfer = Transfer()
         synchronized(files) {
             if (session.isCancelled) throw over()
+            if (early.remove(id)) throw cancelled()
             if (id in transfers) throw DeviceRefusal("invalid_argument", "A transfer needs an id of its own.")
             if (transfers.size >= MAX_TRANSFERS) throw DeviceRefusal("too_many", "At most $MAX_TRANSFERS files at a time.")
             transfers[id] = transfer
@@ -469,6 +484,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
 
         fun tooMany() = DeviceRefusal("too_many", "At most $MAX_PICKED files at once and $MAX_HELD held: release() those that are done.")
 
+        private const val MAX_EARLY = 100
         private const val MAX_ANSWER = 1024 * 1024
         private const val PROGRESS_NANOS = 250_000_000L
         private const val CONNECT_MILLIS = 30_000

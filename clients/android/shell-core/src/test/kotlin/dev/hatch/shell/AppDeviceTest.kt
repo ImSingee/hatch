@@ -67,8 +67,13 @@ class AppDeviceTest {
 
         override fun beginShare() = File(directory, "share-${toShare.size}").apply { mkdirs() }.also { toShare += it }
 
-        override fun share(share: DeviceShare) {
+        /** What happens before the sheet can show. */
+        var preparing: () -> Unit = {}
+
+        override fun share(share: DeviceShare, wanted: () -> Boolean) {
             unshared?.let { throw it }
+            preparing()
+            if (!wanted()) throw DeviceRefusal("failed", "Nobody wants it.")
             shared +=
                 when (share) {
                     is DeviceShare.Words -> "${share.text} ${share.url}"
@@ -323,10 +328,37 @@ class AppDeviceTest {
         assertTrue(shell.toShare.drop(3).none { it.exists() })
     }
 
+    /** Calls are answered apart, so a cancel may come before what it ends. */
+    @Test
+    fun aCancelThatComesFirstStillEndsWhatItIsFor() {
+        val id = hold("a", byteArrayOf(1))
+        for (call in listOf(
+            DeviceCall.Upload("t", id, "/files", "PUT"), DeviceCall.SaveFrom("t", "/a", null), DeviceCall.SaveContent("t", byteArrayOf(1), "a"),
+            DeviceCall.SharePicked("t", id), DeviceCall.ShareFrom("t", "/a", null), DeviceCall.ShareContent("t", byteArrayOf(1), "a"),
+        )) {
+            device.call(DeviceCall.Cancel("t"))
+            assertEquals("cancelled", device.call(call)["code"], "$call")
+        }
+        assertEquals(0, requests.size)
+        assertEquals(emptyMap(), shell.saved)
+        assertEquals(emptyList(), shell.shared)
+        assertEquals("saved", device.call(DeviceCall.SaveContent("t", byteArrayOf(1), "a"))["result"])
+    }
+
+    @Test
+    fun noSheetShowsForWhatTheAppCancelledMeanwhile() {
+        shell.preparing = { device.call(DeviceCall.Cancel("t")) }
+        assertEquals("cancelled", device.call(DeviceCall.ShareContent("t", byteArrayOf(1), "a"))["code"])
+        assertEquals(emptyList(), shell.shared)
+        assertEquals(false, shell.toShare.single().exists())
+    }
+
     @Test
     fun aSaveTheUserOrTheAppStops() {
         val held = java.util.concurrent.CountDownLatch(1)
-        answer = { it.sendResponseHeaders(200, 100).also { held.await(20, TimeUnit.SECONDS) } }
+        // Before it answers: Java's own connection does not close under a body
+        // it reads. Android's does (`NativeDeviceTest`).
+        answer = { held.await(20, TimeUnit.SECONDS) }
         for ((stop, expected) in listOf<Pair<() -> Unit, Map<String, Any?>>>(
             { shell.user.cancel() } to mapOf("result" to "cancelled"),
             { device.call(DeviceCall.Cancel("s")).let {} } to mapOf("code" to "cancelled"),
@@ -335,7 +367,7 @@ class AppDeviceTest {
             val saves = background.submit<Map<String, Any?>> { save("/slow") }
             while (requests.isEmpty()) Thread.sleep(5)
             stop()
-            val answer = saves.get(20, TimeUnit.SECONDS)
+            val answer = saves.get(10, TimeUnit.SECONDS)
             for ((key, value) in expected) assertEquals(value, answer[key], answer.toString())
         }
         held.countDown()

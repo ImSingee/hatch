@@ -647,6 +647,7 @@ for the user or the network are sent without a timeout.
 | `hatch.share.open`      | `{ text?, url? }`, `{ transfer, id }`, or `transfer` and a file as for `save` | `{}` once the sheet shows, or the backend's `{ status, type, body }`            | yes    |
 
 `transfer` is an id the App makes, so that a cancel can overtake the answer.
+A cancel ends its transfer however soon it comes after the call.
 The event `hatch.files.progress` `{ transfer, sent, total }` comes at most four
 times a second for each upload, and once more when all of it is sent.
 

@@ -137,7 +137,7 @@ final class NativeDeviceTests: XCTestCase {
         let file = place.appendingPathComponent("a b.csv")
         try Data("a,b".utf8).write(to: file)
         for share in [DeviceShare.file(file), .words(text: "Beds", url: URL(string: "https://example.com/"))] {
-            try await device.share(share)
+            try await device.share(share, wanted: { true })
             let sheet = try XCTUnwrap(Self.root.presentedViewController as? UIActivityViewController)
             // An iPad shows it at a place in the App, and none without one.
             if UIDevice.current.userInterfaceIdiom == .pad {
@@ -145,19 +145,37 @@ final class NativeDeviceTests: XCTestCase {
             }
             device.arrival = 0.5
             do {
-                try await device.share(share)
+                try await device.share(share, wanted: { true })
                 XCTFail("a second share sheet came up")
             } catch Unpicked.busy {}
             device.arrival = patience
             sheet.dismiss(animated: false)
             try await waitUntil { Self.root.presentedViewController == nil }
         }
-        try await device.share(.words(text: "a", url: nil))
+        try await device.share(.words(text: "a", url: nil), wanted: { true })
         device.endPick()
         try await waitUntil { Self.root.presentedViewController == nil }
         // Who got the file may still read it.
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
         try FileManager.default.removeItem(at: place)
+    }
+
+    func testAFileToShareStaysAWhileFromWhenTheSheetHasIt() async throws {
+        device.sharedFor = 1
+        let place = try device.beginShare()
+        let file = place.appendingPathComponent("a.csv")
+        try Data("a,b".utf8).write(to: file)
+        // A large one takes its time to get here.
+        try await Task.sleep(nanoseconds: 2_000_000_000)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        do {
+            try await device.share(.file(file), wanted: { false })
+            XCTFail("a share sheet came up that nobody wants")
+        } catch is CancellationError {}
+        XCTAssertNil(Self.root.presentedViewController)
+        try await device.share(.file(file), wanted: { true })
+        try await waitUntil { !FileManager.default.fileExists(atPath: place.path) }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: place.path))
     }
 
     func testTheSystemsNamesForWhatAnAppTakes() throws {

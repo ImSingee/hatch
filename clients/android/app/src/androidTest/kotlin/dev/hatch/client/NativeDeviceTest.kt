@@ -19,6 +19,7 @@ import android.view.View
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.hatch.app.core.DeviceCall
 import dev.hatch.app.core.DevicePick
 import dev.hatch.app.core.DeviceRefusal
 import dev.hatch.app.core.HttpCancellation
@@ -28,12 +29,16 @@ import dev.hatch.shell.PickedFile
 import dev.hatch.shell.SavedFile
 import java.io.File
 import java.io.FileNotFoundException
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -228,9 +233,35 @@ class NativeDeviceTest {
     }
 
     @Test
+    fun aCancelEndsAFileThatStoppedComing() {
+        ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { server ->
+            val began = LinkedBlockingQueue<Socket>()
+            background.submit {
+                while (true) {
+                    val socket = server.accept()
+                    val asked = socket.getInputStream().bufferedReader()
+                    while (!asked.readLine().isNullOrEmpty()) Unit
+                    socket.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nthe first of it".toByteArray())
+                    began += socket
+                }
+            }
+            val files = AppDevice("http://127.0.0.1:${server.localPort}", "a1", "sample", device)
+            for (call in listOf(DeviceCall.SaveFrom("t", "/slow.csv", null), DeviceCall.ShareFrom("t", "/slow.csv", null))) {
+                val answer = background.submit<Map<String, Any?>> { files.call(call) }
+                val socket = began.poll(10, TimeUnit.SECONDS)
+                Thread.sleep(300)
+                files.call(DeviceCall.Cancel("t"))
+                assertEquals("cancelled", answer.get(10, TimeUnit.SECONDS)["code"])
+                socket?.close()
+            }
+        }
+        assertEquals(0, offered.size + started.size)
+    }
+
+    @Test
     fun aSharedFileIsForTheAppTheUserPicksOnly() {
         fun sent(share: DeviceShare): Intent {
-            device.share(share)
+            device.share(share) { true }
             val chooser = started.removeAt(0)
             assertEquals(Intent.ACTION_CHOOSER, chooser.action)
             return chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
@@ -251,17 +282,31 @@ class NativeDeviceTest {
         assertEquals(PackageManager.PERMISSION_DENIED, app.checkUriPermission(uri, -1, Process.SHELL_UID, Intent.FLAG_GRANT_READ_URI_PERMISSION))
         assertFalse(app.packageManager.resolveContentProvider(uri.authority!!, 0)!!.exported)
         val other = File(app.cacheDir, "other").apply { writeText("x") }
-        assertFailsWith<IllegalArgumentException> { device.share(DeviceShare.Content(other, "")) }
+        assertFailsWith<IllegalArgumentException> { device.share(DeviceShare.Content(other, "")) { true } }
         other.delete()
 
         opensNothing = true
-        assertEquals("failed", assertFailsWith<DeviceRefusal> { device.share(DeviceShare.Words("a", null)) }.code)
+        assertEquals("failed", assertFailsWith<DeviceRefusal> { device.share(DeviceShare.Words("a", null)) { true } }.code)
         opensNothing = false
         pick(DevicePick(false, emptyList(), false))
-        assertEquals("busy", assertFailsWith<DeviceRefusal> { device.share(DeviceShare.Words("a", null)) }.code)
+        assertEquals("busy", assertFailsWith<DeviceRefusal> { device.share(DeviceShare.Words("a", null)) { true } }.code)
         answer()
         assertEquals(0, started.size)
         file.parentFile!!.deleteRecursively()
+    }
+
+    @Test
+    fun aFileToShareStaysAWhileFromWhenTheSheetHasIt() {
+        device.sharedMillis = 1000
+        val file = File(device.beginShare(), "a.csv").apply { writeText("a,b") }
+        // A large one takes its time to get here.
+        Thread.sleep(2000)
+        assertTrue(file.exists())
+        assertFailsWith<DeviceRefusal> { device.share(DeviceShare.Content(file, "")) { false } }
+        assertEquals(0, started.size)
+        device.share(DeviceShare.Content(file, "")) { true }
+        assertEquals(1, started.size)
+        until { !file.parentFile!!.exists() }
     }
 
     @Test

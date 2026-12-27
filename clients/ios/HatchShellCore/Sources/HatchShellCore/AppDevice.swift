@@ -24,6 +24,8 @@ public enum DeviceShare: Equatable, Sendable {
 public enum Unpicked: Error, Sendable {
     /// Another picker or dialog is up.
     case busy
+    /// The App left the screen before it could.
+    case notInFront
     case failed(String)
 }
 
@@ -45,11 +47,13 @@ public protocol DeviceShell: AnyObject {
     /// Whether something on the device opened it.
     func open(_ url: URL) async -> Bool
     func copy(_ text: String)
-    /// A new directory for a file to share, which stays for a while: who
-    /// gets the file may still read it.
+    /// A new directory for a file to share. It is the caller's until the
+    /// share sheet has the file.
     func beginShare() throws -> URL
-    /// Shows the share sheet, and does not wait for the user.
-    func share(_ share: DeviceShare) async throws
+    /// Shows the share sheet, and does not wait for the user. None shows
+    /// once it is not `wanted`, which is asked last of all. A file it has
+    /// stays for a while: who gets it may still read it.
+    func share(_ share: DeviceShare, wanted: @MainActor () -> Bool) async throws
     /// Shows that a file is on its way; `stop` runs when the user stops it.
     func beginSave(stop: @escaping @MainActor () -> Void) -> (any OutgoingFile)?
     /// Asks the user where `file` goes, once they see the App; whether they
@@ -79,6 +83,7 @@ public final class AppDevice: DeviceCallHandler {
     nonisolated public static let maxPicked = 50
     nonisolated static let maxHeld = 100
     nonisolated static let maxTransfers = 4
+    nonisolated private static let maxEarly = 100
 
     private struct Held {
         let copy: PickedCopy
@@ -107,6 +112,9 @@ public final class AppDevice: DeviceCallHandler {
     private let requests = DeviceRequests()
     private var files: [String: Held] = [:]
     private var transfers: [String: Transfer] = [:]
+    /// Transfers cancelled before their own call came here, which may take
+    /// longer to read than the cancel; the oldest first.
+    private var early: [String] = []
     private var ended = false
 
     /// `directory` is the session's own, for the copies of what the user
@@ -139,7 +147,9 @@ public final class AppDevice: DeviceCallHandler {
     }
 
     nonisolated private static var over: Refused { Refused("unavailable", "The App stopped.") }
+    nonisolated private static var cancelled: Refused { Refused("cancelled", "The App cancelled this.") }
     nonisolated private static func failed(_ why: String) -> Refused { Refused("failed", why) }
+    nonisolated private static var unseen: Refused { Refused("not_in_front", "The App is not on screen.") }
     nonisolated private static func gone(_ name: String) -> Refused {
         Refused("file_gone", "\(name) can no longer be read.")
     }
@@ -158,7 +168,12 @@ public final class AppDevice: DeviceCallHandler {
             if case .backend(let path) = source { url = try webhook(path) }
             try shown()
             return try await transferred(id) { try await self.save(source, from: url, name, $0) }
-        case .cancel(let id): transfers[id]?.stop(Refused("cancelled", "The App cancelled this."))
+        case .cancel(let id):
+            if let transfer = transfers[id] {
+                transfer.stop(Self.cancelled)
+            } else {
+                early = early.suffix(Self.maxEarly - 1) + [id]
+            }
         case .release(let ids):
             for id in ids {
                 guard let held = files.removeValue(forKey: id) else { continue }
@@ -175,7 +190,7 @@ public final class AppDevice: DeviceCallHandler {
             shell.copy(text)
         case .share(let text, let url):
             try shown()
-            try await self.share(.words(text: text, url: url))
+            try await self.share(.words(text: text, url: url)) { true }
         case .sharePicked(let id, let file):
             let held = try held(file)
             try shown()
@@ -201,7 +216,7 @@ public final class AppDevice: DeviceCallHandler {
     }
 
     private func shown() throws {
-        guard shell.isOnScreen else { throw Refused("not_in_front", "The App is not on screen.") }
+        guard shell.isOnScreen else { throw Self.unseen }
     }
 
     private func held(_ id: String) throws -> Held {
@@ -233,6 +248,8 @@ public final class AppDevice: DeviceCallHandler {
             copies = try await shell.pick(pick, into: place)
         } catch Unpicked.busy {
             throw Refused("busy", "Another picker or dialog is open.")
+        } catch Unpicked.notInFront {
+            throw Self.unseen
         } catch Unpicked.failed(let why) {
             throw Self.failed(why)
         }
@@ -273,11 +290,13 @@ public final class AppDevice: DeviceCallHandler {
 
     // MARK: - Files the user shares
 
-    private func share(_ share: DeviceShare) async throws {
+    private func share(_ share: DeviceShare, wanted: @MainActor () -> Bool) async throws {
         do {
-            try await shell.share(share)
+            try await shell.share(share, wanted: wanted)
         } catch Unpicked.busy {
             throw Refused("busy", "A picker, a share sheet or another dialog is open.")
+        } catch Unpicked.notInFront {
+            throw Self.unseen
         } catch Unpicked.failed(let why) {
             throw Self.failed(why)
         }
@@ -294,7 +313,7 @@ public final class AppDevice: DeviceCallHandler {
             case .file(let file):
                 if let stopped = transfer.stopped { throw stopped }
                 try shown()
-                try await share(.file(file))
+                try await share(.file(file)) { transfer.stopped == nil }
                 return ["ok": true]
             }
         } catch {
@@ -334,6 +353,10 @@ public final class AppDevice: DeviceCallHandler {
     private func transferred(_ id: String, _ work: (Transfer) async throws -> [String: Any]) async throws
         -> [String: Any]
     {
+        if let index = early.firstIndex(of: id) {
+            early.remove(at: index)
+            throw Self.cancelled
+        }
         guard transfers[id] == nil else { throw Refused("invalid_argument", "A transfer needs an id of its own.") }
         guard transfers.count < Self.maxTransfers else {
             throw Refused("too_many", "At most \(Self.maxTransfers) files at a time.")
