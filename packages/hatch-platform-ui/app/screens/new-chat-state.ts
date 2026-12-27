@@ -27,11 +27,14 @@ export function createNewChat(
   const { text, mentions, uploads } = draft;
   /** The chat an earlier attempt made: the next one sends to it. */
   let made: string | null = null;
+  /** The user took it while the message was on its way: should that fail,
+   * the message starts another. */
+  let taken = false;
   let alive = true;
   cleanup(() => {
     alive = false;
   });
-  const files = createUploads(ctx, draft, () => made);
+  const files = createUploads(ctx, draft, () => made, true);
   const sender = createSender(ctx, draft, files, {
     alive: () => alive,
     model: nextModel,
@@ -45,6 +48,8 @@ export function createNewChat(
    * be replaced. */
   const seeding = signal(false);
   let seeds = 0;
+  /** What an address put in the message. */
+  let given = '';
 
   async function nextModel(): Promise<ModelSelection> {
     const model = await ctx.models.forNewChat();
@@ -59,13 +64,28 @@ export function createNewChat(
     });
   }
 
-  /** The chat is another page's now, or gone: the next send makes one. */
-  function forget(id: string) {
-    if (made !== id || untracked(sending)) return;
+  function give(words: string, mentioned?: ComposerMention[]) {
+    given = words;
+    write(words, mentioned);
+  }
+
+  /** The next send makes a chat. */
+  function startOver() {
     made = null;
     draft.sent = null;
     files.holdAgain();
   }
+
+  /** The chat is another page's now, or gone. */
+  function forget(id: string) {
+    if (made !== id) return;
+    if (untracked(sending)) taken = true;
+    else startOver();
+  }
+
+  /** Whether the message holds nothing the user wrote. */
+  const unwritten = () =>
+    untracked(text).trim() === '' || untracked(text) === given;
 
   return {
     text,
@@ -96,11 +116,13 @@ export function createNewChat(
     },
 
     /** Puts what an address asks for in the message. An App the instance
-     * does not list is left out. */
+     * does not list is left out. What the user wrote stays, and so does a
+     * message on its way, which comes back when it fails. */
     async seed({ prompt = '', appId }: NewChatSeed): Promise<void> {
+      if (untracked(sending) || !unwritten()) return;
       const mine = ++seeds;
       seeding.set(appId !== undefined);
-      if (appId === undefined) return write(prompt);
+      if (appId === undefined) return give(prompt);
       await ctx.mentionApps.load();
       if (mine !== seeds) return;
       const app = untracked(ctx.mentionApps.apps)?.find(
@@ -109,10 +131,10 @@ export function createNewChat(
       batch(() => {
         seeding.set(false);
         if (app)
-          write(`@${app.name} ${prompt}`, [
+          give(`@${app.name} ${prompt}`, [
             { id: app.id, name: app.name, start: 0 },
           ]);
-        else write(prompt);
+        else give(prompt);
       });
     },
 
@@ -126,6 +148,7 @@ export function createNewChat(
       sending.set(true);
       options.onSending();
       problem.set(null);
+      taken = false;
       // One picked while the chat is made is the next message's.
       const going = new Set(untracked(uploads).map((upload) => upload.id));
       try {
@@ -147,13 +170,10 @@ export function createNewChat(
       } catch (error) {
         report(() => t('agent.createFailed'), error);
         // The chat was deleted meanwhile: the next attempt makes another.
-        if (error instanceof UiError && error.code === 'not_found') {
-          made = null;
-          draft.sent = null;
-          files.holdAgain();
-        }
+        if (error instanceof UiError && error.code === 'not_found') startOver();
         return false;
       } finally {
+        if (taken && made !== null) startOver();
         sending.set(false);
       }
     },

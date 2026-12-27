@@ -107,11 +107,13 @@ export type DraftFiles = {
   sentWith: Map<string, string>;
 };
 
-/** `sessionId`: the chat the files go to, `null` until it is made. */
+/** `sessionId`: the chat the files go to, `null` until it is made. `holds`:
+ * they wait for `storeHeld`. */
 export function createUploads(
   ctx: Pick<Ctx, 'instance'>,
   { uploads, sources, sentWith }: DraftFiles,
   sessionId: () => string | null,
+  holds = false,
 ) {
   let alive = true;
   const uploadControllers = new Map<string, AbortController>();
@@ -131,20 +133,16 @@ export function createUploads(
     );
   }
 
-  /** Stores a file under `attachmentId`: its stored id, or `null` when
-   * it failed or was removed. */
+  /** Stores a file under `attachmentId`: its stored id, or `null` when it was
+   * removed. Rejects when it failed. */
   async function store(
     id: string,
     attachmentId: string,
     file: LocalFile,
   ): Promise<string | null> {
     const stream = file.stream;
-    if (!stream || !alive) return null;
     const chat = sessionId();
-    if (chat === null) {
-      setUpload(id, { held: true });
-      return null;
-    }
+    if (!stream || !alive || chat === null) return null;
     const upload = new AbortController();
     uploadControllers.set(id, upload);
     setUpload(id, { progress: 0, storedId: null, held: false });
@@ -157,16 +155,11 @@ export function createUploads(
           setUpload(id, { progress: Math.min(0.99, sent / (file.size || 1)) }),
         upload.signal,
       );
-      // Its chat was made and sent, or is gone, meanwhile: the next takes it.
-      if (sessionId() !== chat) {
-        setUpload(id, { held: true });
-        return null;
-      }
       setUpload(id, { progress: 1, storedId: stored.id });
       return stored.id;
     } catch (error) {
-      if (!isCancelled(error)) setUpload(id, { failed: 'upload' });
-      return null;
+      if (isCancelled(error)) return null;
+      throw error;
     } finally {
       uploadControllers.delete(id);
     }
@@ -264,7 +257,8 @@ export function createUploads(
     });
     if (failed) return;
     if (file.photo) void read(id, file);
-    else void store(id, id, file);
+    else if (holds) setUpload(id, { held: true });
+    else store(id, id, file).catch(() => setUpload(id, { failed: 'upload' }));
   }
 
   /** Adds picked files. */
@@ -320,19 +314,28 @@ export function createUploads(
     uploads.set(untracked(uploads).filter((upload) => upload.id !== id));
   }
 
-  /** Stores those of `going` kept until the chat was made, each under an id of its
-   * own: one an earlier chat took stays that chat's. `false` when one of
-   * them could not be: it says so. */
+  /** Stores those of `going` that wait, each under an id of its own: one an
+   * earlier chat took stays that chat's. `false` when one was removed
+   * meanwhile. Rejects when one failed: it waits again. */
   async function storeHeld(going: ReadonlySet<string>): Promise<boolean> {
-    const stored = await Promise.all(
+    const stored = await Promise.allSettled(
       untracked(uploads).flatMap((upload) => {
         const file = sources.get(upload.id);
         return upload.held && file && going.has(upload.id)
-          ? [store(upload.id, randomId(), file)]
+          ? [
+              store(upload.id, randomId(), file).catch((error: unknown) => {
+                setUpload(upload.id, { held: true });
+                throw error;
+              }),
+            ]
           : [];
       }),
     );
-    return stored.every((id) => id !== null);
+    const failed = stored.find((result) => result.status === 'rejected');
+    if (failed) throw failed.reason;
+    return stored.every(
+      (result) => result.status === 'fulfilled' && result.value !== null,
+    );
   }
 
   /** The chat the files went to is gone: they are kept for the next. */
@@ -359,8 +362,15 @@ export function createUploads(
         const file = sources.get(upload.id);
         if (!earlier || earlier === clientMessageId || !file)
           return upload.storedId;
-        sentWith.delete(upload.id);
-        return store(upload.id, randomId(), file);
+        try {
+          const id = await store(upload.id, randomId(), file);
+          sentWith.delete(upload.id);
+          return id;
+        } catch (error) {
+          // As it was: the next send uploads it.
+          setUpload(upload.id, { progress: 1, storedId: upload.storedId });
+          throw error;
+        }
       }),
     );
     if (ids.some((id) => id === null))
