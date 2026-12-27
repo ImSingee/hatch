@@ -17,7 +17,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -93,7 +96,8 @@ class HealthHostTest {
     private fun TestScope.calls() =
         HealthCalls(
             store,
-            backgroundScope,
+            // As the client's: what fails in it ends nothing else.
+            CoroutineScope(backgroundScope.coroutineContext + SupervisorJob(backgroundScope.coroutineContext[Job])),
             { consented && it.appId == "garden" },
             { signedIn },
             { inFront },
@@ -129,6 +133,18 @@ class HealthHostTest {
         val answer = calls().respond("request", emptyMap<String, Any>(), app)
         assertEquals(listOf(listOf(HealthType.STEPS) to listOf(HealthType.WEIGHT)), store.questions)
         assertEquals(mapOf("ok" to true, "answered" to true, "read" to mapOf("steps" to "allowed"), "write" to mapOf("weight" to "allowed")), answer)
+    }
+
+    @Test
+    fun `what the system refuses to open is a failure of the call alone`() = runTest {
+        val calls = calls()
+        store.sheet = { throw SecurityException("requires a permission") }
+        assertEquals("internal", calls.code("latest", steps))
+        assertEquals("internal", calls.code("request", emptyMap<String, Any>()))
+        // The next call asks again.
+        store.sheet = { allow() }
+        assertEquals(true, calls.respond("latest", steps, app())["ok"])
+        assertEquals(3, store.questions.size)
     }
 
     @Test

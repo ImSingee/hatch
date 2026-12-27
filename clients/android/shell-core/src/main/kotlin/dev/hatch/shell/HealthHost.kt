@@ -15,6 +15,7 @@ import dev.hatch.app.core.PlatformException
 import dev.hatch.app.core.SleepTotal
 import java.time.ZoneId
 import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -128,6 +129,11 @@ class HealthCalls(
             mapOf("ok" to true) + answer(method, args, app)
         } catch (error: PlatformException) {
             HostBridge.refuse(error.code, error.message ?: error.code)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            // The system may refuse what it documents, as a page of its settings; that ends the call, not Hatch.
+            HostBridge.refuse("internal", "The device's health store failed: ${error.message ?: error.javaClass.simpleName}")
         }
 
     private suspend fun answer(method: String, args: Map<*, *>, app: AppScope): Map<String, Any?> {
