@@ -223,6 +223,12 @@ class ActionShortcuts(private val accounts: List<Account>, private val onlyApp: 
             .take(MOST)
     }
 
+    /** Those of [pinned] that are on the home screen alone. One that is behind the icon too is changed there: changed again, it would go to the icon's front. */
+    fun onHomeScreenAlone(pinned: List<ActionId>): List<ActionShortcut> {
+        val onIcon = onIcon().map { it.id }.toSet()
+        return pinned.filterNot { it in onIcon }.mapNotNull(::find)
+    }
+
     /** The action of [id] as it is offered now; null when it is not. */
     fun find(id: ActionId): ActionShortcut? {
         val account = accounts.find { it.origin == id.origin } ?: return null

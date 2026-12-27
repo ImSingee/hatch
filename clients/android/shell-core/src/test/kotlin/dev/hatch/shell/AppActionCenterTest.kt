@@ -158,6 +158,9 @@ class AppActionCenterTest {
             ),
             titles(center.shortcuts().onIcon()),
         )
+        // Of those on the home screen, too, the icon keeps its order: they are not changed a second time.
+        val pinned = listOf(id("zoo", origin = TWO), id("garden", "third"), id("atlas"), id("gone"))
+        assertEquals(listOf(id("garden", "third")), center.shortcuts().onHomeScreenAlone(pinned).map { it.id })
         // Signed out of, or refused: nothing of that instance.
         shell.sessions -= ONE
         assertEquals(listOf("Log water | Zoo", "Log water | Garden"), titles(center.shortcuts().onIcon()))

@@ -122,8 +122,7 @@ class Actions(private val app: HatchApplication, private val shell: Shell) : App
                 val back = kept.filter { one -> pinned.any { (id, info) -> id == one.id && !info.isEnabled } }
                 if (back.isNotEmpty()) ShortcutManagerCompat.enableShortcuts(app, back.map { info(it, alike) })
                 var taken = ShortcutManagerCompat.setDynamicShortcuts(app, onIcon.mapIndexed { rank, one -> info(one, alike, rank) } + commands)
-                // Those behind the icon are done, pinned or not: this would move them to its front.
-                val rest = kept.filter { one -> onIcon.none { it.id == one.id } }
+                val rest = shortcuts.onHomeScreenAlone(pinned.map { it.first })
                 if (rest.isNotEmpty()) taken = ShortcutManagerCompat.updateShortcuts(app, rest.map { info(it, alike) }) && taken
                 published = state.takeIf { taken }
                 // Too many changes from the background: the next time the app is in front.

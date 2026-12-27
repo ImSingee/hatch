@@ -5,14 +5,20 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
 import android.os.Build
-import android.view.accessibility.AccessibilityNodeInfo
+import android.view.View
+import android.view.ViewGroup
+import android.view.inspector.WindowInspector
+import android.widget.Button
 import android.widget.TextView
+import androidx.core.view.children
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
+import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.hatch.shell.ActionEnd
 import dev.hatch.shell.ActionId
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertSame
@@ -26,6 +32,12 @@ class ActionTest {
     private val app = instrumentation.targetContext
     private val actions = (app.applicationContext as HatchApplication).shell.actions
     private val id = ActionId("https://nowhere.example", "garden", "log-water")
+
+    @AfterTest
+    fun forget() {
+        instrumentation.runOnMainSync { MainScope().launch { actions.signedOut(id.origin) } }
+        until("nothing is left") { actions.ends.kept.value.isEmpty() }
+    }
 
     private fun until(what: String, met: () -> Boolean) {
         val deadline = System.currentTimeMillis() + 10_000
@@ -45,7 +57,7 @@ class ActionTest {
         return found.get()
     }
 
-    /** A pinned one outlives the sign-in it was made with. It says so until the user has read it, and a rotation begins nothing anew. */
+    /** A pinned one outlives the sign-in it was made with. It says so, and a rotation begins nothing anew. */
     @Test
     fun aShortcutOfAnInstanceThatIsGoneSaysWhatIsWrong() {
         ActivityScenario.launch<ActionActivity>(ActionActivity.intent(app, id)).use { scenario ->
@@ -60,20 +72,32 @@ class ActionTest {
 
     /** Where Hatch may show no notifications. */
     @Test
+    @SdkSuppress(minSdkVersion = 29)
     fun whatALeftRunCameToWaitsForTheNextCard() {
         val ends = listOf("Logged 250 ml.", "On Friday.").mapIndexed { at, text -> ActionEnd(id.origin, null, "Log water", "Garden", text, at.toLong()) }
         instrumentation.runOnMainSync { MainScope().launch { for (end in ends) actions.ends.add(end) } }
-        fun front(words: String) = instrumentation.uiAutomation.rootInActiveWindow?.findAccessibilityNodeInfosByText(words)?.firstOrNull()
+        // In this process: a window of the system's may be in front of it.
+        fun dialog(end: ActionEnd, close: Boolean = false): Boolean {
+            var there = false
+            instrumentation.runOnMainSync {
+                fun View.all(): Sequence<View> = sequenceOf(this) + ((this as? ViewGroup)?.children?.flatMap { it.all() } ?: emptySequence())
+                val views = WindowInspector.getGlobalWindowViews().map { it.all().filterIsInstance<TextView>().toList() }
+                val dialog = views.find { window -> window.any { it.text.startsWith(end.text) } && window.any { it.text.contentEquals(end.name) } }
+                there = dialog != null
+                if (close) dialog!!.single { it is Button && it.isShown }.performClick()
+            }
+            return there
+        }
         ActivityScenario.launch<ActionActivity>(ActionActivity.intent(app, id)).use { scenario ->
             for (end in ends) {
-                until("it says: ${end.text}") { front(end.text) != null && front("Log water · Garden") != null }
+                until("it says: ${end.text}") { dialog(end) }
                 // Turning the device is not reading it.
                 scenario.recreate()
-                until("it says again: ${end.text}") { front(end.text) != null }
-                front("OK")!!.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+                until("it says again: ${end.text}") { dialog(end) }
+                dialog(end, close = true)
             }
             until("both were seen") { actions.ends.kept.value.isEmpty() }
-            until("the card is as it was") { front("Sign in to nowhere.example in") != null }
+            assertTrue(scenario.shows("Sign in to nowhere.example in"))
         }
     }
 
