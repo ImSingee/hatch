@@ -1,5 +1,7 @@
 {
   "app": {
+    "today": "今天",
+    "yesterday": "昨天",
     "connecting": "正在连接",
     "incompatibleTitle": "请更新应用",
     "incompatibleDescription": "当前版本的应用无法显示此页面。请更新应用后重新打开。",
@@ -159,6 +161,10 @@
     "untitled": "未命名对话",
     "emptyTitle": "还没有对话",
     "emptyDescription": "开始一个对话，让 Agent 创建或修改 App。",
+    "search": "搜索对话",
+    "noMatchTitle": "没有这个名字的对话",
+    "noMatchDescription": "换个更短或不同的名字试试。",
+    "searchIncomplete": "没能搜索更早的对话",
     "working": "运行中",
     "needsInput": "等待你回答",
     "failed": "失败",
