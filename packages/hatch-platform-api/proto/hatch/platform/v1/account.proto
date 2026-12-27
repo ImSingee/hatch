@@ -153,8 +153,8 @@ message ApiKey {
   // Its first characters, to tell keys apart.
   string start = 3;
   string created_at = 4;
-  // Absent when it never expires. An expired key is listed until it is
-  // revoked or another key is created.
+  // Absent when it never expires. A key that has expired no longer works, and
+  // may be listed until the platform deletes it.
   optional string expires_at = 5;
   // Absent until it is used.
   optional string last_used_at = 6;

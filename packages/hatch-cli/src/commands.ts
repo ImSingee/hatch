@@ -161,7 +161,7 @@ const definitions: readonly CliCommandDefinition[] = [
     usage:
       'account api-key create <name> (--expires-in-days <1-3650> | --never-expires)',
     description:
-      'Create an API key with the full authority of the caller. Prints the key once, as key: the platform keeps only its hash, and no other command shows it again. Also deletes keys that have expired.',
+      'Create an API key with the full authority of the caller. Prints the key once, as key: the platform keeps only its hash, and no other command shows it again.',
   },
   {
     path: ['account', 'api-key', 'revoke'],

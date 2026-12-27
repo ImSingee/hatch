@@ -460,8 +460,8 @@ export type ApiKey = Message<'hatch.platform.v1.ApiKey'> & {
   createdAt: string;
 
   /**
-   * Absent when it never expires. An expired key is listed until it is
-   * revoked or another key is created.
+   * Absent when it never expires. A key that has expired no longer works, and
+   * may be listed until the platform deletes it.
    *
    * @generated from field: optional string expires_at = 5;
    */
