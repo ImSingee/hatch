@@ -18,7 +18,7 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     /// How long an answer may stand still.
     static let timeout: TimeInterval = 30
     /// The same once it brought bytes, where the rest can be asked for alone.
-    /// URLSession may not hear that a server ended the connection right after
+    /// The system may not tell that a server reset the connection right after
     /// it sent some.
     static let stillness: TimeInterval = 10
 

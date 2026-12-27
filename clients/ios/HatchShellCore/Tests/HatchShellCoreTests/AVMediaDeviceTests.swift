@@ -173,7 +173,7 @@ final class AVMediaDeviceTests: XCTestCase {
         XCTAssertTrue(ranges.contains { $0.hasPrefix("bytes=30000-") }, "\(ranges)")
     }
 
-    /// URLSession may not hear that a server ended the connection right after
+    /// The system may not tell that a server reset the connection right after
     /// it sent bytes: the answer only stands still.
     func testAnAnswerThatStandsStillIsAskedForAnew() async {
         let file = MediaServer.silence(seconds: 120)
