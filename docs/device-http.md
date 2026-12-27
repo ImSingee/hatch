@@ -302,7 +302,8 @@ neither.
   minute, and an instance that does not answer for two minutes pauses it
   (`unconfirmed`), on the Mac only after an event. It is asked at once when a
   network is back after a failure, and by a `start` for which the server would
-  wait as `unconfirmed`.
+  wait as `unconfirmed`. As the app comes to the front the server is back
+  before that answer is, and goes by what it knew; Android waits for it after a sleep.
 - **The key goes before the question.** One that is left from an earlier
   consent is deleted before the user is asked again; if the disk refuses, they
   are not asked.
