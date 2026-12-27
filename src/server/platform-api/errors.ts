@@ -1,6 +1,8 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { create } from '@bufbuild/protobuf';
 import { PublicErrorSchema } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/error_pb';
+import { DashboardWidgetsUnavailableSchema } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/dashboard_pb';
+import { DashboardWidgetsUnavailableError } from '~server/dashboard-errors';
 import { AppError } from '~server/errors';
 import { RunTokenError } from '~server/agent-runner/run-auth';
 import { DataMigrationApprovalRequired } from '~server/apps/data-table/migration-errors';
@@ -24,6 +26,11 @@ const definitions = {
     Code.Aborted,
     409,
     'The dashboard changed since this revision. Read it again and redo the change.',
+  ],
+  DASHBOARD_WIDGET_UNAVAILABLE: [
+    Code.Aborted,
+    409,
+    'A dashboard widget is no longer available. Leave it out and try again.',
   ],
   RESOURCE_GENERATION_CONFLICT: [
     Code.Aborted,
@@ -170,6 +177,7 @@ export type PublicErrorCode = keyof typeof definitions;
 /** `AppError.code`s that are public codes too. */
 const DOMAIN_CODES = {
   'app.slug.taken': 'APP_SLUG_TAKEN',
+  'dashboard.widgetUnavailable': 'DASHBOARD_WIDGET_UNAVAILABLE',
   'deployments.commitNotOnMaster': 'COMMIT_NOT_ON_MASTER',
   'ops.database.notProvisioned': 'APP_DATABASE_NOT_PROVISIONED',
   'nativePackages.appNotDeployed': 'APP_NOT_DEPLOYED',
@@ -234,6 +242,16 @@ export function publicError(
     return publicApiError(
       error.code === 'invalid_token' ? 'INVALID_TOKEN' : 'RUN_ENDED',
     );
+  if (error instanceof DashboardWidgetsUnavailableError && !redactDomain) {
+    const named = publicApiError('DASHBOARD_WIDGET_UNAVAILABLE', error.message);
+    named.details.push({
+      desc: DashboardWidgetsUnavailableSchema,
+      value: create(DashboardWidgetsUnavailableSchema, {
+        widgetIds: error.widgetIds,
+      }),
+    });
+    return named;
+  }
   // Domain errors with a stable code of their own keep it, as the Web UI
   // sees it, instead of collapsing into their HTTP status.
   if (error instanceof AppError && error.code && error.code in DOMAIN_CODES)

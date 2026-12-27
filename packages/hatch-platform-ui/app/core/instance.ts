@@ -15,14 +15,18 @@ import {
 } from './errors';
 import {
   readAccountUser,
+  readAppTheme,
   readLanguage,
   readMessageMode,
   readServerBuild,
   readThemePage,
   readThemeSettings,
+  readThemedApps,
 } from './account';
 import type {
   AccountUser,
+  AppThemeChange,
+  AppThemeSettings,
   Language,
   MessageMode,
   ServerBuild,
@@ -31,13 +35,20 @@ import type {
 } from './account';
 import { readAppDetail, readAppList } from './apps';
 import {
+  readAvailableWidgets,
   readDashboardDetail,
   readDashboardList,
   readDashboardUpdate,
   readPinned,
   readPins,
 } from './desk';
-import type { DashboardDetail, DashboardSummary, PinnedApp } from './desk';
+import type {
+  AvailableWidget,
+  DashboardDetail,
+  DashboardSummary,
+  PinnedApp,
+} from './desk';
+import type { LayoutRequest } from './dashboard-draft';
 import { readHandoff } from './handoff';
 import type { Handoff } from './handoff';
 import { messageParts } from './mentions';
@@ -186,6 +197,26 @@ function pathId(id: string): string {
   if (!/^[A-Za-z0-9_-]{1,256}$/.test(id))
     throw new UiError('invalid', 'Invalid id.');
   return id;
+}
+
+/** What the platform says of its own in a Connect error, in the `debug` of
+ * its details: its code, where that says more than Connect's
+ * (`PublicError`), and the widgets a dashboard was refused for. */
+function publicErrorOf(body: unknown): { code?: string; widgets?: string[] } {
+  const said: { code?: string; widgets?: string[] } = {};
+  if (!record(body) || !Array.isArray(body.details)) return said;
+  for (const detail of body.details) {
+    if (!record(detail) || !record(detail.debug)) continue;
+    const { code, widgetIds } = detail.debug;
+    if (detail.type === 'hatch.platform.v1.PublicError') {
+      if (typeof code === 'string') said.code = code;
+    } else if (
+      detail.type === 'hatch.platform.v1.DashboardWidgetsUnavailable' &&
+      Array.isArray(widgetIds)
+    )
+      said.widgets = widgetIds.filter((id) => typeof id === 'string');
+  }
+  return said;
 }
 
 export class Instance {
@@ -339,10 +370,12 @@ export class Instance {
           : record(body) && typeof body.error === 'string'
             ? body.error
             : `HTTP ${response.status}`;
+      const said = publicErrorOf(body);
       throw new UiError(
-        errorCodeOf(response.status, code),
+        errorCodeOf(response.status, code, said.code),
         message,
         response.status,
+        said.widgets,
       );
     }
     return body;
@@ -479,6 +512,88 @@ export class Instance {
         signal,
       ),
     );
+  }
+
+  /** Makes a dashboard without widgets, pinned and last in the user's
+   * order (`CreateDashboard`). */
+  async createDashboard(
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<DashboardSummary> {
+    return readDashboardUpdate(
+      await this.rpc('DashboardService', 'CreateDashboard', { name }, signal),
+    );
+  }
+
+  /** Changes a dashboard's name or description; an empty description
+   * clears it (`UpdateDashboard`). */
+  async updateDashboard(
+    id: string,
+    changes: { name?: string; description?: string },
+    signal?: AbortSignal,
+  ): Promise<DashboardSummary> {
+    return readDashboardUpdate(
+      await this.rpc(
+        'DashboardService',
+        'UpdateDashboard',
+        { id, ...changes },
+        signal,
+      ),
+    );
+  }
+
+  /** Deletes a dashboard with its layout; the last one stays
+   * (`DeleteDashboard`). */
+  async deleteDashboard(id: string, signal?: AbortSignal): Promise<void> {
+    await this.rpc('DashboardService', 'DeleteDashboard', { id }, signal);
+  }
+
+  /** The widgets the Apps offer (`ListAvailableWidgets`, unpaged). */
+  async availableWidgets(signal?: AbortSignal): Promise<AvailableWidget[]> {
+    return readAvailableWidgets(
+      await this.rpc('DashboardService', 'ListAvailableWidgets', {}, signal),
+    );
+  }
+
+  /** Saves a dashboard's widgets and its layouts as one change; answers the
+   * dashboard as saved (`SaveDashboardLayout`, the CLI's `hatch dashboard
+   * save`). A `conflict` when it changed since the request's revision, or a
+   * widget is no longer offered: nothing is saved. */
+  async saveDashboardLayout(
+    request: LayoutRequest,
+    signal?: AbortSignal,
+  ): Promise<DashboardDetail> {
+    return readDashboardDetail(
+      await this.rpc(
+        'DashboardService',
+        'SaveDashboardLayout',
+        request,
+        signal,
+      ),
+    );
+  }
+
+  /** Pins or unpins a dashboard for the user (`SetDashboardPinned`). */
+  async setDashboardPinned(
+    dashboardId: string,
+    pinned: boolean,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.rpc(
+      'PinService',
+      'SetDashboardPinned',
+      { dashboardId, pinned },
+      signal,
+    );
+  }
+
+  /** Puts the user's dashboards in this order; those left out follow in
+   * the order they had (`ReorderDashboards`). */
+  async reorderDashboards(
+    dashboardIds: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.rpc('PinService', 'ReorderDashboards', { dashboardIds }, signal);
   }
 
   /** The pinned Apps in the user's order (`ListPins`, unpaged). */
@@ -693,6 +808,76 @@ export class Instance {
           : { clearAccent: true };
     return readThemeSettings(
       await this.rpc('ThemeService', 'SetTheme', input, signal),
+    );
+  }
+
+  /** What the user gave one App. */
+  async appTheme(
+    appId: string,
+    signal?: AbortSignal,
+  ): Promise<AppThemeSettings> {
+    return readAppTheme(
+      await this.rpc('ThemeService', 'GetAppTheme', { app: appId }, signal),
+    );
+  }
+
+  async setAppTheme(
+    appId: string,
+    change: AppThemeChange,
+    signal?: AbortSignal,
+  ): Promise<AppThemeSettings> {
+    const app = { app: appId };
+    if (change === 'reset')
+      return readAppTheme(
+        await this.rpc('ThemeService', 'ResetAppTheme', app, signal),
+      );
+    const input =
+      'theme' in change
+        ? change.theme === null
+          ? { clearTheme: true }
+          : change
+        : change.accent === null
+          ? { clearAccent: true }
+          : change;
+    return readAppTheme(
+      await this.rpc(
+        'ThemeService',
+        'SetAppTheme',
+        { ...app, ...input },
+        signal,
+      ),
+    );
+  }
+
+  /** The Apps the user gave a theme or an accent; none on an instance older
+   * than those. */
+  async themedApps(signal?: AbortSignal): Promise<string[]> {
+    const all: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const answer = readThemedApps(
+        await this.rpc(
+          'ThemeService',
+          'ListAppThemes',
+          cursor ? { limit: 200, cursor } : { limit: 200 },
+          signal,
+        ).catch((error: unknown) => {
+          if (error instanceof UiError && error.code === 'not_found') return {};
+          throw error;
+        }),
+      );
+      all.push(...answer.appIds);
+      cursor = answer.nextCursor === cursor ? null : answer.nextCursor;
+    } while (cursor);
+    return all;
+  }
+
+  /** An App's theme as the hosts read it, to draw. */
+  async nativeTheme(appId: string, signal?: AbortSignal): Promise<unknown> {
+    return this.request(
+      `/api/theme/native?app=${encodeURIComponent(appId)}`,
+      { method: 'GET', signal },
+      (response) => this.json(response),
     );
   }
 

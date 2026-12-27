@@ -198,12 +198,17 @@ the background minutes off screen, on sign-out and when the engine stops.
   uses a sensitive capability (`docs/app-native-runtime.md`, "Device
   consent"), and `NativeStanding` ends what the instance or the user takes
   back. `HatchHost.sensitive` names the capabilities the app offers that need
-  one: `health` where the device has health data, and `alarm` on iOS 26 and
-  later. With neither, nothing is asked and Me has no "App permissions".
+  one: `device-http`, `health` where the device has health data, and `alarm` on
+  iOS 26 and later.
 - **Health data** (`docs/health.md`, "iOS"). `HealthCalls` answers an App that
   has a window; `SystemHealth` is HealthKit. The App ID needs HealthKit. The
   app of one App has its entitlement only where that App declares `health`
   (`HATCH_HEALTH` in `project.yml`).
+- **An App's HTTP server** (`docs/device-http.md`, "On iOS"). `DeviceHttpHost`
+  says which App may have one and `DeviceHttpServer` listens, with
+  Network.framework. `CLLHTTP` holds the released C files of llhttp, which
+  reads the requests; its README says where they came from and how to check
+  an upgrade. Not yet seen on an iPhone.
 - **Alarms** (`docs/alarms.md`, "iOS"). `AlarmHost` keeps what the Apps set
   and says when it ends; `SystemAlarms` hands it to AlarmKit, which rings.
 - **Push.** Push uses APNs and the Mobile app's encrypted payloads: the

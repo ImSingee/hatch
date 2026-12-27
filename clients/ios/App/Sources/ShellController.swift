@@ -160,6 +160,10 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
             glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks,
             media: host.media, taps: host.taps,
             questions: questions, consents: host.consents(apps.account), alarms: host.alarms, health: host.health,
+            servers: { [weak self, host] in
+                // The UI that shows the App said `hello` long before.
+                self?.engine?.host.offersServers == true ? host.servers : nil
+            },
             described: { [host] in await host.standing.learned(apps.account, $0) },
             opened: { [host] in host.actions?.opened($0, on: origin) })
     }
@@ -172,7 +176,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(red: 0xED / 255, green: 0xEB / 255, blue: 0xE6 / 255, alpha: 1)
+        view.backgroundColor = UIColor(ground)
         folds.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(folds, at: 0)
         NSLayoutConstraint.activate([
@@ -223,13 +227,17 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         }
     }
 
-    /// The status bar lies on the platform UI's background, under an App or
-    /// a page too: its text goes by the theme, not by the device's
-    /// appearance. Light until an engine read a dark theme.
-    private var isDark = false {
-        didSet { if isDark != oldValue { setNeedsStatusBarAppearanceUpdate() } }
+    /// What the status bar lies on: the platform UI's background, or that of
+    /// the App that has the whole screen. Its text goes by that theme, not by
+    /// the device's appearance. The built-in one until an engine read one.
+    private var ground = ThemeGround.builtIn {
+        didSet {
+            guard ground != oldValue else { return }
+            viewIfLoaded?.backgroundColor = UIColor(ground)
+            setNeedsStatusBarAppearanceUpdate()
+        }
     }
-    override var preferredStatusBarStyle: UIStatusBarStyle { isDark ? .lightContent : .darkContent }
+    override var preferredStatusBarStyle: UIStatusBarStyle { ground.isDark ? .lightContent : .darkContent }
     override var prefersStatusBarHidden: Bool { NshAppView.prefersStatusBarHidden }
 
     // MARK: - Engines
@@ -256,8 +264,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         schedule = nil
         engine?.stop()
         engine = nil
-        // The next engine is light until it read a dark theme.
-        isDark = false
+        ground = .builtIn
         foldReports.engineStopped()
         announcements?.engineStopped()
     }
@@ -369,7 +376,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         schedule?.now()
         guard let engine else { return }
         let host = engine.host!
-        host.refreshTheme()
+        host.refreshThemes()
         Task { await host.checkSession() }
         Task { await self.pushMayHaveChanged(engine) }
     }
@@ -624,15 +631,21 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         await host.standing.withdraw(account, appId: appId, capability: capability)
     }
 
+    func stopServer(_ account: DeviceAccount, session: String) { host.servers.stop(account, session: session) }
+
+    /// Other devices can reach other Apps of `account` now.
+    func serversChanged(_ account: DeviceAccount) {
+        guard let engine, case .signedIn(account.origin) = engine.role else { return }
+        engine.host.serversChanged(host.servers.sessions(account))
+    }
+
     var language: String? { HostText.language }
 
     func languageChanged(_ language: String?) {
         HostText.language = language
     }
 
-    func themeRead(isDark: Bool) {
-        self.isDark = isDark
-    }
+    func groundRead(_ ground: ThemeGround) { self.ground = ground }
 
     private var topmost: UIViewController {
         var top: UIViewController = self

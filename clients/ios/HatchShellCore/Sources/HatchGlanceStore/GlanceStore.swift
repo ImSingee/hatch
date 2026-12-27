@@ -36,8 +36,14 @@ public struct GlanceApp: Codable, Hashable, Sendable {
     public var widgets: [String]
     /// Whether it holds `live-activity`.
     public var liveActivities: Bool
+    /// The theme the user gave it; nil while it has the instance's.
+    public var theme: GlanceUserTheme?
 
-    public init(id: String, slug: String, name: String, widgets: [String] = [], liveActivities: Bool = false) {
+    public init(
+        id: String, slug: String, name: String, widgets: [String] = [], liveActivities: Bool = false,
+        theme: GlanceUserTheme? = nil
+    ) {
+        self.theme = theme
         self.id = id
         self.slug = slug
         self.name = name
@@ -54,6 +60,7 @@ public struct GlanceInstance: Codable, Equatable, Sendable {
     /// The session the extension reads widgets with.
     public var token: String
     public var apps: [GlanceApp]
+    /// The user's own.
     public var theme: GlanceUserTheme?
     /// The active Live Activities this device has shown or claimed, by the
     /// platform's id, with their App: whose an activity is, and that one the
@@ -73,6 +80,9 @@ public struct GlanceInstance: Codable, Equatable, Sendable {
         self.activities = activities
         self.holdsPushToStart = holdsPushToStart
     }
+
+    /// What a glance of the App is drawn in.
+    public func theme(of appId: String) -> GlanceUserTheme? { apps.first { $0.id == appId }?.theme ?? theme }
 
     /// Whether the app last read that the App has this widget.
     public func lists(_ id: GlanceWidgetID) -> Bool {

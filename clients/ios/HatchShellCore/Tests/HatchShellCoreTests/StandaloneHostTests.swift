@@ -158,9 +158,9 @@ final class StandaloneHostTests: XCTestCase {
         let picker = engine(.picker), signedIn = engine(.signedIn(origin: Self.origin))
         for (host, listed, unlisted) in [
             (picker, ["instances", "commands"], []),
-            (signedIn, ["apps.open", "links", "push", "commands"], ["instances.choose", "pages", "widgets", "notifications.deleted"]),
+            (signedIn, ["apps.open", "links", "push", "commands"], ["instances.choose", "pages", "widgets", "notifications.deleted", "servers"]),
         ] {
-            let answer = try await host.answer(.hello, ["contract": ["major": 1, "minor": 15]])
+            let answer = try await host.answer(.hello, ["contract": ["major": 1, "minor": 23]])
             let hello = try XCTUnwrap(answer as? [String: Any])
             XCTAssertEqual(
                 hello["app"] as? [String: String],
@@ -173,9 +173,11 @@ final class StandaloneHostTests: XCTestCase {
             Set(picker.handled).intersection([
                 .instancesList, .instancesAdd, .instancesRemove, .instancesSelect, .signInBegin, .signInCancel,
             ]), [.instancesList, .signInBegin, .signInCancel])
-        for call in [HostContract.Call.instancesChoose, .widgetsUnits] {
+        for call in [HostContract.Call.instancesChoose, .widgetsUnits, .serversStop] {
             XCTAssertFalse(signedIn.handled.contains(call), call.rawValue)
         }
+        // Its App may have a server all the same.
+        XCTAssertTrue(signedIn.offersServers)
 
         let other = try await signedIn.answer(.appsOpen, ["appId": "a2", "slug": "todo", "surface": "app"])
         XCTAssertEqual(((other as? [String: Any])?["error"] as? [String: Any])?["code"] as? String, "not_found")

@@ -1,4 +1,5 @@
 import HatchAppCore
+import HatchShellCore
 import UIKit
 
 /// Asks the device's user whether an App may use a sensitive capability
@@ -15,6 +16,8 @@ final class ConsentQuestions {
         let origin: String
         /// Whether the user looks at the App; set once it runs.
         var onScreen: () -> Bool = { false }
+        /// Whether the App may still have what the question asks for.
+        var stands: () -> Bool = { true }
         private(set) var ended = false
         /// Whether a question may show now.
         var mayAsk: Bool { onScreen() && UIApplication.shared.applicationState == .active }
@@ -82,6 +85,8 @@ final class ConsentQuestions {
     ) async -> NativeConsentAnswer {
         guard open == nil, run.mayAsk, let words = words(capability, scope)
         else { return .unanswered }
+        let plain = AppName.plain(appName)
+        let appName = plain.isEmpty ? HostText.consentThisApp.text() : plain
         var message = words.message
         if instances() > 1 {
             message += "\n\n" + HostText.consentInstance.text(appName, ShellController.name(run.origin))
@@ -119,6 +124,10 @@ final class ConsentQuestions {
                 return types.isEmpty ? nil : line.text(HostText.list(types.map(HostText.name)))
             }
             return lines.isEmpty ? nil : (.consentHealthTitle, lines.joined(separator: "\n\n"))
+        case DeviceHttp.capability:
+            return scope["access"]?.contains(DeviceHttp.Access.open.rawValue) == true
+                ? (.consentServerOpenTitle, HostText.consentServerOpen.text())
+                : (.consentServerTitle, HostText.consentServer.text())
         default: return nil
         }
     }
@@ -126,8 +135,8 @@ final class ConsentQuestions {
     private func look() {
         guard let open else { return }
         let alert = open.alert
-        // The user left the App.
-        guard open.run.onScreen(), UIApplication.shared.applicationState != .background else { return close(open.run) }
+        // The user left the App, or its grant ended.
+        guard open.run.onScreen(), open.run.stands(), UIApplication.shared.applicationState != .background else { return close(open.run) }
         // UIKit says which button was pressed once the dialog went away. Where
         // none was, something else took it.
         guard !alert.isBeingDismissed else { return }

@@ -47,8 +47,13 @@ data class GlanceState(
     /** What each App's live deployment declares, by its version: read again only when that changes. */
     val declared: Map<String, Declared> = emptyMap(),
     val surface: GlanceSurface? = null,
+    /** Of the Apps shown here, those the user gave a theme of their own. */
+    val appSurfaces: Map<String, GlanceSurface> = emptyMap(),
 ) {
     data class Declared(val version: Int, val capabilities: Set<String>)
+
+    /** What an App's glances are drawn in; null for the built-in theme. */
+    fun surfaceOf(appId: String): GlanceSurface? = appSurfaces[appId] ?: surface
 
     /** Whether anything here can change on the instance while the app is closed. */
     val needsRefresh: Boolean
@@ -96,6 +101,7 @@ data class GlanceState(
             "activityApps" to activityApps.toList(),
             "declared" to declared.mapValues { (_, at) -> mapOf("version" to at.version, "capabilities" to at.capabilities.toList()) },
             "surface" to surface?.json(),
+            "appSurfaces" to appSurfaces.mapValues { (_, surface) -> surface.json() },
         )
 
     companion object {
@@ -128,6 +134,8 @@ data class GlanceState(
                         id to Declared((at["version"] as? Number)?.toInt() ?: return@mapNotNull null, strings(at["capabilities"]))
                     }.toMap(),
                 surface = GlanceSurface.from(map["surface"]),
+                appSurfaces =
+                    entries(map["appSurfaces"]).mapNotNull { (id, surface) -> GlanceSurface.from(surface)?.let { id to it } }.toMap(),
             )
         }
 

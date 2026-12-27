@@ -1,6 +1,7 @@
 import { Text as NshText, View } from 'nsh';
 import type { JSX } from 'nsh';
 import { byLook } from '../core/env';
+import { usePaint } from '../core/theme-scope';
 
 export type TextTone =
   | 'default'
@@ -103,16 +104,19 @@ const LINES: Record<NonNullable<TextProps['lines']>, string> = {
 
 /** Body text. */
 export function Text(props: TextProps): JSX.Element {
+  const paint = usePaint();
   const text = (
     <NshText
-      class={[
-        SIZE[props.size ?? 'md'],
-        WEIGHT[props.weight ?? 'regular'],
-        TONE[props.tone ?? 'default'],
-        ALIGN[props.align ?? 'start'],
-        props.lines ? LINES[props.lines] : 'text-pretty',
-        props.mono ? 'font-mono' : '',
-      ].join(' ')}
+      class={paint(
+        [
+          SIZE[props.size ?? 'md'],
+          WEIGHT[props.weight ?? 'regular'],
+          TONE[props.tone ?? 'default'],
+          ALIGN[props.align ?? 'start'],
+          props.lines ? LINES[props.lines] : 'text-pretty',
+          props.mono ? 'font-mono' : '',
+        ].join(' '),
+      )}
     >
       {props.children}
     </NshText>
@@ -248,6 +252,7 @@ export function HeadingText(props: {
   maxScale?: number;
   children?: JSX.Element;
 }): JSX.Element {
+  const paint = usePaint();
   return (
     <NshText
       maxFontSizeMultiplier={
@@ -257,7 +262,7 @@ export function HeadingText(props: {
       // oxlint-disable-next-line jsx-a11y/aria-role -- NSH's role for headings.
       role="header"
       accessibilityLevel={props.level}
-      class={`font-heading tracking-heading ${props.class}`}
+      class={paint(`font-heading tracking-heading ${props.class}`)}
     >
       {props.children}
     </NshText>

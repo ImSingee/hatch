@@ -53,14 +53,22 @@ if [ "${1:-}" = "" ] || [ "$1" = prepare ]; then
   cp "$out/bundle.nshc" "$out/capabilities.json" "$out/app.json" "$ios/build/PlatformUI/"
   rm -rf "$out"
 
-  # The open source notices of what the app bundles: the NSH engine. (The
-  # platform UI and the host are Hatch's own code, under its own license.)
+  # The open source notices of what the app bundles: the NSH engine and the
+  # HTTP parser. (The platform UI and the host are Hatch's own code, under its
+  # own license.)
   {
     echo "NativeShell (NSH) $(node -p 'require(process.argv[1]).version' "$native/nsh-sdk.json")"
     echo "https://github.com/longbridge/nsh"
     echo
     cat "$native/cli/nsh/LICENSE-APACHE"
   } > "$ios/build/Notices/nativeshell.txt"
+  llhttp="$ios/HatchShellCore/Sources/CLLHTTP"
+  {
+    echo "llhttp $(sed -nE 's/^#define LLHTTP_VERSION_(MAJOR|MINOR|PATCH) //p' "$llhttp/include/llhttp.h" | paste -sd. -)"
+    echo "https://github.com/nodejs/llhttp"
+    echo
+    cat "$llhttp/LICENSE"
+  } > "$ios/build/Notices/llhttp.txt"
 
   # The tests' App packages (mobile/native/fixtures), signed under a root
   # of their own that nothing but the tests trusts.

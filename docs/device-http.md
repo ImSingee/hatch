@@ -17,8 +17,10 @@ and sends the App's answer back.
 | When it listens, connections, limits, keys, networks | `apps/device_http.rs`, `device_http/{serve,keys,net}.rs` there                                                   |
 | Grant, consent, sessions, Apps kept running          | `apps/sessions/serving.rs`, `apps/consent.rs`, `apps/ledger.rs`, `host/serving.rs` there                         |
 | The question, App Nap                                | `platform/macos_serving.rs` in `clients/desktop/app/src`                                                         |
+| The same on iOS                                      | `DeviceHttp*.swift` and `CLLHTTP` in `clients/ios/HatchShellCore/Sources`                                        |
 
-Only Hatch for Mac offers it yet. `device-http` is sensitive: besides the
+Hatch for Mac and the iOS app offer it. What follows holds for both, and
+[On iOS](#on-ios) says where the iOS app differs. `device-http` is sensitive: besides the
 platform's grant, the user allows it per App on each device
 ([Device consent](app-native-runtime.md)), and takes it back in Me, "App
 permissions".
@@ -138,17 +140,27 @@ The state: `{ running, link, addresses, port, reason, inBackground }`.
 
 ## Limits
 
-|                                           |                           |
-| ----------------------------------------- | ------------------------- |
-| Body of a request, of an answer           | 1 MiB, 4 MiB              |
-| First line and headers                    | 32 KiB, 100 headers       |
-| Requests an App works on at once          | 8, then 503               |
-| One the App never says it is done with    | counts for 2 minutes      |
-| Connections of one sender, of all servers | 32, 96, then 503          |
-| The App's answer                          | 25 s, then 504            |
-| A connection on which nothing moves       | 15 s                      |
-| An answer that is taken too slowly        | 2 minutes in all          |
-| Protocol                                  | HTTP/1.1, read by `hyper` |
+|                                           |                      |
+| ----------------------------------------- | -------------------- |
+| Body of a request, of an answer           | 1 MiB, 4 MiB         |
+| First line and headers                    | 32 KiB, 100 headers  |
+| Requests an App works on at once          | 8, then 503          |
+| One the App never says it is done with    | counts for 2 minutes |
+| Connections of one sender, of all servers | 32, 96, then 503     |
+| The App's answer                          | 25 s, then 504       |
+| A connection on which nothing moves       | 15 s                 |
+| An answer that is taken too slowly        | 2 minutes in all     |
+| Protocol                                  | HTTP/1.1             |
+
+`hyper` reads the requests on the Mac, `llhttp` on iOS, which is stricter. The
+Mac takes these, and iOS answers 400:
+
+- An address with raw UTF-8 bytes, which RFC 3986 does not allow. Browsers
+  encode such an address. `curl` encodes only the path, so write `%E4%B8%AD` in
+  a query, not `中`.
+- Lines that end with a line feed alone. A small device has to send `\r\n`.
+- A method that is not registered for HTTP, such as `FOO`.
+- `Content-Length` twice with the same value.
 
 There is no limit on wrong keys: 128 random bits need none, and it would lock
 out devices that share an address.
@@ -199,14 +211,42 @@ what they allowed the App.
 A device that was offline while a grant ended and was given again knows of
 neither.
 
+## On iOS
+
+- **Which interfaces.** The app goes by what the kernel says of one: a running
+  Ethernet or Wi-Fi interface that is no line between two points. The type
+  that `Network.framework` gives can be wrong for a VPN's (in the Simulator it
+  calls one Wi-Fi). The device's own hotspot gets no listener.
+- **Only on screen.** iOS lets no app listen in the background, so
+  `background` changes nothing, `inBackground` is always false and no `start`
+  fails with `too_many`. The server pauses (`off-screen`) as the App leaves the
+  screen, another App covers it or the device locks, and is back with the App.
+- **The device stays awake** while an App's server listens: a device that
+  locks itself answers nobody.
+- **The grant is asked for**, as the app hears no events of the instance:
+  every 50 seconds while an App has a server or its question is open, as an App
+  opens and as the app comes to the front. So a revoke ends a server within a
+  minute, and an instance that does not answer for two minutes pauses it
+  (`unconfirmed`), on the Mac only after an event.
+- **The key goes before the question.** One that is left from an earlier
+  consent is deleted before the user is asked again; if the disk refuses, they
+  are not asked.
+- **No "Stop server".** The app lists its servers to the platform UI like the
+  Mac does, and those are always on screen. The App's own button, leaving it or
+  "App permissions" ends one.
+- iOS asks for no local network permission for connections it only takes, and
+  has no firewall of its own.
+
 ## Where it is not offered
 
 - Under a platform UI older than contract minor 23, which can neither show
   which Apps have a server nor take the consent back
   ([platform-ui-host.md](platform-ui-host.md)).
-- In the application of one App, which on a Mac has no way to that page yet.
-- On Windows, whose firewall asks for an administrator, and on phones: not
+- In the application of one App on a Mac, which has no way to that page yet.
+  The iOS app of one App has it.
+- On Windows, whose firewall asks for an administrator, and on Android: not
   built yet.
+- In a widget, and in an engine without a window.
 
 ## Firewall
 

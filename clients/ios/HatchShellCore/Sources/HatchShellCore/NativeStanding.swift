@@ -27,6 +27,9 @@ public final class NativeStanding {
         let describe: (_ origin: String, _ token: String, _ appId: String) async throws -> AppDescription
         /// The Apps that keep something on the device by a consent.
         let holders: (DeviceAccount) async -> Set<String>
+        /// A consent is about to end: with the App's grant, or the user
+        /// takes it back (`granted`).
+        let ending: (DeviceAccount, _ appId: String, _ capability: String, _ granted: Bool) -> Void
         /// The App may not use the capability any more: what it kept by it
         /// goes.
         let withdrawn: (DeviceAccount, _ appId: String, _ capability: String) async -> Void
@@ -41,6 +44,9 @@ public final class NativeStanding {
             session: @escaping (_ origin: String) -> (token: String, user: HostUser)?,
             describe: @escaping (_ origin: String, _ token: String, _ appId: String) async throws -> AppDescription,
             holders: @escaping (DeviceAccount) async -> Set<String>,
+            ending: @escaping (DeviceAccount, _ appId: String, _ capability: String, _ granted: Bool) -> Void = {
+                _, _, _, _ in
+            },
             withdrawn: @escaping (DeviceAccount, _ appId: String, _ capability: String) async -> Void,
             described: @escaping (DeviceAccount, AppDescription) async -> Void,
             refused: @escaping (_ origin: String, _ token: String) -> Void,
@@ -50,6 +56,7 @@ public final class NativeStanding {
             self.session = session
             self.describe = describe
             self.holders = holders
+            self.ending = ending
             self.withdrawn = withdrawn
             self.described = described
             self.refused = refused
@@ -82,6 +89,13 @@ public final class NativeStanding {
     /// not be written, so the App may still use it.
     @discardableResult
     public func withdraw(_ account: DeviceAccount, appId: String, capability: String) async -> Bool {
+        await end(account, appId, capability, granted: true)
+    }
+
+    @discardableResult
+    private func end(_ account: DeviceAccount, _ appId: String, _ capability: String, granted: Bool) async -> Bool {
+        // First: a yes to a question that is open now adds nothing back.
+        shell.ending(account, appId, capability, granted)
         var written = true
         do {
             try shell.store(account).revoke(appId: appId, capability: capability)
@@ -100,9 +114,58 @@ public final class NativeStanding {
         let held: Set<String> =
             app.archived || app.runtime != "native" ? [] : Set(app.nativeGrants.grants.map(\.capability))
         for capability in capabilities.subtracting(held).sorted() {
-            await withdraw(account, appId: app.appId, capability: capability)
+            await end(account, app.appId, capability, granted: false)
         }
         await shell.described(account, app)
+    }
+
+    private enum Told {
+        /// What became of the App was dealt with.
+        case known
+        /// Not of this App.
+        case unknown
+        /// Nor would the instance say of another: it does not answer, or the
+        /// session is over.
+        case nothing
+    }
+
+    /// Asks the instance about one App; whether it said what the App may do
+    /// now.
+    public func ask(_ account: DeviceAccount, _ appId: String) async -> Bool {
+        guard let (token, user) = shell.session(account.origin), user.id == account.user else { return false }
+        return await ask(account, appId, token) == .known
+    }
+
+    private func ask(_ account: DeviceAccount, _ appId: String, _ token: String) async -> Told {
+        let origin = account.origin
+        let app: AppDescription?
+        do {
+            app = try await shell.describe(origin, token, appId)
+        } catch let error as PlatformError {
+            // Not a proxy's word.
+            if error.fromPlatform, error.code == "unauthenticated" {
+                shell.refused(origin, token)
+                return .nothing
+            }
+            guard error.fromPlatform, error.code == "not_found" else {
+                shell.failed(error)
+                return .unknown
+            }
+            app = nil
+        } catch {
+            shell.failed(error)
+            return .nothing
+        }
+        // Signed out, or in as another, meanwhile.
+        guard shell.session(origin)?.token == token else { return .nothing }
+        guard let app else {
+            for capability in capabilities.sorted() { await end(account, appId, capability, granted: false) }
+            return .known
+        }
+        // A description of another App says nothing of this one.
+        guard app.appId == appId else { return .unknown }
+        await learned(account, app)
+        return .known
     }
 
     /// Asks the instance about every App with a consent or something kept by
@@ -117,35 +180,10 @@ public final class NativeStanding {
             shell.failed(error)
         }
         for appId in apps.sorted() where !isHere(appId) {
-            for capability in capabilities.sorted() { await withdraw(account, appId: appId, capability: capability) }
+            for capability in capabilities.sorted() { await end(account, appId, capability, granted: false) }
         }
         for appId in apps.sorted() where isHere(appId) {
-            // Signed out, or in as another, meanwhile.
-            guard shell.session(origin)?.token == token else { return }
-            let app: AppDescription?
-            do {
-                app = try await shell.describe(origin, token, appId)
-            } catch let error as PlatformError {
-                // Not a proxy's word.
-                if error.fromPlatform, error.code == "unauthenticated" { return shell.refused(origin, token) }
-                guard error.fromPlatform, error.code == "not_found" else {
-                    shell.failed(error)
-                    continue
-                }
-                app = nil
-            } catch {
-                // The instance does not answer: nor would it about the next.
-                return shell.failed(error)
-            }
-            guard shell.session(origin)?.token == token else { return }
-            guard let app else {
-                for capability in capabilities.sorted() {
-                    await withdraw(account, appId: appId, capability: capability)
-                }
-                continue
-            }
-            // A description of another App says nothing of this one.
-            if app.appId == appId { await learned(account, app) }
+            guard shell.session(origin)?.token == token, await ask(account, appId, token) != .nothing else { return }
         }
     }
 }

@@ -757,8 +757,9 @@ Read only the reference relevant to the requested capability:
   App offers outside its window (`app.actions`, `onAppAction`): inputs, what
   Siri says, and what a shortcut gets back.
 - [A server on the device](references/device-server.md): HTTP requests other
-  devices on the user's network make to a native App on their Mac (a page for a
-  phone, a home-automation box), and how to answer them safely.
+  devices on the user's network make to a native App on their Mac, or on their
+  iPhone or iPad while it is on screen (a page for a phone, a home-automation
+  box), and how to answer them safely.
 - [Alarms](references/alarms.md): alarms a native App rings on the phone,
   with the App closed and the phone silent.
 - [Health data](references/health.md): steps, sleep, heart rate, weight and

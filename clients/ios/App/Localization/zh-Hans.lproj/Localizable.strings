@@ -23,7 +23,12 @@
 "consentHealthTitle" = "允许“%@”使用此设备上你的健康数据？";
 "consentHealthRead" = "它可以读取：%@。";
 "consentHealthWrite" = "它可以添加记录：%@。";
+"consentServerTitle" = "允许“%@”回答持有其链接的设备？";
+"consentServer" = "它显示在屏幕上时，会在此设备连接的网络上，回答持有其链接的设备发来的请求。同一网络中的其他人可能会看到传输的内容。";
+"consentServerOpenTitle" = "允许“%@”回答网络中的所有人？";
+"consentServerOpen" = "它显示在屏幕上时，会回答此设备连接的网络中的任何人，无需密钥。同一网络中的其他人可能会看到传输的内容。";
 "consentInstance" = "“%@”是 %@ 上的 App。";
+"consentThisApp" = "此 App";
 "consentYes" = "允许";
 "consentNo" = "不允许";
 "alarmStop" = "停止";
