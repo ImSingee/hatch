@@ -25,6 +25,8 @@ export function ReadPage<T>(props: {
   description?: string;
   width?: PageWidth;
   read: Read<T>;
+  /** Buttons before the refresh button. */
+  actions?: JSX.Element;
   /** "Could not load the backends." */
   failedTitle: string;
   /** Made once; `value` follows the reads. */
@@ -39,12 +41,15 @@ export function ReadPage<T>(props: {
       width={props.width ?? 'narrow'}
       onRefresh={read.refresh}
       actions={
-        <IconButton
-          icon={IconRefresh}
-          label={t('app.refresh')}
-          disabled={read.asked()}
-          onPress={again}
-        />
+        <>
+          {props.actions}
+          <IconButton
+            icon={IconRefresh}
+            label={t('app.refresh')}
+            disabled={read.asked()}
+            onPress={again}
+          />
+        </>
       }
     >
       <If
