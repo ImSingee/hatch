@@ -110,7 +110,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     }()
     private static let checkedKey = "hatch.standing.checked"
     /// An App an alarm opens before the screen is there.
-    private var waitingOpen: (slug: String, origin: String)?
+    private var waitingOpen: (app: ShortcutAppID, slug: String)?
     private var consentStores: [DeviceAccount: NativeConsentStore] = [:]
     private(set) lazy var standing = NativeStanding(
         capabilities: Self.sensitive, onlyApp: standalone?.app.id,
@@ -203,7 +203,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
         refreshPush(token: nil)
         if let open = waitingOpen {
             waitingOpen = nil
-            openApp(open.slug, on: open.origin)
+            openApp(open.app, at: open.slug)
         }
         PushTokens.shared.changed = { [weak self] token in self?.refreshPush(token: token) }
         guard !launched else { return enteredForeground() }
@@ -249,16 +249,17 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     /// Opens the App of an alarm of this device, which had `slug` when it was
     /// set. One that is gone opens nothing.
     func openAlarmApp(_ app: ShortcutAppID, at slug: String) async {
-        guard let actions else { return openApp(slug, on: app.origin) }
-        if let slug = await actions.address(ofAlarmOf: app, at: slug) { openApp(slug, on: app.origin) }
+        guard let actions else { return openApp(app, at: slug) }
+        if let slug = await actions.address(ofAlarmOf: app, at: slug) { openApp(app, at: slug) }
     }
 
-    /// Opens an App on its instance.
-    func openApp(_ slug: String, on origin: String) {
-        let path = "/app/\(slug)"
+    /// Opens an App on its instance, which has it at `slug`. The app made for
+    /// this one may not have heard of that slug yet.
+    func openApp(_ app: ShortcutAppID, at slug: String) {
+        let path = HatchLinks.appPage(slug, id: standalone == nil ? nil : app.appId)
         guard HatchLinks.hasScreen(path) else { return }
-        guard let shell else { return waitingOpen = (slug, origin) }
-        shell.open(.link(path: path), instance: origin, trusted: true)
+        guard let shell else { return waitingOpen = (app, slug) }
+        shell.open(.link(path: path), instance: app.origin, trusted: true)
     }
 
     func enteredBackground() {

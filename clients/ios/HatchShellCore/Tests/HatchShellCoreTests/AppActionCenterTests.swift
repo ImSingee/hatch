@@ -39,9 +39,11 @@ final class AppActionCenterTests: XCTestCase {
 
     /// Every answer waits for its first signal, off the main thread.
     nonisolated(unsafe) private var hold: DispatchSemaphore?
+    /// The same for the icons alone.
+    nonisolated(unsafe) private var holdIcons: DispatchSemaphore?
 
     nonisolated private func answer(_ request: HTTPRequest) -> HTTPResponse? {
-        if let hold {
+        if let hold = request.url.lastPathComponent == "icon" ? holdIcons ?? hold : hold {
             hold.wait()
             hold.signal()
         }
@@ -184,6 +186,33 @@ final class AppActionCenterTests: XCTestCase {
         XCTAssertEqual(transport.requests.count, 2)
     }
 
+    /// Icons take as long as they take: what the Apps offer is read again
+    /// meanwhile, and the icons it names then are read after those.
+    func testSlowIconsHoldUpNoList() async throws {
+        garden(one)
+        sessions[two] = nil
+        let offerIcon = { [self] (version: String) in
+            instances[one]!.apps = [app("garden", "Garden", icon: "/api/app/garden/icon?v=\(version)")]
+        }
+        offerIcon("k1")
+        let gate = DispatchSemaphore(value: 0)
+        holdIcons = gate
+        let icons = { [self] in transport.requests.compactMap { $0.url.lastPathComponent == "icon" ? $0.url.query : nil } }
+        let center = center()
+        let start = Task { await center.refresh(now: Date().addingTimeInterval(-AppActionCenter.interval)) }
+        while icons().isEmpty { try await Task.sleep(nanoseconds: 1_000_000) }
+
+        offerIcon("k2")
+        instances[one]!.offers = [offer("garden", "Garden", [water, ["name": "next", "title": "When next?"]])]
+        await center.renew(within: 1)
+        XCTAssertEqual(center.actions().map(\.id), [id(), id("next")])
+
+        gate.signal()
+        await center.renew(within: 20)
+        XCTAssertEqual(icons(), ["v=k1&size=128", "v=k2&size=128"])
+        await start.value
+    }
+
     func testTheAppOfOneAppOffersItsOwnUnderItsName() async {
         instances[one]!.offers = [offer("garden", "Garden", [water]), offer("notes", "Notes", [water])]
         let center = center(onlyApp: "garden")
@@ -294,7 +323,8 @@ final class AppActionCenterTests: XCTestCase {
     func testTheListIsKeptForItsAccount() async throws {
         garden(one)
         instances[one]!.apps = [app("garden", "Garden", icon: "/api/app/garden/icon?v=k1")]
-        await center().read(one)
+        sessions[two] = nil
+        await center().renew(within: 20)
         XCTAssertEqual(transport.requests.last?.url.absoluteString, "\(one)/api/app/garden/icon?v=k1&size=128")
         instances[one]!.refusal = json(503, [String: Any]())
 
