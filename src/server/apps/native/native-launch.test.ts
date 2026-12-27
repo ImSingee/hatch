@@ -7,6 +7,7 @@ import {
   surfaceGrant,
 } from '../../../../sdk-internal/app/src/native-player';
 import { parseSurfaceMessage } from '../../../../sdk-internal/app/src/native-surface';
+import { NATIVE_DEVICE_CALLS } from './nsh-config';
 
 describe('the native player launch parameters', () => {
   it('passes the platform the Mobile app or the macOS app names in the address', () => {
@@ -118,8 +119,17 @@ describe('the native player launch parameters', () => {
 });
 
 describe('the grant of a player page', () => {
-  it('grants the widget reports only to a widget surface', () => {
+  it('grants the widget reports to a widget surface, and files, links and the clipboard to the App', () => {
     const grant = JSON.stringify({
+      host: [
+        'hatch.rpc',
+        ...NATIVE_DEVICE_CALLS,
+        'hatch.widget.refreshable',
+        'hatch.widget.refreshed',
+        'hatch.native.health.*',
+      ],
+    });
+    expect(JSON.parse(surfaceGrant(grant, '?surface=widget:beds'))).toEqual({
       host: [
         'hatch.rpc',
         'hatch.widget.refreshable',
@@ -127,10 +137,9 @@ describe('the grant of a player page', () => {
         'hatch.native.health.*',
       ],
     });
-    expect(surfaceGrant(grant, '?surface=widget:beds')).toBe(grant);
     for (const search of ['', '?surface=app', '?surface=widget:']) {
       expect(JSON.parse(surfaceGrant(grant, search))).toEqual({
-        host: ['hatch.rpc', 'hatch.native.health.*'],
+        host: ['hatch.rpc', ...NATIVE_DEVICE_CALLS, 'hatch.native.health.*'],
       });
     }
   });
