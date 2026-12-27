@@ -51,8 +51,10 @@ neither has a setting, a database field or a CLI command.
   never saw: Back from it leads to the page they came from, not to the list.
   Forward has limits: it does not lead again to a page that was opened from a
   menu; it leads one page deep into an App's details and tasks, not to the
-  pages opened from there; and it leads nowhere after Back to a page that lies
-  deeper in its section than the one left, as NSH writes that page a new entry.
+  pages opened from there; the page it leads to has only the section's list
+  under it, so Back from there leads to that list; and it leads nowhere after
+  Back to a page that lies deeper in its section than the one left, as NSH
+  writes that page a new entry.
 - **Homepage.** The instance answers `/` with a redirect to the page the user
   opens Hatch to, read on every entry, so nothing else shows first. An app
   asks for it as it starts (`app/screens/start.ts`) and shows nothing for at
