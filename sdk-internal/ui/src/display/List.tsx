@@ -474,7 +474,11 @@ export function ListItem(props: ListItemProps): JSX.Element {
       ),
     );
     return (
-      <RowMenu entries={rowMenu(props)} disabled={props.disabled}>
+      <RowMenu
+        entries={rowMenu(props)}
+        disabled={props.disabled}
+        divider={mobileLook ? undefined : DESK_DIVIDER}
+      >
         {item}
       </RowMenu>
     );
@@ -491,6 +495,9 @@ export function ListItem(props: ListItemProps): JSX.Element {
     row(null)
   );
 }
+
+/** The line over each row but the first, on the web and the desktops. */
+const DESK_DIVIDER = 'border-t border-hairline first:border-t-0';
 
 /** `ListItem` on the web and the desktops. */
 function DeskListItem(props: ListItemProps): JSX.Element {
@@ -559,7 +566,7 @@ function DeskListItem(props: ListItemProps): JSX.Element {
   const rowClass = () => `${style.row} ${props.selected ? style.selected : ''}`;
   return (
     <View
-      class="group flex-row items-center border-t border-hairline first:border-t-0 focus-within:bg-surface-hover"
+      class={`group flex-row items-center ${DESK_DIVIDER} focus-within:bg-surface-hover`}
       classList={{ 'opacity-50': props.disabled === true }}
     >
       {props.selected && !style.selectedTint ? (

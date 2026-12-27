@@ -729,6 +729,7 @@ hatch model add --provider <provider-id> --model-id openai/gpt-5:free \
   --catalog-ref openrouter/openai/gpt-5 --context-window 200000
 hatch model update <model-id> --reset context-window,max-tokens --no-reasoning
 hatch model update <model-id> --reset-all --clear-description
+hatch model update <model-id> --model-id gpt-5-mini --clear-name
 hatch model disable <model-id>
 hatch model remove <model-id> --yes
 hatch model reorder --provider <provider-id> <model-id> <model-id>...
@@ -767,6 +768,14 @@ sets the provider order (the listed providers first, the rest after them in
 their old order) and prints every provider id in the new order; the model
 picker and the first-model fallback for new chats follow it.
 
+Errors with codes of their own: `PROVIDER_MODEL_EXISTS` (6), the provider
+already has that model, from `image-model add` and `image-model update` too; `PROVIDER_HAS_IMAGE_MODELS` (6), `--api-type` names one
+that cannot generate images while the provider has image models;
+`PROVIDER_NEEDS_CHAT_MODEL` (6), `provider test` without an enabled chat model;
+`PROVIDER_UNREACHABLE`, `PROVIDER_LIST_REFUSED` and `PROVIDER_LIST_UNUSABLE`
+(2), `provider fetch-models` got no answer, a refusal with the provider's reason
+in the message, or something that is no model list, as at a wrong base URL.
+
 `model list` prints every model with `catalogRef`, `inCatalog` (false when the
 catalog dropped the entry) and, for chat models, `chat`: `reasoning`,
 `thinkingLevels`, `defaultThinkingLevel`, `contextWindow`, `maxTokens`, the
@@ -779,9 +788,12 @@ or `--no-catalog` says otherwise; `--context-window`, `--max-tokens` and
 on Anthropic Messages and OpenAI Responses models. Matched catalog models with
 `nativeWebSearch` enabled use provider search by default; if a gateway does not
 support it, use `hatch model update <model-id> --no-native-web-search`.
-`model update` keeps omitted fields; `--reset` (comma-separated or repeated:
+`model update` keeps omitted fields; `--kind chat|image` moves the model like
+`model set-kind`, together with the other changes; `--reset` (comma-separated or repeated:
 `reasoning`, `context-window`, `max-tokens`, `native-web-search`) clears overrides
-so the catalog applies again and `--reset-all` clears all four. `model enable` / `disable`
+so the catalog applies again and `--reset-all` clears all four; `--clear-name`
+goes back to the name of the catalog entry the model has after the change, else
+to its model id. `model enable` / `disable`
 toggle whether a model is offered; `model remove --yes` deletes one.
 `model reorder --provider <provider-id>` orders that provider's models the
 same way (every listed id must be one of its models) and prints its model
@@ -800,8 +812,8 @@ without all of `--name`, `--api-type` and `--base-url`, an unknown
 `--api-type`, a non-http(s) `--base-url`, `--model` or `--image-model` with
 `--no-models`, a repeated `--model` or `--image-model`, a model id with spaces, `--enable` with `--disable`,
 `--catalog` with `--clear-catalog`, `--catalog-ref` with `--no-catalog` or not
-shaped `<catalog-provider>/<model-id>`, chat metadata flags with `--kind
-image`, `--context-window` or `--max-tokens` outside 1 to 4294967295,
+shaped `<catalog-provider>/<model-id>`, `--name` with `--clear-name`, chat
+metadata flags, `--reset` or `--reset-all` with `--kind image`, `--context-window` or `--max-tokens` outside 1 to 4294967295,
 `--reasoning` with `--no-reasoning`, `--native-web-search` with
 `--no-native-web-search`, an unknown or repeated `--reset` field,
 `--reset` with `--reset-all`, a field that is both set and reset, an update
@@ -812,11 +824,9 @@ Reading the key fails with `input_unreadable`, `input_too_large`,
 `invalid_input` (empty, not UTF-8, or whitespace inside the key) or `stdin_required`
 (exit 2). Platform errors: `NOT_FOUND` (5) for an unknown provider, model or
 `provider test --model`; `BAD_REQUEST` (2) for an unknown catalog preset or
-entry, a catalog entry of the other kind, an image model on a provider that
-cannot generate images, or a `provider fetch-models` the provider could not
-answer (unreachable, refused, or not a JSON model list; the message says
-which); `CONFLICT` (6) for a duplicate model id or
-`provider test` on a provider without a key or chat model;
+entry, a catalog entry of the other kind, or an image model on a provider that
+cannot generate images; `CONFLICT` (6) for `provider test` on a provider without
+a key; the `PROVIDER_*` codes above;
 `provider_test_failed` (7) when the provider answered the test with an error
 and `catalog_refresh_failed` (7) when the catalog check failed (the catalog in
 use is kept). Both print the normal result as `error.details` with `--json`.

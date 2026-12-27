@@ -746,9 +746,9 @@ const definitions: readonly CliCommandDefinition[] = [
   {
     path: ['model', 'update'],
     usage:
-      'model update <model-id> [--model-id <model-id>] [--name <text>] [--description <text> | --clear-description] [--catalog-ref <ref> | --no-catalog] [--context-window <n>] [--max-tokens <n>] [--reasoning | --no-reasoning] [--native-web-search | --no-native-web-search] [--reset reasoning,context-window,max-tokens,native-web-search | --reset-all] [--enable | --disable]',
+      'model update <model-id> [--kind chat|image] [--model-id <model-id>] [--name <text> | --clear-name] [--description <text> | --clear-description] [--catalog-ref <ref> | --no-catalog] [--context-window <n>] [--max-tokens <n>] [--reasoning | --no-reasoning] [--native-web-search | --no-native-web-search] [--reset reasoning,context-window,max-tokens,native-web-search | --reset-all] [--enable | --disable]',
     description:
-      'Change a model; omitted fields stay unchanged and at least one is required. <model-id> is the id model list prints; --model-id changes the id sent to the provider. --no-catalog detaches it from the catalog. --reset clears the listed overrides (repeatable or comma-separated) so the catalog value applies again, --reset-all clears all four; a field cannot be both set and reset. Prints the model.',
+      'Change a model; omitted fields stay unchanged and at least one is required. <model-id> is the id model list prints; --model-id changes the id sent to the provider. --kind moves it between chat and image like model set-kind, in the same change as the other fields; an image model takes no --context-window, --max-tokens, --reasoning, --native-web-search, --reset or --reset-all. --clear-name goes back to the name of the catalog entry the model has after the change, else to its model id. --no-catalog detaches it from the catalog. --reset clears the listed overrides (repeatable or comma-separated) so the catalog value applies again, --reset-all clears all four; a field cannot be both set and reset. Prints the model.',
   },
   {
     path: ['model', 'enable'],

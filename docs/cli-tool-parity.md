@@ -535,24 +535,24 @@ remembers the last picked model and thinking level in that browser only, as
 it did before the catalog; it is per-browser state, not a platform setting,
 so it has no command. Web operation to command:
 
-| Web UI                                             | CLI                                       | RPC                                                     |
-| -------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------- |
-| Providers list                                     | provider list                             | ListProviders                                           |
-| Provider page with its models                      | provider get / model list --provider      | GetProvider / ListModels                                |
-| Add provider gallery (presets, key link)           | provider catalog                          | ListCatalogProviders                                    |
-| Add provider (preset or custom, key, models)       | provider add                              | CreateProvider                                          |
-| Edit provider, replace key, enable switch, preset  | provider update                           | UpdateProvider                                          |
-| Delete provider                                    | provider remove --yes                     | DeleteProvider                                          |
-| Test connection                                    | provider test                             | TestProvider                                            |
-| Fetch models from the provider                     | provider fetch-models                     | ListRemoteModels                                        |
-| Add model (catalog search, metadata)               | model add, model catalog list             | CreateModel, ListCatalogModels                          |
-| Edit model, metadata overrides, reset to catalog   | model update (--reset / --reset-all)      | UpdateModel                                             |
-| Model enable switch                                | model enable / disable                    | UpdateModel (enabled)                                   |
-| Model Category field                               | model set-kind                            | SetModelKind                                            |
-| Delete model                                       | model remove --yes                        | DeleteModel                                             |
-| Drag providers into order                          | provider reorder                          | ReorderProviders                                        |
-| Drag a provider's models into order                | model reorder --provider                  | ReorderModels                                           |
-| Catalog status, check for updates, update settings | model catalog status / refresh / settings | GetCatalogStatus, RefreshCatalog, UpdateCatalogSettings |
+| Web UI                                             | CLI                                                 | RPC                                                     |
+| -------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------- |
+| Providers list                                     | provider list                                       | ListProviders                                           |
+| Provider page with its models                      | provider get / model list --provider                | GetProvider / ListModels                                |
+| Add provider gallery (presets, key link)           | provider catalog                                    | ListCatalogProviders                                    |
+| Add provider (preset or custom, key, models)       | provider add                                        | CreateProvider                                          |
+| Edit provider, replace key, enable switch, preset  | provider update                                     | UpdateProvider                                          |
+| Delete provider                                    | provider remove --yes                               | DeleteProvider                                          |
+| Test connection                                    | provider test                                       | TestProvider                                            |
+| Fetch models from the provider                     | provider fetch-models                               | ListRemoteModels                                        |
+| Add model (catalog search, metadata)               | model add, model catalog list                       | CreateModel, ListCatalogModels                          |
+| Edit model, metadata overrides, reset to catalog   | model update (--reset / --reset-all / --clear-name) | UpdateModel                                             |
+| Model enable switch                                | model enable / disable                              | UpdateModel (enabled)                                   |
+| Model Category field                               | model set-kind, model update --kind                 | SetModelKind, UpdateModel (kind)                        |
+| Delete model                                       | model remove --yes                                  | DeleteModel                                             |
+| Drag providers into order                          | provider reorder                                    | ReorderProviders                                        |
+| Drag a provider's models into order                | model reorder --provider                            | ReorderModels                                           |
+| Catalog status, check for updates, update settings | model catalog status / refresh / settings           | GetCatalogStatus, RefreshCatalog, UpdateCatalogSettings |
 
 API keys are write-only on every surface: the CLI reads one only from
 `--api-key-file <path|->`, never from an argument value, and responses carry

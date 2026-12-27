@@ -215,12 +215,14 @@ const DOWN: StubResponse = {
   body: { code: 'unavailable', message: 'Down.' },
 };
 
-const host = (): OpenOptions['host'] => ({
+const host = (
+  capabilities: readonly string[] = [],
+): NonNullable<OpenOptions['host']> => ({
   handlers: {
     'hatch.host.hello': {
       contract: { min: 1, max: 1 },
       host: { name: 'Hatch', version: '2.4.0', platform: 'android' },
-      capabilities: ['url.open', 'links', 'commands'],
+      capabilities: ['url.open', 'links', 'commands', ...capabilities],
     },
     'hatch.host.session.get': {
       origin: ORIGIN,
@@ -262,7 +264,7 @@ async function openInBrowser(
     host: {
       params: { address: `${ORIGIN}/settings/account` },
       handlers: {
-        ...base?.handlers,
+        ...base.handlers,
         'hatch.host.hello': {
           contract: { min: 1, max: 1 },
           host: { name: 'Hatch', version: '1.0.0', platform: 'web' },
@@ -573,13 +575,47 @@ test('gives a new key the focus on Copy in a browser', async () => {
   await app.press('text:Create key');
   await app.waitFor('text:hatch_zz-the-whole-value');
   await app.keyboard.press('enter');
-  await app.waitFor('text:API key copied');
+  await app.waitFor('text:Copied');
   expect(
     app.host
       .posts()
       .filter((post) => post.name === 'hatch.host.url.open')
       .at(-1)?.data,
   ).toEqual({ copied: 'hatch_zz-the-whole-value' });
+});
+
+test('copies a new key through the app, where it can', async () => {
+  for (const [capabilities, copied, said] of [
+    [['clipboard.write'], true, 'text:Copied'],
+    [['clipboard.write'], false, 'text:/^Could not copy the key/'],
+    [[], false, null],
+  ] as const) {
+    const server = instance();
+    const on = host(capabilities);
+    const app = await openAccount(server, {
+      host: {
+        handlers: {
+          ...on.handlers,
+          'hatch.host.clipboard.write': { copied },
+        },
+      },
+    });
+    await app.press('text:Create API key');
+    await app.waitFor('label:Name');
+    await app.type('label:Name', 'Robot');
+    await app.press('text:Create key');
+    await app.waitFor('text:hatch_zz-the-whole-value');
+    expect(app.shows('text:Copy key')).toBe(said !== null);
+    if (said === null) continue;
+    await app.press('text:Copy key');
+    await app.waitFor(said);
+    expect(
+      app.host
+        .calls()
+        .filter((call) => call.name === 'hatch.host.clipboard.write')
+        .map((call) => call.data),
+    ).toEqual([{ text: 'hatch_zz-the-whole-value' }]);
+  }
 });
 
 test('says that a key may be there when nothing confirmed it', async () => {

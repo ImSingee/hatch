@@ -80,6 +80,7 @@ object HostContract {
             Capability.Standalone,
             Capability.MenuBar,
             Capability.ChatText,
+            Capability.ClipboardWrite,
         )
 }
 
@@ -112,6 +113,8 @@ enum class Capability(val wire: String) {
     AppThemes("appThemes"),
     Language("language"),
     Licenses("licenses"),
+    /** 1.29: the host puts text on the clipboard. */
+    ClipboardWrite("clipboard.write"),
     /** 1.17: what the device's user allowed the Apps ([NativeStanding]). */
     Consents("consents"),
     /** 1.27: the launcher takes the Apps' actions ([AppActionCenter]). */
@@ -165,6 +168,7 @@ enum class HostCall(val wire: String, val capability: Capability?) {
     ThemeShown("hatch.host.theme.shown", Capability.AppThemes),
     LanguageChanged("hatch.host.language.changed", Capability.Language),
     LicensesShow("hatch.host.licenses.show", Capability.Licenses),
+    ClipboardWrite("hatch.host.clipboard.write", Capability.ClipboardWrite),
     ConsentsList("hatch.host.consents.list", Capability.Consents),
     ConsentsWithdraw("hatch.host.consents.withdraw", Capability.Consents),
     ActionsList("hatch.host.actions.list", Capability.Actions),

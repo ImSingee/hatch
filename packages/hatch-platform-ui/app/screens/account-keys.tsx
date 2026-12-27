@@ -12,6 +12,7 @@ import {
   Dialog,
   EmptyState,
   Form,
+  IconCheck,
   IconCopy,
   IconKey,
   IconPlus,
@@ -23,13 +24,11 @@ import {
   Stack,
   Text,
   TextField,
-  Toast,
 } from '@hatch/ui';
 import type { FormValues } from '@hatch/ui';
 import { UiError } from '../core/errors';
 import { MAX_KEY_DAYS, secondsUntilEndOf } from '../core/own-account';
 import type { ApiKey } from '../core/own-account';
-import { browser } from '../host/browser';
 import { agoText, dateText, errorText } from './context';
 import type { Ctx } from './context';
 import { ReadPart } from './ReadPart';
@@ -175,6 +174,7 @@ function NewKey(props: {
     props.onClose();
     // Never on screen again, not even while the dialog leaves.
     made.set(null);
+    copied.set(null);
     lifetime.set(DEFAULT_LIFETIME);
     day.set(null);
   };
@@ -215,10 +215,12 @@ function NewKey(props: {
       props.onCreated();
     }
   };
+  /** Said in the dialog: a phone draws a toast under it. */
+  const copied = signal<boolean | null>(null);
   const copy = (key: string) =>
-    browser?.copy(key).then(
-      () => Toast.success(t('account.keys.copied')),
-      () => Toast.error(t('account.keys.copyFailed')),
+    props.ctx.host.copy?.(key).then(
+      () => copied.set(true),
+      () => copied.set(false),
     );
   return (
     <Dialog
@@ -299,20 +301,27 @@ function NewKey(props: {
             <Text size="sm" tone="muted">
               {t('account.keys.header')}
             </Text>
-            {browser ? (
+            {props.ctx.host.copy ? (
               <Button
-                label={t('account.keys.copy')}
-                icon={IconCopy}
+                label={
+                  copied() ? t('account.keys.copied') : t('account.keys.copy')
+                }
+                icon={copied() ? IconCheck : IconCopy}
                 kind="primary"
                 // oxlint-disable-next-line jsx-a11y/no-autofocus -- the form that had it is gone
                 autoFocus
                 onPress={() => void copy(shown().key)}
               />
             ) : null}
+            <If when={copied() === false}>
+              <Text size="sm" tone="danger">
+                {t('account.keys.copyFailed')}
+              </Text>
+            </If>
             <Button
               label={t('account.keys.done')}
               // oxlint-disable-next-line jsx-a11y/no-autofocus -- the form that had it is gone
-              autoFocus={!browser}
+              autoFocus={!props.ctx.host.copy}
               onPress={close}
             />
           </Stack>

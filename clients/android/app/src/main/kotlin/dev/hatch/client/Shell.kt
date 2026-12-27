@@ -2,6 +2,8 @@ package dev.hatch.client
 
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
@@ -821,6 +823,16 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         screen.startActivity(Intent(screen, NoticesActivity::class.java))
         return true
     }
+
+    override fun copy(text: String): Boolean =
+        try {
+            app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", text))
+            true
+        } catch (error: RuntimeException) {
+            // The system's clipboard service refused it; the text stays out of the log.
+            Log.w(TAG, "the clipboard took nothing: ${error.javaClass.simpleName}")
+            false
+        }
 
     override val takesActions: Boolean
         get() = actions.takesPins

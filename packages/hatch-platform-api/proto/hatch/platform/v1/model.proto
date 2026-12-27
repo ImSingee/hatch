@@ -148,10 +148,9 @@ message UpdateModelRequest {
     min_len: 1
     max_len: 200
   }];
-  optional string name = 3 [(buf.validate.field).string = {
-    min_len: 1
-    max_len: 200
-  }];
+  // An empty name takes the one of the catalog entry the model has after this
+  // change, else its model id.
+  optional string name = 3 [(buf.validate.field).string.max_len = 200];
   // An empty description clears it.
   optional string description = 4 [(buf.validate.field).string.max_len = 200];
   optional string catalog_ref = 5 [(buf.validate.field).string = {
@@ -180,6 +179,14 @@ message UpdateModelRequest {
   }];
   optional bool enabled = 11;
   optional bool native_web_search = 12;
+  // Moves the model between "chat" and "image", as SetModelKind does, in the
+  // same change. An image model takes no chat settings.
+  optional string kind = 13 [(buf.validate.field).string = {
+    in: [
+      "chat",
+      "image"
+    ]
+  }];
 }
 
 message UpdateModelResponse {
