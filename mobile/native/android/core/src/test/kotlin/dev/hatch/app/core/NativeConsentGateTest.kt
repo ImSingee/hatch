@@ -8,6 +8,8 @@ import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -126,6 +128,26 @@ class NativeConsentGateTest {
             }
         gate.decide("app1", "Notes", "alarm", emptyMap())
         assertTrue(kept)
+    }
+
+    @Test
+    fun aConsentKeepsNoMoreThanItsGrant() {
+        val directory = Files.createTempDirectory("native-consent").toFile()
+        val store = NativeConsentStore(directory)
+        fun allows(access: String) = store.isConsented("app1", "device-http", mapOf("access" to listOf(access)))
+        store.record("app1", "device-http", mapOf("access" to listOf("link", "open")))
+        val at = store.entries().single().at
+        store.narrow("app1", "device-http", mapOf("access" to listOf("link")))
+        assertTrue(allows("link"))
+        assertFalse(allows("open"))
+        assertEquals(at, store.entries().single().at)
+        // It adds nothing, neither to it nor for another App.
+        store.narrow("app1", "device-http", mapOf("access" to listOf("link", "open")))
+        store.narrow("app2", "device-http", mapOf("access" to listOf("link")))
+        assertFalse(allows("open"))
+        assertEquals(1, store.entries().size)
+        java.io.File(directory, NativeConsentStore.FILE_NAME).writeText("{")
+        assertFailsWith<NativeConsentStore.Damaged> { store.narrow("app1", "device-http", emptyMap()) }
     }
 
     @Test

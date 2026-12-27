@@ -126,7 +126,7 @@ public final class AppDevice: DeviceCallHandler {
     private let token: String
     private let shell: any DeviceShell
     private let directory: URL
-    private let requests = DeviceRequests()
+    private let requests: DeviceRequests
     private var files: [String: Held] = [:]
     private var transfers: [String: Transfer] = [:]
     /// Transfers cancelled before their own call came here, which may take
@@ -136,8 +136,16 @@ public final class AppDevice: DeviceCallHandler {
 
     /// `directory` is the session's own, for the copies of what the user
     /// picks. Nil for an id that is not a plain App id.
-    public init?(origin: URL, appId: String, token: String, directory: URL, shell: any DeviceShell) {
+    public convenience init?(origin: URL, appId: String, token: String, directory: URL, shell: any DeviceShell) {
+        self.init(origin: origin, appId: appId, token: token, directory: directory, shell: shell, standstill: 120)
+    }
+
+    /// `standstill`: how long nothing of an upload may move, in seconds.
+    init?(
+        origin: URL, appId: String, token: String, directory: URL, shell: any DeviceShell, standstill: TimeInterval
+    ) {
         guard let addresses = MediaAddresses(origin: origin, appId: appId) else { return nil }
+        requests = DeviceRequests(standstill: standstill)
         self.addresses = addresses
         self.token = token
         self.directory = directory
@@ -444,7 +452,8 @@ public final class AppDevice: DeviceCallHandler {
         request.setValue(
             held.copy.type.isEmpty ? "application/octet-stream" : held.copy.type, forHTTPHeaderField: "Content-Type")
         let size = held.size
-        let answer = try await requests.upload(request, held.copy.url, begins: { transfer.task = $0 }) { [weak self] sent in
+        let answer = try await requests.upload(request, held.copy.url, size, begins: { transfer.task = $0 }) {
+            [weak self] sent in
             guard let self, transfers[id] === transfer, transfer.stopped == nil else { return }
             shell.send(HostEvents.filesProgress, ["transfer": id, "sent": sent, "total": size])
         }
@@ -509,18 +518,34 @@ private final class DeviceRequests: NSObject, URLSessionDataDelegate, URLSession
     private static let maxAnswer = 1024 * 1024
     /// The platform gives up on a silent backend after five minutes.
     private static let silence: TimeInterval = 6 * 60
+    /// How long nothing of a file may move on its way to the backend. The
+    /// platform takes all of it, also of one that is refused, and may need 20
+    /// seconds to start the backend first; a slow network is told of a MiB at
+    /// a time. Whoever takes no more and stays may have answered: URLSession
+    /// says so only once the task ends.
+    private let standstill: TimeInterval
     private static let progressEvery: TimeInterval = 0.25
 
     private final class Work {
         /// Where a file of the backend goes.
         let to: URL?
+        /// The file that is sent.
+        let from: URL?
         let progress: (@MainActor (Int64) -> Void)?
         let done: CheckedContinuation<Answer, Error>
         var body: Data? = Data()
         var failure: Error?
         var told: TimeInterval = 0
         var toldAll = false
-        init(to: URL?, progress: (@MainActor (Int64) -> Void)?, done: CheckedContinuation<Answer, Error>) {
+        /// When something of it moved last.
+        var moved = ProcessInfo.processInfo.systemUptime
+        /// It was ended because nothing moved, and what was answered by then.
+        var stoodStill = false
+        var answered: HTTPURLResponse?
+        init(
+            from: URL?, to: URL?, progress: (@MainActor (Int64) -> Void)?, done: CheckedContinuation<Answer, Error>
+        ) {
+            self.from = from
             self.to = to
             self.progress = progress
             self.done = done
@@ -531,7 +556,8 @@ private final class DeviceRequests: NSObject, URLSessionDataDelegate, URLSession
     private var works: [Int: Work] = [:]
     private var session: URLSession!
 
-    override init() {
+    init(standstill: TimeInterval) {
+        self.standstill = standstill
         super.init()
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
@@ -547,10 +573,48 @@ private final class DeviceRequests: NSObject, URLSessionDataDelegate, URLSession
     func end() { session.invalidateAndCancel() }
 
     @MainActor func upload(
-        _ request: URLRequest, _ file: URL, begins: (URLSessionTask) -> Void,
+        _ request: URLRequest, _ file: URL, _ size: Int, begins: (URLSessionTask) -> Void,
         progress: @escaping @MainActor (Int64) -> Void
     ) async throws -> Answer {
-        try await run(session.uploadTask(with: request, fromFile: file), to: nil, begins, progress)
+        // Not `fromFile`: that counts all as sent once an answer comes, though
+        // the answer waits until it is.
+        var request = request
+        request.setValue(String(size), forHTTPHeaderField: "Content-Length")
+        let task = session.uploadTask(withStreamedRequest: request)
+        let watch = Task { [weak self] in
+            while let left = self?.standstillLeft(task, size) {
+                try await Task.sleep(nanoseconds: UInt64(left * 1_000_000_000))
+            }
+        }
+        defer { watch.cancel() }
+        return try await run(task, from: file, begins, progress)
+    }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, needNewBodyStream completionHandler: @escaping (InputStream?) -> Void
+    ) {
+        completionHandler(work(task)?.from.flatMap { InputStream(url: $0) })
+    }
+
+    /// How long nothing of the upload may move yet, in seconds; nil once it is
+    /// sent, or over, as it is when that was too long.
+    private func standstillLeft(_ task: URLSessionTask, _ size: Int) -> TimeInterval? {
+        lock.withLock {
+            guard task.countOfBytesSent < size else { return nil }
+            // It begins in a moment.
+            guard let work = works[task.taskIdentifier] else { return task.state == .suspended ? 0.05 : nil }
+            let left = work.moved + standstill - ProcessInfo.processInfo.systemUptime
+            if left > 0 { return left }
+            work.stoodStill = true
+            task.cancel()
+            return nil
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics
+    ) {
+        work(task)?.answered = metrics.transactionMetrics.last?.response as? HTTPURLResponse
     }
 
     /// Writes the backend's file to `file`, a new one; what else it answers
@@ -562,12 +626,12 @@ private final class DeviceRequests: NSObject, URLSessionDataDelegate, URLSession
     }
 
     @MainActor private func run(
-        _ task: URLSessionTask, to file: URL?, _ begins: (URLSessionTask) -> Void,
+        _ task: URLSessionTask, from: URL? = nil, to: URL? = nil, _ begins: (URLSessionTask) -> Void,
         _ progress: (@MainActor (Int64) -> Void)?
     ) async throws -> Answer {
         begins(task)
         return try await withCheckedThrowingContinuation { done in
-            lock.withLock { works[task.taskIdentifier] = Work(to: file, progress: progress, done: done) }
+            lock.withLock { works[task.taskIdentifier] = Work(from: from, to: to, progress: progress, done: done) }
             task.resume()
         }
     }
@@ -585,8 +649,10 @@ private final class DeviceRequests: NSObject, URLSessionDataDelegate, URLSession
         _ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64,
         totalBytesExpectedToSend: Int64
     ) {
-        guard let work = work(task), let progress = work.progress, !work.toldAll else { return }
+        guard let work = work(task) else { return }
         let now = ProcessInfo.processInfo.systemUptime
+        lock.withLock { work.moved = now }
+        guard let progress = work.progress, !work.toldAll else { return }
         let all = totalBytesSent == totalBytesExpectedToSend
         guard all || now - work.told >= Self.progressEvery else { return }
         work.told = now
@@ -636,8 +702,14 @@ private final class DeviceRequests: NSObject, URLSessionDataDelegate, URLSession
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let work = lock.withLock({ works.removeValue(forKey: task.taskIdentifier) }) else { return }
         if let failure = work.failure { return work.done.resume(throwing: failure) }
-        if let error, work.body != nil { return work.done.resume(throwing: Self.refusal(error)) }
-        guard let http = task.response as? HTTPURLResponse else {
+        // A refusal counts without the words it came with, which are not to be
+        // had; anything else needs them.
+        if work.stoodStill, (work.answered?.statusCode ?? 0) < 400 {
+            return work.done.resume(
+                throwing: DeviceCall.Refusal("unavailable", "Nothing of the file moved for too long."))
+        }
+        if let error, work.body != nil, !work.stoodStill { return work.done.resume(throwing: Self.refusal(error)) }
+        guard let http = (task.response ?? work.answered) as? HTTPURLResponse else {
             return work.done.resume(throwing: DeviceCall.Refusal("unavailable", "No answer from the instance."))
         }
         work.done.resume(

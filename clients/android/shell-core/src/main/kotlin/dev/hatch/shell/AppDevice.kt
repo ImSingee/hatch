@@ -110,8 +110,15 @@ class AppDevice(
     private val appId: String,
     private val token: String,
     private val shell: DeviceShell,
-    /** How long nothing may move of an upload; the platform gives up on a silent backend after five minutes. */
+    /** How long the backend may be silent, or the app a picked file is read from; the platform gives up on a silent backend after five minutes. */
     private val silenceMillis: Long = 6 * 60 * 1000L,
+    /**
+     * How long the network may take nothing more of a file. The platform takes
+     * all of it, also of one that is refused, and may need 20 seconds to start
+     * the backend first. Whoever takes no more and stays may have answered:
+     * HttpURLConnection does not read before all is sent.
+     */
+    private val standstillMillis: Long = 2 * 60 * 1000L,
 ) : DeviceCallHandler {
     /** An upload, a save or a file to share under way. */
     private class Transfer {
@@ -397,12 +404,16 @@ class AppDevice(
         }
     }
 
-    /** When something of an upload last moved. A write has no time limit of its own, nor has the read of another app's file. */
+    /** Until when what an upload waits for has to come. A write has no time limit of its own, nor has the read of another app's file. */
     private inner class Moves {
-        @Volatile private var last = System.nanoTime()
+        @Volatile private var until = 0L
 
-        fun moved() {
-            last = System.nanoTime()
+        init {
+            within(silenceMillis)
+        }
+
+        fun within(millis: Long) {
+            until = System.nanoTime() + millis * 1_000_000
         }
 
         /** [work], and the end of [transfer] once nothing moved for too long. */
@@ -411,9 +422,10 @@ class AppDevice(
                 thread(isDaemon = true) {
                     try {
                         while (true) {
-                            val left = last + silenceMillis * 1_000_000 - System.nanoTime()
+                            val left = until - System.nanoTime()
                             if (left <= 0) break
-                            TimeUnit.NANOSECONDS.sleep(left)
+                            // Another wait may have begun since, which is shorter.
+                            TimeUnit.NANOSECONDS.sleep(minOf(left, standstillMillis * 1_000_000 / 4))
                         }
                         transfer.stop(DeviceRefusal("unavailable", "Nothing of the file moved for too long."))
                     } catch (_: InterruptedException) {
@@ -443,9 +455,10 @@ class AppDevice(
                     }
                 // Shorter than it was when the user picked it.
                 if (count <= 0) throw gone(file)
+                moves.within(standstillMillis)
                 out.write(buffer, 0, count)
                 sent += count
-                moves.moved()
+                moves.within(silenceMillis)
                 val now = System.nanoTime()
                 if (transfer.stopped == null && (sent == file.size || now - told >= PROGRESS_NANOS)) {
                     told = now

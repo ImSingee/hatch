@@ -701,11 +701,20 @@ client next starts: whoever gets the file reads it when it likes.
 | The backend's answer to an upload, or its refusal    | 1 MiB                | `failed`      |
 | Text for the clipboard, or to share                  | 262,144 UTF-16 units | `too_large`   |
 | Text and link to share on Android                    | 100,000 UTF-16 units | `too_large`   |
-| Silence of the backend, or an upload standing still  | 6 minutes            | `unavailable` |
+| An upload of which the network takes no more         | 2 minutes            | `unavailable` |
+| Silence of the backend                               | 6 minutes            | `unavailable` |
 
 A file sent to the backend, or fetched from it to be saved or shared, has no
 limit in the shell: the backend's
 `verifyUpload` has one, and the platform's rules for a webhook apply.
+
+A backend may refuse an upload before all of it is there. The platform takes
+the rest then, so the App has the answer once the file is sent, on the desktop
+at once. Someone in between who answers and takes no more, but keeps the
+connection, leaves an upload standing. On the desktop the App has that answer at
+once too. iOS tells the client of it only as the upload ends: the App gets the
+status of a refusal after the two minutes, with an empty body. Android never
+does: `unavailable`.
 
 Other codes: `needs_touch` (the web, below), `busy` (a picker, a share sheet or
 another dialog is open), `file_gone` (the file was released, belongs to another
@@ -826,8 +835,8 @@ generic feature; no App ever needs a shell build of its own.
   not running, a reload, or a start after the shell stopped it), and an App
   already running keeps its grant until then. There is no pushed event, but
   an App's [server](device-http.md) does not outlast its grant: Hatch for Mac
-  reads the grant again when the instance says that Apps changed, the iOS app
-  every 50 seconds while there is a server. A missing or malformed field is no grant; the open fails only when `GetApp`
+  reads the grant again when the instance says that Apps changed, the iOS and
+  Android apps every 50 seconds while there is a server. A missing or malformed field is no grant; the open fails only when `GetApp`
   itself fails.
 - **Offering.** Each shell has the set of capabilities it implements: the
   native iOS client offers `background-task`
@@ -841,9 +850,10 @@ generic feature; no App ever needs a shell build of its own.
   `background-task`, `media` ([media.md](media.md#on-android)), `widget` and
   `live-activity` ([glance.md](glance.md#android)), `alarm`
   ([alarms.md](alarms.md)), `actions`
-  ([app-actions.md](app-actions.md#the-android-client)) and `fullscreen`
-  ([below](#full-screen)); Hatch for Mac offers `menu-bar`
-  ([glance.md](glance.md#the-macos-menu-bar)),
+  ([app-actions.md](app-actions.md#the-android-client)), `fullscreen`
+  ([below](#full-screen)) and `device-http`
+  ([device-http.md](device-http.md#on-android)); Hatch for Mac offers
+  `menu-bar` ([glance.md](glance.md#the-macos-menu-bar)),
   `media` ([media.md](media.md#on-macos)), `fullscreen` and `device-http`
   ([device-http.md](device-http.md)); the other shells offer none yet.
   `hatch.native.supports` answers `capabilities` (offered and
@@ -898,8 +908,8 @@ generic feature; no App ever needs a shell build of its own.
   - Every shell runs the cases of
     `mobile/native/fixtures/native-consent/gate.json`. The Android and
     iOS clients ask for [alarms](alarms.md) and
-    [health data](health.md), naming each type, and Hatch for Mac and the iOS
-    client for the [server](device-http.md) an App has there. The user withdraws a consent
+    [health data](health.md), naming each type, and Hatch for Mac and both
+    clients for the [server](device-http.md) an App has there. The user withdraws a consent
     in Me, "App permissions"
     ([platform-ui-host.md](platform-ui-host.md), `consents.list`).
 
