@@ -213,7 +213,9 @@ fn a_server_started_as_the_app_opens_waits_until_the_app_shows() {
     // One that left the screen is not about to be shown.
     call(&app, catalog::SERVER_STOP, json!({}));
     show(&fx, &[]);
+    let begun = Instant::now();
     assert_eq!(call(&app, START, json!({}))["code"], "not_in_front");
+    assert!(begun.elapsed() < PATIENCE.shown / 2, "refused at once");
     fx.sessions.close(&app.session);
 
     // Nor is one waited for that never shows.
