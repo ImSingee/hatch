@@ -261,8 +261,8 @@ function Signed(props: {
     }),
   );
   cleanup(notifications.dispose);
-  // The Desk first, as on the Web and in the Mobile app, unless the page's
-  // address names something else (`start`, below).
+  // The Desk, unless the page's address or the user's homepage (`startup`)
+  // names something else.
   const section = signal('desk');
   /** Orders every App request and link: a screen that takes two at once
    * (Apps, made after both) knows which came last. */

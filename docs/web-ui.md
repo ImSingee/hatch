@@ -43,8 +43,8 @@ neither has a setting, a database field or a CLI command.
   in the tab's history, and an App that is renamed keeps its entry. A page
   whose screen is loaded when it is shown says its address where it is
   pushed, not in that screen (`Me.tsx`): said later, it adds a second entry
-  and Forward leads nowhere. One
-  limit: Forward does not lead again to a page that was opened from a menu.
+  and Forward leads nowhere. One limit: Forward does not lead again to a page
+  that was opened from a menu.
 - **Homepage.** The instance answers `/` with a redirect to the page the user
   opens Hatch to, read on every entry, so nothing else shows first. An app
   asks for it as it starts (`app/screens/start.ts`) and shows nothing for at
