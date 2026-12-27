@@ -176,9 +176,13 @@ impl Runs {
 #[test]
 fn a_ui_that_starts_takes_over_what_runs() {
     let it = two();
+    let read = "POST /api/rpc/hatch.platform.v1.PreferenceService/GetDeskPreferences";
     let action = it.act(&it.home);
+    it.f.wait_until("the preferences", |_| it.home.queries(read).len() == 1);
     let engine = it.choose(&it.home);
     assert!(action.goes_on() && !it.stopped(&action.session));
+    // The user may have changed them since.
+    it.f.wait_until("the preferences now", |_| it.home.queries(read).len() == 2);
 
     let host = it.f.host.clone();
     let (tx, opened) = mpsc::channel();
@@ -203,6 +207,40 @@ fn a_ui_that_starts_takes_over_what_runs() {
     let closed = it.f.shell.sent(APPS_CLOSED);
     let expected = json!({ "sessionId": app, "reason": "signed_out" });
     assert_eq!(closed, [(engine, expected)]);
+}
+
+/// The session of an instance this run has not opened is read without the
+/// host's lock, as for the UI: the Keychain may ask the user.
+#[test]
+fn the_credential_store_is_asked_without_the_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let list = dir.path().join("instances.json");
+    let (entered, reads) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let credentials = Arc::new(Waiting {
+        inner: MemoryCredentials::default(),
+        entered: Mutex::new(entered),
+        release: Mutex::new(released),
+    });
+    let origin = "https://a.example.com";
+    let mut before = InstanceStore::open(Some(list.clone()), credentials.clone());
+    before.add(origin).unwrap();
+    before.set_session(origin, "t1", user("u1")).unwrap();
+    drop(before);
+    let saved = InstanceStore::open(Some(list), credentials);
+    let (f, _runner) = launch_with(None, saved, dir.path(), |_, _| {});
+
+    let host = f.host.clone();
+    let asks = std::thread::spawn(move || host.account_sessions(origin).is_some());
+    let wait = Duration::from_secs(20);
+    reads.recv_timeout(wait).expect("the session is read");
+    let host = f.host.clone();
+    let (done, checked) = mpsc::channel();
+    std::thread::spawn(move || done.send(host.current().is_some()));
+    let free = checked.recv_timeout(Duration::from_secs(5));
+    release.send(()).unwrap();
+    assert_eq!(free, Ok(true), "the host waits with it");
+    assert!(asks.join().unwrap());
 }
 
 /// The same App on two instances is two Apps.
@@ -302,7 +340,8 @@ fn an_action_no_ui_shows_ends_with_the_session() {
     let origin = it.home.origin();
     it.f.host.ask_session(&origin, "t1").expect("a check");
     action.ends_unfinished();
-    assert!(it.stopped(&action.session));
+    // Another thread stops it, maybe just after.
+    it.f.wait_until("the stop", |_| it.stopped(&action.session));
     assert!(it.f.host.account_sessions(&origin).is_none());
     // The picker shows on, and the other instance stays signed in.
     assert_eq!(it.f.shell.last_start().role, Role::Picker);

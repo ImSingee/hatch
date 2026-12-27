@@ -103,6 +103,7 @@ impl Accounts {
         });
         if let Some(it) = origin.and_then(|origin| self.of(origin)) {
             it.shown_by.set(engine);
+            it.sessions.read_preferences();
         }
     }
 }
@@ -133,10 +134,20 @@ impl<S: Shell> Host<S> {
 
     /// The App sessions of the account signed in to `origin`, made if there
     /// are none, whether or not a platform UI shows that instance: for what
-    /// needs no UI. `None` without a session there.
+    /// needs no UI. `None` without a session there. Not for the UI thread:
+    /// the credential store may wait on the user.
     pub fn account_sessions(self: &Arc<Self>, origin: &str) -> Option<Arc<AppSessions>> {
         let apps = self.apps.get()?;
+        // Without the lock, as in [`Self::switch_to`].
+        let read = self.state().store.session_read(origin);
+        if let Some(read) = read {
+            let done = read.run();
+            self.state().store.keep_session_read(done);
+        }
         let mut state = self.state();
+        if !state.store.has_read_session(origin) {
+            return None;
+        }
         match &state.engine {
             Some((engine, Role::SignedIn { origin: shown })) if shown == origin => {
                 let engine = *engine;

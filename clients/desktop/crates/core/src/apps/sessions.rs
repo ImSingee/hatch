@@ -554,7 +554,7 @@ impl AppSessions {
             start_deadline: (START_DEADLINE.as_millis() as u64).into(),
             settle_deadline: (SETTLE_DEADLINE.as_millis() as u64).into(),
         });
-        runtime.spawn(Self::read_background_minutes(Arc::downgrade(&sessions)));
+        sessions.read_preferences();
         runtime.spawn(Self::stop_waiting(Arc::downgrade(&sessions)));
         let revocations = sessions.packages.revocations();
         runtime.spawn(Self::end_revoked(Arc::downgrade(&sessions), revocations));
@@ -1376,6 +1376,13 @@ impl AppSessions {
             self.runner
                 .send(&session, THEME_EVENT, json!({ "theme": theme.theme() }));
         }
+    }
+
+    /// Reads what the user set for their Apps: as these are made, and again
+    /// as a platform UI takes them over.
+    pub fn read_preferences(self: &Arc<Self>) {
+        let reads = Self::read_background_minutes(Arc::downgrade(self));
+        self.runtime.spawn(reads);
     }
 
     async fn read_background_minutes(sessions: Weak<Self>) {
