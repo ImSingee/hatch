@@ -301,9 +301,10 @@ fn an_action_gets_a_theme_whose_ui_is_gone() {
     let bridge = it.runner.bridges.lock().unwrap()[&action.session].clone();
     let (tx, rx) = mpsc::channel();
     let reply = Box::new(move |said| tx.send(said).unwrap());
+    let waiting = || it.f.host.state().themes.waiting_now();
+    let before = waiting();
     bridge.call("hatch.theme.get", &Value::Null, reply);
-    // Long enough for it to wait on the read under way.
-    std::thread::sleep(Duration::from_millis(200));
+    it.f.wait_until("its wait for the read under way", |_| waiting() > before);
     gate.open();
     let said = rx.recv_timeout(Duration::from_secs(20)).unwrap();
     let color = &said["theme"]["cssVars"]["light"]["primary"];

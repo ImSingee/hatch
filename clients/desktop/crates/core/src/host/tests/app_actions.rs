@@ -5,10 +5,12 @@ use super::*;
 use crate::apps::app_actions::outcome::Failure;
 use crate::apps::app_actions::tests::Plain;
 use crate::apps::app_actions::{ActionRef, AppRef, Fields, List};
-use crate::apps::catalog::APP_ACTION_DONE;
+use crate::apps::catalog::{APP_ACTION_DONE, APP_ACTS};
 use crate::host::app_actions::{Ran, Unmet};
 use crate::test_server::Feed;
 use crate::trust::tests::Keys;
+use std::sync::Condvar;
+use std::sync::atomic::AtomicUsize;
 
 pub(super) const ACTIONS: &str = "POST /api/rpc/hatch.platform.v1.AppService/ListAppActions";
 const APPS: &str = "POST /api/rpc/hatch.platform.v1.AppService/ListApps";
@@ -22,9 +24,22 @@ type Ends = mpsc::Receiver<Result<Ran, Unmet>>;
 pub(super) struct Locked {
     inner: MemoryCredentials,
     locked: AtomicBool,
+    /// The user has a question to answer first.
+    asking: Mutex<bool>,
+    answered: Condvar,
+    asked: AtomicUsize,
 }
 
 impl Locked {
+    pub(super) fn asked(&self) -> usize {
+        self.asked.load(Ordering::SeqCst)
+    }
+
+    pub(super) fn asks(&self, asks: bool) {
+        *self.asking.lock().unwrap() = asks;
+        self.answered.notify_all();
+    }
+
     pub(super) fn lock(&self, locked: bool) {
         self.locked.store(locked, Ordering::SeqCst);
     }
@@ -32,7 +47,12 @@ impl Locked {
 
 impl Credentials for Locked {
     fn get(&self, name: &str) -> Result<Option<String>, String> {
-        match self.locked.load(Ordering::SeqCst) {
+        let locked = self.locked.load(Ordering::SeqCst);
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        let asking = self.asking.lock().unwrap();
+        let waits = self.answered.wait_timeout_while(asking, WAIT, |it| *it);
+        drop(waits.unwrap());
+        match locked {
             true => Err("no questions now".into()),
             false => self.inner.get(name),
         }
@@ -68,21 +88,22 @@ fn apps(slug: &str) -> Answer {
     Answer::json(200, json!({ "resources": [app] }))
 }
 
-/// An instance whose App `water` logs water.
-pub(super) fn instance() -> StubInstance {
-    let stub = StubInstance::start();
-    Keys::new().serve_app(&stub, "water", 4);
+fn grant(stub: &StubInstance, grants: Value) {
     let view = json!({
         "id": "water", "slug": "water", "name": "Water", "currentDeploymentId": "d4",
-        "frontend": {
-            "runtime": "native", "packageBuild": 4,
-            "nativeGrants": [{ "capability": "actions" }],
-        },
+        "frontend": { "runtime": "native", "packageBuild": 4, "nativeGrants": grants },
     });
     stub.route(
         APP,
         Answer::json(200, json!({ "resource": { "view": view } })),
     );
+}
+
+/// An instance whose App `water` logs water.
+pub(super) fn instance() -> StubInstance {
+    let stub = StubInstance::start();
+    Keys::new().serve_app(&stub, "water", 4);
+    grant(&stub, json!([{ "capability": "actions" }]));
     stub.route(ACTIONS, offer(log_water()));
     stub.route(APPS, apps("water"));
     stub
@@ -205,8 +226,24 @@ impl Shortcuts {
     }
 
     fn open(&self, stub: &StubInstance) -> Result<(), Unmet> {
-        let app = water(stub);
-        self.f.runtime.block_on(self.f.host.open_shortcut(&app))
+        self.opens(stub).recv_timeout(WAIT).unwrap()
+    }
+
+    pub(super) fn opens(&self, stub: &StubInstance) -> mpsc::Receiver<Result<(), Unmet>> {
+        let (host, app) = (self.f.host.clone(), water(stub));
+        let (tx, rx) = mpsc::channel();
+        self.f.runtime.spawn(async move {
+            let _ = tx.send(host.open_shortcut(&app).await);
+        });
+        rx
+    }
+
+    /// The user opens the App in the platform UI.
+    fn show_app(&self) {
+        self.f.hello();
+        let app = json!({ "appId": "water", "surface": "app", "route": "" });
+        let opened = self.f.call(self.f.engine(), APPS_OPEN, app).unwrap();
+        assert!(opened["sessionId"].is_string(), "{opened}");
     }
 }
 
@@ -250,6 +287,127 @@ fn another_user_does_not_run_what_the_first_was_asked_for() {
     assert!(it.runner.params.lock().unwrap().is_empty());
 }
 
+/// Another session began while the instance was asked what the App offers:
+/// the action runs once and with that one, or not at all for another user.
+#[test]
+fn a_run_goes_only_with_the_session_there_is() {
+    for (user_id, runs) in [("u2", false), ("u1", true)] {
+        let stub = instance();
+        let it = one(&stub);
+        let gate = Gate::new();
+        stub.route(ACTIONS, offer(log_water()).gated(&gate));
+        let ran = it.starts(&log(&stub), amount(1.0), None);
+        gate.wait_reached();
+        let mut state = it.f.host.state();
+        let store = &mut state.store;
+        store
+            .set_session(&stub.origin(), "t2", user(user_id))
+            .unwrap();
+        drop(state);
+        gate.open();
+        if runs {
+            let (session, asked) = it.asked();
+            let id = &asked["requestId"];
+            it.answers(&session, json!({ "requestId": id, "ok": true }));
+            ran.recv_timeout(WAIT).unwrap().unwrap();
+            for method in [ACTIONS, APP] {
+                let token = stub.header_of(method, "authorization");
+                assert_eq!(token.as_deref(), Some("Bearer t2"), "{method}");
+            }
+        } else {
+            let unmet = ran.recv_timeout(WAIT).unwrap().unwrap_err();
+            assert_eq!(unmet.failure, Failure::SignedOut);
+        }
+        let started = it.runner.params.lock().unwrap().len();
+        assert_eq!(started, usize::from(runs));
+    }
+}
+
+/// An open App keeps the grant and the code it started with.
+#[test]
+fn an_app_that_is_open_may_have_to_be_reopened() {
+    let words = "Reopen Water to use this action.".to_owned();
+    let reopen = (Failure::Reopen, words);
+    let stub = instance();
+    let it = shortcuts(&[&stub], true, Arc::default());
+    grant(&stub, json!([]));
+    it.show_app();
+    grant(&stub, json!([{ "capability": "actions" }]));
+    assert_eq!(it.fails(&stub), reopen);
+
+    let it = shortcuts(&[&stub], true, Arc::default());
+    it.show_app();
+    let ran = it.starts(&log(&stub), amount(1.0), None);
+    let asked = || {
+        let sent = it.runner.sent.lock().unwrap();
+        let mut asked = sent.iter().filter(|it| it.1 == APP_ACTS.event);
+        asked.next().cloned()
+    };
+    it.f.wait_until("the App's action", |_| asked().is_some());
+    let (session, _, action) = asked().unwrap();
+    let error = json!({ "code": "unknown_action", "message": "No such action." });
+    let id = &action["requestId"];
+    it.answers(
+        &session,
+        json!({ "requestId": id, "ok": false, "error": error }),
+    );
+    let unmet = ran.recv_timeout(WAIT).unwrap().unwrap_err();
+    assert_eq!((unmet.failure, unmet.words), reopen);
+}
+
+/// What an action's choice may be: of a saved shortcut too, whose session
+/// ended.
+#[test]
+fn a_choice_has_the_options_the_app_declares() {
+    let stub = instance();
+    let it = one(&stub);
+    let inputs = json!([
+        { "name": "note", "type": "text", "title": "Note", "options": ["no choice"] },
+        { "name": "cup", "type": "choice", "title": "Cup", "options": ["Small", "Large"] },
+    ]);
+    stub.route(
+        ACTIONS,
+        offer(json!([{ "name": "log", "title": "Log water", "inputs": inputs }])),
+    );
+    it.renew();
+    let options = |id: &ActionRef| it.f.host.shortcut_options(id);
+    assert_eq!(options(&log(&stub)), ["Small", "Large"]);
+    let mut unknown = log(&stub);
+    unknown.name = "gone".into();
+    assert!(options(&unknown).is_empty());
+    let refused = Answer::json(401, json!({ "code": "unauthenticated" }));
+    stub.route(ACTIONS, refused.clone());
+    stub.route(STATUS, refused);
+    assert_eq!(it.fails(&stub).0, Failure::Expired);
+    assert_eq!(options(&log(&stub)), ["Small", "Large"]);
+}
+
+/// The Keychain asks the user once, however many shortcuts wait, and what
+/// they answer counts when no one waits any more.
+#[test]
+fn a_late_answer_of_the_keychain_is_kept() {
+    let stub = instance();
+    let store = Arc::new(Locked::default());
+    let it = shortcuts(&[&stub], false, store.clone());
+    store.asks(true);
+    let before = store.asked();
+    it.f.host.state().actions.deadline = Some(Duration::from_millis(200));
+    for _ in 0..2 {
+        assert_eq!(it.fails(&stub).0, Failure::TooLong);
+    }
+    let asked = || store.asked() - before;
+    it.f.wait_until("the question", |_| asked() > 0);
+    store.asks(false);
+    let origin = stub.origin();
+    it.f.wait_until("the session", |f| {
+        f.host.state().store.has_read_session(&origin)
+    });
+    it.f.host.state().actions.deadline = None;
+    let asks = it.run(&log(&stub), Fields::default()).unwrap();
+    assert!(matches!(asks, Ran::Asks { .. }));
+    assert_eq!(asked(), 1);
+}
+
 #[test]
 fn a_run_says_why_it_did_not_work() {
     let stub = instance();
@@ -279,10 +437,17 @@ fn a_run_says_why_it_did_not_work() {
 fn an_app_that_does_not_answer_took_too_long() {
     let stub = instance();
     let it = one(&stub);
-    it.f.host.state().actions.deadline = Some(Duration::from_secs(2));
-    let (failure, words) = it.fails(&stub);
-    assert_eq!(failure, Failure::TooLong);
-    assert_eq!(words, "Water took too long.");
+    it.renew();
+    // The time is over before the App starts, on a slow machine: more then.
+    for seconds in [1, 4, 16] {
+        it.f.host.state().actions.deadline = Some(Duration::from_secs(seconds));
+        let (failure, words) = it.fails(&stub);
+        assert_eq!(failure, Failure::TooLong);
+        assert_eq!(words, "Water took too long.");
+        if !it.runner.params.lock().unwrap().is_empty() {
+            break;
+        }
+    }
     let (session, _) = it.asked();
     it.f.wait_until("the stop", |_| {
         it.runner.stopped.lock().unwrap().contains(&session)
@@ -383,8 +548,6 @@ fn the_list_follows_the_instance_on_the_screen() {
         stub.requests().contains(&"GET /api/events".into())
     });
     let changed = || feed.push("event: platform\ndata: {\"type\":\"apps.updated\"}\n\n");
-    // Time for the connection to be served.
-    std::thread::sleep(Duration::from_millis(100));
     changed();
     gate.wait_reached();
     stub.route(ACTIONS, offer(log_water()));
@@ -473,7 +636,8 @@ fn open_app_opens_it_where_it_is_now() {
     let stub = instance();
     let it = one(&stub);
     it.renew();
-    let goes_to = |path: &str| {
+    let links = || it.f.shell.sent(LINK_OPEN);
+    let goes_to = |path: &str, before: usize| {
         let origin = stub.origin();
         it.f.wait_until("the instance", |f| {
             f.shell.last_start().role
@@ -482,21 +646,18 @@ fn open_app_opens_it_where_it_is_now() {
                 }
         });
         it.f.hello();
-        it.f.wait_until("the link", |f| {
-            f.shell
-                .sent(LINK_OPEN)
-                .last()
-                .is_some_and(|(_, to)| to["path"] == path)
-        });
+        it.f.wait_until("the link", |_| links().len() > before);
+        let (_, to) = links().pop().unwrap();
+        assert_eq!((links().len(), &to["path"]), (before + 1, &json!(path)));
     };
     stub.route(APPS, apps("water-2"));
     assert_eq!(it.open(&stub), Ok(()));
     assert!(it.f.shell.0.lock().unwrap().came_forward);
-    goes_to("/app/water-2");
+    goes_to("/app/water-2", 0);
     // Without an answer, where it was last.
     stub.route(APPS, Answer::json(502, Value::Null));
     assert_eq!(it.open(&stub), Ok(()));
-    goes_to("/app/water-2");
+    goes_to("/app/water-2", 1);
     stub.route(APPS, Answer::json(200, json!({ "resources": [] })));
     let unmet = it.open(&stub).unwrap_err();
     assert_eq!(unmet.words, "Water cannot be opened any more.");
@@ -525,9 +686,6 @@ fn an_app_the_user_opened_comes_first() {
         apps.map(|it| it.title).collect::<Vec<_>>()
     };
     assert_eq!(titles(), ["Ant", "Water"]);
-    it.f.hello();
-    let app = json!({ "appId": "water", "surface": "app", "route": "" });
-    let opened = it.f.call(it.f.engine(), APPS_OPEN, app).unwrap();
-    assert!(opened["sessionId"].is_string(), "{opened}");
+    it.show_app();
     assert_eq!(titles(), ["Water", "Ant"]);
 }

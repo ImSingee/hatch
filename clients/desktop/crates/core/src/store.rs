@@ -36,7 +36,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 
 /// Where tokens are kept: one secret per name ([`credential`]).
 pub trait Credentials: Send + Sync {
@@ -357,6 +357,8 @@ pub struct InstanceStore {
     credentials: Arc<dyn Credentials>,
     /// Tokens read from or written to the credential store this run.
     tokens: HashMap<String, String>,
+    /// The reads under way, by the credential's name.
+    reads: Mutex<HashMap<String, Weak<Got>>>,
     /// The list in memory differs from the file: a write failed.
     dirty: bool,
     /// Whether the list was read whole ([`Self::whole`]).
@@ -390,7 +392,13 @@ pub struct SessionRead {
     credentials: Arc<dyn Credentials>,
     origin: String,
     name: String,
+    got: Arc<Got>,
 }
+
+/// What the credential store said, once it did: for every read of that
+/// credential begun meanwhile, so that the user is asked once.
+type Got = Mutex<Option<Answered>>;
+type Answered = Result<Option<String>, String>;
 
 /// What a [`SessionRead`] found, for [`InstanceStore::keep_session_read`].
 pub struct SessionReadDone {
@@ -408,7 +416,22 @@ impl SessionReadDone {
 
 impl SessionRead {
     pub fn run(self) -> SessionReadDone {
-        let got = self.credentials.get(&self.name);
+        self.run_unless(Option::is_some)
+    }
+
+    /// [`Self::run`], as the user opens the app: a refusal to a shortcut may
+    /// only mean that the credential store was not to ask then.
+    fn run_for_start(self) -> SessionReadDone {
+        self.run_unless(|got| matches!(got, Some(Ok(_))))
+    }
+
+    fn run_unless(self, known: fn(&Option<Answered>) -> bool) -> SessionReadDone {
+        let mut got = self.got.lock().unwrap();
+        if !known(&got) {
+            *got = None;
+        }
+        let read = || self.credentials.get(&self.name);
+        let got = got.get_or_insert_with(read).clone();
         SessionReadDone {
             origin: self.origin,
             name: self.name,
@@ -452,7 +475,7 @@ impl Startup {
                 }
             })
             .collect();
-        let read = self.read.map(SessionRead::run);
+        let read = self.read.map(SessionRead::run_for_start);
         Started { deleted, read }
     }
 }
@@ -501,6 +524,7 @@ impl InstanceStore {
             new,
             endings: 0,
             ended: HashMap::new(),
+            reads: Mutex::default(),
         };
         if !read.whole {
             // Nothing is written at this start (each write would drop the
@@ -575,15 +599,22 @@ impl InstanceStore {
 
     /// The read `origin`'s session needs from the credential store, if
     /// this run has not read it yet: run it without the store held, then
-    /// [`Self::keep_session_read`].
+    /// [`Self::keep_session_read`]. One that is under way answers this one
+    /// too.
     pub fn session_read(&self, origin: &str) -> Option<SessionRead> {
         let entry = self
             .find(origin)
             .filter(|entry| entry.signed_in && !self.tokens.contains_key(&entry.origin))?;
+        let name = entry.credential();
+        let mut reads = self.reads.lock().unwrap();
+        let under_way = reads.get(&name).and_then(Weak::upgrade);
+        let got = under_way.unwrap_or_default();
+        reads.insert(name.clone(), Arc::downgrade(&got));
         Some(SessionRead {
             credentials: self.credentials.clone(),
             origin: entry.origin.clone(),
-            name: entry.credential(),
+            name,
+            got,
         })
     }
 

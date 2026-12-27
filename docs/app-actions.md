@@ -189,7 +189,11 @@ goes by the rules of the iOS client, with these of its own:
   would ask the user, the run ends with "Open Hatch once, then try again." It
   ends 2 minutes after the last run, question or search, and not while an App
   plays. Opening Hatch meanwhile makes it as the user starts it, and what runs
-  goes on.
+  goes on. Open App shows Hatch in any case, and does so before the session is
+  read: the Keychain may then ask.
+- **The Keychain** asks once for a session, however many runs and lists wait for
+  it. The 25 s of a run go on meanwhile; an answer that comes later counts for
+  the next one.
 - **The list** is read at the start and in the front only for sessions this
   run has read already, so that a start brings no Keychain question for every
   instance. Shortcuts opening the choice reads it for all.

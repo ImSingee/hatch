@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use tokio::sync::{Notify, oneshot};
+use tokio::sync::{Notify, OwnedMutexGuard, OwnedSemaphorePermit, oneshot};
 
 /// How long an App has for an action, waiting for its turn included.
 pub const ACTION_DEADLINE: Duration = Duration::from_secs(25);
@@ -135,6 +135,13 @@ impl Drop for Acting<'_> {
     }
 }
 
+/// An engine whose App answered, in its place while it runs on for [`DRAIN`].
+struct Drains<'a> {
+    _acting: Acting<'a>,
+    _room: Option<OwnedSemaphorePermit>,
+    _turn: OwnedMutexGuard<()>,
+}
+
 /// Where an action runs.
 enum Next<'a> {
     /// In the App's session, which answers here.
@@ -192,28 +199,44 @@ impl AppSessions {
         }
         let late = "The App did not answer in time.";
         let result = tokio::select! {
+            // An answer that is there counts.
+            biased;
             result = self.perform(app_id, asked) => result,
             () = deadline => {
                 Err(Unacted::new(Why::Late, OpenFailure::PACKAGE_UNAVAILABLE, late))
             }
             () = ending => Err(Unacted::ended()),
         };
-        let result = match result {
+        let unacted = match result {
+            Ok((acted, engine)) => {
+                // What the App said stands, whatever ends meanwhile.
+                if let Some(engine) = engine {
+                    tokio::time::sleep(DRAIN).await;
+                    drop(engine);
+                }
+                return Ok(acted);
+            }
             // The end stops the engine too, and may be heard of that way
             // first.
-            Err(it) if it.why == Why::Unfinished && self.is_ended() => Err(Unacted::ended()),
-            result => result,
+            Err(it) if it.why == Why::Unfinished && self.is_ended() => Unacted::ended(),
+            Err(unacted) => unacted,
         };
-        if result.as_ref().is_err_and(|it| it.why == Why::Refused) {
+        if unacted.why == Why::Refused {
             self.events.unauthorized();
         }
-        result
+        Err(unacted)
     }
 
-    async fn perform(self: &Arc<Self>, app_id: &str, asked: Act) -> Result<Acted, Unacted> {
+    /// The App's answer, with the engine that gave it if that was started for
+    /// it.
+    async fn perform(
+        self: &Arc<Self>,
+        app_id: &str,
+        asked: Act,
+    ) -> Result<(Acted, Option<Drains<'_>>), Unacted> {
         // One at a time for an App: a second one waits for the first.
         let turn = self.state().turns.entry(app_id.into()).or_default().clone();
-        let _turn = turn.lock().await;
+        let turn = turn.lock_owned().await;
         let request_id = random_suffix();
         let Act { acts, mut action } = asked;
         action.insert("requestId".into(), request_id.as_str().into());
@@ -224,7 +247,7 @@ impl AppSessions {
             // back while this waited.
             let app = self.may_act(app_id, acts).await?;
             match self.next(app_id, acts, &request_id, &action, room.is_some())? {
-                Next::Session(answer) => return acted(answer.await, true),
+                Next::Session(answer) => return Ok((acted(answer.await, true)?, None)),
                 Next::Opening(mut opening) => {
                     // Opened or not, the next look tells.
                     let _ = opening.wait_for(Option::is_some).await;
@@ -236,10 +259,19 @@ impl AppSessions {
                 Next::Engine(acting) => {
                     let give_up = acting.give_up.clone();
                     let alone = self.act_alone(&acting.runs, &app, acts, &request_id, action);
-                    return tokio::select! {
-                        result = alone => result,
-                        () = give_up.notified() => Err(Unacted::unfinished("The App opened.")),
+                    let acted = tokio::select! {
+                        biased;
+                        acted = alone => acted?,
+                        () = give_up.notified() => {
+                            return Err(Unacted::unfinished("The App opened."));
+                        }
                     };
+                    let drains = Drains {
+                        _acting: acting,
+                        _room: room,
+                        _turn: turn,
+                    };
+                    return Ok((acted, Some(drains)));
                 }
             }
         }
@@ -328,11 +360,7 @@ impl AppSessions {
             answer,
         };
         self.run_native(runs, opened, None, purpose).await?;
-        let answer = answered.await;
-        if answer.is_ok() {
-            tokio::time::sleep(DRAIN).await;
-        }
-        acted(answer, false)
+        acted(answered.await, false)
     }
 
     /// `session`'s App answered the action `request_id`; whether anyone
