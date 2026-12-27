@@ -1,7 +1,7 @@
 /** Settings, Backends: the backend of every deployed App that has one. */
 import { signal } from 'nsh';
 import { t } from 'nsh/i18n';
-import { EmptyState, IconServer, If, List, ListItem, Toast } from '@hatch/ui';
+import { EmptyState, IconServer, If, List, ListItem } from '@hatch/ui';
 import type { AppBackend } from '../core/status';
 import {
   BackendDialog,
@@ -11,7 +11,7 @@ import {
   createBackendActions,
 } from './backend-parts';
 import type { Ctx } from './context';
-import { errorText, isCancelled } from './context';
+import { openManage } from './manage';
 import { createRead } from './read';
 import { ReadPage } from './ReadPage';
 
@@ -31,14 +31,7 @@ export function Backends(props: { ctx: Ctx }) {
     read.value()?.find((backend) => backend.id === open()) ?? null;
   const manage = (backend: AppBackend) => {
     open.set(null);
-    ctx
-      .openUrl(
-        `${ctx.instance.origin}/app/${encodeURIComponent(backend.slug)}/manage`,
-      )
-      .catch((error: unknown) => {
-        if (!isCancelled(error))
-          Toast.error(t('appDetails.manageFailed'), errorText(error));
-      });
+    openManage(ctx, backend.slug);
   };
   return (
     <>
