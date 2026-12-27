@@ -48,7 +48,7 @@ import { createNewChat } from './new-chat-state';
 import type { NewChatSeed } from './new-chat-state';
 import type { Screens } from './screens';
 import type { Ctx } from './context';
-import { TitleSearch } from './Search';
+import { titleSearch } from './Search';
 import {
   chatErrorText,
   clockTime,
@@ -512,13 +512,14 @@ export function Agent(props: {
       unread: row.id !== selected() && isUnread(read(), row),
     }));
 
+  const findButton = titleSearch();
   return (
     <>
       <ListDetailPage
         title={t('agent.title')}
         actions={
           <>
-            <TitleSearch />
+            {findButton()}
             <IconButton
               icon={IconPlus}
               label={t('agent.newChat')}

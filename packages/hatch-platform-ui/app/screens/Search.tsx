@@ -35,6 +35,7 @@ import {
   signal,
   untracked,
 } from 'nsh';
+import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
 import { shownApps } from '../core/apps';
 import type { AppSummary } from '../core/apps';
@@ -97,23 +98,21 @@ export function SearchButton(props: { search: SearchControl }) {
 /** The search around the sections, for `TitleSearch`. */
 export const SearchContext = context<SearchControl | null>(null);
 
-/** In the title row of each section's page while the sections are at the
- * bottom, which has no room for it: a phone's browser has no other way to it.
- * The phone apps have none, as before. */
-export function TitleSearch() {
+/** The button in the title row of each section's page, or nothing: only a
+ * phone's browser has no other way to the search while the sections are at the
+ * bottom, which has no room for it. The phone apps have none, as before. Call
+ * it where the page is made. */
+export function titleSearch(): () => JSX.Element | undefined {
   const search = SearchContext();
   const sections = SectionsContext();
-  return (
-    <>
-      {browser && search && sections() === null ? (
-        <IconButton
-          icon={IconSearch}
-          label={t('search.label')}
-          onPress={search.toggle}
-        />
-      ) : null}
-    </>
-  );
+  return () =>
+    browser && search && sections() === null ? (
+      <IconButton
+        icon={IconSearch}
+        label={t('search.label')}
+        onPress={search.toggle}
+      />
+    ) : undefined;
 }
 
 const SETTINGS: Record<
