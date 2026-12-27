@@ -6,6 +6,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationChannelCompat
@@ -66,6 +67,12 @@ class ServerService : Service() {
         } catch (error: SecurityException) {
             Log.w(TAG, "a server could not be shown", error)
         }
+    }
+
+    /** The device's language may be another. */
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        show()
     }
 
     /** Hatch was swiped away, and its Apps go with its screen. */
