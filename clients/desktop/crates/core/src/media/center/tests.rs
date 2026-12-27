@@ -124,7 +124,7 @@ struct Test {
     jobs: Receiver<Job>,
     world: World,
     root: tempfile::TempDir,
-    _runtime: tokio::runtime::Runtime,
+    runtime: tokio::runtime::Runtime,
 }
 
 impl Test {
@@ -159,7 +159,7 @@ impl Test {
             jobs,
             world,
             root,
-            _runtime: runtime,
+            runtime,
         }
     }
 
@@ -561,6 +561,40 @@ fn artwork_comes_with_its_item() {
     assert_eq!(requests.len(), 2);
     let bearer = |request: &Request| request.header("authorization") == Some("Bearer t1");
     assert!(requests.iter().all(bearer));
+}
+
+/// A server that sends one byte now and then would hold each of them.
+#[test]
+fn artwork_nobody_waits_for_is_not_loaded_on() {
+    let mut test = Test::new();
+    let server = MediaServer::start(|_| Answer::whole(&[0; 2000]).pace(20));
+    let origin = server.origin();
+    test.seen().tokens.insert(origin.clone(), "t1".into());
+    let app = test.caller("podcasts", &origin, APP);
+    let item = |id: &str| {
+        let (path, artwork) = (format!("/{id}.m4a"), format!("/{id}.jpg"));
+        json!({ "id": id, "path": path, "title": id, "artwork": artwork })
+    };
+    test.play_with(&app, json!({ "items": [item("41"), item("42")] }));
+    let begun = |count: usize| {
+        let server = &server;
+        move |_: &Seen| server.requests().len() == count
+    };
+    let tasks = test.runtime.metrics();
+    let tasks = move || tasks.num_alive_tasks();
+    test.wait_until("the first", begun(1));
+    let of_one = tasks();
+    for (moves, to) in [Move::Next, Move::Previous, Move::Next]
+        .into_iter()
+        .enumerate()
+    {
+        test.center.command(to);
+        test.settle();
+        test.wait_until("the next", begun(moves + 2));
+    }
+    test.wait_until("only the last loads", |_| tasks() <= of_one);
+    test.call(&app, STOP, json!({}));
+    test.wait_until("none loads", |_| tasks() == 0);
 }
 
 /// `ends` of the shared cases, but for what a file is answered with (the

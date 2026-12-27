@@ -138,11 +138,22 @@ struct Queue {
     token: String,
     addresses: MediaAddresses,
     playback: MediaPlayback,
-    /// The load under way or done; artwork of an older one is dropped.
+    /// The load under way or done.
     load: u64,
     /// The grant is asked for; the device has nothing yet.
     waits: bool,
     artwork: Option<(MediaRequest, Arc<Vec<u8>>)>,
+    fetch: Option<Fetch>,
+}
+
+/// The artwork that loads. It ends with the load it is for: a server could
+/// hold every one that an App moved on from.
+struct Fetch(tokio::task::AbortHandle);
+
+impl Drop for Fetch {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 /// What a center works with.
@@ -218,6 +229,7 @@ impl MediaCenter {
             waits: true,
             // The same picture may stay.
             artwork: self.queue.take().and_then(|queue| queue.artwork),
+            fetch: None,
         });
         self.load();
         self.changed();
@@ -384,6 +396,7 @@ impl MediaCenter {
         };
         queue.load = self.loads;
         queue.waits = true;
+        queue.fetch = None;
         // The same picture is not loaded again for each item of an album.
         let wanted = queue.playback.item().artwork.as_ref();
         queue.artwork.take_if(|(shown, _)| Some(&*shown) != wanted);
@@ -433,8 +446,8 @@ impl MediaCenter {
 
     /// Loads the item's artwork beside its sound. One that fails is left
     /// out.
-    fn load_artwork(&self) {
-        let Some(queue) = self.queue.as_ref().filter(|q| q.artwork.is_none()) else {
+    fn load_artwork(&mut self) {
+        let Some(queue) = self.queue.as_mut().filter(|q| q.artwork.is_none()) else {
             return;
         };
         let Some(request) = queue.playback.item().artwork.clone() else {
@@ -442,7 +455,7 @@ impl MediaCenter {
         };
         let (load, addresses, token) = (queue.load, queue.addresses.clone(), queue.token.clone());
         let (clients, player) = (self.parts.clients.clone(), self.parts.player.clone());
-        self.parts.runtime.spawn(async move {
+        let fetch = self.parts.runtime.spawn(async move {
             let picture = clients.artwork(request.clone(), &addresses, &token).await;
             let Some(picture) = picture.map(Arc::new) else {
                 return;
@@ -454,6 +467,7 @@ impl MediaCenter {
                 }
             }));
         });
+        queue.fetch = Some(Fetch(fetch.abort_handle()));
     }
 
     /// The device's player says something of load `id`. What it said of an
