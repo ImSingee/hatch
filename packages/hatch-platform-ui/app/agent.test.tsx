@@ -5191,3 +5191,34 @@ test('finds a model by its name, and leads to the page of the models', async () 
       ),
   );
 });
+
+test('the menu of the models follows a change of the language', async () => {
+  const model = { providerId: 'p1', modelId: 'm1' };
+  const server = chatServer(
+    { ...quietChat(), ...model },
+    {},
+    {},
+    {
+      providers: [
+        {
+          id: 'p1',
+          name: 'Open Lab',
+          models: [{ modelId: 'm1', name: 'Sprout' }],
+        },
+      ],
+      defaultModel: model,
+    },
+  );
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+  });
+  await openChat(app);
+  await app.waitFor('label:Sprout');
+  await app.setLocaleSettings({ languages: ['zh-Hans-CN'] });
+  await app.waitFor('label:发送');
+  await app.press('label:Sprout');
+  await app.waitFor('label:搜索模型');
+  expect(app.shows('text:管理模型')).toBe(true);
+});

@@ -670,7 +670,7 @@ export function ModelMenu(props: {
       });
     return entries;
   });
-  const manage: MenuEntry[] = [
+  const manage = computed((): MenuEntry[] => [
     'separator',
     {
       label: t('chat.manageModels'),
@@ -681,7 +681,7 @@ export function ModelMenu(props: {
           .catch((error) => chat.report(null, error));
       },
     },
-  ];
+  ]);
   return (
     <If when={(ctx.models.catalog()?.models.length ?? 0) > 0}>
       <Menu
@@ -693,7 +693,7 @@ export function ModelMenu(props: {
           value: search(),
           onChange: (value) => search.set(value),
         }}
-        footer={manage}
+        footer={manage()}
       />
     </If>
   );
