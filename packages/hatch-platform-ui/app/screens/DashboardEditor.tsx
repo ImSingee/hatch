@@ -398,9 +398,7 @@ function Editing(props: Props & { editor: Editor }) {
                     >
                       <View class="grid">
                         <View
-                          class={`grid rounded-(--radius-lg) ${
-                            drag.id() === id() ? 'ring-2 ring-primary' : ''
-                          }`}
+                          class="grid"
                           style={{
                             userSelect: 'none',
                             cursor:
@@ -461,6 +459,14 @@ function Editing(props: Props & { editor: Editor }) {
                             ) : null}
                           </Card>
                         </View>
+                        {/* Inside the card: the page cuts off what is around
+                            the outermost ones. */}
+                        <View
+                          style={{ pointerEvents: 'none' }}
+                          class={`absolute inset-0 rounded-(--radius-lg) border-2 border-primary ${
+                            drag.id() === id() ? '' : 'opacity-0'
+                          }`}
+                        />
                         {sizes() ? (
                           <Handle
                             testID={`size-${id()}`}
