@@ -80,6 +80,45 @@ export type TailscaleStatus = TailscaleConfig & {
   https?: z.infer<typeof tailscaleHttpsStatusSchema> | null;
 };
 
+/** A problem that `dns` or `https` of a status identifies. */
+type TailscaleSettingsProblem =
+  | 'tailscale.status.certificateDelayed'
+  | 'tailscale.status.rateLimited'
+  | 'tailscale.status.listenerError'
+  | 'tailscale.status.magicDnsUnknown'
+  | 'tailscale.status.dnsSettingsDisabled'
+  | 'tailscale.status.magicDnsDisabled'
+  | 'tailscale.status.httpsCertificatesDisabled';
+
+/**
+ * Which problem a status in `error` is about: its own code, or what its typed
+ * HTTPS phase and DNS settings identify. `undefined` for a message without
+ * any, from another version of the helper.
+ */
+export function tailscaleProblem(
+  status: TailscaleStatus,
+): TailscaleStatusCode | TailscaleSettingsProblem | undefined {
+  if (status.state !== 'error') return undefined;
+  if (status.code) return status.code;
+  switch (status.https?.phase) {
+    case 'certificate-delayed':
+      return 'tailscale.status.certificateDelayed';
+    case 'rate-limited':
+      return 'tailscale.status.rateLimited';
+    case 'listener-error':
+      return 'tailscale.status.listenerError';
+  }
+  if (status.https || !status.dns) return undefined;
+  const { magicDnsEnabled, httpsCertificatesEnabled } = status.dns;
+  if (magicDnsEnabled === null) return 'tailscale.status.magicDnsUnknown';
+  if (magicDnsEnabled === false && httpsCertificatesEnabled === false)
+    return 'tailscale.status.dnsSettingsDisabled';
+  if (magicDnsEnabled === false) return 'tailscale.status.magicDnsDisabled';
+  if (httpsCertificatesEnabled === false)
+    return 'tailscale.status.httpsCertificatesDisabled';
+  return undefined;
+}
+
 export const tailscaleOriginSchema = z.string().refine((value) => {
   try {
     const url = new URL(value);

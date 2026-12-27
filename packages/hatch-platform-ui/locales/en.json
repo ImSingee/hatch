@@ -473,7 +473,8 @@
     "providerNeedsChatModel": "A test needs a chat model that is on.",
     "providerUnreachable": "The provider did not answer. Check its base URL.",
     "providerListRefused": "The provider refused to list its models. Check the API key and the base URL.",
-    "providerListUnusable": "The provider did not answer with a list of models. Check its base URL."
+    "providerListUnusable": "The provider did not answer with a list of models. Check its base URL.",
+    "tailscaleUnavailable": "This instance has no Tailscale program."
   },
   "apps": {
     "title": "Apps",
@@ -922,10 +923,8 @@
     "accountDescription": "Your name, picture, password and sign-in methods",
     "onWeb": "On the web",
     "space": "Space",
-    "users": "Users",
     "delivery": "Notification delivery",
     "deliveryDescription": "Where notifications go, and which",
-    "tailscale": "Tailscale",
     "status": "Status"
   },
   "menuBar": {
@@ -1651,5 +1650,118 @@
       "saveFailed": "Could not save the catalog settings"
     },
     "removeNamed": "Remove %{name}"
+  },
+  "users": {
+    "title": "Users",
+    "description": "Who has an account on this instance, and whether others can make one.",
+    "loadFailed": "Could not load the users",
+    "signUp": "Allow sign-up",
+    "signUpDescription": "Lets anyone who can reach this instance make an account. Every account has full access, so keep this off unless you are inviting people.",
+    "signUpFailed": "Could not change sign-up",
+    "accounts": "Accounts",
+    "you": "You",
+    "verified": "Email verified",
+    "joined": "Joined %{date}",
+    "removeOne": "Delete %{email}",
+    "removeTitle": "Delete %{name}?",
+    "removeDescription": "The account is deleted for good and signed out everywhere, and its API keys stop working. Apps, dashboards and everything else on the instance are shared and stay.",
+    "remove": "Delete user",
+    "removed": "User deleted",
+    "removeFailed": "Could not delete the user"
+  },
+  "tailscale": {
+    "title": "Tailscale",
+    "description": "A private address for the devices in your tailnet. Your tailnet's rules decide who reaches it, and visitors still sign in to Hatch.",
+    "loadFailed": "Could not load the connection",
+    "device": "This instance",
+    "connect": "Connect Tailscale",
+    "reconnect": "Reconnect",
+    "disconnect": "Disconnect",
+    "cancel": "Cancel",
+    "connectFailed": "Could not connect",
+    "disconnectFailed": "Could not disconnect",
+    "openFailed": "Could not open the page",
+    "inUseTitle": "Disconnect this address?",
+    "inUseDescription": "You are using the Tailscale address now, and it stops answering. Open Hatch at its original address to connect again.",
+    "closedTitle": "This address is closed",
+    "closedDescription": "Open Hatch at its original address to go on, or to connect again.",
+    "missingTitle": "Tailscale is not installed",
+    "missingDescription": "Use a Hatch Docker image that includes Tailscale. An installation from source needs %{command} once.",
+    "name": "Device name",
+    "nameDescription": "Names this instance in Tailscale and in its private address.",
+    "nameInvalid": "Use lowercase letters, numbers and hyphens, with a letter or number first and last.",
+    "keyDescription": "Used once to add this device. Hatch does not save it.",
+    "keyInvalid": "Enter the key exactly as Tailscale shows it, without spaces.",
+    "createKey": "Create an auth key",
+    "address": "Private address",
+    "addressHint": "Opens on any device signed in to your tailnet.",
+    "copy": "Copy address",
+    "copied": "Address copied",
+    "copyFailed": "Could not copy the address",
+    "openAddress": "Open Hatch there",
+    "nextTry": "Next automatic try: %{when}",
+    "footer": "The connection comes back after a restart. Disconnecting closes the private address and keeps the device for next time. The original address of Hatch keeps working.",
+    "state": {
+      "disconnected": "Not connected",
+      "starting": "Connecting",
+      "preparingHttps": "Preparing HTTPS",
+      "needsLogin": "Waiting for sign-in",
+      "needsApproval": "Waiting for approval",
+      "connected": "Connected",
+      "error": "Needs attention"
+    },
+    "method": {
+      "label": "How to sign the device in",
+      "account": "With your Tailscale account",
+      "accountDescription": "Hatch gives you a link to sign in with.",
+      "key": "Auth key",
+      "keyDescription": "A key from the Tailscale admin console. Nobody has to sign in."
+    },
+    "login": {
+      "title": "Sign in to Tailscale",
+      "description": "Sign in on Tailscale's page to add this device. This page goes on by itself when you are done.",
+      "preparing": "Tailscale is preparing the link.",
+      "open": "Sign in at Tailscale"
+    },
+    "approval": {
+      "title": "Approve this device",
+      "description": "An admin of your tailnet has to approve new devices. Approve %{name} in the Tailscale admin console. This page goes on by itself.",
+      "open": "Open Tailscale devices"
+    },
+    "preparing": {
+      "title": "Preparing the secure address",
+      "description": "The device is connected. Hatch is getting its HTTPS certificate, which can take a few minutes the first time. You can leave this page."
+    },
+    "dns": {
+      "open": "Open Tailscale DNS settings",
+      "magicDns": "MagicDNS: %{state}",
+      "certificates": "HTTPS certificates: %{state}",
+      "on": "on",
+      "off": "off",
+      "unknown": "not known"
+    },
+    "problem": {
+      "connection": "Could not connect to Tailscale",
+      "attention": "The connection needs attention",
+      "other": "Tailscale reported a problem with this connection.",
+      "authKeyUnreadable": "The auth key could not be read. Reconnect to try again.",
+      "authKeyRejected": "Signing in with the auth key failed. Check that the key is valid and that this instance can reach Tailscale, then reconnect.",
+      "signedOut": "This device is no longer signed in to Tailscale. It may have been removed from your tailnet, or its key may have expired. Reconnect with your Tailscale account.",
+      "startFailed": "Tailscale could not start. Check the instance's private state folder.",
+      "statusUnreadable": "The Tailscale status could not be read. Hatch tries again by itself.",
+      "listenerStopped": "The private HTTPS address stopped. Reconnect to try again.",
+      "settingsNotSent": "The connection settings could not be sent. Reconnect to try again.",
+      "invalidStatus": "The connection reported something Hatch does not know. Reconnect to try again.",
+      "helperNotStarted": "The Tailscale connection could not start.",
+      "stopped": "The Tailscale connection stopped. Reconnect to try again.",
+      "notResponding": "The connection stopped answering. Reconnect to try again.",
+      "certificateDelayed": "The device is connected, but its HTTPS certificate takes longer than expected. Hatch tries again by itself. Check the instance's internet connection and your Tailscale DNS settings.",
+      "rateLimited": "The certificate provider limits requests for now. Hatch tries again by itself, and reconnecting does not speed it up.",
+      "listenerError": "The HTTPS certificate is ready, but the private address could not start. Hatch tries again by itself.",
+      "magicDnsUnknown": "The MagicDNS setting could not be read from Tailscale yet. Hatch tries again by itself.",
+      "dnsSettingsDisabled": "Turn on MagicDNS and HTTPS certificates in your Tailscale DNS settings. Hatch notices and goes on by itself.",
+      "magicDnsDisabled": "Turn on MagicDNS in your Tailscale DNS settings. Hatch notices and goes on by itself.",
+      "httpsCertificatesDisabled": "Turn on HTTPS certificates in your Tailscale DNS settings. Hatch notices and goes on by itself."
+    }
   }
 }

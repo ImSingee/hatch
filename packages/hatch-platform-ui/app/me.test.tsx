@@ -1485,11 +1485,11 @@ test('a link to a screen takes the place of the page, and one to a page shows it
   await app.host.send('hatch.host.link.open', { path: '/apps' });
   await app.waitFor('text:Seed swap');
   await app.waitUntil(() => calls(app, 'apps.close').length === 1);
-  await app.host.send('hatch.host.link.open', { path: '/settings/users' });
+  await app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
   expect(calls(app, 'apps.open')[1].data).toEqual({
     surface: 'page',
-    path: '/settings/users',
+    path: '/passkeys/add',
   });
   // Another page replaces it: one session at a time.
   await app.host.send('hatch.host.link.open', { path: '/executions' });

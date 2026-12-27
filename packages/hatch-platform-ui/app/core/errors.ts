@@ -53,6 +53,8 @@ export type UiErrorCode =
   | 'provider_needs_chat_model'
   /** The AI provider did not answer the instance. */
   | 'provider_unreachable'
+  /** The instance has no Tailscale program. */
+  | 'tailscale_unavailable'
   /** The AI provider refused to list its models (`refusal`). */
   | 'provider_list_refused'
   /** It answered, though not with a list of models. */
@@ -131,6 +133,8 @@ export function errorCodeOf(
       return 'provider_needs_chat_model';
     case 'PROVIDER_UNREACHABLE':
       return 'provider_unreachable';
+    case 'TAILSCALE_UNAVAILABLE':
+      return 'tailscale_unavailable';
     case 'PROVIDER_LIST_REFUSED':
       return 'provider_list_refused';
     case 'PROVIDER_LIST_UNUSABLE':

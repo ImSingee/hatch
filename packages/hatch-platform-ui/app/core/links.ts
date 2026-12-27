@@ -168,6 +168,8 @@ export const SETTINGS_PAGES = [
   'backends',
   'builder',
   'providers',
+  'tailscale',
+  'users',
 ] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 

@@ -2514,7 +2514,13 @@ and edited there; a provider added from the known ones or by its address;
 models found in the catalog, in the provider's own list or typed; the default
 models of Apps; and the model catalog with its updates. An API key goes to the
 instance and never comes back.
-The users, the delivery of notifications and Tailscale open the Web's page. The Web's dock labels belong to the Web Desk and are left out.
+The users have one (`/settings/users`): whether others can sign up, and every
+account, which any user can delete but their own. Tailscale has one
+(`/settings/tailscale`): it connects the instance to the user's network, says
+what is wrong in the user's language and leads to Tailscale's own pages; an
+auth key goes to the instance once and never comes back.
+The delivery of notifications opens the Web's page. The Web's dock labels
+belong to the Web Desk and are left out.
 
 The Desk follows the Web Desk and the Mobile home: a greeting and the
 date, the widgets of one dashboard at a time on the grid of the width on

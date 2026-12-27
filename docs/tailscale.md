@@ -9,6 +9,9 @@ in your Tailscale admin console. If your browser blocks the window or you close
 it, use **Continue authorization** to resume. **Cancel connection** stops a
 pending connection.
 
+The NSH UI's page opens no window by itself: once Tailscale asks for a sign-in,
+it shows a button that leads there.
+
 Alternatively, choose **Auth key**, paste a Tailscale auth key, and connect.
 This does not open an authorization window. Hatch clears the input after
 submission and does not save the key. If sign-in fails, enter a valid key and
@@ -51,7 +54,17 @@ links copied from the browser use the address you are currently visiting.
 `TailscaleService`. `connect` prints the status at once; repeat `status` until
 it settles. When it says `needs-login`, open its `loginUrl`, or connect with
 `--auth-key-file <path|->`. A command that itself uses the Tailscale address is
-refused unless `--yes` is given, because the address closes first.
+refused unless `--yes` is given, because the address closes first. In `error`,
+`problem` names what `message` tells of, for a script or a UI to act on. It is
+left out for a problem without a name:
+
+- signing in: `auth-key-unreadable`, `auth-key-rejected`, `signed-out`
+- the connection: `start-failed`, `status-unreadable`, `listener-stopped`,
+  `unavailable`, `settings-not-sent`, `invalid-status`, `helper-not-started`,
+  `stopped`, `not-responding`
+- the certificate: `certificate-delayed`, `rate-limited`, `listener-error`
+- the network's DNS settings: `magic-dns-unknown`, `dns-settings-disabled`,
+  `magic-dns-disabled`, `https-certificates-disabled`
 
 ## Passkeys
 
