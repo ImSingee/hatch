@@ -40,7 +40,7 @@ export type ListProps<T> = {
   getKey?: (item: T) => string;
   /** The heading an item goes under, such as its day. Items that follow one
    * another with the same heading are a group, on a sheet of its own: sort
-   * them so. Needs `items` and `renderItem`; give it from the start. */
+   * them so. `''` shows none. Needs `items` and `renderItem`; give it from the start. */
   group?: (item: T) => string;
   /** Rows as children, when there is no `items`. */
   children?: JSX.Element;
@@ -241,7 +241,7 @@ function groupedRows<T>(props: ListProps<T>): (item: () => T) => JSX.Element {
     const place = () => places().get(keyOf(item()));
     return (
       <View class="self-stretch">
-        <If when={place()?.first === true}>
+        <If when={place()?.first === true && place()?.heading !== ''}>
           <HeadingText
             level={2}
             class={`${FRAME.title} pb-2 ${place()?.top ? '' : 'pt-4'}`}
@@ -392,6 +392,8 @@ export type ListItemProps = {
   control?: JSX.Element;
   /** Makes the row open something; it gets a chevron. */
   onPress?: () => void;
+  /** `false`: a press picks the row or acts at once, so it gets none. */
+  chevron?: boolean;
   /** The current item of a navigation list. */
   selected?: boolean;
   disabled?: boolean;
@@ -549,7 +551,7 @@ function DeskListItem(props: ListItemProps): JSX.Element {
         ) : null}
       </View>
       {props.badge ? <Badge {...props.badge} /> : null}
-      {props.onPress ? (
+      {props.onPress && props.chevron !== false ? (
         <Glyph icon={IconChevronRight} size="md" color="muted-foreground" />
       ) : null}
     </>
@@ -803,7 +805,7 @@ function PlatformListItem(
           ) : null}
         </View>
         {props.badge ? <Badge {...props.badge} /> : null}
-        {props.onPress && style.chevron ? (
+        {props.onPress && props.chevron !== false && style.chevron ? (
           <Glyph icon={IconChevronRight} size="md" color="muted-foreground" />
         ) : null}
         {props.onPress ? null : trailing}

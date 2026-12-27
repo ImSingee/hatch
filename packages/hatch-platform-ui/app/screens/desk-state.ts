@@ -205,6 +205,7 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
     availableFailed,
 
     /** Reads the widgets to add and the Apps that have none. */
+    readAvailable,
     readToAdd: () => Promise.all([readAvailable(), readApps()]),
 
     /** The draft of the dashboard `id` to go on with: one with changes, or

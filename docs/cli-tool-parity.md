@@ -172,7 +172,8 @@ Me in the platform UI (`packages/hatch-platform-ui`) reads and sets only
 what the CLI already covers: the account (`auth status`), the instance's commit
 (`server info`), the language and how messages reach a working Agent
 (`preferences get` / `set`), the theme and accent (`theme get` / `set` /
-`list`), the Apps' backends (`app backend list` / `start` / `stop` /
+`list`) and the library of themes (`theme create` / `update` / `delete` /
+`check`), the Apps' backends (`app backend list` / `start` / `stop` /
 `restart`), the Builders and the deployment queue (`server info`,
 `app deployments queue` / `cancel`), the Agent Runner
 (`server agent-runner`) and the account page (`account name` / `avatar` /
@@ -407,7 +408,7 @@ page. `get`, `set` and `reset` act for the caller and give a Run no user
 prompted `CONFLICT`; the library commands work for every credential, and
 `check` there validates without an accent. Deleting a custom theme that other
 users have active is allowed: their `custom_theme_id` is cleared and they draw
-`desk`. The caller's own active theme cannot be deleted (`CONFLICT`), nor one the
+`desk`. The caller's own active theme cannot be deleted (`THEME_ACTIVE`), nor one the
 caller gave a native App of theirs. When a
 user's accent is unreadable on a custom theme someone else edited, that user
 draws the theme's own primary. Web operation to command:

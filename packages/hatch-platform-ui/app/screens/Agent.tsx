@@ -23,6 +23,7 @@ import {
   onScreen,
   signal,
 } from '@hatch/ui';
+import { SectionsContext } from '@hatch/ui/surfaces';
 import type { ListItemProps } from '@hatch/ui';
 import { UiError } from '../core/errors';
 import { oneAtATime } from '../core/promises';
@@ -105,6 +106,10 @@ export function Agent(props: {
   openApp: (target: AppTarget) => void;
   /** A chat to open, from a link or New App: kept until the Agent takes it. */
   opening?: () => ChatRequest | null;
+  /** The Agent cannot run: no Runner is connected. */
+  runnerOffline: () => boolean;
+  /** Shows the page about the Runner. */
+  openRunner: () => void;
   onOpening?: () => void;
 }) {
   const { ctx } = props;
@@ -556,6 +561,7 @@ export function Agent(props: {
     }));
 
   const findButton = titleSearch();
+  const sections = SectionsContext();
   return (
     <>
       <ListDetailPage
@@ -593,7 +599,18 @@ export function Agent(props: {
                   onPress: () => olderFailed.set(null),
                 },
               }
-            : undefined
+            : // Elsewhere it shows by the sections, which have no room for it
+              // at the bottom.
+              sections() === null && props.runnerOffline()
+              ? {
+                  title: t('runner.offlineTitle'),
+                  description: t('runner.offlineDescription'),
+                  action: {
+                    label: t('runner.openStatus'),
+                    onPress: props.openRunner,
+                  },
+                }
+              : undefined
         }
         loading={loading()}
         loadingMore={loadingMore() || searchingOn()}
