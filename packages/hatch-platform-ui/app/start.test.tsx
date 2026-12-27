@@ -162,6 +162,18 @@ test('shows what launched the app, not the homepage', async () => {
   }
 });
 
+test('shows what the user finds meanwhile, not the homepage', async () => {
+  const { network, answerNow } = instance('/agent', true);
+  const app = await start(network);
+  await app.waitUntil(() => asks(app, 'GetHomepage') === 1);
+  await app.keyboard.press('cmd+k');
+  await app.type('label:Search Apps and pages', 'me');
+  await app.keyboard.press('enter');
+  answerNow();
+  await app.waitFor('text:Avery Example');
+  expect(asks(app, 'ListDashboards') + asks(app, 'ListSessions')).toBe(0);
+});
+
 test('shows a page only the web has where the host can, else the Desk', async () => {
   const { network } = instance('/executions');
   const app = await start(network, ['pages']);

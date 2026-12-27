@@ -57,6 +57,7 @@ import { buildTimelineRows } from '../core/shared/timeline.gen';
 import type { TimelineRow } from '../core/shared/timeline.gen';
 import type { ReplyAnswers } from '../core/shared/reply.gen';
 import type { Ctx } from './context';
+import { titleSearch } from './Search';
 import { errorText } from './context';
 import { NotificationDetail } from './NotificationDetail';
 import { NotificationHistory } from './NotificationHistory';
@@ -445,12 +446,14 @@ function Stream(props: {
 
   const unreadCount = () => marker()?.unreadCount ?? 0;
 
+  const findButton = titleSearch();
   return (
     <Page
       title={t('notifications.title')}
       scroll={false}
       actions={
         <>
+          {findButton()}
           <IconButton
             icon={IconListCheck}
             label={t('notifications.log.title')}
