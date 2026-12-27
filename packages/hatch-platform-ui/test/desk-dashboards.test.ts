@@ -63,6 +63,15 @@ describe('the dashboard on show', () => {
     expect(await change([board('b', true), board('c')])).toBe('c');
   });
 
+  it('follows the order of the dashboards, which comes as a change of the pins', async () => {
+    const { state, instance } = await desk([board('a'), board('b')]);
+    instance.listDashboards.mockResolvedValue([board('b'), board('a')]);
+    state.changed('pins');
+    await settled();
+    expect(state.dashboards().map((entry) => entry.id)).toEqual(['b', 'a']);
+    expect(state.current()?.id).toBe('a');
+  });
+
   it('is read again when it changed elsewhere, but not under its editor', async () => {
     const { state, instance, change } = await desk([board('a'), board('b')]);
     await change([board('a'), board('b')]);

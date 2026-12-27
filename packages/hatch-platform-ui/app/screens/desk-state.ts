@@ -376,11 +376,13 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
      * the dashboard on show its widgets and their places too, though not
      * under its open editor. */
     changed(what: DeskChange) {
-      if (what === 'dashboards' || what === 'all')
-        // After the list, which may no longer have the one on show.
+      // Also for the pins: the dashboards' order and pins come with them.
+      if (what !== 'apps')
         void readList().then(() => {
-          if (untracked(editing) !== null) changedMeanwhile = true;
-          else if (!disposed) void readDetail();
+          // After the list, which may no longer have the one on show.
+          if (disposed || what === 'pins') return;
+          if (untracked(editing) === null) void readDetail();
+          else changedMeanwhile = true;
         });
       if (what !== 'dashboards') void readPins();
       if (what === 'apps' || what === 'all') void readApps();
