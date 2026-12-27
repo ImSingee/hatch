@@ -19,8 +19,10 @@ A native App that holds the `media` capability plays sound and video
 | Both in Swift                                                      | `MediaAddresses.swift` and `MediaPlayback.swift` (`HatchAppCore`)                                  |
 | The iOS client's player                                            | `MediaCenter`, `MediaCalls`, `AVMediaDevice` and `MediaLoader` (`HatchShellCore`)                  |
 | Its lock screen controls and `HatchMediaView`                      | `clients/ios/App/Sources/AppMedia.swift`                                                           |
+| The rules in Rust, with the loader and the queue's owner           | `clients/desktop/crates/core/src/media/`, and `host/media.rs` for sessions and accounts            |
+| Hatch for Mac's player, controls and `HatchMediaView`              | `clients/desktop/app/src/platform/macos_media.rs`                                                  |
 
-The iOS client offers it, also as the app of one App
+The iOS client and Hatch for Mac offer it, also as the app of one App
 ([standalone-ios.md](standalone-ios.md)). No other client does yet: for them
 this page is the contract to build to. Recording (`capture`) is not part of it
 so far.
@@ -222,6 +224,28 @@ there.
 - The system's controls have play, pause and the position, next and previous
   for a queue, and 15 second skips for a single item. Pressing them brings
   Hatch to the front as it was, and opens no App.
+
+## On macOS
+
+- The player is of the process, on `AVPlayer`, and loads as on iOS. The
+  application of one App is a process of its own with a player of its own: the
+  "one player" above is one for each application, and two may play at once.
+- It plays on with the window closed or minimized, over the list of instances
+  and with another instance open. Quitting Hatch, an update included, stops it
+  and keeps the place. While something loads or plays the app asks the system
+  not to slow it down (App Nap). macOS itself stays awake while sound comes
+  out, but not with the lid closed.
+- The display stays on while a video plays, or loads to, and the user can see
+  its picture. It may sleep for a paused video, for sound, and with the picture
+  scrolled away or in a window that is closed, minimized or covered whole
+  (looked at once a second).
+- There is no audio session: nothing interrupts it, and other applications
+  play along.
+- Now Playing in Control Center, the keyboard's media keys and those of
+  headphones have the same controls as on iOS. macOS gives them to one
+  application at a time, the one that began to play last. They open no App.
+- The App on screen is one whose view the user can see, so not in a window
+  that is minimized or covered whole.
 
 ## Clips
 
