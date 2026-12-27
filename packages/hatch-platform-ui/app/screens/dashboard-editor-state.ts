@@ -23,13 +23,13 @@ import {
   sameDraft,
 } from '../core/dashboard-draft';
 import type { DashboardDraft } from '../core/dashboard-draft';
-import { widgetKey } from '../core/desk';
 import type {
   AvailableWidget,
   Breakpoint,
   DashboardDetail,
 } from '../core/desk';
 import { UiError } from '../core/errors';
+import { sharedWhileRunning } from '../core/promises';
 import type { Ctx } from './ctx';
 
 export type DraftStatus =
@@ -50,10 +50,7 @@ const REFUSED = ['invalid', 'forbidden', 'not_found', 'unauthenticated'];
 export type DashboardEditor = ReturnType<typeof createDashboardEditor>;
 
 export function createDashboardEditor(
-  instance: Pick<
-    Ctx['instance'],
-    'dashboard' | 'saveDashboardLayout' | 'availableWidgets'
-  >,
+  instance: Pick<Ctx['instance'], 'dashboard' | 'saveDashboardLayout'>,
   detail: DashboardDetail,
   /** The dashboard as the instance has it now: saved, or read again. */
   current: (detail: DashboardDetail) => void,
@@ -63,7 +60,7 @@ export function createDashboardEditor(
   const draft = signal<DashboardDraft>(untracked(baseline));
   const status = signal<DraftStatus>('editing');
   const failure = signal<unknown>(null);
-  /** The widgets that were gone when a save was last refused for one. */
+  /** The widgets the last save was refused for. */
   const gone = signal<ReadonlySet<string>>(new Set());
   /** Ids for added widgets, until the instance gives them its own. */
   let added = 0;
@@ -84,54 +81,16 @@ export function createDashboardEditor(
     status.set('editing');
     current(from);
   };
-  /** What a refused save (409) came to. The dashboard changed elsewhere only
-   * if its revision did; else widgets of the draft are gone. */
-  const clashed = async (error: UiError): Promise<boolean> => {
-    let read: DashboardDetail;
-    try {
-      read = await instance.dashboard(id);
-    } catch (unread) {
-      const refused = error.code === 'widget_unavailable';
-      failure.set(refused ? error : unread);
-      status.set(refused ? 'notSaved' : 'unknown');
-      return false;
-    }
-    // This save may have been the one that changed it, sent again by
-    // something in between.
-    if (sameDraft(draftOf(read), untracked(draft))) {
-      start(read);
-      return true;
-    }
-    if (read.revision !== untracked(baseline).revision) {
-      status.set('conflict');
-      return false;
-    }
-    // The dashboard leaves out one it had. Only one added here needs the list
-    // of what the Apps offer, which lacks an App being deployed, too.
-    const offered = await instance.availableWidgets().catch(() => null);
-    const had = new Set(untracked(baseline).widgets.map((entry) => entry.id));
-    const shown = new Set(read.widgets.map((entry) => entry.id));
-    const keys = offered && new Set(offered.map(widgetKey));
-    gone.set(
-      new Set(
-        untracked(draft)
-          .widgets.filter((entry) =>
-            had.has(entry.id)
-              ? !shown.has(entry.id)
-              : keys !== null && !keys.has(widgetKey(entry)),
-          )
-          .map((entry) => entry.id),
-      ),
-    );
-    failure.set(error);
-    status.set('notSaved');
-    return false;
-  };
-  /** Reads the dashboard again; whether it is the draft that was sent. */
+  /** Reads the dashboard again; whether it is the draft that was sent. Only
+   * a new revision says so: a dashboard that merely looks like the draft can
+   * still have the widget it removed, hidden while no App offers it. */
   const saved = async (otherwise: DraftStatus): Promise<boolean> => {
     try {
       const read = await instance.dashboard(id);
-      if (sameDraft(draftOf(read), untracked(draft))) {
+      if (
+        read.revision !== untracked(baseline).revision &&
+        sameDraft(draftOf(read), untracked(draft))
+      ) {
         start(read);
         return true;
       }
@@ -198,9 +157,15 @@ export function createDashboardEditor(
           status.set('notSaved');
           return false;
         }
-        return code === 'conflict' || code === 'widget_unavailable'
-          ? clashed(error as UiError)
-          : saved('unknown');
+        if (error instanceof UiError && code === 'widget_unavailable') {
+          gone.set(new Set(error.widgets));
+          failure.set(error);
+          status.set('notSaved');
+          return false;
+        }
+        // One changed elsewhere, unless this save did it, sent again by
+        // something in between.
+        return saved(code === 'conflict' ? 'conflict' : 'unknown');
       }
     },
 
@@ -212,9 +177,10 @@ export function createDashboardEditor(
       return saved('notSaved');
     },
 
-    /** Lets the draft go and starts from the dashboard as it is now. */
-    async reload(): Promise<void> {
+    /** Lets the draft go and starts from the dashboard as it is now. Once at
+     * a time: a second answer would undo what was changed since the first. */
+    reload: sharedWhileRunning(async () => {
       start(await instance.dashboard(id));
-    },
+    }),
   };
 }

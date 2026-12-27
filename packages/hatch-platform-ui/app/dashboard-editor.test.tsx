@@ -57,8 +57,9 @@ function offered(
   };
 }
 
-/** How the instance names an error of its own (`PublicError`). */
-const refusal = (code: string) => ({
+/** How the instance names an error of its own (`PublicError`), and the
+ * widgets it is about. */
+const refusal = (code: string, widgetIds?: string[]) => ({
   code: 'aborted',
   message: 'Refused.',
   details: [
@@ -67,6 +68,15 @@ const refusal = (code: string) => ({
       value: '',
       debug: { code, httpStatus: 409 },
     },
+    ...(widgetIds
+      ? [
+          {
+            type: 'hatch.platform.v1.DashboardWidgetsUnavailable',
+            value: '',
+            debug: { widgetIds },
+          },
+        ]
+      : []),
   ],
 });
 
@@ -85,6 +95,8 @@ function instance() {
     saves: [] as Save[],
     /** The ids of widgets no App offers any more. */
     gone: [] as string[],
+    /** The ids of widgets only `ListAvailableWidgets` leaves out. */
+    unlisted: [] as string[],
     /** `GetDashboard` fails. */
     unreadable: false,
     /** What happens to a save: the answer is lost before or after it. */
@@ -123,8 +135,15 @@ function instance() {
         status: 409,
         body: refusal('DASHBOARD_CHANGED'),
       };
-    if (!request.widgets.every(offeredNow))
-      return { status: 409, body: refusal('DASHBOARD_WIDGET_UNAVAILABLE') };
+    const gone = request.widgets.filter((entry) => !offeredNow(entry));
+    if (gone.length > 0)
+      return {
+        status: 409,
+        body: refusal(
+          'DASHBOARD_WIDGET_UNAVAILABLE',
+          gone.map((entry) => entry.id),
+        ),
+      };
     // The instance gives an added widget an id of its own.
     const idOf = (id: string) => (id.startsWith('new-') ? `made-${id}` : id);
     state.widgets = request.widgets.flatMap((entry) => {
@@ -150,7 +169,14 @@ function instance() {
       case 'GetDashboard':
         return state.unreadable ? lost : { body: detail() };
       case 'ListAvailableWidgets':
-        return { body: { widgets: OFFERED.filter(offeredNow) } };
+        return {
+          body: {
+            widgets: OFFERED.filter(
+              (widget) =>
+                offeredNow(widget) && !state.unlisted.includes(widget.widgetId),
+            ),
+          },
+        };
       case 'SaveDashboardLayout':
         return { ...save(body as Save), delay: state.saveDelay };
       case 'ListApps':
@@ -415,6 +441,8 @@ test('keeps the draft when a widget is no longer offered, and saves it without',
   await app.keyboard.press('escape');
   await choose(app, 'Today', 'Size', 'Taller');
   state.gone = ['harvest', 'tank'];
+  // An App being deployed is not in the list, and its widgets can be saved.
+  state.unlisted = ['today'];
   await app.press('text:Done');
   await app.waitFor('text:Some widgets are no longer available');
   expect(app.shows('text:This dashboard changed elsewhere')).toBe(false);

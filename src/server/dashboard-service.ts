@@ -33,6 +33,7 @@ import {
 } from '~/lib/dashboard-widget';
 import { liveAppManifests } from './apps/access';
 import { reservedShortcuts, widgetRuntime } from './apps/manifest';
+import { DashboardWidgetsUnavailableError } from './dashboard-errors';
 import { AppError } from './errors';
 import {
   currentDashboardOrder,
@@ -550,6 +551,7 @@ async function commitDraft(
   ]);
   const appSlugById = new Map(apps.map((app) => [app.id, app.slug]));
   const widgetInfo = new Map<string, Omit<DashboardItem, 'id' | 'sortOrder'>>();
+  const unavailable: DashboardDraftWidget[] = [];
   for (const draftWidget of data.widgets) {
     const manifest = manifests.get(draftWidget.appId);
     const appSlug = appSlugById.get(draftWidget.appId);
@@ -557,11 +559,8 @@ async function commitDraft(
       (candidate) => candidate.id === draftWidget.widgetId,
     );
     if (!manifest || !appSlug || !widget) {
-      throw new AppError(
-        `Widget ${draftWidget.id} (${draftWidget.widgetId} of App ${draftWidget.appId}) is no longer available. Remove it and save again.`,
-        409,
-        { code: 'dashboard.widgetUnavailable' },
-      );
+      unavailable.push(draftWidget);
+      continue;
     }
     widgetInfo.set(draftWidget.id, {
       appId: draftWidget.appId,
@@ -576,6 +575,8 @@ async function commitDraft(
       reservedShortcuts: reservedShortcuts(manifest),
     });
   }
+  if (unavailable.length > 0)
+    throw new DashboardWidgetsUnavailableError(unavailable);
 
   // Reuse the read-time normalization on untrusted input: clamp coordinates,
   // enforce declared widget footprints, and repair collisions deterministically.

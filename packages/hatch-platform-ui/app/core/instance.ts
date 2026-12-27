@@ -191,19 +191,24 @@ function pathId(id: string): string {
   return id;
 }
 
-/** The platform's own code in a Connect error, where it says more than
- * Connect's (`PublicError`, which rides in a detail's `debug`). */
-function publicCodeOf(body: unknown): string | undefined {
-  if (!record(body) || !Array.isArray(body.details)) return undefined;
-  for (const detail of body.details)
-    if (
-      record(detail) &&
-      detail.type === 'hatch.platform.v1.PublicError' &&
-      record(detail.debug) &&
-      typeof detail.debug.code === 'string'
+/** What the platform says of its own in a Connect error, in the `debug` of
+ * its details: its code, where that says more than Connect's
+ * (`PublicError`), and the widgets a dashboard was refused for. */
+function publicErrorOf(body: unknown): { code?: string; widgets?: string[] } {
+  const said: { code?: string; widgets?: string[] } = {};
+  if (!record(body) || !Array.isArray(body.details)) return said;
+  for (const detail of body.details) {
+    if (!record(detail) || !record(detail.debug)) continue;
+    const { code, widgetIds } = detail.debug;
+    if (detail.type === 'hatch.platform.v1.PublicError') {
+      if (typeof code === 'string') said.code = code;
+    } else if (
+      detail.type === 'hatch.platform.v1.DashboardWidgetsUnavailable' &&
+      Array.isArray(widgetIds)
     )
-      return detail.debug.code;
-  return undefined;
+      said.widgets = widgetIds.filter((id) => typeof id === 'string');
+  }
+  return said;
 }
 
 export class Instance {
@@ -357,10 +362,12 @@ export class Instance {
           : record(body) && typeof body.error === 'string'
             ? body.error
             : `HTTP ${response.status}`;
+      const said = publicErrorOf(body);
       throw new UiError(
-        errorCodeOf(response.status, code, publicCodeOf(body)),
+        errorCodeOf(response.status, code, said.code),
         message,
         response.status,
+        said.widgets,
       );
     }
     return body;

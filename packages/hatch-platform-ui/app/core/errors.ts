@@ -43,6 +43,8 @@ export class UiError extends Error {
     readonly code: UiErrorCode,
     message: string,
     readonly status?: number,
+    /** `widget_unavailable`: the ids of the widgets, as the request had them. */
+    readonly widgets: readonly string[] = [],
   ) {
     super(message);
     this.name = 'UiError';
