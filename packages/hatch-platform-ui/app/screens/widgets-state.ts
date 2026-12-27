@@ -1,5 +1,5 @@
 /**
- * The Desk's native widgets: one App session per placement on a
+ * The Desk's widgets that the host runs: one App session per placement on a
  * `widget:<id>` surface, apart from the Apps screen's
  * sessions. The screen says which placements should run (`sync`): those
  * of the dashboard on show while the Desk is on screen, none otherwise, so
@@ -43,7 +43,12 @@ export const WIDGET_START_TIMEOUT_MS = 30_000;
 export const WIDGET_REFRESH_TIMEOUT_MS = 30_000;
 
 /** A placement the Desk wants running, at its grid units. */
-export type WantedWidget = { widget: DeskWidget; units: WidgetUnits };
+export type WantedWidget = {
+  widget: DeskWidget;
+  units: WidgetUnits;
+  /** The dashboard it is placed on. */
+  dashboardId: string;
+};
 
 /** What a native widget's card shows. */
 export type WidgetView =
@@ -82,6 +87,8 @@ export function createWidgets(host: {
   /** Running sessions the host could not attach to the card's view. */
   const unattached = signal<ReadonlySet<string>>(new Set());
   let wanted: ReadonlyMap<string, WantedWidget> = new Map();
+  /** The runtime each placement was last opened with. */
+  const openedAs = new Map<string, DeskWidget['runtime']>();
   let unmatched = NO_UNMATCHED_ENDS;
   /** Events about sessions no placement holds yet, while opens are out. */
   const early = new Map<string, Early>();
@@ -143,7 +150,7 @@ export function createWidgets(host: {
     if (now?.kind !== 'running' || now.sessionId !== sessionId) return;
     sessions.set({
       ...untracked(sessions),
-      [placement]: { kind: 'failed', code, message: '' },
+      [placement]: { kind: 'failed', code, message: '', route: '' },
     });
     closeSession(placement, sessionId);
   };
@@ -172,9 +179,14 @@ export function createWidgets(host: {
   const open = (placement: string, want: WantedWidget) => {
     if (!hostApps || !supported) return;
     const attempt = ++attempts;
+    openedAs.set(placement, want.widget.runtime);
     sessions.set(opening(untracked(sessions), placement, attempt));
     ended.set(withoutKey(untracked(ended), placement));
-    const request = widgetOpenRequest(want.widget, want.units);
+    const request = widgetOpenRequest(
+      want.widget,
+      want.units,
+      want.dashboardId,
+    );
     const current = () =>
       !disposed && openingUnder(untracked(sessions), placement, attempt);
     /** Closes of sessions the answer named that no one holds: part of
@@ -244,6 +256,7 @@ export function createWidgets(host: {
   };
 
   const stop = (placement: string) => {
+    openedAs.delete(placement);
     const next = closeApp(untracked(sessions), placement);
     sessions.set(next.state);
     ended.set(withoutKey(untracked(ended), placement));
@@ -313,6 +326,11 @@ export function createWidgets(host: {
 
   return {
     supported,
+    /** Whether the widget is the host's to run; another shows in a web view,
+     * or says why it does not. */
+    runs: (widget: DeskWidget) =>
+      widget.runtime === 'native' ||
+      (widget.runtime === 'web' && supported && hostWidgets!.web),
     sessions,
     started,
     refreshable,
@@ -355,7 +373,8 @@ export function createWidgets(host: {
     /**
      * The placements that should run now, at their units: the others
      * stop, those without a session start (a failed or ended one waits
-     * for `retry`), and running ones take new units.
+     * for `retry`), and running ones take new units. One whose App now
+     * brings it for another runtime starts anew.
      */
     sync(next: ReadonlyMap<string, WantedWidget>) {
       if (disposed) return;
@@ -367,6 +386,9 @@ export function createWidgets(host: {
         if (!next.has(placement))
           ended.set(withoutKey(untracked(ended), placement));
       for (const [placement, want] of next) {
+        const runtime = openedAs.get(placement);
+        if (runtime !== undefined && runtime !== want.widget.runtime)
+          stop(placement);
         const session = sessionOf(untracked(sessions), placement);
         if (session === null) {
           if (!Object.hasOwn(untracked(ended), placement))
