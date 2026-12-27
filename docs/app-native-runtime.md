@@ -567,7 +567,13 @@ so a shell without widgets never refuses a call from an App session.
   (an update notice, say) is delivered when the App subscribes; a navigation
   that arrives before the App starts becomes its start route instead.
 - Start parameters (`host.params`): `{ route, platform?, deviceOS?,
-  packageBuild?, surface?, units? }`. `surface` is `app` (or absent) for the App, or
+  packageBuild?, theme?, surface?, units? }`. `theme` is the theme the shell
+  has as it starts the App (what `hatch.theme.get` answers): `@hatch/ui` draws
+  the first frame in it, so a dark theme does not start light. A native shell
+  that has none yet, or an older one, leaves it out, and the App draws in its
+  built-in theme until `hatch.theme.get` answers; the web player always leaves
+  it out, because its page is written with the theme
+  ([Theme](#theme)). `surface` is `app` (or absent) for the App, or
   `widget:<id>` for one of its native widgets, which `@hatch/ui`'s `mount`
   then renders alone; an engine with no window has `glance-action`
   ([glance.md](glance.md#taps)), `background-task`
@@ -647,7 +653,7 @@ generic feature; no App ever needs a shell build of its own.
 - **Delivery.** `GetApp` reports the grants in effect as
   `frontend.nativeGrants` (`[{ capability, params }]`). Shells read it when
   they open the App and grant NSH the base calls plus the prefix of each
-  granted capability; NSH allows only what both the package and the grant
+  granted capability (`media` also brings NSH's own `audio`); NSH allows only what both the package and the grant
   name, so an ungranted capability's calls fail in NSH with
   `ERR_ACCESS_DENIED` before reaching the shell. NSH fixes a grant when an
   engine starts, and engines outlive the views that show them: a grant change
@@ -659,7 +665,8 @@ generic feature; no App ever needs a shell build of its own.
   itself fails.
 - **Offering.** Each shell has the set of capabilities it implements: the
   native iOS client offers `background-task`
-  ([background-tasks.md](background-tasks.md)), `widget` and `live-activity`
+  ([background-tasks.md](background-tasks.md)), `media`
+  ([media.md](media.md)), `widget` and `live-activity`
   on iOS 17 and later ([glance.md](glance.md#the-ios-client)), and `alarm` on
   iOS 26 and later ([alarms.md](alarms.md#ios)); the native Android client offers
   `background-task`, `widget` and `live-activity`

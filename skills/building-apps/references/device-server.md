@@ -154,7 +154,8 @@ function Share() {
   without the reason, which goes to the App's log.
 - `request.signal` aborts once nobody waits any more: the sender hung up, or
   the time is over. The request counts among the 8 until the handler returns,
-  so pass the signal to what takes long (`fetch(url, { signal })`) and check
+  2 minutes at most: after that another one runs beside a handler that still
+  does. So pass the signal to what takes long (`fetch(url, { signal })`) and check
   it in loops.
 - Hatch lets no other site show the App's pages in a frame. A
   `Content-Security-Policy` of your own keeps that unless it names

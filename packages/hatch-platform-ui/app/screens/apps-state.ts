@@ -103,22 +103,35 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
    * (`shownAgain`). `next` is the route asked for last that nothing was
    * done about yet (`''` its home; `null` when none was), `going` the one the
    * App is read for, `from` the one it was at, until the host or the App says
-   * that it left. */
+   * that it left. `byUser`: the user closed the App meanwhile. */
   type Showing = {
     sessionId: string;
     since: ShowAgainSince;
     next: string | null;
     going: string | null;
     from: string | null;
+    byUser: boolean;
   };
   const showing = new Map<string, Showing>();
-  /** The user closed the App: an answer to its Show again that is still
+  /** Attempts the user closed while their open was out: a session the host
+   * still answers with is closed for the user, who would otherwise hear it
+   * play on. */
+  const closedOpening = new Set<number>();
+  /** The session an App ran before it was closed to start again, until it
+   * runs: what it plays goes on, and only that session's close by the user
+   * ends it when no other session comes. */
+  const restarting = new Map<
+    string,
+    { sessionId: string; closed: Promise<void> }
+  >();
+  /** The App was closed: an answer to its Show again that is still
    * out is stale, even if the close fails and the App runs as before. (An
    * open waits for that answer, so it never cancels it.) */
-  const cancelShowing = (appId: string) => {
+  const cancelShowing = (appId: string, byUser: boolean) => {
     const shown = showing.get(appId);
-    if (shown)
-      Object.assign(shown, { since: 'cancelled', next: null, going: null });
+    if (!shown) return;
+    Object.assign(shown, { since: 'cancelled', next: null, going: null });
+    shown.byUser ||= byUser;
   };
   /** Opens, Show again requests and closes still out, by App, until the
    * close each sends to clean up has settled too: opening the App again
@@ -219,11 +232,13 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
   const track = <T>(
     host: HostApps,
     appId: string,
-    work: (cleanup: (sessionId: string) => void) => Promise<T>,
+    work: (
+      cleanup: (sessionId: string, byUser?: boolean) => void,
+    ) => Promise<T>,
   ): Promise<T> => {
     const closes: Promise<unknown>[] = [];
-    const run = work((sessionId) => {
-      closes.push(host.close(sessionId).catch(() => undefined));
+    const run = work((sessionId, byUser) => {
+      closes.push(host.close(sessionId, byUser).catch(() => undefined));
     });
     const all = () => Promise.all(closes);
     outstanding.track(appId, run.then(all, all));
@@ -271,6 +286,7 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
       next: route,
       going: null,
       from: null,
+      byUser: false,
     };
     showing.set(app.id, shown);
     const cancelled = () => shown.since === 'cancelled';
@@ -306,7 +322,7 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
           to === '' ? { ...request, home: true } : request,
         );
         if (disposed) {
-          if (!('error' in answer)) cleanup(answer.sessionId);
+          if (!('error' in answer)) cleanup(answer.sessionId, shown.byUser);
           return null;
         }
         if ('error' in answer) stayed();
@@ -330,7 +346,7 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
             ? next.state
             : movedTo(next.state, answer.sessionId, to ?? ''),
         );
-        if (next.close) cleanup(next.close);
+        if (next.close) cleanup(next.close, shown.byUser);
         const adopted =
           shown.since === 'replaced' &&
           !('error' in answer) &&
@@ -420,12 +436,14 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
           .then((answer) => {
             if (!answer) return;
             if (disposed) {
-              if (!('error' in answer)) cleanup(answer.sessionId);
+              if (!('error' in answer))
+                cleanup(answer.sessionId, closedOpening.has(attempt));
               return;
             }
+            if (!('error' in answer)) restarting.delete(app.id);
             const next = opened(untracked(sessions), app.id, attempt, answer);
             sessions.set(next.state);
-            if (next.orphan) cleanup(next.orphan);
+            if (next.orphan) cleanup(next.orphan, closedOpening.has(attempt));
             settle(app.id);
           })
           .catch((error) => {
@@ -442,7 +460,10 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
               ),
             );
           })
-          .finally(forgetIfIdle),
+          .finally(() => {
+            closedOpening.delete(attempt);
+            forgetIfIdle();
+          }),
       );
     },
 
@@ -458,19 +479,35 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
         : elsewhere(untracked(sessions), appId, route, home);
     },
 
-    /** The user closed the App. When the host could not close it, the App
-     * runs as before (Close and the cleanup still reach it), unless the
-     * host ended it meanwhile or the App opened again. */
-    async close(app: AppSummary): Promise<void> {
+    /** The user closed the App, or it is about to start again (not
+     * `byUser`). When the host could not close it, the App runs as before
+     * (Close and the cleanup still reach it), unless the host ended it
+     * meanwhile or the App opened again. */
+    async close(app: AppSummary, byUser = true): Promise<void> {
       const before = sessionOf(untracked(sessions), app.id);
-      cancelShowing(app.id);
+      cancelShowing(app.id, byUser);
+      if (byUser && before?.kind === 'opening')
+        closedOpening.add(before.attempt);
       const next = closeApp(untracked(sessions), app.id);
       sessions.set(next.state);
-      if (!next.close || !hostApps) return;
+      if (!hostApps) return;
+      const left = restarting.get(app.id);
+      if (byUser) restarting.delete(app.id);
+      if (!next.close) {
+        // When the host could not close it, it runs as before.
+        if (byUser && left)
+          track(hostApps, app.id, () =>
+            left.closed.then(() => hostApps.close(left.sessionId, true)),
+          ).catch(() => undefined);
+        return;
+      }
       const sessionId = next.close;
       if (before?.kind === 'running') parked.set(app.id, before);
       closing.set(new Set([...untracked(closing), app.id]));
-      const done = track(hostApps, app.id, () => hostApps.close(sessionId));
+      const done = track(hostApps, app.id, () =>
+        hostApps.close(sessionId, byUser),
+      );
+      if (!byUser) restarting.set(app.id, { sessionId, closed: done });
       // Out of `closing` only once a failed close gave the session back, so
       // the row never leaves in between.
       const closed = () => {
@@ -483,9 +520,12 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
         await done;
         closed();
       } catch (error) {
+        if (restarting.get(app.id)?.sessionId === sessionId)
+          restarting.delete(app.id);
         // The screen went while the close was out: the cleanup did not see
         // the session, so it is closed once more here.
-        if (disposed) void hostApps.close(sessionId).catch(() => undefined);
+        if (disposed)
+          void hostApps.close(sessionId, byUser).catch(() => undefined);
         // The App runs its session still, unless the host ended it or
         // handed it to another App meanwhile. An open the user started
         // meanwhile waits for this close (`outstanding`), so it is the one

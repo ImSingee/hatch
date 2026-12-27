@@ -14,7 +14,13 @@ import {
   type DataSchema,
   type DataTransport,
 } from './data.js';
-import { callHost, HostCallError } from './native-bridge.js';
+import {
+  APP_ACTION,
+  BACKGROUND_TASK,
+  callHost,
+  GLANCE_ACTION,
+  HostCallError,
+} from './native-bridge.js';
 
 export { HostCallError } from './native-bridge.js';
 
@@ -42,13 +48,15 @@ function themeOf(payload: unknown): ShellTheme | null {
 /**
  * Apply the shell's theme now and whenever it changes (`hatch.theme`), so
  * the instance accent reaches the App without a redeploy. Call it once,
- * before the first render. Returns a function that stops following.
+ * before the first render, which then draws in the theme the shell started
+ * the App with, if it did. Returns a function that stops following.
  */
 export function followShellTheme(): () => void {
   let stopped = false;
   const apply = (theme: ShellTheme | null) => {
     if (!stopped && theme) setTheme(theme);
   };
+  if (host.available()) apply(themeOf(host.params));
   const stop = host.on('hatch.theme', (payload) => apply(themeOf(payload)));
   void callHost<{ theme: ShellTheme }>('hatch.theme.get', {}).then(
     (answer) => apply(themeOf(answer)),
@@ -200,8 +208,6 @@ export type GlanceAction = {
   source: GlanceActionSource;
 };
 
-const GLANCE_ACTION = 'glance-action';
-
 const GLANCE_SOURCE_CAPABILITIES = {
   widget: 'widget',
   activity: 'live-activity',
@@ -324,7 +330,6 @@ export class ActionError extends Error {
   override name = 'ActionError';
 }
 
-const APP_ACTION = 'app-action';
 const ACTION_SAY_MAX_LENGTH = 300;
 const ACTION_VALUE_MAX_BYTES = 64 * 1024;
 
@@ -503,8 +508,6 @@ export type BackgroundTask = {
    */
   run: (run: BackgroundTaskRun) => void | Promise<void>;
 };
-
-const BACKGROUND_TASK = 'background-task';
 
 function backgroundTaskRequest(
   value: unknown,

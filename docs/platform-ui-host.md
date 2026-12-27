@@ -192,7 +192,8 @@ either side may be the older one:
   of minor 11. Minor 13 needs no gate: an older UI ignores `hello`'s
   `language` and shows its general failure for `page_refused`. Minor 15 needs
   none: only the application of one App is sent `settings`, and that always runs
-  its built-in UI.
+  its built-in UI. Minor 19 needs none: from an older UI a close is never the
+  user's, so what the App plays goes on.
 
 The first minor after a release adds its own gate in the same change: the
 host sends the new event only to a UI whose minor knows it (an older UI
@@ -471,8 +472,14 @@ it. Without `apps.attach` every session is
 `viewId` keeps the request until it does. Where no host registered the
 component (`nsh run`), NSH renders an empty view.
 
-`apps.close` ends a session: `{ sessionId: string }`, answer ignored.
-Closing a session that has ended changes nothing. The UI closes a session
+`apps.close` ends a session: `{ sessionId: string; byUser?: true }`, answer
+ignored. `byUser`, since minor 19, says that the user closed the App: what it
+plays then stops too ([Sound and video](media.md)). The UI leaves it out for
+every other close, as when it starts the App again on another page.
+Closing a session that has ended changes nothing, but for one: when the user
+gives up on an App that is about to start again, the UI closes the session it
+ran before once more, with `byUser`, since the App has no other yet. The UI
+closes a session
 when the user closes the App, when an open it no longer waits for
 answers late (the user closed the App meanwhile), and every session it
 opened when the user signs out or the host switches user. (A switch of
@@ -1632,6 +1639,30 @@ UI is not asked, has no call for it, and stays laid out under the App.
   so with it the host offers Apps no full screen: `native.supports` answers
   `false`.
 
+#### An open chat's text: the component `HatchChatText` (capability `chat.text`)
+
+Since 1.22, and only of a browser page's host. NSH's list keeps the rows near
+the screen in the page and no others, and a browser finds and selects only
+what is in its page. So the UI hands the host what the whole chat says.
+
+It is a native component (`CHAT_TEXT_COMPONENT`) and no call, so the grant
+stays as it is. The UI renders it, unseen, while a chat is open, with these
+props:
+
+- `rows`: the row of the message `key` has the test id `<rows>/<key>`.
+- `keys`: every message, oldest first.
+- `texts`: what they say, by key, as a copy of the shown text has it. A long
+  chat's come in parts, the newest messages' first; a message that changed
+  says what it said before until it is read again.
+- `live`: the same of messages that still change, twice a second at most.
+
+`app/core/chat-text.ts` lists what each kind of row says. What a user is asked
+for as an environment value, and that request itself, are never handed over.
+The event `reveal` carries a key: the UI scrolls to that message at once. The
+host forgets the text when the component goes away.
+
+`docs/web-ui.md` says what the browser then does with it, and its limits.
+
 #### Announcements: `hatch.host.announcements.changed`
 
 Capability `announcements`. The central server
@@ -2513,7 +2544,7 @@ signs them on request, as it does an App's live package
   the same build. After a revocation the old key's package stops verifying,
   and the next request is signed with the active key.
 - **Version** `<release>+hostapi.<major>.<minor>.<commit>`, for example
-  `0.1.0+hostapi.1.17.30741956de20` (`dev` for a build without a commit,
+  `0.1.0+hostapi.1.19.30741956de20` (`dev` for a build without a commit,
   such as a plain `docker build`). `<release>` is the product version
   without its build metadata (a release `1.2.3+build.7` gives `1.2.3`), so
   the version has one `+`. `hostapi` is the contract in
@@ -2954,9 +2985,9 @@ Not in this slice:
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
 - the whole contract in every host: the dev harness's mock host plays
-  it but pages, commands, `standalone`, `menuBar`, `servers` and `covered`, the iOS host (`clients/ios`) serves it all but camera
+  it but pages, commands, `standalone`, `menuBar`, `servers`, `covered` and `chat.text`, the iOS host (`clients/ios`) serves it all but camera
   capture, the Android host (`clients/android`) all but camera capture
-  and push so far (neither lists `commands`, but for the phone app of one
+  and push so far (neither has `chat.text`, which only a browser page's host needs, nor lists `commands`, but for the phone app of one
   App, nor makes applications of one App, `standalone`, nor has a menu bar, `menuBar`,
   nor lets Apps have servers, `servers`; the iOS
   host shows no App full screen yet), and the desktop host (`clients/desktop`) the

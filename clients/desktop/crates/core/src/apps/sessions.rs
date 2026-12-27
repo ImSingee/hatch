@@ -99,8 +99,8 @@ pub struct NativeStart {
     pub grant: Value,
     /// The calls its bridge answers ([`catalog::host_calls`]).
     pub calls: Vec<&'static str>,
-    /// `host.params`: `platform`, `route`, `packageBuild`, a widget's
-    /// `surface` and `units`, and what an engine that shows nothing is for:
+    /// `host.params`: `platform`, `route`, `packageBuild`, the `theme` its
+    /// first frame draws in, a widget's `surface` and `units`, and what an engine that shows nothing is for:
     /// `surface` and `glanceAction`.
     pub params: Map<String, Value>,
     /// The App's or the placement's own storage (NSH's data directory).
@@ -195,7 +195,9 @@ pub trait Runner: Send + Sync + 'static {
 pub trait AccountEvents: Send + Sync + 'static {
     /// The host ended `session` (`apps.closed`).
     fn closed(&self, session: &str, reason: Ended);
-    /// The signed-in user's theme.
+    /// The signed-in user's theme, if it was read already.
+    fn known_theme(&self) -> Option<Value>;
+    /// The signed-in user's theme, read now if it was not yet.
     fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>);
     /// A call was refused the session: it may have ended.
     fn unauthorized(&self);
@@ -203,12 +205,12 @@ pub trait AccountEvents: Send + Sync + 'static {
     fn navigate(&self, session: &str, slug: &str, route: &str);
     /// What a widget session says (`widgets.*`).
     fn widget(&self, session: &str, report: WidgetReport);
-    /// Asks the user of this device whether an App may do something; not
-    /// while another question shows.
-    fn ask(&self, asks: Asks, answer: Answered);
-    /// The question goes away unanswered, if it still shows: the user left
+    /// Asks the user of this device whether an App may do something, by a
+    /// question of a number no other has; not while another one shows.
+    fn ask(&self, question: u64, asks: Asks, answer: Answered);
+    /// That question goes away unanswered, if it still shows: the user left
     /// the App.
-    fn unask(&self);
+    fn unask(&self, question: u64);
     /// The Apps that have a server now (`servers.changed`).
     fn servers(&self, servers: &[Reachable]);
 }
@@ -802,6 +804,10 @@ impl AppSessions {
             }
         }
         params.insert("route".into(), json!(route));
+        // An App that asks for it (`hatch.theme.get`) has drawn before it hears.
+        if let Some(theme) = self.events.known_theme() {
+            params.insert("theme".into(), theme);
+        }
         let start = NativeStart {
             session: session.clone(),
             nsh_app_id: nsh_app_id(&live.app_id),
@@ -1487,7 +1493,6 @@ mod tests {
     use crate::apps::device_http::net::Place;
     use crate::test_server::{Reply as Answer, StubInstance};
     use std::net::Ipv4Addr;
-    use std::sync::atomic::AtomicUsize;
     use std::sync::mpsc;
     use std::time::Duration;
 
@@ -1562,8 +1567,8 @@ mod tests {
         closed: Mutex<Vec<(String, Ended)>>,
         unauthorized: AtomicBool,
         reports: Mutex<Vec<(String, WidgetReport)>>,
-        asks: Mutex<Vec<(Asks, Answered)>>,
-        unasked: AtomicUsize,
+        asks: Mutex<Vec<(u64, Asks, Answered)>>,
+        unasked: Mutex<Vec<u64>>,
         servers: Mutex<Vec<Reachable>>,
     }
 
@@ -1571,6 +1576,9 @@ mod tests {
         fn closed(&self, session: &str, reason: Ended) {
             let mut closed = self.closed.lock().unwrap();
             closed.push((session.to_owned(), reason));
+        }
+        fn known_theme(&self) -> Option<Value> {
+            None
         }
         fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
             reply(None);
@@ -1583,11 +1591,11 @@ mod tests {
             let mut reports = self.reports.lock().unwrap();
             reports.push((session.to_owned(), report));
         }
-        fn ask(&self, asks: Asks, answer: Answered) {
-            self.asks.lock().unwrap().push((asks, answer));
+        fn ask(&self, question: u64, asks: Asks, answer: Answered) {
+            self.asks.lock().unwrap().push((question, asks, answer));
         }
-        fn unask(&self) {
-            self.unasked.fetch_add(1, Ordering::SeqCst);
+        fn unask(&self, question: u64) {
+            self.unasked.lock().unwrap().push(question);
         }
         fn servers(&self, servers: &[Reachable]) {
             *self.servers.lock().unwrap() = servers.to_vec();

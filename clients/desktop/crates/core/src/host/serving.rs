@@ -249,7 +249,7 @@ impl<S: Shell> Host<S> {
 }
 
 impl<S: Shell> EngineEvents<S> {
-    pub(super) fn ask_consent(&self, asks: &Asks, answered: Answered) {
+    pub(super) fn ask_consent(&self, id: u64, asks: &Asks, answered: Answered) {
         let Some(host) = self.host.upgrade() else {
             return answered(Answer::Unanswered);
         };
@@ -267,6 +267,7 @@ impl<S: Shell> EngineEvents<S> {
         };
         let asked = host.clone();
         host.shell.ask_consent(
+            id,
             question,
             Box::new(move |answer| {
                 asked.state().opens.asking = None;

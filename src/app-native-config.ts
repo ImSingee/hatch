@@ -65,9 +65,30 @@ export function nativePackageHostCalls(
 }
 
 /**
+ * What NSH itself guards that a native capability brings: `media` lets the
+ * App's own clips sound (`Sound`, `ClipPlayer`). The package declares it and
+ * a shell grants it to an App that holds the capability; NSH allows what both
+ * name.
+ */
+export const NATIVE_CAPABILITY_NSH_PERMISSIONS = {
+  media: 'audio',
+} as const satisfies Partial<Record<NativeCapabilityId, string>>;
+
+/** NSH's own permissions for the native capabilities `native`. */
+export function nativeNshPermissions(
+  native: readonly { id: NativeCapabilityId }[] | undefined,
+): Record<string, true> {
+  return Object.fromEntries(
+    Object.entries(NATIVE_CAPABILITY_NSH_PERMISSIONS)
+      .filter(([id]) => native?.some((entry) => entry.id === id))
+      .map(([, permission]) => [permission, true]),
+  );
+}
+
+/**
  * The root `nsh.json` of an App: its name, entry and id, then `base`, with
- * the host calls of the native capabilities it declares added to `base`'s
- * `capabilities.host`.
+ * what the native capabilities it declares need added to `base`'s
+ * `capabilities`.
  */
 export function composeNativeNshJson(
   app: {
@@ -94,6 +115,7 @@ export function composeNativeNshJson(
         ? {
             capabilities: {
               ...capabilities,
+              ...nativeNshPermissions(app.native),
               host: nativePackageHostCalls(
                 capabilities?.host ?? [],
                 app.native,

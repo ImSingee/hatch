@@ -37,6 +37,33 @@ test('follows the shell theme from hatch.theme.get and hatch.theme', async () =>
   expect(fill(app, 'label:Theme')).toBe(WINDOW);
 });
 
+test('starts in the theme the shell starts it with, whatever it answers later', async () => {
+  // Nothing else gives the App this theme: what it draws first is in it.
+  const refused = { ok: false, code: 'unavailable', message: 'offline' };
+  const app = await open('./main.tsx', {
+    platform: 'web',
+    host: {
+      params: { theme: theme(TEAL) },
+      handlers: { 'hatch.theme.get': refused },
+    },
+  });
+  expect(fill(app, 'label:Save')).toBe(TEAL);
+  expect(fill(app, 'label:Theme')).toBe(WINDOW);
+  await app.host.send('hatch.theme', { theme: theme(CLAY) });
+  expect(fill(app, 'label:Save')).toBe(CLAY);
+});
+
+test('takes the theme the shell answers over the one it started with', async () => {
+  const app = await open('./main.tsx', {
+    platform: 'web',
+    host: {
+      params: { theme: theme(TEAL) },
+      handlers: { 'hatch.theme.get': { ok: true, theme: theme(CLAY) } },
+    },
+  });
+  await app.waitUntil(() => fill(app, 'label:Save') === CLAY);
+});
+
 test('keeps the built-in theme when the shell answers an error', async () => {
   const app = await open('./main.tsx', {
     platform: 'web',

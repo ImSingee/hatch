@@ -24,7 +24,7 @@ app: {
     'widget',
     'background-task',
     { id: 'health', params: { types: ['steps', 'sleep'] } },
-    { id: 'media', params: { capture: ['camera'] } },
+    'media',
   ],
 },
 ```
@@ -47,7 +47,7 @@ app: {
   and `app.native` in a web App.
 - Declaring never blocks a deploy and needs no compatibility change. It only
   asks: the declaration does nothing until the capability is granted.
-- Hatch's native iOS app offers `background-task`; on iOS 17 and later also
+- Hatch's native iOS app offers `background-task` and `media`; on iOS 17 and later also
   `widget` and `live-activity`, and on iOS 26 and later `alarm`. Its Android
   app offers `background-task`, `widget`, `live-activity`, `alarm` and
   `fullscreen` ([below](#full-screen)), and Hatch for Mac offers `menu-bar`,
@@ -60,6 +60,8 @@ app: {
 - `device-http` lets other devices on the user's network ask the App
   directly: [A server on the device](device-server.md). Add `access: ['open']`
   only for devices that cannot send a key.
+- `media` plays sound and video: [Sound and video](media.md). Recording
+  (`capture`) has no calls yet, so do not declare it.
 - `actions` goes with a list of them, `app.actions`: a deploy with that list
   but without the capability is refused. No client offers actions yet:
   [Actions in Siri and Shortcuts](app-actions.md).
@@ -98,9 +100,11 @@ hatch app native revoke <app> health --json
 - A shell applies a grant or revoke when it next starts the App: when the
   user opens it while it is not running, or reloads it. An App already
   running keeps the grant it started with. `device-http` is the exception: a
-  revoke stops the App's server at once and deletes the user's consent and the
-  server's key, so links given away before never work again, also after a new
-  grant. Say so before you revoke it.
+  revoke stops the App's server at once on every Mac that is online and deletes
+  the user's consent and the server's key there, so links given away before
+  never work again, also after a new grant. Say so before you revoke it. A Mac
+  that is offline follows when it is back, unless the capability is granted
+  again by then: its links go on working.
 
 ## Using a capability
 

@@ -78,6 +78,12 @@ fn until(what: &str, mut holds: impl FnMut() -> bool) {
 
 /// The question before the user.
 fn asked(fx: &Fixture) -> (Asks, Answered) {
+    let (_, asks, answer) = numbered(fx);
+    (asks, answer)
+}
+
+/// [`asked`], with the question's number.
+fn numbered(fx: &Fixture) -> (u64, Asks, Answered) {
     let next = || fx.events.asks.lock().unwrap().pop();
     let mut question = None;
     until("the user is asked", || {
@@ -270,10 +276,10 @@ fn no_server_starts_against_the_user_or_the_grant() {
     );
     // The user left the App before they answered.
     let left = begin(&app, START, json!({}));
-    let (_, late) = asked(&fx);
+    let (question, _, late) = numbered(&fx);
     show(&fx, &[]);
     assert_eq!(code(&answer(&left)), "not_in_front");
-    assert_eq!(fx.events.unasked.load(Ordering::SeqCst), 1);
+    assert_eq!(*fx.events.unasked.lock().unwrap(), [question]);
     late(Said::Yes);
     // Off screen nobody is asked, and that yes was none.
     assert_eq!(code(&call(&app, START, json!({}))), "not_in_front");
@@ -399,11 +405,11 @@ fn a_question_ends_with_the_grant_it_asks_for() {
     let (fx, signs) = (fixture(), Keys::new());
     let app = open(&fx, &signs, "garden", link());
     let started = begin(&app, START, json!({}));
-    let (_, late) = asked(&fx);
+    let (question, _, late) = numbered(&fx);
     serve(&fx, "garden", json!([]));
     fx.runtime.block_on(fx.sessions.check_grants());
     assert_eq!(answer(&started)["code"], "permission_denied");
-    assert_eq!(fx.events.unasked.load(Ordering::SeqCst), 1);
+    assert_eq!(*fx.events.unasked.lock().unwrap(), [question]);
     late(Said::Yes);
     serve(&fx, "garden", link());
     fx.runtime.block_on(fx.sessions.check_grants());

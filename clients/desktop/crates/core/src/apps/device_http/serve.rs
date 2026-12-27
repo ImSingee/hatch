@@ -2,7 +2,7 @@
 //! them, the App answers what it let in. Every wait here has an end, since
 //! whoever is on the network may open a connection.
 
-use super::check::{Judged, Let, MAX_BODY, judge};
+use super::check::{Access, Judged, Let, MAX_BODY, judge};
 use super::net::Place;
 use super::{COOKIES, DeviceAnswer, Handed, MAX_WAITING, Server, WORK};
 use base64::Engine as _;
@@ -205,7 +205,7 @@ impl Server {
             Ok(body) => body,
             Err(status) => return refusal(status),
         };
-        self.ask(parts, heard, body, from, closing).await
+        self.ask(parts, heard, access, body, from, closing).await
     }
 
     /// Hands the App a request that was let in, and waits for its answer.
@@ -213,6 +213,7 @@ impl Server {
         self: &Arc<Self>,
         parts: Parts,
         heard: Let,
+        access: Access,
         body: Bytes,
         from: Ipv4Addr,
         closing: &watch::Receiver<()>,
@@ -231,6 +232,7 @@ impl Server {
             "body": body,
             "encoding": encoding,
             "from": from.to_string(),
+            "access": access.as_str(),
         });
         let (sender, answered) = oneshot::channel();
         {

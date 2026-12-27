@@ -77,7 +77,7 @@ import type {
 } from './contract';
 import { base64Bytes, streamOf } from '../core/bytes';
 import { pickFiles, pickPhotos } from './picker';
-import { NativeSurface } from './surface';
+import { NativeChatText, NativeSurface } from './surface';
 
 /** The UI bundle's version, sent with `hello`. */
 export const UI_VERSION = '0.1.0';
@@ -165,10 +165,13 @@ export async function connectHost(): Promise<HostApi> {
                   ),
                 ).attached
             : null,
-          async close(sessionId) {
+          async close(sessionId, byUser = false) {
             await host.call(
               HOST_CALLS.appsClose,
-              { sessionId } satisfies AppsCloseRequest,
+              {
+                sessionId,
+                ...(byUser && { byUser }),
+              } satisfies AppsCloseRequest,
               { timeout: CALL_TIMEOUT_MS },
             );
           },
@@ -482,6 +485,7 @@ export async function connectHost(): Promise<HostApi> {
             }),
           )
       : null,
+    ChatText: can('chat.text') ? NativeChatText : null,
     themeChanged: can('theme')
       ? () => host.post(HOST_CALLS.themeChanged, null)
       : null,

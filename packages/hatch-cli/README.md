@@ -873,12 +873,13 @@ hatch app standalone <id-or-slug> --ios-bundle-id com.example.todo --android-app
 
 `app standalone` writes the folder an iPhone app, an Android app or both, each
 of its own for one App, are built from: `hatch-app.json` (the instance, the App,
-the name and the ids; no secret) and `icon.png`. It changes nothing on the
-platform and builds or signs nothing; `docs/standalone-ios.md` and
-`docs/standalone-android.md` have the builds. It prints `{ config, files,
-iconSize, warnings, build }`: the file's content, the two paths, the icon's size
-in pixels, what will not look or work well, and in `build.ios` and
-`build.android`, for the ids given, the command that prepares each build.
+the name, the native capabilities it declares and the ids; no secret) and
+`icon.png`. It changes nothing on the platform and builds or signs nothing;
+`docs/standalone-ios.md` and `docs/standalone-android.md` have the builds. It
+prints `{ config, files, iconSize, warnings, build }`: the file's content, the
+two paths, the icon's size in pixels, what will not look or work well, and in
+`build.ios` and `build.android`, for the ids given, the command that prepares
+each build.
 
 - `--ios-bundle-id`, `--android-app-id`: at least one. An Android id has
   lower-case letters, digits and dots only, and each part starts with a letter;
@@ -1020,7 +1021,8 @@ revoke stops the App's server on every Mac that is online and deletes the
 user's consent and the server's key there, so links given away before never
 work again, also after a new grant. A grant without `access=open` stops a
 server that is open to everyone; links stay valid. A Mac that is offline
-follows when it is back.
+follows when it is back, unless the capability is granted again by then: it
+never hears of the revoke, and the links given away there go on working.
 
 `app native list` prints `{ appId, catalogVersion, native, capabilities }`.
 Each capability has `capability`, `state` (`granted`: declared and granted;

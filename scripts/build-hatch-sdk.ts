@@ -224,13 +224,27 @@ async function buildDefinition(definition: SdkDefinition): Promise<void> {
   // Ask the same compiler that emitted these declarations for their complete
   // type dependency graph, including import types and triple-slash references.
   // This avoids a second parser or hand-maintained declaration file allowlist.
-  if (entryPoints.length) {
-    const config = path.join(temporary, `${definition.directory}-types.json`);
-    const files = entryPoints.map((entry) =>
-      path.join(
-        declarations,
-        path.relative(root, entry.in).replace(/\.ts$/, '.d.ts'),
-      ),
+  // Entries of the native runtime may name NSH's types, which the App's own
+  // `nsh` supplies: they are checked with the stand-in, all others without.
+  const standIn = path.join(sdkRoot, 'app/src/nsh-host.d.ts');
+  for (const native of [false, true]) {
+    const files = Object.values(entries).flatMap((entry) =>
+      'source' in entry && (entry.runtime === 'native') === native
+        ? [
+            path.join(
+              declarations,
+              'sdk-internal',
+              definition.directory,
+              'src',
+              entry.source.replace(/\.ts$/, '.d.ts'),
+            ),
+          ]
+        : [],
+    );
+    if (!files.length) continue;
+    const config = path.join(
+      temporary,
+      `${definition.directory}-${native ? 'native' : 'web'}-types.json`,
     );
     await writeFile(
       config,
@@ -244,12 +258,13 @@ async function buildDefinition(definition: SdkDefinition): Promise<void> {
           noEmit: true,
           skipLibCheck: false,
         },
-        files,
+        files: native ? [...files, standIn] : files,
       }),
     );
     await compiler(['-p', config]);
     const graph = await compiler(['-p', config, '--listFilesOnly']);
     for (const file of graph.trim().split(/\r?\n/)) {
+      if (file === standIn) continue;
       if (!inside(declarations, file)) {
         if (!inside(path.join(root, 'node_modules'), file)) {
           throw new Error(

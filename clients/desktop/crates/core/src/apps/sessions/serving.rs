@@ -582,6 +582,9 @@ impl AppSessions {
 
     /// Asks the user, as long as they look at the App and its grant stands.
     async fn ask(&self, session: &str, asked: Asked, asks: Asks) -> Answer {
+        /// The numbers of the questions of all accounts.
+        static QUESTIONS: AtomicU64 = AtomicU64::new(0);
+        let question = QUESTIONS.fetch_add(1, Ordering::SeqCst);
         let (sender, mut answered) = oneshot::channel();
         let mut sender = Some(sender);
         loop {
@@ -593,7 +596,7 @@ impl AppSessions {
                 || self.is_over(session, asked)
             {
                 if sender.is_none() {
-                    self.events.unask();
+                    self.events.unask(question);
                 }
                 return Answer::Unanswered;
             }
@@ -601,7 +604,7 @@ impl AppSessions {
                 let answer = Box::new(move |answer| {
                     let _ = sender.send(answer);
                 });
-                self.events.ask(asks.clone(), answer);
+                self.events.ask(question, asks.clone(), answer);
             }
             tokio::select! {
                 answer = &mut answered => return answer.unwrap_or(Answer::Unanswered),

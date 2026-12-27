@@ -128,10 +128,12 @@ const STOPPED: DeviceServerState = {
 };
 
 const state = signal<DeviceServerState>(STOPPED);
+/** A handler, for the requests of those `access` lets in. */
+type Serves = { handler: DeviceRequestHandler; access: DeviceServerAccess };
 /** The one of the server that runs. */
-let handler: DeviceRequestHandler | null = null;
+let serving: Serves | null = null;
 /** The one of a start under way: requests may come before it is answered. */
-let starting: DeviceRequestHandler | null = null;
+let starting: Serves | null = null;
 /** The requests handed to a handler that is not done with them. */
 const underway = new Map<string, AbortController>();
 /** One start at a time. */
@@ -156,7 +158,7 @@ function readState(value: unknown): DeviceServerState {
 function hear(value: unknown): void {
   heard += 1;
   const said = readState(value);
-  if (!said.running) handler = null;
+  if (!said.running) serving = null;
   state.set(said);
 }
 
@@ -193,6 +195,8 @@ type SentRequest = {
   body: string;
   encoding: 'utf8' | 'base64';
   from: string;
+  /** What let it in. */
+  access: DeviceServerAccess;
 };
 
 /** The sender's fault, so 400 and not 500. */
@@ -294,8 +298,12 @@ async function answer(sent: SentRequest): Promise<void> {
   const { signal } = begun(sent.requestId);
   let done: Answer;
   try {
-    const to = handler ?? starting;
-    done = to ? writeAnswer(await to(readRequest(sent, signal))) : failed(503);
+    // Never one for those who have the link for a sender who may not: while
+    // a start changes who is let in, requests by either rule may come.
+    const to = [serving, starting].find((it) => it?.access === sent.access);
+    done = to
+      ? writeAnswer(await to.handler(readRequest(sent, signal)))
+      : failed(503);
   } catch (error) {
     if (!(error instanceof BadBody || signal.aborted))
       console.error('A request to the device server failed:', error);
@@ -354,7 +362,7 @@ async function begin(
   options: DeviceServerOptions,
 ): Promise<DeviceServer> {
   const { access = 'link', background = false, port } = options;
-  starting = next;
+  starting = { handler: next, access };
   const said = events;
   try {
     const started = await native.call(
@@ -364,8 +372,9 @@ async function begin(
       // No time limit: the user may take a while to answer.
       0,
     );
-    if (events === said) hear({ ...started, running: true });
-    if (state().running) handler = next;
+    // It may have ended by now: the user took their consent back.
+    if (events === said) hear(started);
+    if (state().running) serving = starting;
   } finally {
     starting = null;
   }

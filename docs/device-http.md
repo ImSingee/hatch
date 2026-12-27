@@ -93,11 +93,11 @@ The state: `{ running, link, addresses, port, reason, inBackground }`.
 again now, off screen too ([Starting again with Hatch](#starting-again-with-hatch)),
 or `null`.
 
-| Event                              | Payload                                                             |
-| ---------------------------------- | ------------------------------------------------------------------- |
-| `hatch.native.device-http.request` | `{ requestId, method, path, query, headers, body, encoding, from }` |
-| `hatch.native.device-http.left`    | `{ requestId }`: nobody waits for the answer to it any more         |
-| `hatch.native.device-http.changed` | the state, when it is another one than the App was told last        |
+| Event                              | Payload                                                                     |
+| ---------------------------------- | --------------------------------------------------------------------------- |
+| `hatch.native.device-http.request` | `{ requestId, method, path, query, headers, body, encoding, from, access }` |
+| `hatch.native.device-http.left`    | `{ requestId }`: nobody waits for the answer to it any more                 |
+| `hatch.native.device-http.changed` | the state, when it is another one than the App was told last                |
 
 - `running` is true while the App has a server, also one that waits; then
   `link` is `null`, `addresses` is empty and `reason` says why: `no-network`,
@@ -109,6 +109,10 @@ or `null`.
   another port the open connections end first. A `start` that fails changes
   nothing. The SDK makes one `start` after another, and leaves requests to the
   handler of before until the new one is let in.
+- A request's `access` is what let its sender in. Requests by the new access may
+  come before `start` is answered, so the SDK gives each to a handler that was
+  started with that access, never to another: one for `link` may answer with
+  what only those who have the link should read.
 - `start` asks the user when they have not allowed that access yet, and so
   has no time limit. It fails with `permission_denied` (`open` without the
   grant for it), `not_consented`, `not_in_front`, `too_many` or
