@@ -913,7 +913,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['dashboard', 'get'],
     usage: 'dashboard get <dashboard-id>',
     description:
-      "Show one dashboard: its settings, the widgets placed on it (id is the placement id that widget layout and widget remove take; supportedSizes lists the only footprints the widget accepts, empty means any; runtime is web for a React widget or native for one the App's native bundle renders) and their x, y, w, h in grid units at each breakpoint (desktop 12 columns, tablet 8, mobile 4).",
+      "Show one dashboard: its settings, the widgets placed on it (id is the placement id that widget layout and widget remove take; supportedSizes lists the only footprints the widget accepts, empty means any; runtime is web for a React widget or native for one the App's native bundle renders; reservedShortcuts lists the keyboard chords its App handles itself) and their x, y, w, h in grid units at each breakpoint (desktop 12 columns, tablet 8, mobile 4).",
   },
   {
     path: ['dashboard', 'create'],
@@ -944,7 +944,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['dashboard', 'widget', 'available'],
     usage: 'dashboard widget available [--limit <n>] [--cursor <cursor>]',
     description:
-      'List the widgets deployed Apps offer: appId, appSlug, widgetId, name, defaultSize, supportedSizes and runtime (web or native). Without --limit it prints every widget; --limit (1-100) prints one page and a nextCursor to pass as --cursor; no nextCursor means the last page.',
+      'List the widgets deployed Apps offer: appId, appSlug, widgetId, name, defaultSize, supportedSizes, runtime (web or native) and reservedShortcuts. Without --limit it prints every widget; --limit (1-100) prints one page and a nextCursor to pass as --cursor; no nextCursor means the last page.',
   },
   {
     path: ['dashboard', 'widget', 'add'],

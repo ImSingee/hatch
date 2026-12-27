@@ -646,8 +646,9 @@ this command. It works with every credential.
 
 An App reserves platform shortcut chords with `keyboard.reserve` in its source
 manifest and changes them by deploying. `hatch app get` shows the live
-deployment's chords under `manifest.keyboard.reserve`, which the Web UI reads
-from the same normalized manifest. There is no separate command or Agent Tool.
+deployment's chords under `manifest.keyboard.reserve`, and `hatch dashboard get
+--json` those of each widget's App as `reservedShortcuts`. The Web UI reads both,
+in React and in NSH. There is no separate command or Agent Tool.
 
 ## App-to-App access: manifest only
 

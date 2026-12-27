@@ -531,6 +531,7 @@ const dashboardDetailView = (value: DashboardDetail | undefined) => {
       defaultSize: widgetSize(widget.defaultSize),
       supportedSizes: widget.supportedSizes.map(widgetSize),
       runtime: widgetRuntimeView(widget.runtime),
+      reservedShortcuts: widget.reservedShortcuts,
     })),
     layouts: {
       desktop: (detail.layouts?.desktop ?? []).map(widgetLayout),
@@ -548,6 +549,7 @@ const availableWidgetView = (widget: AvailableWidget) => ({
   defaultSize: widgetSize(widget.defaultSize),
   supportedSizes: widget.supportedSizes.map(widgetSize),
   runtime: widgetRuntimeView(widget.runtime),
+  reservedShortcuts: widget.reservedShortcuts,
 });
 type WidgetPositionInput = {
   breakpoint: string;

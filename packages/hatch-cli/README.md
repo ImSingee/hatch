@@ -1403,7 +1403,8 @@ page; it then prints `nextCursor` while more follow, to pass as `--cursor`.
 `w`, `h` in grid units for each breakpoint: `desktop` has 12 columns,
 `tablet` 8 and `mobile` 4. A widget's `id` there is its placement id, which
 `widget layout` and `widget remove` take. `supportedSizes` lists the only
-footprints a widget accepts; empty means any size from 2×2 up. `widget add`
+footprints a widget accepts; empty means any size from 2×2 up.
+`reservedShortcuts` lists the keyboard chords its App handles itself. `widget add`
 places a widget below the others at its default size and prints the new
 `placementId`; position flags place it at one breakpoint instead, and the
 other breakpoints follow. `widget layout` changes one breakpoint (desktop
