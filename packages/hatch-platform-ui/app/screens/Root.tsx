@@ -400,11 +400,14 @@ function Signed(props: {
       // what is written here.
       if (!browser.openTab(session.origin + path))
         Toast.error(t('webPage.browserFailed'));
-    } else
+    } else {
+      // It may show here, where the homepage would take its place.
+      startup?.end();
       ctx.openUrl(session.origin + path).catch((error: unknown) => {
         if (!isCancelled(error))
           Toast.error(t('webPage.browserFailed'), errorText(error));
       });
+    }
   };
   /** As the Web does: an App without a page to open is managed. */
   const openFound = (app: AppSummary) => {
