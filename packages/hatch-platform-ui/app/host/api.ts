@@ -291,6 +291,10 @@ export interface HostApi {
   /** Shows the host's open source notices; whether they opened.
    * `null` without `licenses`. */
   readonly showLicenses: (() => Promise<boolean>) | null;
+  /** Puts `text` on the clipboard, and rejects when it did not get there.
+   * Only a press may. `null` in an app without `clipboard.write`, where the
+   * user can only select the text. */
+  readonly copy: ((text: string) => Promise<void>) | null;
   /** What the device's user allowed the Apps here; `null` without
    * `consents`. */
   readonly consents: HostConsents | null;

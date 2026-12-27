@@ -163,7 +163,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 26** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 28** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -224,7 +224,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 26 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 28 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -1869,6 +1869,16 @@ notices could not open. The host shows the open source notices of
 what it bundles: the engine, the platform UI and their dependencies. Me
 offers the row only with the capability.
 
+`hatch.host.clipboard.write` (capability `clipboard.write`, since minor 28).
+Request `{ text: string }`, at most 262,144 bytes of UTF-8. Answer
+`{ copied: boolean }`: whether the text is on the clipboard now, in place of
+what was there. A host refuses a longer text, and any call of the picker. The UI
+asks only when the user presses a copy button (a new API key, the commit in
+About); without the capability it shows no such button, and the text can be
+selected. Nothing gives the UI what is on the clipboard: NSH's own `clipboard`
+grant is for reading and writing at once, so the UI does not have it. In a
+browser the page's own clipboard is used, and the host lists no capability.
+
 The mock host (`app/dev/mock-host.tsx`) plays all of them. Its sign-out
 follows the order above: it ends its App and widget sessions with
 `signed_out`, turns push off (it has no device registration of its own),
@@ -1876,7 +1886,7 @@ revokes the dev token on the instance, sends `session.changed` with `null`
 and then starts the picker. It draws the user's
 theme from `/api/theme/native` at start and after `theme.changed`, and
 logs the App whose theme it would draw around the UI, the language and the
-licenses it would show.
+licenses it would show. It copies with the browser's clipboard.
 
 #### What Apps may use on this device: `hatch.host.consents.list`, `consents.withdraw`
 
@@ -2455,8 +2465,9 @@ password, the passkeys, the API keys and the active sessions, each
 read, saved and failing on its own, and read again when the user is back on
 the page. Two of its steps are bound to a browser:
 adding a passkey opens the Web's `/passkeys/add` in the system's browser (a
-page inside the app has no passkeys), on the web in a tab of its own; and only a browser copies a new API key with a button, while an app,
-whose UI has no clipboard, lets the user select it.
+page inside the app has no passkeys), on the web in a tab of its own; and a
+new API key has a copy button only where the UI can copy: in a browser, and in
+an app with `clipboard.write`. It can be selected everywhere.
 The AI providers, the users, the delivery of notifications and Tailscale open
 the Web's page. The Web's dock labels belong to the Web Desk and are left out.
 

@@ -32,7 +32,7 @@ export function AboutHatch(props: { ctx: Ctx }) {
     return { ...build, outdated };
   });
   const copy = (commit: string) => {
-    browser?.copy(commit).then(
+    ctx.host.copy?.(commit).then(
       () => Toast.success(t('about.copied')),
       () => Toast.error(t('about.copyFailed')),
     );
@@ -67,7 +67,7 @@ export function AboutHatch(props: { ctx: Ctx }) {
               <Text mono selectable>
                 {build().commit ?? t('me.unknown')}
               </Text>
-              <If when={browser ? build().commit : null}>
+              <If when={ctx.host.copy ? build().commit : null}>
                 {(commit) => (
                   <IconButton
                     icon={IconCopy}

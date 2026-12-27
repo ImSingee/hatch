@@ -130,6 +130,8 @@ test('answers the calls its capabilities promise and refuses the rest', () => {
   expect(refused.map((name) => name.replace('hatch.host.', '')).sort()).toEqual(
     [
       'camera.capture',
+      // The UI copies with the page's own clipboard.
+      'clipboard.write',
       'consents.list',
       'consents.withdraw',
       'instances.add',

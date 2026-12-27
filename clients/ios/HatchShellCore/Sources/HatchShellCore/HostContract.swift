@@ -29,6 +29,7 @@ public enum HostContract {
         case themeShown = "hatch.host.theme.shown"
         case languageChanged = "hatch.host.language.changed"
         case licensesShow = "hatch.host.licenses.show"
+        case clipboardWrite = "hatch.host.clipboard.write"
         case consentsList = "hatch.host.consents.list"
         case consentsWithdraw = "hatch.host.consents.withdraw"
         // An App's HTTP server on the device.
@@ -84,6 +85,7 @@ public enum HostContract {
             case .themeShown: return .appThemes
             case .languageChanged: return .language
             case .licensesShow: return .licenses
+            case .clipboardWrite: return .clipboardWrite
             case .consentsList, .consentsWithdraw: return .consents
             case .serversStop: return .servers
             case .instancesChoose: return .instancesChoose
@@ -142,6 +144,8 @@ public enum HostContract {
         case appThemes
         case language
         case licenses
+        /// The host puts text on the clipboard.
+        case clipboardWrite = "clipboard.write"
         /// What the device's user allowed the Apps, where the host offers
         /// them a capability that needs it.
         case consents
@@ -197,7 +201,7 @@ public enum HostContract {
             // or receive.
             case (.sessionSignOut, .picker), (.appsOpen, .picker), (.appsAttach, .picker),
                 (.appsClose, .picker), (.widgets, .picker), (.widgetsWeb, .picker), (.appsRoute, .picker), (.push, .picker), (.notificationsDeleted, .picker),
-                (.theme, .picker), (.appThemes, .picker),
+                (.theme, .picker), (.appThemes, .picker), (.clipboardWrite, .picker),
                 (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker), (.pages, .picker),
                 (.consents, .picker), (.servers, .picker), (.standalone, .picker), (.menuBar, .picker), (.chatText, .picker):
                 return false

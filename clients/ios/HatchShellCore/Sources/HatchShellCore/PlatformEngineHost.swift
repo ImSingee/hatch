@@ -20,6 +20,8 @@ public protocol ShellServices: AnyObject {
     func download(_ url: URL, from origin: String, token: String) -> Bool
     /// Shows the open source notices of what the app bundles.
     func showLicenses() -> Bool
+    /// Puts `text` on the clipboard, in place of what is there.
+    func copy(_ text: String)
     /// The user's language as the instance stores it, nil to follow the
     /// device: kept for the engines after this one (`language`).
     func languageChanged(_ language: String?)
@@ -69,11 +71,13 @@ public final class PlatformEngineHost {
     /// UI that shows them.
     public static let implemented: Set<HostContract.Capability> = [
         .urlOpen, .appsOpen, .appsAttach, .appsClose, .widgets, .push, .notificationsDeleted, .sessionSignOut, .theme, .appThemes, .language, .licenses,
-        .instances, .instancesChoose, .links, .window, .downloads, .pages, .servers,
+        .clipboardWrite, .instances, .instancesChoose, .links, .window, .downloads, .pages, .servers,
     ]
 
     /// How many notifications one `notifications.deleted` names at most.
     private static let mostDeleted = 100
+    /// The longest text `clipboard.write` takes, in bytes.
+    static let mostCopied = 262_144
     /// Calls this host does not serve yet: no engine gets them, whatever
     /// its role, and `hello` lists no capability for them.
     public static let notServed: Set<HostContract.Call> = [
@@ -229,6 +233,10 @@ public final class PlatformEngineHost {
             return nil
         case .licensesShow:
             return ["opened": services?.showLicenses() ?? false]
+        case .clipboardWrite:
+            let text = try text(input, "text", max: Self.mostCopied)
+            services?.copy(text)
+            return ["copied": services != nil]
         case .instancesChoose:
             instances.delegate?.instanceHost(start: .picker)
             return ["opened": true]

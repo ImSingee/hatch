@@ -29,7 +29,6 @@ import type { FormValues } from '@hatch/ui';
 import { UiError } from '../core/errors';
 import { MAX_KEY_DAYS, secondsUntilEndOf } from '../core/own-account';
 import type { ApiKey } from '../core/own-account';
-import { browser } from '../host/browser';
 import { agoText, dateText, errorText } from './context';
 import type { Ctx } from './context';
 import { ReadPart } from './ReadPart';
@@ -216,7 +215,7 @@ function NewKey(props: {
     }
   };
   const copy = (key: string) =>
-    browser?.copy(key).then(
+    props.ctx.host.copy?.(key).then(
       () => Toast.success(t('account.keys.copied')),
       () => Toast.error(t('account.keys.copyFailed')),
     );
@@ -299,7 +298,7 @@ function NewKey(props: {
             <Text size="sm" tone="muted">
               {t('account.keys.header')}
             </Text>
-            {browser ? (
+            {props.ctx.host.copy ? (
               <Button
                 label={t('account.keys.copy')}
                 icon={IconCopy}
@@ -312,7 +311,7 @@ function NewKey(props: {
             <Button
               label={t('account.keys.done')}
               // oxlint-disable-next-line jsx-a11y/no-autofocus -- the form that had it is gone
-              autoFocus={!browser}
+              autoFocus={!props.ctx.host.copy}
               onPress={close}
             />
           </Stack>

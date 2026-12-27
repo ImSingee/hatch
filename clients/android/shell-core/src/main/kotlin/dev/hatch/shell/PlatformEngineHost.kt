@@ -30,6 +30,9 @@ interface ShellServices {
     /** Shows the open source notices of what the app bundles. */
     fun showLicenses(): Boolean
 
+    /** Puts [text] on the clipboard, in place of what is there. */
+    fun copy(text: String)
+
     /** What the account's user allows its Apps on this device. */
     suspend fun consents(account: DeviceAccount): List<NativeConsentEntry>
 
@@ -220,6 +223,10 @@ class PlatformEngineHost(
                 null
             }
             HostCall.LicensesShow -> mapOf("opened" to services.showLicenses())
+            HostCall.ClipboardWrite -> {
+                services.copy(text(input, "text", max = MAX_COPIED))
+                mapOf("copied" to true)
+            }
             HostCall.ConsentsList ->
                 mapOf(
                     "consents" to
@@ -355,9 +362,9 @@ class PlatformEngineHost(
         events.send(HostEvent.PushChanged.wire, state.json)
     }
 
-    private fun text(input: Map<*, *>, key: String): String {
+    private fun text(input: Map<*, *>, key: String, max: Int = 2048): String {
         val value = input[key] as? String
-        if (value == null || value.toByteArray().size > 2048) throw Refusal("$key must be a string.")
+        if (value == null || value.toByteArray().size > max) throw Refusal("$key must be a string.")
         return value
     }
 
@@ -496,6 +503,7 @@ class PlatformEngineHost(
                 Capability.AppThemes,
                 Capability.Language,
                 Capability.Licenses,
+                Capability.ClipboardWrite,
                 Capability.Consents,
                 Capability.Instances,
                 Capability.InstancesChoose,
@@ -524,6 +532,9 @@ class PlatformEngineHost(
                 HostCall.MenuBarSet,
                 HostCall.MenuBarOpenAtLogin,
             )
+
+        /** The longest text `clipboard.write` takes, in bytes. */
+        internal const val MAX_COPIED = 262_144
 
         private val OPENABLE = setOf("https", "http", "mailto", "tel")
 

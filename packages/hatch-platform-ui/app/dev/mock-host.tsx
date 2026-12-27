@@ -29,6 +29,7 @@ import type {
   WidgetUnits,
   WindowChangedEvent,
 } from '../host/contract';
+import { browser } from '../host/browser';
 import { pickFiles, pickPhotos } from '../host/picker';
 import type { DevEngine, Harness } from './harness';
 import { REVOKE_DEADLINE_MS } from './harness';
@@ -499,6 +500,7 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
       console.info('platform-ui dev: the host shows its open source notices');
       return true;
     },
+    copy: browser?.copy ?? null,
     consents: picker
       ? null
       : {
