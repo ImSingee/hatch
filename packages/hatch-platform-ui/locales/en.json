@@ -10,6 +10,11 @@
     "signedOutTitle": "Signed out",
     "signedOutDescription": "Sign in to your Hatch instance in the app to see your chats.",
     "retry": "Try again",
+    "updatedTitle": "Hatch was updated",
+    "updatedDescription": "This page is from the version before. Reload it to go on. Apps open in this tab close.",
+    "reload": "Reload",
+    "loadFailedTitle": "This screen did not load",
+    "loadFailedDescription": "Check the connection, then try again.",
     "name": "Hatch"
   },
   "announcements": {

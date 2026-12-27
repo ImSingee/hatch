@@ -83,6 +83,38 @@ or Safari 26.2; an older browser finds what is near the screen. Its limits:
 - An App's own chat (`ChatThread` in a native App) has only what is near the
   screen.
 
+## What a page downloads
+
+The entry for browsers, `app/web.tsx`, has the frame of the UI and no screen;
+each screen is a file of its own (`app/screens/lazy-screens.tsx`), loaded with
+the parts of NSH's engine only it needs. A native package holds them all
+(`app/main.tsx`, `all-screens.ts`).
+
+| Opened at                     | First download (Brotli) |
+| ----------------------------- | ----------------------- |
+| the Desk, Apps, the chats, Me | about 1.8 MB            |
+| a chat, Notifications         | about 2.6 MB            |
+
+The first code block in a chat adds 0.8 MB of syntaxes.
+
+- **Markdown is the difference**: the engine's `TextView` with what it shares
+  with math is 0.73 MB, more than all its other parts together. The build
+  fails when the entry, or a screen without Markdown, comes to import it
+  (`checkPage` in `scripts/build-platform-ui-web.ts`). What `Root.tsx` imports
+  is in the first download, so it takes the screens as `Screens`.
+- **First what the address names, then the rest.** The page loads the screen
+  its address names while it still asks for the session, and the other sections
+  a second after that one is there, so they open without a wait.
+- **At sign-in.** While the choice is NSH, `/login` downloads what the page
+  after it loads first, at low priority: the server lists the files on React's
+  page (`<html data-nsh-files>`).
+- **After an update** a page from the build before may ask for a file that is
+  gone. In place of the screen it then says "Hatch was updated" with Reload;
+  when the instance cannot be reached, it offers to try again. The page tells
+  the two apart by asking for its files' headers (`isOutdated` in
+  `app/core/browser.ts`), for three seconds at most. Code colours and math load inside NSH, which leaves
+  them out without a word.
+
 ## Build and files
 
 `pnpm build:platform-ui` also makes `dist/platform-ui/web/`

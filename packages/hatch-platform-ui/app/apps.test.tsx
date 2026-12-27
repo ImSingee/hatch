@@ -1874,6 +1874,25 @@ test("draws the bars in the App's theme while the one beside it has no room", as
   expect(ink(app, 'text:Seed swap')).toBe('#F0E0D0');
 });
 
+test("draws an App beside the sections in the App's theme", async () => {
+  const app = await openApps({
+    platform: 'ios',
+    width: 1180,
+    height: 820,
+    host: host(THEMED_HOST, {
+      ...RUNS,
+      'hatch.host.apps.open': {
+        error: { code: 'not_deployed', message: 'Gone.' },
+      },
+    }),
+    network: themedNetwork(() => ({ a1: nativeTheme('#101820', '#F0E0D0') })),
+  });
+  await app.longPress('text:Seed swap');
+  await app.press('label:Open beside');
+  await app.waitFor('text:Could not open Seed swap');
+  expect(ink(app, 'text:Could not open Seed swap')).toBe('#F0E0D0');
+});
+
 test("leaves the bars in Hatch's theme while an announcement is under them", async () => {
   let opened: unknown = {
     error: { code: 'not_deployed', message: 'Gone.' },
