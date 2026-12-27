@@ -61,13 +61,15 @@ impl Themed {
             Answer::json(200, json!({ "success": true })),
         );
         stub.route(THEME, Answer::json(200, on(SAND)));
+        // Before the host starts, which reads it at once.
+        Self::routes(&stub, "notes", notes);
         let dir = tempfile::tempdir().unwrap();
         let credentials = Arc::new(MemoryCredentials::default());
         let list = dir.path().join("instances.json");
         let mut saved = InstanceStore::load(Some(list), credentials.clone());
         signed_in(&stub.origin(), "t1")(&mut saved);
         let (f, runner) = Self::launch(&stub, app, saved, &dir);
-        let it = Self {
+        Self {
             f,
             runner,
             stub,
@@ -75,9 +77,7 @@ impl Themed {
             keys: Keys::new(),
             credentials,
             dir,
-        };
-        it.gives("notes", notes);
-        it
+        }
     }
 
     fn launch(
@@ -111,8 +111,11 @@ impl Themed {
     }
 
     fn gives(&self, app: &str, theme: [u8; 3]) {
-        self.stub
-            .route(&format!("{THEME}?app={app}"), Answer::json(200, on(theme)));
+        Self::routes(&self.stub, app, theme);
+    }
+
+    fn routes(stub: &StubInstance, app: &str, theme: [u8; 3]) {
+        stub.route(&format!("{THEME}?app={app}"), Answer::json(200, on(theme)));
     }
 
     fn says(&self, event: Value) {

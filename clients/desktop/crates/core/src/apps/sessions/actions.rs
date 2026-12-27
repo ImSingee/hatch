@@ -44,13 +44,13 @@ impl Drop for Acting<'_> {
         let Runs::Action(app_id) = &self.runs else {
             return;
         };
-        let engines: Vec<String> = {
+        {
             let mut state = self.sessions.state();
-            let of_it = state.running.extract_if(|_, r| r.runs == self.runs);
-            of_it.map(|(session, _)| session).collect()
-        };
-        for engine in engines {
-            self.sessions.runner.stop(&engine);
+            let of_it = state.running.iter().filter(|(_, r)| r.runs == self.runs);
+            let engines: Vec<String> = of_it.map(|(session, _)| session.clone()).collect();
+            for engine in engines {
+                self.sessions.take_off(&mut state, &engine);
+            }
         }
         // Only now: the runner takes what it is asked in order, so the App
         // that waited starts on what this engine saved.
@@ -125,7 +125,7 @@ impl AppSessions {
                     let _ = opening.wait_for(Option::is_some).await;
                 }
                 Next::Room => {
-                    let permit = self.engines.clone().acquire_owned().await;
+                    let permit = self.account.action_room.clone().acquire_owned().await;
                     room = Some(permit.map_err(|_| OpenFailure::signed_out())?);
                 }
                 Next::Engine(acting) => {

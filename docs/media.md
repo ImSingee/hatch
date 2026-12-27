@@ -19,18 +19,22 @@ A native App that holds the `media` capability plays sound and video
 | Both in Swift                                                      | `MediaAddresses.swift` and `MediaPlayback.swift` (`HatchAppCore`)                                  |
 | The iOS client's player                                            | `MediaCenter`, `MediaCalls`, `AVMediaDevice` and `MediaLoader` (`HatchShellCore`)                  |
 | Its lock screen controls and `HatchMediaView`                      | `clients/ios/App/Sources/AppMedia.swift`                                                           |
+| Both in Kotlin                                                     | `MediaAddresses.kt` and `MediaPlayback.kt` (`hatch-app-core`)                                      |
+| The Android client's player                                        | `MediaCenter`, `MediaCalls`, `MediaFile` and `MediaPlaces` (`clients/android/shell-core`)          |
+| Its sound, its controls and `HatchMediaView`                       | `ExoMediaDevice.kt`, `MediaService.kt` and `AppMedia.kt` (`clients/android/app`)                   |
 | The rules in Rust, with the loader and the queue's owner           | `clients/desktop/crates/core/src/media/`, and `host/media.rs` for sessions and accounts            |
 | Hatch for Mac's player, controls and `HatchMediaView`              | `clients/desktop/app/src/platform/macos_media.rs`                                                  |
 
-The iOS client and Hatch for Mac offer it, also as the app of one App
-([standalone-ios.md](standalone-ios.md)). No other client does yet: for them
-this page is the contract to build to. Recording (`capture`) is not part of it
-so far.
+The iOS and Android clients and Hatch for Mac offer it, also as the app of one
+App ([standalone-ios.md](standalone-ios.md),
+[standalone-android.md](standalone-android.md)). No other client does yet: for
+them this page is the contract to build to. Recording (`capture`) is not part
+of it so far.
 
-**No iPhone has shown it yet.** In the Simulator the queue goes on with the app
-in the background and the device locked, and the lock screen's controls work.
-That says nothing of an iPhone in the background: the Simulator plays on there
-even for an app without the `audio` background mode.
+**No iPhone or Android phone has shown it yet.** In the Simulator the queue
+goes on with the app in the background and the device locked, and the lock
+screen's controls work. That says nothing of an iPhone in the background: the
+Simulator plays on there even for an app without the `audio` background mode.
 
 `media` without `capture` is not sensitive: the platform's grant is enough,
 and the device's user is not asked.
@@ -117,8 +121,9 @@ answer, and sends the first two as `If-Range` with each later request. When an
 answer names another file, the item fails with `failed` once what it had is
 played, and `resume` begins with the new one. An answer may be shorter than the
 range asked for: the client asks for the rest. The first answer has to say how
-long the file is. `AVPlayer` does not play one that does not (`bytes 0-1/*`),
-and the item fails with `unsupported_source`; later answers may leave it out.
+long the file is: an item whose answer does not (`bytes 0-1/*`) fails with
+`unsupported_source`, on every client, since `AVPlayer` cannot play it. Later
+answers may leave it out.
 
 ## Where the token goes
 
@@ -141,7 +146,9 @@ An address is refused before any request when its text holds
 - in a `path`, before its `?`: no `/` at the start, an empty segment other
   than the last, or a segment that is `.` or `..`, has a `/` or `\` in it or
   is not UTF-8, as it is or after decoding it any number of times. Each time
-  every escape is decoded, and a `%` that begins none stays as it is;
+  every escape is decoded, and a `%` that begins none stays as it is. A client
+  may refuse a path that takes more than 16 times, as Android does: the time
+  it takes would grow with the square of the length;
 - in a `url`: an `@` before the path, or no host.
 
 Then the client builds the URL, and checks the **finished URL** again: the
@@ -224,6 +231,47 @@ there.
 - The system's controls have play, pause and the position, next and previous
   for a queue, and 15 second skips for a single item. Pressing them brings
   Hatch to the front as it was, and opens no App.
+
+## On Android
+
+- ExoPlayer (Media3) plays, and reads every byte through `MediaFile`, which
+  makes each request by the rules above. No other data source is registered:
+  the player knows neither the address nor the token.
+- An answer that brought bytes and then stands still for 10 seconds is asked for
+  anew from the first missing one, where the server answers ranges, as on iOS:
+  not every lost connection is noticed. Any other answer has 30 seconds.
+- `MediaService` runs in the foreground (`mediaPlayback`) while an App plays,
+  and for up to ten minutes after a pause. The system may end the process
+  after that; the queue is gone then, and `last` has the place. No other app
+  can start the service, and nothing plays by itself once the process ended.
+- Some minutes after such a pause Android ends the service, and the queue stays
+  in the controls while the process lives. The session leaves the service as
+  it ends and goes to the next one: Media3 leaves its listener there, which
+  would stop the next service. Without a service Hatch itself writes the next
+  item into the notification, when the user goes on to it without playing.
+- It starts with the App on screen. A play from the controls after a long pause
+  takes the foreground first: Android 15 and later give the sound only to an app
+  in front or with such a service. Where the system refuses it, the queue stays
+  paused.
+- The display stays on while a video plays and its picture is on screen, and at
+  no other time.
+- An App may have several `HatchMediaView`s, as one in each tab. The picture is
+  in the one that came into view last; a hidden one has none.
+- Close also ends the sound of an App that runs as a web App by then, after a
+  rollback, as on iOS.
+- The system's controls are those of a `MediaSession` over the queue: play,
+  pause and the position, next and previous for a queue, 15 second skips for a
+  single item. Pressing the notification opens Hatch as it was, and no App.
+- Another app's short sound or a call pauses it, and it goes on after unless
+  the user paused it meanwhile. Unplugged headphones, or another app that
+  plays, pause it for good.
+- The App's own clips count as another player where NSH asks the system for the
+  sound: a `ClipPlayer`, or a `ClipVideo` that is not muted, pauses the queue
+  for good, and a queue that starts pauses them. `Sound` plays over it.
+- Hatch swiped away from the recent apps goes on playing, also while an item
+  loads; a queue that is paused, ended or failed ends, and `last` keeps the
+  place. Once Android ended the service nothing hears of the swipe, and the
+  queue stays in the controls while the process lives.
 
 ## On macOS
 

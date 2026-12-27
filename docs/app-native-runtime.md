@@ -813,11 +813,11 @@ generic feature; no App ever needs a shell build of its own.
   ([app-actions.md](app-actions.md#the-ios-client)), `alarm` on
   iOS 26 and later ([alarms.md](alarms.md#ios)), and `device-http`
   ([device-http.md](device-http.md#on-ios)); the native Android client offers
-  `background-task`, `widget` and `live-activity`
-  ([glance.md](glance.md#android)), `alarm` ([alarms.md](alarms.md)) and
-  `fullscreen` ([below](#full-screen)); Hatch for Mac offers `menu-bar`
-  ([glance.md](glance.md#the-macos-menu-bar)), `media`
-  ([media.md](media.md#on-macos)), `fullscreen` and `device-http`
+  `background-task`, `media` ([media.md](media.md#on-android)), `widget` and
+  `live-activity` ([glance.md](glance.md#android)), `alarm`
+  ([alarms.md](alarms.md)) and `fullscreen` ([below](#full-screen)); Hatch for
+  Mac offers `menu-bar` ([glance.md](glance.md#the-macos-menu-bar)),
+  `media` ([media.md](media.md#on-macos)), `fullscreen` and `device-http`
   ([device-http.md](device-http.md)); the other shells offer none yet.
   `hatch.native.supports` answers `capabilities` (offered and
   granted), `offered`, `granted` and `catalogVersion`; the web player offers
