@@ -17,6 +17,7 @@ export type DataField = { name: string; kind: string; optional: boolean };
 
 export type DataRow = Record<string, unknown>;
 
+/** To look at: a long value is its start and "…". */
 export type DataPage = { rows: DataRow[]; next: string | null };
 
 /** One applied change of the schema. */
@@ -174,8 +175,22 @@ export function dataTableRequests(instance: Pick<Instance, 'rpc'>, id: string) {
         },
         signal,
       );
+      const cut = new Set(
+        list(answer.shortened).flatMap((one) =>
+          record(one) ? `${one.id} ${one.field}` : [],
+        ),
+      );
       return {
-        rows: list(answer.items).filter(record),
+        rows: list(answer.items)
+          .filter(record)
+          .map((row) =>
+            Object.fromEntries(
+              Object.entries(row).map(([name, value]) => [
+                name,
+                cut.has(`${row.id} ${name}`) ? `${cellText(value)}…` : value,
+              ]),
+            ),
+          ),
         next: string(answer.cursor) || null,
       };
     },

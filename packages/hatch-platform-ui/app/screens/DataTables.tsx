@@ -545,7 +545,7 @@ function Changes(props: { ctx: Ctx; requests: Requests }) {
                       {t('dataTables.change', { id: String(change().id) })}
                     </Text>
                     <Text size="sm" tone="muted">
-                      {exactTime(change().appliedAt)}
+                      {change().appliedAt && exactTime(change().appliedAt)}
                     </Text>
                     <If when={change().destructive}>
                       <Badge

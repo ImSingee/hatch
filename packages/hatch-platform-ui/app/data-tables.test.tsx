@@ -40,12 +40,18 @@ function instance(count = 3) {
     if (input.table === 'tools')
       return { items: [{ id: 't1', label: 'Spade' }], cursor: null };
     const from = Number(input.cursor ?? 0);
-    const items = state.rows.slice(from, from + 2).map((row) => ({
+    const page = state.rows.slice(from, from + 2);
+    const items = page.map((row) => ({
       ...row,
       note: typeof row.note === 'string' ? row.note.slice(0, 20) : row.note,
     }));
+    const shortened = page.flatMap((row) =>
+      typeof row.note === 'string'
+        ? { id: row.id, field: 'note', length: row.note.length }
+        : [],
+    );
     const next = from + 2 < state.rows.length ? String(from + 2) : null;
-    return { items, cursor: next, revision: 1, truncated: false };
+    return { items, cursor: next, shortened };
   };
   const mutate = ([one]: Json[]): Json => {
     const at = state.rows.findIndex((row) => row.id === one.id);
@@ -147,17 +153,20 @@ function instance(count = 3) {
   return { state, network, inputs, sent };
 }
 
-async function openDetails(server: ReturnType<typeof instance>): Promise<App> {
+async function openDetails(
+  server: ReturnType<typeof instance>,
+  platform: 'android' | 'macos' = 'macos',
+): Promise<App> {
   const app = await open('./main.tsx', {
-    platform: 'macos',
-    width: 1200,
-    height: 1400,
+    platform,
+    width: platform === 'macos' ? 1200 : 412,
+    height: 2600,
     network: server.network,
     host: {
       handlers: {
         'hatch.host.hello': {
           contract: { min: 1, max: 1 },
-          host: { name: 'Hatch', version: '2.4.0', platform: 'macos' },
+          host: { name: 'Hatch', version: '2.4.0', platform },
           capabilities: ['url.open', 'links'],
         },
         'hatch.host.session.get': {
@@ -174,8 +183,11 @@ async function openDetails(server: ReturnType<typeof instance>): Promise<App> {
   return app;
 }
 
-async function openTables(server: ReturnType<typeof instance>): Promise<App> {
-  const app = await openDetails(server);
+async function openTables(
+  server: ReturnType<typeof instance>,
+  platform?: 'android' | 'macos',
+): Promise<App> {
+  const app = await openDetails(server, platform);
   await app.press('text:Tables and rows');
   await app.waitFor('text:Bed 1');
   return app;
@@ -188,9 +200,10 @@ const write = async (app: App, row: Json) => {
 test('edits the whole row, and sends only what is different', async () => {
   const server = instance();
   const app = await openTables(server);
+  // The list has only the start of the note, and says so.
+  expect(app.shows('text:/^sun sun .*…$/')).toBe(true);
   await app.press('text:Bed 1');
   await app.waitFor('label:Row');
-  // The list has only the start of the note.
   expect(app.value('label:Row')).toContain(LONG);
   await write(app, { title: 'Bed 1b' });
   await app.press('label:Save');
@@ -211,6 +224,13 @@ test('edits the whole row, and sends only what is different', async () => {
     },
   ]);
   await app.waitUntil(() => !app.shows('role:dialog'));
+});
+
+test('opens a row on a phone', async () => {
+  const app = await openTables(instance(), 'android');
+  await app.press('text:Bed 1');
+  await app.waitFor('label:Row');
+  expect(app.value('label:Row')).toContain(LONG);
 });
 
 test('sends nothing for what is no row or no change', async () => {
