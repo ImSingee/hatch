@@ -174,13 +174,18 @@ what the CLI already covers: the account (`auth status`), the instance's commit
 (`preferences get` / `set`), the theme and accent (`theme get` / `set` /
 `list`), the Apps' backends (`app backend list` / `start` / `stop` /
 `restart`), the Builders and the deployment queue (`server info`,
-`app deployments queue` / `cancel`) and the Agent Runner
-(`server agent-runner`). App details read what `app get` and `pin list` print. Two of its
-actions belong to the native host and have no CLI command:
+`app deployments queue` / `cancel`), the Agent Runner
+(`server agent-runner`) and the account page (`account name` / `avatar` /
+`password` / `passkey` / `api-key` / `session`, `homepage get` / `set`,
+`preferences set --background-app-minutes`; `app get` prints the pages an App
+names for the homepage). App details read what `app get` and `pin list` print. Three of its
+actions belong to a host or a browser and have no CLI command:
 
 - Sign out (`hatch.host.session.signOut`) ends the host's own login on the
   device: its push registration, its token and its App sessions. The CLI
   signs its own profile out with `hatch auth logout`.
+- Add passkey opens the Web's `/passkeys/add`: making one is a WebAuthn
+  ceremony, which only a browser page of the instance can do.
 - Open source licenses (`hatch.host.licenses.show`) shows the notices of
   what the host app bundles, which only the app has.
 

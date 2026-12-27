@@ -77,12 +77,14 @@ impl Feed {
         state.2 = state.1;
     }
 
-    fn serve(&self, stream: &mut TcpStream) {
-        let (mut sent, me) = {
-            let mut state = self.state.lock().unwrap();
-            state.1 += 1;
-            (state.0.len(), state.1)
-        };
+    /// A connection begins: what was sent before it, and which it is.
+    fn begin(&self) -> (usize, usize) {
+        let mut state = self.state.lock().unwrap();
+        state.1 += 1;
+        (state.0.len(), state.1)
+    }
+
+    fn serve(&self, stream: &mut TcpStream, (mut sent, me): (usize, usize)) {
         let started = std::time::Instant::now();
         while started.elapsed() < Duration::from_secs(30) {
             let more = {
@@ -325,7 +327,7 @@ fn serve(mut stream: TcpStream, shared: &Mutex<Shared>) {
         }
     }
     let key = format!("{method} {path}");
-    let reply = {
+    let (reply, begun) = {
         let mut shared = shared.lock().unwrap();
         let asked = format!("{key}?{query}");
         shared.requests.push(Request {
@@ -335,7 +337,11 @@ fn serve(mut stream: TcpStream, shared: &Mutex<Shared>) {
             body,
         });
         let routes = &shared.routes;
-        routes.get(&asked).or_else(|| routes.get(&key)).cloned()
+        let reply = routes.get(&asked).or_else(|| routes.get(&key)).cloned();
+        // Once a test sees the request, all it pushes gets there.
+        let feed = reply.as_ref().and_then(|it| it.feed.as_ref());
+        let begun = feed.map(|it| it.begin());
+        (reply, begun)
     };
     let reply = reply.unwrap_or_else(|| Reply::bytes(404, "text/plain", b"no route".to_vec()));
     if let Some(gate) = &reply.gate
@@ -358,8 +364,8 @@ fn serve(mut stream: TcpStream, shared: &Mutex<Shared>) {
     response.push_str("\r\n");
     let _ = stream.write_all(response.as_bytes());
     let _ = stream.write_all(&reply.body);
-    if let Some(feed) = &reply.feed {
-        feed.serve(&mut stream);
+    if let (Some(feed), Some(begun)) = (&reply.feed, begun) {
+        feed.serve(&mut stream, begun);
     }
     if reply.endless {
         let started = std::time::Instant::now();

@@ -63,6 +63,13 @@ impl Themes {
         Arc::strong_count(&self.tasks) - 1
     }
 
+    /// Who reads a theme or waits for one that is being read.
+    #[cfg(test)]
+    pub(super) fn waiting_now(&self) -> usize {
+        let cells = self.reading.values();
+        cells.map(|it| Arc::strong_count(it) - 1).sum()
+    }
+
     #[cfg(test)]
     pub(super) fn is_empty(&self) -> bool {
         self.kept.is_empty()

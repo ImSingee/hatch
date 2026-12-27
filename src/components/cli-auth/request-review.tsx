@@ -141,7 +141,7 @@ export function RequestReview({
           disabled={busy}
           onClick={onSwitchAccount}
         >
-          {t('cliAuth.useDifferentAccount')}
+          {t('common.useDifferentAccount')}
         </Anchor>
       </Text>
     </>

@@ -2,7 +2,7 @@
 //! standard menu bar, the Keychain, the links the system hands the app and
 //! the session check on activation.
 
-use super::macos_fullscreen;
+use super::{macos_fullscreen, macos_quiet};
 use crate::builtin;
 use crate::paths::Paths;
 use crate::shell::DesktopHost;
@@ -299,8 +299,10 @@ pub(super) fn asks() -> bool {
     shown.is_some() && ASKS.with_borrow(|asks| *asks == shown)
 }
 
-/// Shows the window, wherever it was: closed, or in the Dock.
+/// Shows the window, wherever it was: closed, or in the Dock. Every way to
+/// the window goes through here.
 pub(super) fn show_window() {
+    macos_quiet::appear();
     // Also while it leaves full screen to close.
     macos_fullscreen::keep_open();
     if let Some(window) = window() {
@@ -514,6 +516,9 @@ pub(super) fn stop() {
 /// An app's own dialog: nobody sees what a bundled app prints.
 pub fn fatal(message: &str) {
     eprintln!("Hatch cannot start: {message}");
+    if macos_quiet::is_quiet() {
+        return;
+    }
     let (Some(_), Some(mtm)) = (bundle_id(), MainThreadMarker::new()) else {
         return;
     };
@@ -561,10 +566,8 @@ impl Credentials for Keychain {
 /// [`credentials`], for a process that never has the system ask the user:
 /// what the system would ask about is refused.
 pub fn silent_credentials(service: &str) -> Result<Arc<dyn Credentials>, String> {
-    use security_framework::os::macos::keychain::SecKeychain;
-    let quiet = SecKeychain::disable_user_interaction().map_err(|e| format!("Keychain: {e}"))?;
     // For as long as the process runs.
-    std::mem::forget(quiet);
+    std::mem::forget(macos_quiet::silence_keychain()?);
     Ok(credentials(service))
 }
 
@@ -858,7 +861,11 @@ pub fn run(
 ) -> ExitCode {
     let mtm = MainThreadMarker::new().expect("the app starts on the main thread");
     let app = macos_fullscreen::application(mtm);
-    app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    let quiet = macos_quiet::is_quiet();
+    app.setActivationPolicy(match quiet {
+        true => NSApplicationActivationPolicy::Prohibited,
+        false => NSApplicationActivationPolicy::Regular,
+    });
     macos_fullscreen::listen(mtm);
     let (bar, windows) = menu_bar(mtm, of.as_ref(), host.update_item().is_some());
     app.setMainMenu(Some(&bar));
@@ -920,15 +927,21 @@ pub fn run(
         ]
     };
 
-    window.makeKeyAndOrderFront(None);
+    if !quiet {
+        window.makeKeyAndOrderFront(None);
+    }
     // macOS tells of changes only, and there is none for a window that opens
     // behind others and stays there.
     host.window_shown(in_view(&window));
-    #[allow(deprecated)]
-    app.activateIgnoringOtherApps(true);
-    // The window first: the first engine waits on the Keychain, which may
-    // ask the user.
-    super::spawn_launch(&host);
+    if quiet {
+        macos_quiet::start(&host);
+    } else {
+        #[allow(deprecated)]
+        app.activateIgnoringOtherApps(true);
+        // The window first: the first engine waits on the Keychain, which
+        // may ask the user.
+        super::spawn_launch(&host);
+    }
     app.run();
 
     for observer in observers {
@@ -1022,5 +1035,10 @@ pub(super) mod tests {
     /// engine's end needs.
     pub fn forget() {
         WINDOW.take();
+    }
+
+    /// Whether the window has the platform UI.
+    pub fn has_engine() -> bool {
+        WINDOW.with_borrow(|shown| shown.as_ref().is_some_and(|it| it.engine.is_some()))
     }
 }

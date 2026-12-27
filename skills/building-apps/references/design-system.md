@@ -479,18 +479,19 @@ One dot per page, the current one filled: where you are among pages swiped or pi
 
 A button that runs an action of the App.
 
-| Prop               | Type                   | Description                                                                                                         |
-| ------------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `label` (required) | `string`               | The button's text, in sentence case: a verb for what it does.                                                       |
-| `kind`             | `ButtonKind`           | Its emphasis.                                                                                                       |
-| `size`             | `ControlSize`          | `sm` 30, `md` 36 (default), `lg` 46 points tall; taller on touch; on macOS 24, 28 and 36, on Windows 28, 32 and 40. |
-| `icon`             | `IconData`             | An icon before the label.                                                                                           |
-| `iconEnd`          | `IconData`             | An icon after the label, such as a chevron for a menu.                                                              |
-| `loading`          | `boolean`              | Shows a spinner in place of the label and ignores presses.                                                          |
-| `disabled`         | `boolean`              | Turns it off: it shows dimmed and takes no input.                                                                   |
-| `fullWidth`        | `boolean`              | Fills the width of its container.                                                                                   |
-| `type`             | `'button' \| 'submit'` | `submit` submits the `Form` the button is in.                                                                       |
-| `onPress`          | `() => void`           | Called when it is pressed.                                                                                          |
+| Prop               | Type                   | Description                                                                                                                                  |
+| ------------------ | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `label` (required) | `string`               | The button's text, in sentence case: a verb for what it does.                                                                                |
+| `kind`             | `ButtonKind`           | Its emphasis.                                                                                                                                |
+| `size`             | `ControlSize`          | `sm` 30, `md` 36 (default), `lg` 46 points tall; taller on touch; on macOS 24, 28 and 36, on Windows 28, 32 and 40.                          |
+| `icon`             | `IconData`             | An icon before the label.                                                                                                                    |
+| `iconEnd`          | `IconData`             | An icon after the label, such as a chevron for a menu.                                                                                       |
+| `loading`          | `boolean`              | Shows a spinner in place of the label and ignores presses.                                                                                   |
+| `disabled`         | `boolean`              | Turns it off: it shows dimmed and takes no input.                                                                                            |
+| `fullWidth`        | `boolean`              | Fills the width of its container.                                                                                                            |
+| `type`             | `'button' \| 'submit'` | `submit` submits the `Form` the button is in.                                                                                                |
+| `autoFocus`        | `boolean`              | Takes the keyboard focus when it is made (macOS, Windows, the web): for a step that takes the place of the one the user pressed a button in. |
+| `onPress`          | `() => void`           | Called when it is pressed.                                                                                                                   |
 
 #### IconButton
 
@@ -918,6 +919,7 @@ A modal window over the App for a short task: a centred window on desktops, a sh
 | `description`             | `string`                  | One or two sentences under the title.                                                                    |
 | `children`                | `JSX.Element`             | The content.                                                                                             |
 | `actions`                 | `JSX.Element`             | Buttons at the bottom: the main action last, at most one primary.                                        |
+| `locked`                  | `boolean`                 | Only the App closes it, with a button of its own: for work that must end first, or a secret shown once.  |
 | `size`                    | `'sm' \| 'md' \| 'lg'`    | Its width on desktops: `sm` 384, `md` 512 (default), `lg` 672 points.                                    |
 
 #### Sheet
@@ -932,6 +934,7 @@ A panel for a longer side task: from the bottom on touch screens and in compact 
 | `description`             | `string`                  | One or two sentences under the title.                                                                    |
 | `children`                | `JSX.Element`             | The content.                                                                                             |
 | `actions`                 | `JSX.Element`             | Buttons at the bottom: the main action last, at most one primary.                                        |
+| `locked`                  | `boolean`                 | Only the App closes it, with a button of its own: for work that must end first, or a secret shown once.  |
 
 #### AlertDialog
 

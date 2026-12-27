@@ -37,25 +37,8 @@ pub const FULLSCREEN: &str = "fullscreen";
 /// The App's HTTP server on this device ([`super::device_http`]).
 pub const DEVICE_HTTP: &str = "device-http";
 
-/// The capabilities of a host that draws the Apps' menu bar items, of one that
-/// plays their sound and video, of one that shows an App full screen, and of
-/// one that lets Apps have a server.
-pub fn implemented(
-    menu_bar: bool,
-    media: bool,
-    fullscreen: bool,
-    device_http: bool,
-) -> Vec<&'static str> {
-    let all = [
-        (MENU_BAR, menu_bar),
-        (media::CAPABILITY, media),
-        (FULLSCREEN, fullscreen),
-        (DEVICE_HTTP, device_http),
-    ];
-    all.into_iter()
-        .filter_map(|(id, implemented)| implemented.then_some(id))
-        .collect()
-}
+/// The App's actions in the system's Shortcuts ([`super::app_actions`]).
+pub const ACTIONS: &str = "actions";
 
 /// `offered` as an engine that runs an action has them: a server is that of
 /// the App.
@@ -98,6 +81,48 @@ pub fn host_calls(widget: bool) -> impl Iterator<Item = &'static str> {
 /// How an App answers an action of its menu bar item: the only call of the
 /// capability.
 pub const ACTION_DONE: &str = "hatch.native.menu-bar.actionDone";
+/// The event an open App gets for it.
+pub const ACTION_EVENT: &str = "hatch.glance-action";
+/// How it answers one that Shortcuts runs, also the only one.
+pub const APP_ACTION_DONE: &str = "hatch.native.actions.actionDone";
+
+/// A way to have an App act without the user opening it.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Acts {
+    /// What the App must hold.
+    pub capability: &'static str,
+    /// The event a running App gets for it; its payload is what an engine
+    /// started for it alone has in `host.params`, under `param`.
+    pub event: &'static str,
+    pub param: &'static str,
+    /// `host.params.surface` of that engine.
+    pub surface: &'static str,
+    /// The call that answers it.
+    pub done: &'static str,
+    /// Whether an answer has to say `ok`. One that need not, and does not, is
+    /// an answer that it failed.
+    pub strict: bool,
+}
+
+/// A press in the App's menu bar item (`docs/glance.md`, "Taps").
+pub static MENU_BAR_ACTS: Acts = Acts {
+    capability: MENU_BAR,
+    event: ACTION_EVENT,
+    param: "glanceAction",
+    surface: "glance-action",
+    done: ACTION_DONE,
+    strict: true,
+};
+/// One of the App's actions (`docs/app-actions.md`, "A run").
+pub static APP_ACTS: Acts = Acts {
+    capability: ACTIONS,
+    event: "hatch.app-action",
+    param: "appAction",
+    surface: "app-action",
+    done: APP_ACTION_DONE,
+    strict: false,
+};
+pub static ACTS: [&Acts; 2] = [&MENU_BAR_ACTS, &APP_ACTS];
 
 /// How an App enters and leaves full screen.
 pub const FULLSCREEN_ENTER: &str = "hatch.native.fullscreen.enter";
@@ -240,11 +265,11 @@ pub fn grant(grants: &NativeGrants, widget: bool) -> Value {
     grant
 }
 
-/// The grant of an engine started for one action of the App's menu bar item:
-/// the base calls, the one that answers it, and those for full screen and
-/// for sound and video where the App holds that, which say that nobody sees
-/// this engine, and what the App plays.
-pub fn action_grant(grants: &NativeGrants) -> Value {
+/// The grant of an engine started for one action: the base calls, the one that
+/// answers it (`done`), and those for full screen and for sound and video
+/// where the App holds that, which say that nobody sees this engine, and what
+/// the App plays.
+pub fn action_grant(grants: &NativeGrants, done: &'static str) -> Value {
     let fullscreen: &[&str] = if grants.holds(FULLSCREEN) {
         &[FULLSCREEN_ENTER, FULLSCREEN_EXIT]
     } else {
@@ -256,7 +281,7 @@ pub fn action_grant(grants: &NativeGrants) -> Value {
         &[]
     };
     let host: Vec<&str> = host_calls(false)
-        .chain([ACTION_DONE])
+        .chain([done])
         .chain(fullscreen.iter().chain(media).copied())
         .collect();
     serde_json::json!({ "host": host })
@@ -305,7 +330,7 @@ mod tests {
         assert_eq!(device, DEVICE_CALLS);
         assert_eq!(held, ["hatch.native.widget.*", "hatch.native.alarm.*"]);
         // Not to what has no window of the App's.
-        for less in [grant(&grants, true), action_grant(&grants)] {
+        for less in [grant(&grants, true), action_grant(&grants, ACTION_DONE)] {
             let less = less["host"].to_string();
             assert!(!DEVICE_CALLS.iter().any(|call| less.contains(call)));
         }
@@ -329,7 +354,8 @@ mod tests {
         // Nor NSH's `Tray` for its menu bar item (`application`): the host
         // draws that one.
         assert!(!access.allows_application());
-        assert_eq!(action_grant(&grants).as_object().unwrap().len(), 1);
+        let action = action_grant(&grants, ACTION_DONE);
+        assert_eq!(action.as_object().unwrap().len(), 1);
     }
 
     #[test]

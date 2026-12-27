@@ -11,12 +11,12 @@ constants and source/deployment/data contracts are unchanged.
 
 ## Model
 
-| Credential         | How it is obtained                                 | Lifetime                                     | Authority                          |
-| ------------------ | -------------------------------------------------- | -------------------------------------------- | ---------------------------------- |
-| CLI session        | Device login, approved by a signed-in browser user | Better Auth session (7 days, renewed on use) | Same as a browser session          |
-| API key            | Settings → Account, created by its signed-in owner | User-selected expiry or no expiry; revocable | All public platform API procedures |
-| Run token (JWT)    | Trusted Runner, for a live Agent Run               | 5 minutes, only while the Run is live        | All public platform API procedures |
-| Runner fleet token | Deployment operator                                | Existing configuration                       | Trusted internal REST/WS only      |
+| Credential         | How it is obtained                                    | Lifetime                                     | Authority                          |
+| ------------------ | ----------------------------------------------------- | -------------------------------------------- | ---------------------------------- |
+| CLI session        | Device login, approved by a signed-in browser user    | Better Auth session (7 days, renewed on use) | Same as a browser session          |
+| API key            | Settings → Account, or `hatch account api-key create` | User-selected expiry or no expiry; revocable | All public platform API procedures |
+| Run token (JWT)    | Trusted Runner, for a live Agent Run                  | 5 minutes, only while the Run is live        | All public platform API procedures |
+| Runner fleet token | Deployment operator                                   | Existing configuration                       | Trusted internal REST/WS only      |
 
 There are no scopes or resource permissions: a CLI session is a full
 Better Auth session, and a Run token or API key can call every public platform API procedure.
@@ -66,7 +66,14 @@ awaited. Revocation deletes the owner-scoped row, so requests begun after the
 revoke response cannot authenticate it; a request authorized before revocation
 may finish. API keys deliberately have no extra quota/rate limit or scopes.
 
-Management uses Better Auth's native `/api/auth/api-key/*` endpoints:
+The public API and the CLI manage keys with every credential: `AccountService`
+`ListApiKeys`, `CreateApiKey` and `RevokeApiKey`, as `hatch account api-key
+list`, `create` and `revoke`. So an API key or a Run token can create another
+key, also one that outlives it, and revoke any key of the same user, itself
+included. After a key leaked, look through the list for keys you did not make.
+
+The account page of the NSH UI uses it too, in the apps and in a browser. The
+React UI's Settings use Better Auth's native `/api/auth/api-key/*` endpoints:
 
 - `GET /list` returns `{ apiKeys, total, limit, offset }`.
 - `POST /create` accepts, for example,
@@ -78,8 +85,8 @@ Management uses Better Auth's native `/api/auth/api-key/*` endpoints:
   native update remains available to the owner, including changing expiry or
   enabled status.
 
-The plugin requires an ordinary session and checks user ownership. API keys do
-not become sessions and cannot manage keys on their own. If a Cookie/session
+These endpoints require an ordinary session and check user ownership. API keys
+do not become sessions and cannot use them on their own. If a Cookie/session
 accompanies an API key, that session supplies the management identity; another
 user's key is still inaccessible. Client requests cannot supply a different
 `userId` or server-only permissions/quota settings. Existing session Bearer
