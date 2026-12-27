@@ -13,6 +13,7 @@ import dev.hatch.app.core.AppScope
 import dev.hatch.app.core.BackgroundTasks
 import dev.hatch.app.core.BridgeShell
 import dev.hatch.app.core.EngineSetup
+import dev.hatch.app.core.FullscreenRule
 import dev.hatch.app.core.GlanceActionRequest
 import dev.hatch.app.core.GlanceActionResult
 import dev.hatch.app.core.HandOff
@@ -103,7 +104,8 @@ class NativeAppRunner(
         val tasks: (OpenAppTask) -> NativeCapabilityHandler,
     )
 
-    private val engine = NshView(activity)
+    private val context = AppContext(activity)
+    private val engine = NshView(context)
     override val view: View
         get() = engine
 
@@ -123,6 +125,8 @@ class NativeAppRunner(
     @Volatile private var token: String? = token
 
     private val bridge: HostBridge
+
+    private val fullscreen = FullscreenCalls(this, ::asksOnScreen, ::fullscreenChanged)
 
     /** What it asks the user; a Desk widget's engine asks nothing. */
     private val questions = if (widget == null) shell.device.questions(::asksOnScreen) else null
@@ -164,7 +168,7 @@ class NativeAppRunner(
                 Bridge(),
                 offered = shown + shell.device.offered + if (widget == null) setOf(BackgroundTasks.CAPABILITY) else emptySet(),
                 capabilityHandlers =
-                    shell.device.handlers(::asksOnScreen) + glanceTaps +
+                    shell.device.handlers(::asksOnScreen) + glanceTaps + (FullscreenRule.CAPABILITY to fullscreen) +
                         if (widget == null) mapOf(BackgroundTasks.CAPABILITY to shell.device.tasks(task)) else emptyMap(),
                 consent = NativeConsentGate(shell.device.consents, questions ?: NativeConsentPrompt.NEVER),
             )
@@ -216,6 +220,16 @@ class NativeAppRunner(
 
     /** Whether the user looks at the App itself, so that something it does may ask them. Main thread. */
     private fun asksOnScreen(): Boolean = widget == null && token != null && engine.isOnScreen
+
+    private val windows = AppWindows(context, engine, ::touched)
+
+    override fun touched() = fullscreen.touched()
+
+    override fun focusLeft() = windows.look()
+
+    private fun fullscreenChanged(active: Boolean) {
+        if (token != null) engine.send(HostEvents.FULLSCREEN, mapOf("active" to active))
+    }
 
     /** What a widget posts: whether it refreshes, and a refresh it finished. */
     private fun handleWidgetPosts() {
@@ -283,6 +297,7 @@ class NativeAppRunner(
         token = null
         questions?.end()
         task.end()
+        fullscreen.exit()
         waits.cancel()
         taps.end()
         release(engine)
