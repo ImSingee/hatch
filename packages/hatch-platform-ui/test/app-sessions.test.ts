@@ -6,6 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  adopted,
   NO_APP_SESSIONS,
   NO_UNMATCHED_ENDS,
   closeApp,
@@ -94,6 +95,14 @@ describe('App sessions', () => {
     expect(late.state).toBe(state);
     expect(late.orphan).toBe('s1');
     expect(sessionOf(late.state, 'a1')).toBeNull();
+  });
+
+  it('keeps the session of a late answer that an App holds by now', () => {
+    const { state: closed } = closeApp(opening(NO_APP_SESSIONS, 'a1', 1), 'a1');
+    const state = adopted(closed, new Set(), 'a1', 's1');
+    const late = opened(state, 'a1', 1, embedded('s1'));
+    expect(late).toEqual({ state, orphan: null });
+    expect(adopted(closed, new Set(['s1']), 'a1', 's1')).toBe(closed);
   });
 
   it('keeps the newer open when an older one answers', () => {

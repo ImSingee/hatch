@@ -1907,8 +1907,10 @@ the key to it), and answers.
 Withdrawing one that is gone answers `true`. `false`: the host could not write
 it, so the App may still use the capability, though what it kept is cleared;
 the UI says it failed and shows the list again. On a Mac the App may not use it
-again until Hatch restarts, unless the user allows it anew. The App may ask
-again the next time it needs it, also in the run that is open.
+again until Hatch restarts, unless the user allows it anew. For a server whose
+key could not be deleted a new yes does not count either, until the key is gone
+or Hatch restarts ([device-http.md](device-http.md)). The App may ask again the
+next time it needs it, also in the run that is open.
 
 There is no event: the UI reads the list each time its page comes on screen.
 
@@ -1927,6 +1929,7 @@ and be able to end it, so the UI marks them in the list of Apps and offers
 {
   servers: Array<{
     sessionId: string;
+    appId: string; // since 1.24
     reachable: boolean;
     reason: string | null; // why not, as in device-http.md
   }>;
@@ -1943,6 +1946,13 @@ and be able to end it, so the UI marks them in the list of Apps and offers
   the UI asks the user to open the App; `unconfirmed`, or a later one, for
   which it only says that the server is paused. One that only pauses while its App is off screen is not in it. The
   host sends it on every change; a new engine starts with none.
+- Since 1.24 an App may be in it that the UI did not open: the host started it
+  again with itself, for the server that was on
+  ([device-http.md](device-http.md#starting-again-with-hatch)). The UI takes
+  the session as the App's own, with `presentation` `embedded`: it shows it,
+  closes it (`apps.close`) and hears `apps.closed` as of any other. `apps.open`
+  of that App answers the same session. The host starts none for a UI older
+  than minor 24.
 - `servers.stop` answers `null`, also when that session has no server any more.
   The App hears that its server ended, and may start it again only while it is
   on screen. The consent stays: that is taken back in "App permissions".
@@ -2178,7 +2188,7 @@ per-instance storage to clear on a removal.
 | `hatch.host.command`               | `{ command: string }`: the user chose this in the app's menu, about the page on screen (see "The app's menu").                                                                                                 |
 | `hatch.host.menuBar.changed`       | None: what `menuBar.get` answers may have changed (see "The menu bar").                                                                                                                                        |
 | `hatch.host.covered`               | `{ covered: boolean }`: an App fills the screen over the UI, or no longer does (see "An App over the UI").                                                                                                     |
-| `hatch.host.servers.changed`       | `{ servers: { sessionId: string; reachable: boolean }[] }`: the Apps that have a server on this device (see "The Apps' servers").                                                                              |
+| `hatch.host.servers.changed`       | `{ servers: { sessionId: string; appId: string; reachable: boolean }[] }`: the Apps that have a server on this device (see "The Apps' servers").                                                               |
 | `hatch.host.signIn.ended`          | `{ attemptId: string; outcome: string }`: a sign-in the picker started ended (see "The instance picker").                                                                                                      |
 
 ### Library calls

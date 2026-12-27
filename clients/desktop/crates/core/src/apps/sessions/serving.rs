@@ -2,7 +2,7 @@
 //! have one, by the platform's grant and the user's consent, and what ends
 //! it.
 
-use super::{Account, AppSessions, OpenFailure, Places, Runner, Runs};
+use super::{Account, AppSessions, Ended, OpenFailure, OpenRequest, Places, Runner, Runs, State};
 use crate::apps::bridge::{Refusal, ServerCall, server_access};
 use crate::apps::catalog::{
     DEVICE_HTTP, SERVER_CHANGED_EVENT, SERVER_LEFT_EVENT, SERVER_REQUEST_EVENT,
@@ -10,6 +10,7 @@ use crate::apps::catalog::{
 use crate::apps::consent::{self, Answer, Consent, Consents, Decision, Gate};
 use crate::apps::device_http::check::Access;
 use crate::apps::device_http::keys::{self, Keys};
+use crate::apps::device_http::restarts::{self, Restarts};
 use crate::apps::device_http::{NONE, Outside, Server, Servers, Wish};
 use crate::apps::packages::describe;
 use serde_json::{Value, json};
@@ -21,6 +22,12 @@ use tokio::sync::{Notify, oneshot};
 
 /// The longest name of an App in a question.
 const MAX_NAME: usize = 40;
+/// How long an App whose server is to start again has for it.
+const RESTART_PATIENCE: Duration = Duration::from_secs(30);
+/// How long after a try that failed Hatch starts such an App again: at first,
+/// and at most.
+const RESTART_RETRY: Duration = Duration::from_secs(5);
+const LONGEST_RESTART_RETRY: Duration = Duration::from_secs(300);
 
 /// What the user is asked before an App has a server: whether it may answer
 /// those `access` lets in.
@@ -35,6 +42,7 @@ pub struct Asks {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reachable {
     pub session: String,
+    pub app: String,
     /// It listens now, rather than waits.
     pub reachable: bool,
     /// What it waits for (`docs/device-http.md`, "Contract").
@@ -85,9 +93,17 @@ pub(super) struct Serves {
     /// counts no more, though the grant stands.
     taken_back: u64,
     server: Option<Ends>,
+    /// The access of the server that went on in the background as Hatch
+    /// quit, until the App has started it again.
+    restarts: Option<Access>,
 }
 
 impl Serves {
+    /// Whether the App may start `wish` though the user does not look at it.
+    fn restarts(&self, wish: &Wish) -> bool {
+        wish.background && Some(wish.access) <= self.restarts
+    }
+
     fn grant(&mut self, access: Option<Access>) {
         for each in [Access::Link, Access::Open] {
             if Some(each) <= self.access && Some(each) > access {
@@ -132,6 +148,13 @@ pub(super) struct Serving {
     /// How often some App changed on the instance: a grant read before is
     /// not known to stand.
     changes: AtomicU64,
+    /// The Apps held for their servers: they start again with Hatch.
+    restarts: Restarts,
+    restarted: AtomicBool,
+    /// The network changed: what waits to try again tries now.
+    retry: Notify,
+    /// [`RESTART_PATIENCE`] and [`RESTART_RETRY`], shorter in tests.
+    restart_times: Mutex<(Duration, Duration)>,
     unread: Mutex<Unread>,
     pub(super) patience: OnceLock<Patience>,
 }
@@ -159,6 +182,10 @@ impl Serving {
             checks: tokio::sync::Mutex::default(),
             check_waits: AtomicBool::default(),
             changes: AtomicU64::default(),
+            restarts: Restarts::new(account.storage.join(restarts::FILE)),
+            restarted: AtomicBool::default(),
+            retry: Notify::new(),
+            restart_times: Mutex::new((RESTART_PATIENCE, RESTART_RETRY)),
             unread: Mutex::default(),
             patience: OnceLock::new(),
         }
@@ -188,7 +215,18 @@ impl Serving {
             ends: [0; 2],
             taken_back: 0,
             server: None,
+            restarts: self.restarts.of(app),
         }
+    }
+
+    /// Whether App `app` starts again with its server.
+    pub fn is_to_restart(&self, app: &str) -> bool {
+        self.restarts.of(app).is_some()
+    }
+
+    /// App `app` ended.
+    pub fn over(&self, app: &str) {
+        self.restarts.set(app, None);
     }
 
     /// Some App may have left the screen, or ended.
@@ -200,6 +238,7 @@ impl Serving {
     /// again.
     pub fn end(&self) {
         self.consents.end();
+        self.restarts.end();
         if let Some(servers) = &self.servers {
             servers.end();
         }
@@ -337,9 +376,11 @@ impl AppSessions {
                 });
                 return;
             }
-            ServerCall::Status => said(Ok(
-                server.map_or_else(|| NONE.clone(), |server| server.said())
-            )),
+            ServerCall::Status => {
+                let mut state = server.map_or_else(|| NONE.clone(), |server| server.said());
+                state["restarts"] = json!(self.restarts(session).map(Access::as_str));
+                said(Ok(state))
+            }
             ServerCall::Stop => {
                 self.stop_server(session);
                 json!({ "ok": true })
@@ -437,7 +478,7 @@ impl AppSessions {
         };
         may()?;
         // Also not again behind the user who just stopped it.
-        if !self.shows(session).await {
+        if !self.may_start_again(session, &wish) && !self.shows(session, app_id).await {
             return Err(unseen());
         }
         let (gate, name, asked) = may()?;
@@ -466,11 +507,12 @@ impl AppSessions {
             let server = {
                 let mut guard = self.state();
                 let state = &mut *guard;
-                if !state.visible.contains(session) {
-                    return Err(unseen());
-                }
+                let seen = state.visible.contains(session);
                 let running = state.running.get_mut(session).ok_or_else(over)?;
                 let serves = running.serves.as_mut().ok_or_else(over)?;
+                if !(seen || serves.restarts(&wish)) {
+                    return Err(unseen());
+                }
                 if Some(wish.access) > serves.access {
                     return Err(not_granted());
                 }
@@ -487,10 +529,14 @@ impl AppSessions {
                         listening: self.serving.listening.clone(),
                     };
                     let tells = Box::new(tells);
-                    Ends(Server::new(app_id, servers.clone(), true, tells))
+                    Ends(Server::new(app_id, servers.clone(), seen, tells))
                 };
+                serves.restarts = None;
                 serves.server.get_or_insert_with(new).0.clone()
             };
+            // Before it begins: a server that ends meanwhile is not kept.
+            let restarts = wish.background.then_some(wish.access);
+            self.keep_restart(session, app_id, restarts);
             server.set_confirmed(!self.serving.is_unconfirmed(app_id));
             server.begin(wish).map(|()| server)
         };
@@ -507,8 +553,9 @@ impl AppSessions {
     }
 
     /// Whether the user looks at the App in `session`: waits for one that was
-    /// just opened, which starts its server before the UI shows it.
-    async fn shows(&self, session: &str) -> bool {
+    /// just opened, which starts its server before the UI shows it. Nobody
+    /// comes to look at one that Hatch started again.
+    async fn shows(&self, session: &str, app_id: &str) -> bool {
         let until = tokio::time::Instant::now() + self.serving.patience().shown;
         loop {
             let left = self.serving.left.notified();
@@ -520,7 +567,8 @@ impl AppSessions {
                     return true;
                 }
                 let running = state.running.get(session);
-                if !running.is_some_and(|running| !running.shown) {
+                let opens = running.is_some_and(|running| !running.shown);
+                if !opens || state.unasked.contains(app_id) {
                     return false;
                 }
             }
@@ -586,17 +634,171 @@ impl AppSessions {
         self.tell_servers();
     }
 
-    /// The App in `session` stops off screen as any other again.
+    /// The App in `session` stops off screen as any other again, and does
+    /// not start again with Hatch.
     fn release(&self, session: &str) {
         let mut guard = self.state();
-        let state = &mut *guard;
-        let app = state.running.get(session).and_then(|r| r.runs.place());
-        if let Some(app) = app {
-            state.ledger.hold(app, false, Instant::now());
+        let State {
+            running, ledger, ..
+        } = &mut *guard;
+        let running = running.get_mut(session);
+        let app = running.and_then(|running| {
+            let serves = running.serves.as_mut()?;
+            serves.restarts = None;
+            running.runs.place().map(str::to_owned)
+        });
+        if let Some(app) = &app {
+            ledger.hold(app, false, Instant::now());
         }
         drop(guard);
+        if let Some(app) = app {
+            self.serving.over(&app);
+        }
         self.wake.notify_one();
     }
+
+    // ---- starting again with Hatch ----
+
+    /// Starts the Apps whose servers went on in the background as Hatch quit
+    /// again, without a window. Once: a UI that shows them is there now.
+    pub fn restart_servers(self: &Arc<Self>) {
+        let serving = &self.serving;
+        if serving.servers.is_none() || serving.restarted.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let apps = serving.restarts.apps();
+        if !apps.is_empty() {
+            self.runtime.spawn(self.clone().restart(apps));
+        }
+    }
+
+    /// The App in `session` starts again with Hatch, with a server of
+    /// `access`; `None`: not.
+    pub(super) fn keep_restart(&self, session: &str, app_id: &str, access: Option<Access>) {
+        self.serving.restarts.set(app_id, access);
+        // What ends the session cleared the entry before this, or does after.
+        if !self.state().running.contains_key(session) {
+            self.serving.over(app_id);
+        }
+    }
+
+    /// Whether the App in `session` may start `wish` again with Hatch.
+    fn may_start_again(&self, session: &str, wish: &Wish) -> bool {
+        let state = self.state();
+        let serves = state.running.get(session).and_then(|r| r.serves.as_ref());
+        serves.is_some_and(|serves| serves.restarts(wish))
+    }
+
+    /// The access of the server the App in `session` may start again now.
+    fn restarts(&self, session: &str) -> Option<Access> {
+        let state = self.state();
+        state.running.get(session)?.serves.as_ref()?.restarts
+    }
+
+    async fn restart(self: Arc<Self>, mut apps: Vec<String>) {
+        let first = lock(&self.serving.restart_times).1;
+        let mut wait = first;
+        loop {
+            let ending = self.ending.notified();
+            let network = self.serving.retry.notified();
+            tokio::pin!(ending, network);
+            ending.as_mut().enable();
+            network.as_mut().enable();
+            if self.is_ended() {
+                return;
+            }
+            let mut later = Vec::new();
+            for app in apps {
+                if !self.restart_app(&app).await {
+                    later.push(app);
+                }
+            }
+            if later.is_empty() {
+                return;
+            }
+            apps = later;
+            tokio::select! {
+                () = ending => return,
+                // The network that comes with a login changes many times.
+                () = network => wait = first,
+                () = tokio::time::sleep(wait) => {
+                    wait = (wait * 2).min(LONGEST_RESTART_RETRY);
+                }
+            }
+        }
+    }
+
+    /// Whether it is settled: App `app_id` runs, or is not to start again in
+    /// this run of Hatch.
+    async fn restart_app(self: &Arc<Self>, app_id: &str) -> bool {
+        // First what it is granted now: an App that may have no server any
+        // more does not start for one.
+        if !self.check_grant(app_id).await {
+            return false;
+        }
+        if !self.serving.is_to_restart(app_id) {
+            return true;
+        }
+        match self.open_session(OpenRequest::app(app_id), false).await {
+            Ok(_) => true,
+            Err(why) => {
+                log::info!("hatch: an App did not start again for its server: {why}");
+                self.state().unasked.remove(app_id);
+                // The next run may find another package, or be newer.
+                let refused = [
+                    OpenFailure::INCOMPATIBLE_PACKAGE,
+                    OpenFailure::UNTRUSTED_PACKAGE,
+                    OpenFailure::UNSUPPORTED_RUNTIME,
+                ];
+                refused.contains(&why.code) || !self.serving.is_to_restart(app_id)
+            }
+        }
+    }
+
+    /// Whether App `app_id` starts for its server alone, which it may not
+    /// have any more: nobody would see that it runs.
+    pub(super) fn is_unwanted(&self, app_id: &str) -> bool {
+        let unasked = self.state().unasked.contains(app_id);
+        unasked && !self.serving.is_to_restart(app_id)
+    }
+
+    /// The App in `session`, whose server is to start again, has a while for
+    /// it. One that did not is as any other App; one that nobody opened goes,
+    /// also when its server ended meanwhile.
+    pub(super) fn await_server(self: &Arc<Self>, session: &str, app_id: &str) {
+        let patience = lock(&self.serving.restart_times).0;
+        let (sessions, session, app_id) =
+            (Arc::downgrade(self), session.to_owned(), app_id.to_owned());
+        self.runtime.spawn(async move {
+            tokio::time::sleep(patience).await;
+            let Some(sessions) = sessions.upgrade() else {
+                return;
+            };
+            let (unseen, began) = {
+                let state = sessions.state();
+                let Some(running) = state.running.get(&session) else {
+                    return;
+                };
+                let serves = running.serves.as_ref();
+                (
+                    state.unasked.contains(&app_id) && !running.shown,
+                    serves.is_some_and(|serves| serves.restarts.is_none()),
+                )
+            };
+            if unseen && !(began && sessions.serving.is_to_restart(&app_id)) {
+                sessions.end(&session, Ended::Closed);
+            } else if !began {
+                sessions.release(&session);
+            }
+        });
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_restart_times(&self, patience: Duration, retry: Duration) {
+        *lock(&self.serving.restart_times) = (patience, retry);
+    }
+
+    // ---- what the servers hear and tell ----
 
     /// The Apps on screen changed.
     pub(super) fn serve_visible(&self, visible: &HashSet<String>) {
@@ -612,6 +814,7 @@ impl AppSessions {
         for (_, server) in self.servers() {
             server.network_changed(lost);
         }
+        self.serving.retry.notify_waiters();
     }
 
     fn servers(&self) -> Vec<(String, Arc<Server>)> {
@@ -633,6 +836,7 @@ impl AppSessions {
             .filter(|(_, server)| server.is_open() || server.wish().is_some_and(|w| w.background))
             .map(|(session, server)| Reachable {
                 session,
+                app: server.app().to_owned(),
                 reachable: server.is_open(),
                 reason: server.reason(),
             })
@@ -673,23 +877,22 @@ impl AppSessions {
     /// in; whether both are kept.
     fn end_consent(&self, app_id: &str, capability: &str) -> bool {
         let consents = &self.serving.consents;
-        let mut forgotten = Ok(());
         if capability == DEVICE_HTTP {
             for session in self.sessions_with_server(app_id) {
                 self.stop_server(&session);
             }
-            if let Some(servers) = &self.serving.servers {
-                forgotten = servers.forget(app_id);
+            self.serving.over(app_id);
+            if let Some(servers) = self.serving.servers.clone()
+                && let Err(why) = servers.forget(app_id)
+            {
+                log::warn!("hatch: could not delete the key of an App's server: {why}");
+                // The consent goes with the key, or nobody could try again.
+                let app = app_id.to_owned();
+                consents.suspend(app_id, capability, move || servers.forget(&app).is_ok());
+                return false;
             }
         }
-        let ended = match forgotten {
-            Ok(()) => consents.narrow(app_id, capability, None),
-            // The consent goes with the key, or nobody could try again.
-            Err(why) => {
-                consents.suspend(app_id, capability);
-                Err(why)
-            }
-        };
+        let ended = consents.narrow(app_id, capability, None);
         if let Err(why) = &ended {
             log::warn!("hatch: could not end a consent on the disk: {why}");
         }
@@ -727,6 +930,9 @@ impl AppSessions {
         let narrowed = (self.serving.consents).narrow(app_id, DEVICE_HTTP, Some(&most));
         if let Err(why) = narrowed {
             log::warn!("hatch: could not end a consent on the disk: {why}");
+        }
+        if self.serving.restarts.of(app_id) > Some(access) {
+            self.serving.over(app_id);
         }
         for session in self.sessions_with_server(app_id) {
             let wish = self.server_of(&session).and_then(|server| server.wish());
@@ -769,13 +975,14 @@ impl AppSessions {
         apps
     }
 
-    /// Asks for one App, which opened while some App changed.
-    pub(super) async fn check_grant(self: &Arc<Self>, app_id: &str) {
+    /// Asks for one App, which opened while some App changed or is to start
+    /// again; whether the instance said.
+    pub(super) async fn check_grant(self: &Arc<Self>, app_id: &str) -> bool {
         let _checks = self.serving.checks.lock().await;
-        self.ask_grant(app_id).await;
+        self.ask_grant(app_id).await
     }
 
-    async fn ask_grant(self: &Arc<Self>, app_id: &str) {
+    async fn ask_grant(self: &Arc<Self>, app_id: &str) -> bool {
         let (origin, token) = (&self.account.origin, &self.account.token);
         match describe(&self.instances, origin, token, app_id).await {
             Ok(app) if app.app_id == app_id => {
@@ -784,8 +991,12 @@ impl AppSessions {
                 self.granted(app_id, access.flatten());
             }
             Err(why) if why.code == OpenFailure::NOT_FOUND => self.granted(app_id, None),
-            _ => self.unread(app_id),
+            _ => {
+                self.unread(app_id);
+                return false;
+            }
         }
+        true
     }
 
     /// Nothing is known of App `app_id`'s grant, and the instance does not

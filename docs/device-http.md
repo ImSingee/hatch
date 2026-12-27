@@ -15,6 +15,7 @@ and sends the App's answer back.
 | Shared cases, for every shell's core                 | `mobile/native/fixtures/device-http/requests.json`, `answers.json`                                               |
 | Who gets in, what the App hears and may answer       | `apps/device_http/check.rs` in `clients/desktop/crates/core/src`                                                 |
 | When it listens, connections, limits, keys, networks | `apps/device_http.rs`, `device_http/{serve,keys,net}.rs` there                                                   |
+| Which Apps start again with Hatch                    | `device_http/restarts.rs` there                                                                                  |
 | Grant, consent, sessions, Apps kept running          | `apps/sessions/serving.rs`, `apps/consent.rs`, `apps/ledger.rs`, `host/serving.rs` there                         |
 | The question, App Nap                                | `platform/macos_serving.rs` in `clients/desktop/app/src`                                                         |
 
@@ -76,6 +77,15 @@ proves nothing. With `open`, a page of another site can make a browser on the
 network send a plain `GET` without an `Origin`; it cannot read the answer, and
 a `GET` must change nothing.
 
+A browser that opened a `link` server's link keeps the key as a cookie, and
+sends it to every port of that address. So an HTTP service on the same Mac that
+is not Hatch's, and is in somebody else's hands, reads the key once that browser
+visits it. With it they can send the App requests as whoever has the link can,
+from any device that reaches the Mac. Hatch's Apps never see it. Renewing the
+link ends a key that got out, and so does taking back the consent. The key is
+not tied to the visitor's address: a phone that changes networks would lose the
+page, and a visitor from the same address would still get in.
+
 Hatch adds `Referrer-Policy: same-origin` to every answer (with `no-referrer`
 a browser would send the App's own forms with `Origin: null`) and
 `X-Frame-Options: SAMEORIGIN` unless the App sets that or a
@@ -85,15 +95,18 @@ a browser would send the App's own forms with `Origin: null`) and
 
 Host calls `hatch.native.device-http.<method>`; answers are the usual envelope.
 
-| Method      | Arguments                                                            | Answer    | Needs consent |
-| ----------- | -------------------------------------------------------------------- | --------- | ------------- |
-| `start`     | `{ access?: 'link' \| 'open', background?: boolean, port?: number }` | the state | yes           |
-| `stop`      |                                                                      |           | no            |
-| `status`    |                                                                      | the state | no            |
-| `renewLink` |                                                                      | the state | yes           |
-| `respond`   | `{ requestId, status, headers, body, encoding: 'utf8' \| 'base64' }` |           | no            |
+| Method      | Arguments                                                            | Answer                    | Needs consent |
+| ----------- | -------------------------------------------------------------------- | ------------------------- | ------------- |
+| `start`     | `{ access?: 'link' \| 'open', background?: boolean, port?: number }` | the state                 | yes           |
+| `stop`      |                                                                      |                           | no            |
+| `status`    |                                                                      | the state, and `restarts` | no            |
+| `renewLink` |                                                                      | the state                 | yes           |
+| `respond`   | `{ requestId, status, headers, body, encoding: 'utf8' \| 'base64' }` |                           | no            |
 
 The state: `{ running, link, addresses, port, reason, inBackground }`.
+`restarts` is the access (`link`, `open`) of the server the App may start
+again now, off screen too ([Starting again with Hatch](#starting-again-with-hatch)),
+or `null`.
 
 | Event                              | Payload                                                                     |
 | ---------------------------------- | --------------------------------------------------------------------------- |
@@ -122,9 +135,11 @@ The state: `{ running, link, addresses, port, reason, inBackground }`.
   an App whose server the user just stopped does not start it again behind
   them. An App that was just opened calls it before the UI shows it: the call
   waits for that, at most 15 seconds. One that left the screen is refused at
-  once.
+  once. The one exception is the server that `restarts` names.
 - `renewLink` makes another key. Every link and cookie given away before is
-  worth nothing from then on.
+  worth nothing from then on, also for a request whose body is still coming in;
+  one the App already has is still answered. When the disk refuses the new key
+  the call fails, and the link of before stays.
 - An answer the shell cannot send (a header that is none, a body over 4 MiB)
   fails `respond` with `invalid_argument`, and the sender gets 500. One whose
   sender left, or that came after the 25 seconds, fails it with `not_found`.
@@ -175,11 +190,12 @@ only of a change of address, or of a moment without any network.
 
 | Event                                              | What happens                                                                                                |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| The App closes or reloads                          | The server ends; requests under way get 503. The App starts it again itself                                 |
+| The App closes, crashes or reloads                 | The server ends; requests under way get 503. An App that opens again may start it                           |
 | The App's engine stops (out of memory) or hangs    | The server ends with the next request, 10 seconds after its sender gave up (above)                          |
 | The user presses "Stop server" in the list of Apps | It ends, and the App hears it                                                                               |
 | Consent withdrawn                                  | It ends; the key is deleted. If the disk refuses, see below                                                 |
 | Grant ended or narrowed, App archived or deleted   | Hatch reads the grant again on the instance's `apps.updated` event. The server ends, consent and key go too |
+| Hatch quits                                        | It ends. With `background` it starts again with Hatch, see below                                            |
 | Signed out, or another instance chosen             | It ends with every App session. Signing out deletes the key and the consent with the account's data         |
 
 When Hatch cannot read the grant then (the instance fails or is busy), it asks
@@ -188,9 +204,46 @@ minutes without an answer the server waits (`unconfirmed`): nobody is let in,
 but consent, key and links stay until the grant is known to have ended. A
 consent is checked also while the App is not open.
 
+### Starting again with Hatch
+
+An App that is held starts again with Hatch, without a window, for its server.
+Hatch keeps which ones are, and with which access, in
+`device-http-restarts.json` with the account's data. It writes that as a server
+starts and as it ends, so a crash or a power cut changes nothing.
+
+- **When.** Once the platform UI said hello, if its contract is minor 24 or
+  later: only such a UI shows the server of an App it did not open, and can
+  stop it ([platform-ui-host.md](platform-ui-host.md)). Also when the user
+  comes back to an instance they left with a server on.
+- **Which.** Those whose server was on. One that was stopped, closed with its
+  App, lost in a crash of the App or taken back does not come back.
+- **First the grant.** Hatch asks the instance what the App is granted now. If
+  it has no server any more, nothing starts, and the consent and the key go. If
+  the instance does not answer, as often at login, Hatch tries again after 5
+  seconds, then less often, up to every 5 minutes. A change of network makes it
+  try at once, and then after 5 seconds again. A package that this device
+  refuses, or that needs a newer Hatch, is not tried again until Hatch
+  restarts.
+- **What it may do.** The App runs as one that is off screen. It cannot ask the
+  user or open another App. It may start one server, in the background and with
+  no more access than the one it had (`deviceServer.resume`). One that has not
+  after 30 seconds ends, and does not start again. Nor does one start, or stay,
+  whose consent, grant or server ended meanwhile, as long as nobody opened it.
+- **`open`** waits (`network-changed`) until the user sees the App: Hatch does
+  not know that it is still in the network they allowed it in.
+- **Opening the App** shows the session that runs. The server goes on.
+
+When the disk refuses to write that a server ended, Hatch empties the file: no
+App starts again, rather than one that should not.
+
+### When the disk refuses
+
 When the disk refuses what ends a consent, the consent and the key are over
 until Hatch restarts, and gone for good with the next write that works. Until
-then the App stays in "App permissions", which says that it failed.
+then the App stays in "App permissions", which says that it failed. The consent
+is not deleted before the key: each time Hatch writes the consents it tries the
+key again, and while that fails the App stays in the list and a new yes for its
+server does not count. Its server does not start again with Hatch either way.
 
 A question open as the grant ends goes away, and a yes to it is none, also when
 the grant is back by then. The same goes for one open as the user takes back
