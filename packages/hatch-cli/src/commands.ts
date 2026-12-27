@@ -48,7 +48,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['server', 'tailscale', 'status'],
     usage: 'server tailscale status',
     description:
-      "Read-only. Show the instance's own device in a Tailscale network (Settings → Tailscale): {enabled, hostname, available, state, loginUrl, origin, message, magicDnsEnabled, httpsCertificatesEnabled, https: {phase, retryAt}}, null where nothing is known. state is disconnected, starting, preparing-https, needs-login (a person opens loginUrl), needs-approval (approve the device in the Tailscale admin console), connected (origin is the private HTTPS address) or error (message says why, and whether it retries by itself).",
+      "Read-only. Show the instance's own device in a Tailscale network (Settings → Tailscale): {enabled, hostname, available, state, loginUrl, origin, message, problem, magicDnsEnabled, httpsCertificatesEnabled, https: {phase, retryAt}}, null where nothing is known. state is disconnected, starting, preparing-https, needs-login (a person opens loginUrl), needs-approval (approve the device in the Tailscale admin console), connected (origin is the private HTTPS address) or error (message says why, and whether it retries by itself; problem names it for a script, such as magic-dns-disabled).",
   },
   {
     path: ['server', 'tailscale', 'connect'],

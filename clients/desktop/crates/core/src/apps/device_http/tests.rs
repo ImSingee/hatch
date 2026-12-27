@@ -564,19 +564,26 @@ async fn it_hands_the_app_only_so_many_requests_and_answers_those_left_as_it_end
     }
 }
 
-/// The App goes on with a request whose sender left: it still counts.
+/// The App goes on with a request whose sender left: it still counts. One that
+/// closes only its sending side left too.
 #[tokio::test]
 async fn a_sender_who_left_makes_no_room_for_another_request() {
     let mut fx = fixture();
     fx.server.start(OPEN).await.unwrap();
     tokio::time::pause();
     let mut handed = Vec::new();
-    for _ in 0..MAX_WAITING {
+    let mut half = Vec::new();
+    for count in 0..MAX_WAITING {
         let (mut client, at, _open) = pipe(&fx);
         let request = format!("GET / HTTP/1.1\r\nHost: {at}\r\n\r\n");
         client.write_all(request.as_bytes()).await.unwrap();
         let id = fx.request().await["requestId"].clone();
-        drop(client);
+        if count % 2 == 0 {
+            client.shutdown().await.unwrap();
+            half.push(client);
+        } else {
+            drop(client);
+        }
         // It hears that nobody waits.
         assert_eq!(fx.next().await, Heard::Left(id.as_str().unwrap().into()));
         handed.push(id);

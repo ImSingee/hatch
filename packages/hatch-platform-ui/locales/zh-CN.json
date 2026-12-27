@@ -485,7 +485,8 @@
     "providerListRefused": "服务商拒绝列出模型，请检查 API Key 和基础 URL。",
     "providerListUnusable": "服务商返回的不是模型列表，请检查基础 URL。",
     "tooLarge": "内容超过了实例允许的大小。",
-    "tooMany": "实例暂时不再接受这类请求，请稍后再试。"
+    "tooMany": "实例暂时不再接受这类请求，请稍后再试。",
+    "tailscaleUnavailable": "此实例没有 Tailscale 程序。"
   },
   "apps": {
     "title": "App",
@@ -934,10 +935,8 @@
     "accountDescription": "你的昵称、头像、密码和登录方式",
     "onWeb": "网页",
     "space": "空间",
-    "users": "用户",
     "delivery": "通知投递",
     "deliveryDescription": "通知发到哪里、发哪些",
-    "tailscale": "Tailscale",
     "status": "状态"
   },
   "menuBar": {
@@ -1811,5 +1810,118 @@
     "unsureTitle": "密钥可能已经更换",
     "unsure": "没有收到回应。如果已经更换，%{app} 的旧地址就不能再用了：请再次更换密钥，以查看新的地址。",
     "done": "完成"
+  },
+  "users": {
+    "title": "用户",
+    "description": "谁在此实例上有账户，以及其他人能否注册。",
+    "loadFailed": "无法加载用户",
+    "signUp": "允许注册",
+    "signUpDescription": "允许任何能访问此实例的人创建账户。每个账户都有完整权限，因此除非正在邀请他人，否则请保持关闭。",
+    "signUpFailed": "无法更改注册设置",
+    "accounts": "账户",
+    "you": "你",
+    "verified": "邮箱已验证",
+    "joined": "%{date} 加入",
+    "removeOne": "删除 %{email}",
+    "removeTitle": "删除 %{name}？",
+    "removeDescription": "该账户会被永久删除，并在所有地方退出登录，它的 API 密钥也会失效。App、仪表盘和实例上的其他内容是共享的，会保留下来。",
+    "remove": "删除用户",
+    "removed": "用户已删除",
+    "removeFailed": "无法删除用户"
+  },
+  "tailscale": {
+    "title": "Tailscale",
+    "description": "供 tailnet 中的设备使用的私有地址。谁能访问由你的 tailnet 规则决定，访客仍需登录 Hatch。",
+    "loadFailed": "无法加载连接状态",
+    "device": "此实例",
+    "connect": "连接 Tailscale",
+    "reconnect": "重新连接",
+    "disconnect": "断开连接",
+    "cancel": "取消",
+    "connectFailed": "无法连接",
+    "disconnectFailed": "无法断开连接",
+    "openFailed": "无法打开页面",
+    "inUseTitle": "要断开此地址吗？",
+    "inUseDescription": "你正在使用 Tailscale 地址，断开后它将无法访问。请用 Hatch 的原始地址打开后再重新连接。",
+    "closedTitle": "此地址已关闭",
+    "closedDescription": "请用 Hatch 的原始地址打开后继续使用，或重新连接。",
+    "missingTitle": "未安装 Tailscale",
+    "missingDescription": "请使用包含 Tailscale 的 Hatch Docker 镜像。从源码安装时，需要先运行一次 %{command}。",
+    "name": "设备名称",
+    "nameDescription": "用于在 Tailscale 和私有地址中标识此实例。",
+    "nameInvalid": "只能使用小写字母、数字和连字符，且首尾必须是字母或数字。",
+    "keyDescription": "仅用于添加此设备一次，Hatch 不会保存它。",
+    "keyInvalid": "请按 Tailscale 显示的内容原样输入密钥，不要包含空格。",
+    "createKey": "创建认证密钥",
+    "address": "私有地址",
+    "addressHint": "可在任何已登录你 tailnet 的设备上打开。",
+    "copy": "复制地址",
+    "copied": "地址已复制",
+    "copyFailed": "无法复制地址",
+    "openAddress": "用此地址打开 Hatch",
+    "nextTry": "下次自动尝试：%{when}",
+    "footer": "重启后会恢复此连接。断开连接会关闭私有地址，并保留设备身份供下次使用。Hatch 的原始地址不受影响。",
+    "state": {
+      "disconnected": "未连接",
+      "starting": "正在连接",
+      "preparingHttps": "正在准备 HTTPS",
+      "needsLogin": "等待登录",
+      "needsApproval": "等待批准",
+      "connected": "已连接",
+      "error": "需要处理"
+    },
+    "method": {
+      "label": "设备的登录方式",
+      "account": "使用 Tailscale 账户",
+      "accountDescription": "Hatch 会给出一个登录链接。",
+      "key": "认证密钥",
+      "keyDescription": "来自 Tailscale 管理控制台的密钥，无需有人登录。"
+    },
+    "login": {
+      "title": "登录 Tailscale",
+      "description": "请在 Tailscale 的页面上登录以添加此设备。完成后此页面会自动继续。",
+      "preparing": "Tailscale 正在准备链接。",
+      "open": "前往 Tailscale 登录"
+    },
+    "approval": {
+      "title": "批准此设备",
+      "description": "你的 tailnet 要求管理员批准新设备。请在 Tailscale 管理控制台中批准 %{name}，此页面会自动继续。",
+      "open": "打开 Tailscale 设备列表"
+    },
+    "preparing": {
+      "title": "正在准备安全地址",
+      "description": "设备已连接。Hatch 正在获取 HTTPS 证书，首次可能需要几分钟。你可以离开此页面。"
+    },
+    "dns": {
+      "open": "打开 Tailscale DNS 设置",
+      "magicDns": "MagicDNS：%{state}",
+      "certificates": "HTTPS 证书：%{state}",
+      "on": "已启用",
+      "off": "未启用",
+      "unknown": "未知"
+    },
+    "problem": {
+      "connection": "无法连接到 Tailscale",
+      "attention": "连接需要处理",
+      "other": "Tailscale 报告此连接出现问题。",
+      "authKeyUnreadable": "无法读取认证密钥。请重新连接。",
+      "authKeyRejected": "使用认证密钥登录失败。请检查密钥是否有效，以及此实例能否访问 Tailscale，然后重新连接。",
+      "signedOut": "此设备已不再登录 Tailscale。它可能已从你的 tailnet 中移除，或者设备密钥已过期。请使用 Tailscale 账户重新连接。",
+      "startFailed": "无法启动 Tailscale。请检查实例的私有状态目录。",
+      "statusUnreadable": "无法读取 Tailscale 状态。Hatch 会自动重试。",
+      "listenerStopped": "私有 HTTPS 地址已停止。请重新连接。",
+      "settingsNotSent": "无法发送连接设置。请重新连接。",
+      "invalidStatus": "收到了 Hatch 无法识别的连接状态。请重新连接。",
+      "helperNotStarted": "无法启动 Tailscale 连接。",
+      "stopped": "Tailscale 连接已停止。请重新连接。",
+      "notResponding": "连接已停止响应。请重新连接。",
+      "certificateDelayed": "设备已连接，但获取 HTTPS 证书的时间比预期长。Hatch 会自动重试。请检查实例的网络连接和 Tailscale DNS 设置。",
+      "rateLimited": "证书提供方暂时限制了请求。Hatch 会自动重试，重新连接并不能加快进度。",
+      "listenerError": "HTTPS 证书已就绪，但私有地址无法启动。Hatch 会自动重试。",
+      "magicDnsUnknown": "暂时无法从 Tailscale 读取 MagicDNS 设置。Hatch 会自动重试。",
+      "dnsSettingsDisabled": "请在 Tailscale DNS 设置中启用 MagicDNS 和 HTTPS 证书。Hatch 检测到更改后会自动继续。",
+      "magicDnsDisabled": "请在 Tailscale DNS 设置中启用 MagicDNS。Hatch 检测到更改后会自动继续。",
+      "httpsCertificatesDisabled": "请在 Tailscale DNS 设置中启用 HTTPS 证书。Hatch 检测到更改后会自动继续。"
+    }
   }
 }

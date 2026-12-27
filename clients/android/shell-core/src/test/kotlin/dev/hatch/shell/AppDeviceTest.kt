@@ -373,12 +373,48 @@ class AppDeviceTest {
         }
     }
 
+    /** Whoever takes no more of it and stays, such as a proxy in between; also when it answered. */
+    @Test
+    fun anUploadTheNetworkTakesNoMoreOfEnds() {
+        val over = java.util.concurrent.CountDownLatch(1)
+        java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1")).use { full ->
+            background.submit {
+                full.accept().use {
+                    it.getInputStream().read()
+                    Thread.sleep(300)
+                    it.getOutputStream().write("HTTP/1.1 413 x\r\nContent-Length: 3\r\n\r\nwhy".toByteArray())
+                    over.await(20, TimeUnit.SECONDS)
+                }
+            }
+            val device = AppDevice("http://127.0.0.1:${full.localPort}", "a1", "sample", shell, standstillMillis = 500)
+            shell.picks += listOf(Picked("large", ByteArray(60_000_000)))
+            val id = device.call(DeviceCall.Pick(DevicePick(false, emptyList(), false))).files().single()["id"] as String
+            val answer = background.submit<Map<String, Any?>> { device.call(DeviceCall.Upload("t", id, "/a", "POST")) }
+            try {
+                assertEquals("unavailable", answer.get(10, TimeUnit.SECONDS)["code"])
+            } finally {
+                over.countDown()
+                device.end()
+            }
+        }
+        // One that is sent waits for its answer.
+        answer = {
+            Thread.sleep(1_500)
+            it.sendResponseHeaders(200, -1)
+        }
+        val patient = AppDevice(origin, "a1", "sample", shell, standstillMillis = 500)
+        shell.picks += listOf(Picked("small", ByteArray(3)))
+        val id = patient.call(DeviceCall.Pick(DevicePick(false, emptyList(), false))).files().single()["id"] as String
+        assertEquals(200, patient.call(DeviceCall.Upload("t", id, "/a", "POST"))["status"])
+        patient.end()
+    }
+
     /** Neither the network nor another app says that no more comes. */
     @Test
     fun anUploadOfWhichNothingMovesEnds() {
         val slow = java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"))
         slow.use {
-            val device = AppDevice("http://127.0.0.1:${slow.localPort}", "a1", "sample", shell, silenceMillis = 500)
+            val device = AppDevice("http://127.0.0.1:${slow.localPort}", "a1", "sample", shell, silenceMillis = 500, standstillMillis = 500)
             val stalled = Stalled()
             for (file in listOf(Picked("large", ByteArray(60_000_000)), stalled)) {
                 shell.picks += listOf(file)

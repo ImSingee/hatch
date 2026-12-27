@@ -310,6 +310,47 @@ console.log(JSON.stringify({ state: 'connected', origin: 'https://hatch.example.
     },
   );
 
+  it.each([
+    [{ code: 'tailscale.status.authKeyRejected' }, 'auth-key-rejected'],
+    [
+      { https: { phase: 'certificate-delayed', retryAt: null } },
+      'certificate-delayed',
+    ],
+    [
+      { dns: { magicDnsEnabled: null, httpsCertificatesEnabled: null } },
+      'magic-dns-unknown',
+    ],
+    // One of another version of the program.
+    [{}, undefined],
+  ])('names the problem of %j', async (said, problem) => {
+    fixture.credential = CREDENTIALS.session;
+    const binary = path.join(dir, 'helper');
+    await writeFile(
+      binary,
+      `#!/usr/bin/env node
+process.stdin.on('end', () => process.exit()).resume();
+console.log(${JSON.stringify(
+        JSON.stringify({
+          state: 'error',
+          origin: '',
+          loginUrl: '',
+          message: 'No.',
+          ...said,
+        }),
+      )});
+`,
+      { mode: 0o700 },
+    );
+    await call('TailscaleService/ConnectTailscale');
+    await vi.waitFor(async () => {
+      const { status } = (await call('TailscaleService/GetTailscaleStatus'))
+        .data;
+      expect(status.state).toBe('error');
+      expect(status.message).toBe('No.');
+      expect(status.problem).toBe(problem);
+    });
+  });
+
   it('refuses bad settings without repeating them, and changes nothing', async () => {
     for (const body of [
       { hostname: 'Not A Name' },
