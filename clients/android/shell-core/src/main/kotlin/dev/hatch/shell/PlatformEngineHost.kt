@@ -40,6 +40,9 @@ interface ShellServices {
     /** Takes one of those back, with what the App kept by it; false when that could not be written. */
     suspend fun withdraw(account: DeviceAccount, appId: String, capability: String): Boolean
 
+    /** Ends the server of the App in [session], if it has one. */
+    fun stopServer(session: String)
+
     /** Whether the launcher takes a shortcut from the app. */
     val takesActions: Boolean
 
@@ -103,7 +106,7 @@ class PlatformEngineHost(
 
     /**
      * The contract minor the UI said in `hello`, null before it and for one that said none: what a UI older than this
-     * host does not know is held back by it ("Contract version"), see [mayBeCovered].
+     * host does not know is held back by it ("Contract version"), see [mayBeCovered] and [offersServers].
      */
     var uiMinor: Int? = null
         private set
@@ -210,7 +213,7 @@ class PlatformEngineHost(
                 // NSH keeps the event until the UI listens.
                 events.send(HostEvent.WindowChanged.wire, folds.hello())
                 announcements?.let { events.send(HostEvent.AnnouncementsChanged.wire, it.hello()) }
-                val hello = HostContract.hello(role, implemented, "Hatch", hostVersion, services.language)
+                val hello = HostContract.hello(role, if (offersServers) implemented else implemented - Capability.Servers, "Hatch", hostVersion, services.language)
                 if (standalone == null) hello else hello + ("app" to standalone.app.json)
             }
             HostCall.SessionGet -> origin?.let { instances.sessionAnswer(it) }
@@ -318,9 +321,12 @@ class PlatformEngineHost(
                 push().set(signedIn(), enabled).json
             }
             HostCall.PushOpenSettings -> mapOf("opened" to push().openSettings())
+            HostCall.ServersStop -> {
+                services.stopServer(text(input, "sessionId"))
+                null
+            }
             HostCall.NotificationsDeleted,
             HostCall.CameraCapture,
-            HostCall.ServersStop,
             HostCall.StandaloneGet,
             HostCall.StandaloneCreate,
             HostCall.StandaloneOpen,
@@ -366,6 +372,20 @@ class PlatformEngineHost(
     /** An App lies over the UI now, or no longer does: `covered`. */
     fun covered(covered: Boolean) {
         if (running) events.send(HostEvent.Covered.wire, mapOf("covered" to covered))
+    }
+
+    /** Whether the Apps may have a server on the device: an older UI neither shows which do, nor can end one. */
+    val offersServers: Boolean
+        get() = (uiMinor ?: 0) >= HostContract.SERVERS_MINOR
+
+    /** What the Apps' servers are changed: `servers.changed`, without those that only wait for their App to be shown. */
+    fun serversChanged(served: List<DeviceHttpServed>) {
+        if (!running || !offersServers || HostCall.ServersStop !in handled) return
+        val listed =
+            served.filter { it.isReachable || it.state.inBackground }.map {
+                mapOf("sessionId" to it.session, "appId" to it.appId, "reachable" to it.isReachable, "reason" to it.state.reason?.id)
+            }
+        events.send(HostEvent.ServersChanged.wire, mapOf("servers" to listed))
     }
 
     /** The announcements to show changed: `announcements.changed`. */
@@ -528,6 +548,7 @@ class PlatformEngineHost(
                 Capability.Window,
                 Capability.Downloads,
                 Capability.Pages,
+                Capability.Servers,
             )
 
         /** The optional capabilities, with `push` when a provider is plugged in, `announcements` when the build has a central server and `actions` when the launcher takes shortcuts. */
@@ -540,7 +561,6 @@ class PlatformEngineHost(
             setOf(
                 HostCall.CameraCapture,
                 HostCall.NotificationsDeleted,
-                HostCall.ServersStop,
                 HostCall.StandaloneGet,
                 HostCall.StandaloneCreate,
                 HostCall.StandaloneOpen,

@@ -284,8 +284,8 @@ is its `fullscreen` grant: `hatch app native list / grant / revoke`.
 
 ## An App's HTTP server on a device: device-bound exception
 
-A native App can answer other devices on the network of the Mac, iPhone or
-iPad it runs on (`docs/device-http.md`). The server, its link and the user's consent exist
+A native App can answer other devices on the network of the Mac, phone or
+tablet it runs on (`docs/device-http.md`). The server, its link and the user's consent exist
 on that device alone and are never sent to the instance, so no command lists
 or stops one: the list of Apps and "App permissions" of that device do
 (`hatch.host.servers.*`, `hatch.host.consents.*`). Whether an App may have one
