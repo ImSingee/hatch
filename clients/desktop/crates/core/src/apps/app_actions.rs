@@ -492,10 +492,12 @@ pub(crate) mod tests {
             name: id.into(),
             icon_path: icon.map(str::to_owned),
         };
-        let mut list = List::default();
-        list.apps = (0..70)
-            .map(|n| app(&format!("a{n:02}"), Some("/i?v=1")))
-            .collect();
+        let mut list = List {
+            apps: (0..70)
+                .map(|n| app(&format!("a{n:02}"), Some("/i?v=1")))
+                .collect(),
+            ..List::default()
+        };
         list.apps[3].icon_path = None;
         list.opened.insert("a69".into(), 7);
         list.offers = vec![Offer {

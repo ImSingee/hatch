@@ -30,7 +30,7 @@ use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering as Memory};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::runtime::Handle;
 
 /// How long what is asked before the host is up waits for it.
@@ -206,6 +206,22 @@ enum Request {
     },
 }
 
+impl Request {
+    /// For the log, which nothing of the user's goes into.
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Begin => "the begin of a run",
+            Self::End { .. } => "the end of a run",
+            Self::Suggested { .. } => "what to pick from",
+            Self::Matching { .. } => "a search",
+            Self::Of { .. } => "what a shortcut names",
+            Self::Options { .. } => "the options of a choice",
+            Self::Run { .. } => "a run",
+            Self::Open { .. } => "an App to open",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum Kind {
@@ -300,7 +316,13 @@ impl Bridge {
         if let Hatch::Runs(host, runtime) = hatch
             && let Some(host) = host.upgrade()
         {
-            runtime.spawn(async move { reply.give(&self.answer(&host, request).await) });
+            runtime.spawn(async move {
+                let (what, begun) = (request.kind(), Instant::now());
+                let answer = self.answer(&host, request).await;
+                let took = begun.elapsed().as_millis();
+                log::debug!("hatch: Shortcuts asked for {what}, answered in {took} ms");
+                reply.give(&answer);
+            });
         }
     }
 

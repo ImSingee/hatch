@@ -1058,15 +1058,22 @@ pub(super) mod tests {
             service: service.clone(),
         };
         theirs();
-        assert!(keychain.get("a").is_err());
+        let theirs_read = keychain.get("a").is_ok();
         let set = keychain.set("a", "ours");
         let read = keychain.get("a");
         let deleted = keychain.delete("a");
-        assert_eq!((set, read), (Ok(()), Ok(Some("ours".into()))));
-        assert_eq!((deleted, keychain.get("a")), (Ok(()), Ok(None)));
         theirs();
-        assert_eq!(keychain.delete("a"), Ok(()));
-        assert_eq!(keychain.get("a"), Ok(None));
+        let theirs_deleted = keychain.delete("a");
+        let left = keychain.get("a");
+        // Whatever comes of it, nothing stays in the user's keychain.
+        let clean = Command::new("/usr/bin/security")
+            .args(["delete-generic-password", "-s", &service])
+            .output();
+        assert!(!clean.unwrap().status.success(), "an item was left");
+        assert!(!theirs_read);
+        assert_eq!((set, read), (Ok(()), Ok(Some("ours".into()))));
+        assert_eq!((deleted, theirs_deleted), (Ok(()), Ok(())));
+        assert_eq!(left, Ok(None));
     }
 
     /// Shows `window` as the main one, with `engine` for the platform UI's.

@@ -34,6 +34,8 @@ const ANSWER: Duration = Duration::from_secs(10);
 /// How long it has for all its Apps'.
 const LISTING: Duration = Duration::from_secs(30);
 const PAGES: usize = 50;
+/// Told of a change, the system asks for everything within so long.
+const ECHO: Duration = Duration::from_secs(10);
 /// How wide Shortcuts gets the icons, in pixels, how large, and how long each
 /// has.
 const ICON_SIZE: u32 = 128;
@@ -52,6 +54,8 @@ pub(super) struct Lists {
     reads: HashMap<String, Reading>,
     /// The last read of the icons, by instance.
     icons: HashMap<String, Reading>,
+    /// When the system was last told that something changed.
+    told: Option<Instant>,
     /// [`ACTION_DEADLINE`], shorter in tests.
     pub deadline: Option<Duration>,
 }
@@ -61,6 +65,7 @@ impl Lists {
     /// As if this run had read none.
     pub fn forget_reads(&mut self) {
         self.reads.clear();
+        self.told = None;
     }
 
     /// As if the last read was a while ago.
@@ -68,6 +73,7 @@ impl Lists {
         for read in self.reads.values_mut() {
             read.begun = read.begun.checked_sub(GAP).unwrap();
         }
+        self.told = None;
     }
 }
 
@@ -172,7 +178,15 @@ impl<S: Shell> Host<S> {
 
     /// Reads what the user is about to pick from, unless that was just done,
     /// with the icons. They pick from what is there when it takes too long.
+    ///
+    /// It reads the session of every instance, for which the Keychain may ask
+    /// the user. So not when it is the system that asks, for having been told
+    /// of a change: what is there is what it was told of.
     pub async fn renew_shortcuts(self: &Arc<Self>) {
+        let told = self.state().actions.told;
+        if told.is_some_and(|at| at.elapsed() < ECHO) {
+            return;
+        }
         let reads: Vec<_> = self
             .signed_in(&self.state())
             .into_iter()
@@ -287,7 +301,7 @@ impl<S: Shell> Host<S> {
         let changed = *list != before;
         let document = serde_json::to_vec(list).expect("a list is JSON");
         if changed {
-            self.shell.shortcuts_changed();
+            self.tell_shortcuts(&mut state);
         }
         let unsaved = &mut state.actions.unsaved;
         let account = (session.origin.clone(), session.user.id.clone());
@@ -302,11 +316,16 @@ impl<S: Shell> Host<S> {
         }
     }
 
-    /// The user leaves `origin`.
-    pub(super) fn forget_app_actions(&self, state: &mut State, origin: &str) {
+    fn tell_shortcuts(&self, state: &mut State) {
         if self.locale.get().is_some() {
+            state.actions.told = Some(Instant::now());
             self.shell.shortcuts_changed();
         }
+    }
+
+    /// The user leaves `origin`.
+    pub(super) fn forget_app_actions(&self, state: &mut State, origin: &str) {
+        self.tell_shortcuts(state);
         state.actions.kept.retain(|(of, _), _| of != origin);
         state.actions.unsaved.retain(|(of, _)| of != origin);
         state.actions.reads.remove(origin);
@@ -391,7 +410,7 @@ impl<S: Shell> Host<S> {
                 }
                 let mut state = host.state();
                 if read && std::mem::take(&mut first) {
-                    host.shell.shortcuts_changed();
+                    host.tell_shortcuts(&mut state);
                 }
                 let reads = &mut state.actions.reads;
                 let own = reads.get_mut(&session.origin);

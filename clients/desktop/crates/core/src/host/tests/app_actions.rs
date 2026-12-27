@@ -512,6 +512,25 @@ fn siri_hears_of_what_changes() {
     assert_eq!(heard(), 1);
 }
 
+/// Told of a change, the system asks for everything there is to pick from.
+/// That is what was just read: a start would else ask the user for the
+/// Keychain item of every instance.
+#[test]
+fn the_answer_to_our_own_word_reads_nothing() {
+    let (home, work) = (instance(), instance());
+    let it = shortcuts(&[&home, &work], true, Arc::default());
+    let heard = || it.f.shell.0.lock().unwrap().shortcuts_changed > 0;
+    let session = it.f.host.state().store.session(&home.origin()).unwrap();
+    it.f.host.app_actions_changed(&session);
+    it.f.wait_until("the word", |_| heard());
+    it.renew();
+    assert_eq!(work.queries(ACTIONS).len(), 0);
+    // Later it is the user who asks.
+    it.f.host.state().actions.age_reads();
+    it.renew();
+    assert_eq!(work.queries(ACTIONS).len(), 1);
+}
+
 /// A list that could not be written is written with the next read, also when
 /// that says the same.
 #[test]
