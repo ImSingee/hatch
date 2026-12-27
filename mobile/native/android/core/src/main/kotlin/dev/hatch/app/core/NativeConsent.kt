@@ -1,11 +1,9 @@
 package dev.hatch.app.core
 
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
-import java.nio.file.StandardCopyOption
 import java.time.Instant
 import java.util.concurrent.CompletableFuture
 
@@ -19,12 +17,17 @@ object NativeConsent {
     /**
      * What consent covers for `capability` granted with `params`: null when
      * it needs none; for a capability sensitive as a whole, all its params;
-     * for one sensitive through a param (`media` capturing), that param.
+     * for one sensitive through a param (`media` capturing), that param. Of
+     * health data, the types this client can use: the question names no
+     * other, so that a yes covers none, and a newer client asks about it;
+     * null when it can use none of them.
      */
     fun scope(capability: String, params: Map<String, List<String>>): Map<String, List<String>>? {
         if (!NativeCapabilities.isSensitive(capability, params)) return null
-        val param = NativeCapabilities.sensitiveParam[capability] ?: return params
-        return mapOf(param to params[param].orEmpty())
+        NativeCapabilities.sensitiveParam[capability]?.let { return mapOf(it to params[it].orEmpty()) }
+        if (capability != Health.CAPABILITY) return params
+        val types = params.mapValues { (name, _) -> HealthType.granted(params, name).map { it.id } }
+        return types.takeIf { it.values.any(List<String>::isNotEmpty) }
     }
 
     /** Whether `consented` names every value `scope` does. */
@@ -95,28 +98,12 @@ class NativeConsentStore(directory: File, private val now: () -> Instant = Insta
         return out
     }
 
-    private fun write(document: Map<String, Map<String, Map<*, *>>>) {
-        val directory = file.parentFile
-        directory.mkdirs()
-        val temporary = File.createTempFile("native-consent", ".tmp", directory)
-        try {
-            FileOutputStream(temporary).use {
-                it.write(Json.stringify(document).toByteArray())
-                // The new name must not reach the disk before what is in it.
-                it.fd.sync()
-            }
-            Files.move(
-                temporary.toPath(),
-                file.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE,
-            )
-        } finally {
-            temporary.delete()
-        }
-    }
+    private fun write(document: Map<String, Map<String, Map<*, *>>>) = AppStorage.write(file, Json.stringify(document).toByteArray())
 
-    private fun known() = read() ?: throw IOException("The consents are damaged.")
+    /** What the file has says nothing, so it allows nothing: the next yes starts it anew. */
+    class Damaged : IOException("The consents are damaged.")
+
+    private fun known() = read() ?: throw Damaged()
 
     fun isConsented(appId: String, capability: String, scope: Map<String, List<String>>): Boolean = stands(appId, capability, scope) == true
 
@@ -146,6 +133,19 @@ class NativeConsentStore(directory: File, private val now: () -> Instant = Insta
             val capabilities = document[appId] ?: return
             if (capabilities.remove(capability) == null) return
             if (capabilities.isEmpty()) document.remove(appId)
+            write(document)
+        }
+    }
+
+    /** Keeps of the App's consent to `capability` no more than `scope`. Throws as [revoke] does. */
+    fun narrow(appId: String, capability: String, scope: Map<String, List<String>>) {
+        synchronized(lock) {
+            val document = known()
+            val entry = document[appId]?.get(capability) ?: return
+            val before = params(entry["params"])
+            val after = before.mapValues { (name, values) -> values.filter { it in scope[name].orEmpty() } }
+            if (after == before) return
+            document.getValue(appId)[capability] = entry + ("params" to after)
             write(document)
         }
     }

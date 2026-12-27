@@ -27,6 +27,7 @@ import dev.hatch.app.core.AlarmRecord
 import dev.hatch.app.core.AppScope
 import dev.hatch.app.core.AppStorage
 import dev.hatch.app.core.Json
+import dev.hatch.app.core.Health
 import dev.hatch.app.core.NativeCapabilityHandler
 import dev.hatch.app.core.NativeConsentStore
 import dev.hatch.shell.AlarmCalls
@@ -36,6 +37,7 @@ import dev.hatch.shell.AlarmKey
 import dev.hatch.shell.AlarmReadiness
 import dev.hatch.shell.AlarmSystem
 import dev.hatch.shell.DeviceAccount
+import dev.hatch.shell.DeviceHttp
 import dev.hatch.shell.GlanceHost
 import dev.hatch.shell.InstanceAppSource
 import dev.hatch.shell.InstanceKeys
@@ -127,14 +129,21 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
             { origin, token, appId -> InstanceAppSource(origin, token, shell.transport, shell.network).describe(appId) },
             { account ->
                 host.loaded()
-                host.apps(account)
+                host.apps(account) + shell.servers.host.apps(account)
             },
-            { account, appId, capability -> if (capability == AlarmHost.CAPABILITY) host.withdrawn(account, appId) },
-            { account, described -> host.renamed(account, described.appId, described.name, described.slug) },
+            { account, appId, capability ->
+                if (capability == AlarmHost.CAPABILITY) host.withdrawn(account, appId)
+                if (capability == DeviceHttp.CAPABILITY) shell.servers.host.withdrawn(account, appId)
+            },
+            { account, described ->
+                host.renamed(account, described.appId, described.name, described.slug)
+                shell.servers.host.described(account, described)
+            },
             shell::sessionRefused,
-            setOf(AlarmHost.CAPABILITY),
+            setOf(AlarmHost.CAPABILITY, DeviceHttp.CAPABILITY, Health.CAPABILITY),
             failed = { Log.i(TAG, "whether the Apps may still ring was not read: $it") },
             own = shell.own,
+            ending = { account, appId, capability, granted -> if (capability == DeviceHttp.CAPABILITY) shell.servers.host.ends(account, appId, granted) },
         )
 
     /** The one store of the account: two would lose each other's changes. */
@@ -484,9 +493,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
         private const val MISSED = "alarms-missed"
         private const val ID_MISSED = 2
 
-        /** Without a tag, as a service shows them: nothing else of the app's may use these ids without one. */
-        private val NOTICES = listOf(1_000, 1_001)
-        const val NO_NOTICE = 999
+        private val NOTICES = listOf(ServiceNotice.ALARM.id, ServiceNotice.ALARM_NEXT.id)
         private const val EXTRA = "dev.hatch.client.alarm"
         private const val TAG_PREFIX = "alarm/"
         private const val ASKED = "asked-for-notifications"

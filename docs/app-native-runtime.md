@@ -835,8 +835,8 @@ generic feature; no App ever needs a shell build of its own.
   not running, a reload, or a start after the shell stopped it), and an App
   already running keeps its grant until then. There is no pushed event, but
   an App's [server](device-http.md) does not outlast its grant: Hatch for Mac
-  reads the grant again when the instance says that Apps changed, the iOS app
-  every 50 seconds while there is a server. A missing or malformed field is no grant; the open fails only when `GetApp`
+  reads the grant again when the instance says that Apps changed, the iOS and
+  Android apps every 50 seconds while there is a server. A missing or malformed field is no grant; the open fails only when `GetApp`
   itself fails.
 - **Offering.** Each shell has the set of capabilities it implements: the
   native iOS client offers `background-task`
@@ -850,9 +850,10 @@ generic feature; no App ever needs a shell build of its own.
   `background-task`, `media` ([media.md](media.md#on-android)), `widget` and
   `live-activity` ([glance.md](glance.md#android)), `alarm`
   ([alarms.md](alarms.md)), `actions`
-  ([app-actions.md](app-actions.md#the-android-client)) and `fullscreen`
-  ([below](#full-screen)); Hatch for Mac offers `menu-bar`
-  ([glance.md](glance.md#the-macos-menu-bar)),
+  ([app-actions.md](app-actions.md#the-android-client)), `fullscreen`
+  ([below](#full-screen)) and `device-http`
+  ([device-http.md](device-http.md#on-android)); Hatch for Mac offers
+  `menu-bar` ([glance.md](glance.md#the-macos-menu-bar)),
   `media` ([media.md](media.md#on-macos)), `fullscreen` and `device-http`
   ([device-http.md](device-http.md)); the other shells offer none yet.
   `hatch.native.supports` answers `capabilities` (offered and
@@ -878,8 +879,8 @@ generic feature; no App ever needs a shell build of its own.
   to the device user of that account: signing out deletes it with the
   account's data, and after another account signs in the shell asks again.
   The consent scope is the capability's params (`media`: its `capture`
-  values; `health`: the types this client knows, as the question names no
-  other); a wider scope asks again.
+  values; `health`: the types this client knows, on Android those its store
+  has, as the question names no other); a wider scope asks again.
   - `HostBridge` checks it before any handler of a sensitive capability; a
     handler names the methods that need none (`withoutConsent`). Without
     consent a call answers `not_consented`.
@@ -906,9 +907,9 @@ generic feature; no App ever needs a shell build of its own.
     it again knows of no end, and does not ask.
   - Every shell runs the cases of
     `mobile/native/fixtures/native-consent/gate.json`. The Android and
-    iOS clients ask for [alarms](alarms.md), the iOS client for
-    [health data](health.md), naming each type, and Hatch for Mac and the iOS
-    client for the [server](device-http.md) an App has there. The user withdraws a consent
+    iOS clients ask for [alarms](alarms.md) and
+    [health data](health.md), naming each type, and Hatch for Mac and both
+    clients for the [server](device-http.md) an App has there. The user withdraws a consent
     in Me, "App permissions"
     ([platform-ui-host.md](platform-ui-host.md), `consents.list`).
 

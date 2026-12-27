@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -32,9 +33,10 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
     private lateinit var root: ShellRoot
     private lateinit var failure: TextView
 
+    /** Its answer is empty when the system closed the question unanswered, as when the app is opened by its icon again. */
     private val localNetwork =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            shell.localNetworkAnswered(granted)
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answer ->
+            shell.localNetworkAnswered(answer[LocalNetwork.PERMISSION])
         }
 
     /**
@@ -68,6 +70,39 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
             asking = it
             exitFullscreen()
             alarmNotifications.launch(Glances.NOTIFICATIONS)
+        }
+        answer.await()
+    }
+
+    /** Who waits for the user to be done with the system's sheet about health data, or with its settings. `HealthQuestions` asks one thing at a time. */
+    private var askingHealth: CompletableDeferred<Unit>? = null
+    private val health = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { askedHealth() }
+    private val healthSettings = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { askedHealth() }
+
+    private fun askedHealth() {
+        askingHealth?.complete(Unit)
+        askingHealth = null
+    }
+
+    /** Has the system ask for the health [permissions], and returns once its sheet is gone, answered or not. */
+    suspend fun askForHealth(permissions: List<String>) = askHealth { health.launch(permissions.toTypedArray()) }
+
+    /**
+     * Health Connect, which lists Hatch with what it may do; returns once the
+     * user left it. The page of Hatch alone (`MANAGE_HEALTH_PERMISSIONS`)
+     * opens only for the system.
+     */
+    suspend fun openHealthSettings() = askHealth { healthSettings.launch(Intent("android.health.connect.action.HEALTH_HOME_SETTINGS")) }
+
+    private suspend fun askHealth(launch: () -> Unit) {
+        val answer = CompletableDeferred<Unit>()
+        askingHealth = answer
+        exitFullscreen()
+        try {
+            launch()
+        } catch (_: RuntimeException) {
+            // The device has none, or one this app may not start.
+            askedHealth()
         }
         answer.await()
     }
@@ -219,6 +254,7 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
         // parent's own detach.
         shell.detach(this)
         asking?.complete(Unit)
+        askingHealth?.complete(Unit)
         super.onDestroy()
     }
 
@@ -248,7 +284,12 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
 
     fun requestLocalNetwork() {
         exitFullscreen()
-        localNetwork.launch(LocalNetwork.PERMISSION)
+        localNetwork.launch(arrayOf(LocalNetwork.PERMISSION))
+    }
+
+    /** The device does not lock itself while the user looks at this: an App answers others only on screen. */
+    fun staysOn(stays: Boolean) {
+        if (stays) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     private companion object {

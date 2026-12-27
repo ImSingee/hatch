@@ -22,6 +22,8 @@ import dev.hatch.app.core.AppAction
 import dev.hatch.app.core.AppRequest
 import dev.hatch.app.core.AppRequestOutcome
 import dev.hatch.app.core.HandOff
+import dev.hatch.app.core.Health
+import dev.hatch.app.core.HealthType
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.HostCalls
 import dev.hatch.app.core.HostEvents
@@ -41,6 +43,8 @@ import dev.hatch.app.core.cancelledBy
 import dev.hatch.shell.AppDevice
 import dev.hatch.shell.BackgroundTaskRequest
 import dev.hatch.shell.BackgroundTaskResult
+import dev.hatch.shell.DeviceHttp
+import dev.hatch.shell.DeviceHttpRun
 import dev.hatch.shell.OpenAppCalls
 import dev.hatch.shell.HostContract
 import dev.hatch.shell.MediaCalls
@@ -116,6 +120,8 @@ class NativeAppRunner(
         val device: Device,
         /** The user sees the App, or just opened it: it may start to play. On the main thread. */
         val inFront: () -> Boolean = { false },
+        /** Its HTTP server on the device; null where it may have none. On the main thread. */
+        val server: (onScreen: () -> Boolean, send: (String, Map<String, Any?>) -> Unit) -> DeviceHttpRun? = { _, _ -> null },
     )
 
     /** What one run of an App may use of the device. */
@@ -128,6 +134,14 @@ class NativeAppRunner(
         val tasks: (OpenAppTask) -> NativeCapabilityHandler,
         /** The player of its sound and video, for a Desk widget's engine too. */
         val media: AppMedia,
+        /** The device's health data, for an engine in a window; null where there is none. */
+        val health: DeviceHealth? = null,
+    )
+
+    class DeviceHealth(
+        /** Whether the device's store has records of the type. */
+        val supports: (HealthType) -> Boolean,
+        val calls: (onScreen: () -> Boolean, running: () -> Boolean) -> NativeCapabilityHandler,
     )
 
     private val context = AppContext(activity)
@@ -148,6 +162,9 @@ class NativeAppRunner(
 
     /** Capability calls, apart too: one may wait for the user's answer. */
     private val capabilities = hostCallExecutor(threads = 4, queued = 64)
+
+    /** The calls of its server but `start`, which waits: an answer to the network never waits for the user, or for another of the App's calls. */
+    private val serverCalls = hostCallExecutor(threads = 1, queued = 64)
 
     /** Calls of `device`, apart too: they wait for the user, or for a file on its way. */
     private val files = hostCallExecutor(threads = 8, queued = 64)
@@ -174,8 +191,11 @@ class NativeAppRunner(
     private val device = screen?.let { AppDevice(origin, app.appId, token, it) }
     private val fullscreen = FullscreenCalls(this, ::asksOnScreen, ::fullscreenChanged)
 
+    /** Its HTTP server on the device. */
+    private var server: DeviceHttpRun? = null
+
     /** What it asks the user; a Desk widget's engine asks nothing. */
-    private val questions = if (widget == null) shell.device.questions(::asksOnScreen) else null
+    private val questions = if (widget == null) shell.device.questions { asksOnScreen() && server?.questionStands != false } else null
 
     /** The background task it runs. */
     private val task = OpenAppTask()
@@ -194,8 +214,12 @@ class NativeAppRunner(
     private val waits = HttpCancellation()
 
     init {
+        val deviceHealth = shell.device.health?.takeIf { widget == null }
+        // Of health data only what this device has; an App that was granted nothing else gets none, as where there is no store.
+        val usable = deviceHealth?.let { HealthType.onDevice(app.nativeGrants, it.supports) }
+        val health = deviceHealth?.takeIf { usable != null }?.calls?.invoke(::asksOnScreen) { this.token != null }
         val scope =
-            AppScope.of(app.appId, app.deploymentId ?: "", app.rpcMethods, app.hasData, app.nativeGrants, app.name)
+            AppScope.of(app.appId, app.deploymentId ?: "", app.rpcMethods, app.hasData, usable ?: app.nativeGrants, app.name)
                 ?: throw AppOpenFailure(AppOpenFailure.NOT_FOUND, "Not an App id.")
         val changes = transport.cancelledBy(waits)
         val http =
@@ -213,6 +237,7 @@ class NativeAppRunner(
             if (widget != null) emptyMap()
             else shown.associateWith { OpenAppCalls(it, taps) } + (AppAction.CAPABILITY to OpenAppCalls(AppAction.CAPABILITY, taps, strict = false))
         requestCapabilities = answers.keys.filter(app.nativeGrants::holds).toSet()
+        if (widget == null) server = shell.server(::asksOnScreen) { event, data -> if (this.token != null) engine.send(event, data) }
         bridge =
             HostBridge(
                 origin,
@@ -220,11 +245,13 @@ class NativeAppRunner(
                 { this.token },
                 http,
                 Bridge(),
-                offered = shown + shell.device.offered + Media.CAPABILITY + if (widget == null) setOf(BackgroundTasks.CAPABILITY, AppAction.CAPABILITY) else emptySet(),
+                offered = shown + shell.device.offered + Media.CAPABILITY + if (widget == null) setOf(BackgroundTasks.CAPABILITY, AppAction.CAPABILITY) + setOfNotNull(DeviceHttp.CAPABILITY.takeIf { server != null }, Health.CAPABILITY.takeIf { health != null }) else emptySet(),
                 capabilityHandlers =
                     shell.device.handlers(::asksOnScreen) + answers + (Media.CAPABILITY to media) + (FullscreenRule.CAPABILITY to fullscreen) +
-                        if (widget == null) mapOf(BackgroundTasks.CAPABILITY to shell.device.tasks(task)) else emptyMap(),
-                consent = NativeConsentGate(shell.device.consents, questions ?: NativeConsentPrompt.NEVER),
+                        (if (widget == null) mapOf(BackgroundTasks.CAPABILITY to shell.device.tasks(task)) else emptyMap()) +
+                        (server?.let { mapOf(DeviceHttp.CAPABILITY to it) } ?: emptyMap()) +
+                        (if (health != null) mapOf(Health.CAPABILITY to health) else emptyMap()),
+                consent = (questions ?: NativeConsentPrompt.NEVER).let { server?.gate(it) ?: NativeConsentGate(shell.device.consents, it) },
                 device = device,
             )
         val glances = shown.any(app.nativeGrants::holds)
@@ -256,6 +283,7 @@ class NativeAppRunner(
                         name == "hatch.files.cancel" -> Executor { it.run() }
                         name == "hatch.data.events" -> polls
                         name in HostCalls.deviceNames -> files
+                        name.startsWith(SERVER_PREFIX) && name != "${SERVER_PREFIX}start" -> serverCalls
                         name.startsWith(HostBridge.NATIVE_PREFIX) && name != "hatch.native.supports" -> capabilities
                         else -> calls
                     }
@@ -289,6 +317,7 @@ class NativeAppRunner(
             if (widget == null) draw(theme?.ground ?: ThemeGround.BUILT_IN) else handleWidgetPosts()
             engine.runPackage(pkg)
         } catch (error: Exception) {
+            server?.end()
             engine.destroy()
             throw error
         }
@@ -374,6 +403,7 @@ class NativeAppRunner(
         if (token == null) return
         token = null
         questions?.end()
+        server?.end()
         task.end()
         media.end()
         fullscreen.exit()
@@ -388,6 +418,7 @@ class NativeAppRunner(
         polls.shutdown()
         capabilities.shutdown()
         files.shutdown()
+        serverCalls.shutdown()
     }
 
     /** Whatever else ends the App, its sound goes on. */
@@ -402,6 +433,7 @@ class NativeAppRunner(
 
     override fun visibilityChanged(visible: Boolean) {
         if (!visible) questions?.left()
+        server?.look()
         if (token != null) engine.send(HostEvents.VISIBILITY, mapOf("visible" to visible))
     }
 
@@ -429,6 +461,7 @@ class NativeAppRunner(
 
     private companion object {
         const val TAG = "HatchApps"
+        const val SERVER_PREFIX = "${HostBridge.NATIVE_PREFIX}${DeviceHttp.CAPABILITY}."
 
         /** How long `hatch.nav.open` waits for the main thread. */
         const val OPEN_APP_WAIT_MILLIS = 5_000L

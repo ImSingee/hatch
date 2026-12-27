@@ -19,10 +19,11 @@ and sends the App's answer back.
 | Grant, consent, sessions, Apps kept running          | `apps/sessions/serving.rs`, `apps/consent.rs`, `apps/ledger.rs`, `host/serving.rs` there                         |
 | The question, App Nap                                | `platform/macos_serving.rs` in `clients/desktop/app/src`                                                         |
 | The same on iOS                                      | `DeviceHttp*.swift` and `CLLHTTP` in `clients/ios/HatchShellCore/Sources`                                        |
+| The same on Android                                  | `DeviceHttp*.kt` in `clients/android/shell-core/src/main`; `Servers.kt`, `ServerService.kt` in the app           |
 
-Hatch for Mac and the iOS app offer it. What follows holds for both, and
-[On iOS](#on-ios) says where the iOS app differs. `device-http` is sensitive: besides the
-platform's grant, the user allows it per App on each device
+Hatch for Mac, the iOS app and the Android app offer it. What follows holds for
+all of them, and [On iOS](#on-ios) and [On Android](#on-android) say where those
+two differ. `device-http` is sensitive: besides the platform's grant, the user allows it per App on each device
 ([Device consent](app-native-runtime.md)), and takes it back in Me, "App
 permissions".
 
@@ -123,16 +124,19 @@ or `null`.
 - `port` is a wish, 1024 to 65535. Another one is used when it is taken.
   Without it the App gets the port it had last.
 - `start` while a server runs gives it the new options. With other access or
-  another port the open connections end first. A `start` that fails changes
-  nothing. The SDK makes one `start` after another, and leaves requests to the
-  handler of before until the new one is let in.
+  another port the open connections end first. A `start` that fails leaves the
+  server as it was, but for one that finds no port at all: that ends it. What
+  the user allowed before it failed stays allowed. The SDK makes one `start`
+  after another, and leaves requests to the handler of before until the new one
+  is let in.
 - A request's `access` is what let its sender in. Requests by the new access may
   come before `start` is answered, so the SDK gives each to a handler that was
   started with that access, never to another: one for `link` may answer with
   what only those who have the link should read.
 - `start` asks the user when they have not allowed that access yet, and so
   has no time limit. It fails with `permission_denied` (`open` without the
-  grant for it), `not_consented`, `not_in_front`, `too_many` or
+  grant for it), `not_consented`, `not_in_front`, `too_many`, `system_denied`
+  (Android 17: the user did not let Hatch reach the local network) or
   `invalid_argument`. It needs the App on screen, also when nothing is asked:
   an App whose server the user just stopped does not start it again behind
   them. An App that was just opened calls it before the UI shows it: the call
@@ -155,20 +159,22 @@ or `null`.
 
 ## Limits
 
-|                                           |                      |
-| ----------------------------------------- | -------------------- |
-| Body of a request, of an answer           | 1 MiB, 4 MiB         |
-| First line and headers                    | 32 KiB, 100 headers  |
-| Requests an App works on at once          | 8, then 503          |
-| One the App never says it is done with    | counts for 2 minutes |
-| Connections of one sender, of all servers | 32, 96, then 503     |
-| The App's answer                          | 25 s, then 504       |
-| A connection on which nothing moves       | 15 s                 |
-| An answer that is taken too slowly        | 2 minutes in all     |
-| Protocol                                  | HTTP/1.1             |
+|                                           |                                                   |
+| ----------------------------------------- | ------------------------------------------------- |
+| Body of a request, of an answer           | 1 MiB, 4 MiB                                      |
+| First line and headers                    | 32 KiB, 100 headers                               |
+| Requests an App works on at once          | 8, then 503                                       |
+| One the App never says it is done with    | counts for 2 minutes                              |
+| Connections of one sender, of all servers | 32, 96, then 503                                  |
+| Bodies and answers of all, on Android     | a quarter of the memory it gives an app, then 503 |
+| The App's answer                          | 25 s, then 504                                    |
+| A connection on which nothing moves       | 15 s                                              |
+| An answer that is taken too slowly        | 2 minutes in all                                  |
+| Protocol                                  | HTTP/1.1                                          |
 
-`hyper` reads the requests on the Mac, `llhttp` on iOS, which is stricter. The
-Mac takes these, and iOS answers 400:
+`hyper` reads the requests on the Mac, `llhttp` on iOS and a reader of its own
+(`DeviceHttpHead.kt`) on Android; both are stricter. The Mac takes these, and
+the phones answer 400:
 
 - An address with raw UTF-8 bytes, which RFC 3986 does not allow. Browsers
   encode such an address. `curl` encodes only the path, so write `%E4%B8%AD` in
@@ -176,6 +182,11 @@ Mac takes these, and iOS answers 400:
 - Lines that end with a line feed alone. A small device has to send `\r\n`.
 - A method that is not registered for HTTP, such as `FOO`.
 - `Content-Length` twice with the same value.
+
+Android gives an app little memory, often 256 MB, and ends one that needs more.
+So the bodies on their way in and the answers on their way out, of all servers
+together, have a quarter of it at most. Beyond that a sender gets 503, also for
+an answer that the App has given. What has no body still goes on.
 
 There is no limit on wrong keys: 128 random bits need none, and it would lock
 out devices that share an address.
@@ -189,7 +200,8 @@ answer, and Hatch does not keep it awake; it only asks the system not to slow
 it down (App Nap) while a server listens.
 
 An App with a `background` server is **held**: it is not ended for being off
-screen or to make room for another App. At most 6 Apps are held; the next
+screen or to make room for another App. At most 6 Apps are held (2 on
+Android); the next
 `start` with `background` fails with `too_many`.
 
 After a change of network the server listens on the new addresses, and links
@@ -254,8 +266,8 @@ App starts again, rather than one that should not.
 ### When the disk refuses
 
 When the disk refuses what ends a consent, the consent and the key are over
-until Hatch restarts, also for the next session of the account, and gone for
-good with the next write that works. Until
+until Hatch restarts (on a phone also when the session expires and the same
+user signs in again), and gone for good with the next write that works. Until
 then the App stays in "App permissions", which says that it failed. The consent
 is not deleted before the key: each time Hatch writes the consents it tries the
 key again, and while that fails the App stays in the list and a new yes for its
@@ -297,15 +309,53 @@ neither.
 - iOS asks for no local network permission for connections it only takes, and
   has no firewall of its own.
 
+## On Android
+
+- **Which interfaces.** The app goes by the networks the system names: Wi-Fi and
+  Ethernet, not a VPN over them, and not the device's own hotspot. A network
+  that is back after a moment without one is another to Android, so an `open`
+  server off screen waits (`network-changed`) then, also at home.
+- **The system's own permission.** From Android 17 on an app may take
+  connections from the local network only once the user allowed it ("nearby
+  devices"). `start` asks for it after the user allowed the App, and fails with
+  `system_denied` if they say no, with `not_in_front` if that question went away
+  unanswered. The Android app of an instance on the local
+  network has it already.
+- **With `background`** the server goes on off screen, for at most 2 Apps, while
+  Hatch's screen is among the recent apps: swiping it away ends the App and its
+  server, and so does the system when it takes that screen away for memory. A
+  service in the foreground (`connectedDevice`) keeps the process meanwhile.
+  Its notification names the App and its address, never the link, and "Stop"
+  ends every such server. The first time, Hatch asks for the notification
+  permission; without it the server goes on, and only the list of Apps shows it.
+  The screen of an alarm that is swiped away ends none.
+- **A device that sleeps** takes a request as its Wi-Fi wakes it, which not
+  every one does at once. After more than a few seconds asleep it asks for the
+  grant first, and lets nobody in before the instance answered. Hatch keeps it
+  awake while someone who was let in is connected; for anyone else until the
+  grant is read, and 3 seconds more. Its log counts the connections that asked nothing.
+- **A revoke may be missed** by a device that sleeps: it hears of one as it
+  wakes or as a request comes. Granted again before that, the App keeps the
+  consent and the key, and links given away before go on working. For a link
+  that leaked, `renewLink` is the way.
+- **Without `background`** the server pauses off screen, and the screen stays on
+  while the App is before the user, as on iOS.
+- **Nothing starts again** with Hatch or the device: `restarts` is always `null`.
+- **The grant is asked for**, and **the key goes before the question**, as on
+  iOS. An instance has 10 seconds to say what the grant is. It is asked at once
+  when a network is back after a failure, and by a `start` for which the server
+  would wait as `unconfirmed`.
+- The app of one App has it where that App declared `device-http` as the app was
+  made. Elsewhere its manifest has neither the service nor its permissions.
+
 ## Where it is not offered
 
 - Under a platform UI older than contract minor 23, which can neither show
   which Apps have a server nor take the consent back
   ([platform-ui-host.md](platform-ui-host.md)).
 - In the application of one App on a Mac, which has no way to that page yet.
-  The iOS app of one App has it.
-- On Windows, whose firewall asks for an administrator, and on Android: not
-  built yet.
+  The iOS app and the Android app of one App have it.
+- On Windows, whose firewall asks for an administrator: not built yet.
 - In a widget, and in an engine without a window.
 
 ## Firewall

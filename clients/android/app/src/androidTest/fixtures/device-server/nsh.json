@@ -1,0 +1,12 @@
+{
+  "name": "Device server",
+  "id": "dev.hatch.test.device-server",
+  "version": "1.0.0",
+  "build": 1,
+  "capabilities": {
+    "host": [
+      "hatch.native.device-http.start",
+      "hatch.native.device-http.respond"
+    ]
+  }
+}

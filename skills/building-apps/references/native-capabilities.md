@@ -50,15 +50,15 @@ app: {
 - Hatch's native iOS app offers `background-task`, `health`, `media` and
   `device-http`; on iOS 17 and later also `widget` and `live-activity`, from
   iOS 17.2 `actions`, and on iOS 26 and later `alarm`. Its Android app offers
-  `background-task`, `media`, `widget`, `live-activity`, `alarm`, `actions` and
-  `fullscreen` ([below](#full-screen)), and Hatch for Mac offers `menu-bar`,
-  `media`, `fullscreen` and `device-http`. No shell offers any other capability
-  yet. Declare one only when the user asks for it, and build the App so it
-  works without it (below).
+  `background-task`, `media`, `widget`, `live-activity`, `alarm`, `actions`,
+  `device-http`, `fullscreen` ([below](#full-screen)) and, on Android 14 and
+  later, `health`, and Hatch for Mac offers `menu-bar`, `media`, `fullscreen` and
+  `device-http`. No shell offers any other capability yet. Declare one only when
+  the user asks for it, and build the App so it works without it (below).
 - `widget`, `live-activity` and `menu-bar` are used from the backend:
   [Home-screen widgets, Live Activities and the menu bar](glance.md).
 - `alarm` rings on the phone with the App closed: [Alarms](alarms.md).
-- `health` reads and adds what the phone's Health app keeps:
+- `health` reads and adds what the phone's Health app or Health Connect keeps:
   [Health data](health.md).
 - `device-http` lets other devices on the user's network ask the App
   directly: [A server on the device](device-server.md). Add `access: ['open']`
@@ -104,15 +104,16 @@ hatch app native revoke <app> health --json
   user opens it while it is not running, or reloads it. An App already
   running keeps the grant it started with. `device-http` is the exception: a
   revoke stops the App's server on every Mac that is online, and within a minute
-  on an iPhone or iPad where it is on, and deletes the user's consent and the
+  on a phone or tablet where it is on, and deletes the user's consent and the
   server's key there, so links given away before do not work again, also after a
   new grant. Say so before you revoke it. Do not promise it for a device that
   cannot follow: one that cannot read the grant lets others in for up to two
-  minutes more; a Mac that is offline follows when it is back, and an iPhone or
-  iPad whose server is off when Hatch is next opened there, unless the
-  capability is granted again by then, and its links go on working (for a link
-  that leaked, `renewLink` in the App on that device); one whose disk refuses to delete the key has it again if Hatch
-  restarts before a write works.
+  minutes more; a Mac that is offline follows when it is back, a phone or
+  tablet whose server is off when Hatch is next opened there, and an Android
+  device that sleeps with its server on when it wakes or a request comes, unless
+  the capability is granted again by then, and its links go on working (for a
+  link that leaked, `renewLink` in the App on that device); one whose disk
+  refuses to delete the key has it again if Hatch restarts before a write works.
 
 ## Using a capability
 

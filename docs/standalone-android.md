@@ -40,6 +40,10 @@ platform holds no signing key and signs for nobody.
   under this app's icon. This app and Hatch each have a player of their own.
 - [Alarms](alarms.md) the App sets ring under this app's name and icon. The user
   allows them here, apart from Hatch.
+- The App can [answer other devices](device-http.md#on-android) here too. It
+  asks for the user's consent here, and has a key and a port of its own: a link
+  shared from Hatch does not open this app's server, nor the other way round.
+  The user takes the consent back in Settings.
 - Its [background tasks](background-tasks.md) run here too, apart from those in
   Hatch: with both on a phone, each runs them.
 - To sign in, the browser asks to approve "Hatch Mobile", not this app's name.
@@ -72,9 +76,11 @@ It writes `hatch-app.json` and `icon.png` and changes nothing on the platform:
 }
 ```
 
-`native` lists the native capabilities the App declares now. The Android build
-needs it in the file and changes nothing by it: the app can do what Hatch can on
-Android.
+`native` lists the native capabilities the App declares now. The app can do what
+Hatch can on Android, but for two of them. Only with `health` among them has it
+Android's permissions for [health data](health.md), and only with `device-http`
+what a [server](device-http.md#on-android) needs. Where the App declares one of
+them later, write the folder and build the app again.
 
 With `--ios-bundle-id` as well, one folder serves both builds. The two ids may be
 the same, but not every bundle id can be an application id: that one has at least
