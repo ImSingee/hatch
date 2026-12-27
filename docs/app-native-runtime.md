@@ -646,7 +646,9 @@ generic feature; no App ever needs a shell build of its own.
   and a grant that names param values none of which are declared (health
   granted `steps`, a deployment declaring only `sleep`) is `lapsed` and not
   in effect, so a shell never gets the capability with none of the values
-  the grant named. Deploys never change rows, so a rollback that declares a
+  the grant named. Where the catalog says that a capability without values is
+  the lesser access (`lessWithoutValues`: `device-http`, for who has the
+  link), the grant goes on without them instead. Deploys never change rows, so a rollback that declares a
   capability again restores its grant.
 - **Delivery.** `GetApp` reports the grants in effect as
   `frontend.nativeGrants` (`[{ capability, params }]`). Shells read it when
@@ -657,8 +659,9 @@ generic feature; no App ever needs a shell build of its own.
   engine starts, and engines outlive the views that show them: a grant change
   applies when a shell next starts the App's engine (an open while the App is
   not running, a reload, or a start after the shell stopped it), and an App
-  already running keeps its grant until then. There is no pushed event. A
-  missing or malformed field is no grant; the open fails only when `GetApp`
+  already running keeps its grant until then. There is no pushed event, but
+  Hatch for Mac ends an App's [server](device-http.md) at once: it reads the
+  grant again when the instance says that Apps changed. A missing or malformed field is no grant; the open fails only when `GetApp`
   itself fails.
 - **Offering.** Each shell has the set of capabilities it implements: the
   native iOS client offers `background-task`
@@ -669,7 +672,8 @@ generic feature; no App ever needs a shell build of its own.
   `background-task`, `widget` and `live-activity`
   ([glance.md](glance.md#android)), `alarm` ([alarms.md](alarms.md)) and
   `fullscreen` ([below](#full-screen)); Hatch for Mac offers `menu-bar`
-  ([glance.md](glance.md#the-macos-menu-bar)) and `fullscreen`; the other shells offer none yet.
+  ([glance.md](glance.md#the-macos-menu-bar)), `fullscreen` and `device-http`
+  ([device-http.md](device-http.md)); the other shells offer none yet.
   `hatch.native.supports` answers `capabilities` (offered and
   granted), `offered`, `granted` and `catalogVersion`; the web player offers
   none and answers no version. A capability call the shell does not offer
@@ -716,7 +720,8 @@ generic feature; no App ever needs a shell build of its own.
     it again knows of no end, and does not ask.
   - Every shell runs the cases of
     `mobile/native/fixtures/native-consent/gate.json`. The Android and
-    iOS clients ask for [alarms](alarms.md). The user withdraws a consent
+    iOS clients ask for [alarms](alarms.md), Hatch for Mac for the
+    [server](device-http.md) an App has there. The user withdraws a consent
     in Me, "App permissions"
     ([platform-ui-host.md](platform-ui-host.md), `consents.list`).
 

@@ -34,6 +34,12 @@ Platform restarts; an enabled connection starts again automatically. To revoke
 the device entirely, remove it from the Tailscale admin console after
 disconnecting it in Hatch.
 
+If the device is removed while Hatch is connected, or its key expires, Hatch
+stops trusting the private address and shows **Continue authorization** to sign
+in again. A connection started with an auth key asks you to select
+**Reconnect** with interactive sign-in instead, because Hatch does not keep the
+key.
+
 Your original Hatch address stays available. `APP_URL` remains the canonical
 origin used by the Agent and external integrations; connecting Tailscale adds
 an access address without changing that deployment contract. App and Workflow
@@ -89,7 +95,7 @@ The Docker image includes a small Go executable using the official
 service, Tailscale client on the host, TUN device, elevated container capability,
 or inbound port forwarding is required. The feature starts disconnected.
 
-For a source installation, use Go 1.27.4 or newer and run:
+For a source installation, use Go 1.27.5 or newer and run:
 
 ```bash
 pnpm tailscale:build

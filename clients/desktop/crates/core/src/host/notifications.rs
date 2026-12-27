@@ -9,8 +9,8 @@ use crate::contract::{MAX_URL, OPENABLE_SCHEMES};
 use crate::instance::StatusError;
 use crate::links::{self, Link};
 use crate::notices::{
-    Changes, EventLines, Followed, LISTED, Reader, Tag, Withdraw, changes_menu_bar, changes_theme,
-    read_position,
+    Changes, EventLines, Followed, LISTED, Reader, Tag, Withdraw, changes_grants, changes_menu_bar,
+    changes_theme, read_position,
 };
 use crate::store::Session;
 use std::sync::Arc;
@@ -42,7 +42,7 @@ impl<S: Shell> Host<S> {
         engine: EngineId,
         origin: &str,
     ) {
-        if !self.info.notifications && self.menu_bar.get().is_none() {
+        if !self.info.notifications && self.menu_bar.get().is_none() && !self.has_servers() {
             return;
         }
         let checks = Arc::new(Checks::default());
@@ -84,7 +84,7 @@ impl<S: Shell> Host<S> {
                 // What the old connection would have said comes with the
                 // new one, as "anything may have changed".
                 _ = checks.network.notified() => continue,
-                ended = self.follow_once(engine, &session, &mut changes) => ended,
+                ended = self.follow_once(engine, origin, &session, &mut changes) => ended,
             };
             match ended {
                 // Without the session, the next round is the last.
@@ -112,6 +112,7 @@ impl<S: Shell> Host<S> {
     async fn follow_once(
         self: &Arc<Self>,
         engine: EngineId,
+        origin: &str,
         session: &Session,
         changes: &mut Changes,
     ) -> Result<(), StatusError> {
@@ -166,6 +167,9 @@ impl<S: Shell> Host<S> {
                         // Also in place of a later try.
                         let soon = heard + bar_settle;
                         bar_due = Some(bar_due.map_or(soon, |due| due.min(soon)));
+                    }
+                    if new.iter().any(changes_grants) {
+                        self.check_grants(engine, origin);
                     }
                     if new.iter().any(|event| changes_theme(event, &session.user.id)) {
                         self.refresh_theme();
