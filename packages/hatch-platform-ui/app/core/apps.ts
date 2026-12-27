@@ -45,7 +45,7 @@ export type AppSummary = {
   reserved?: readonly string[];
   /** What the live App without a page has instead; left out for one with a
    * page, and while the instance does not say. */
-  pageless?: 'tasks' | 'backend';
+  pageless?: 'tasks' | 'widgets' | 'backend';
   /** The live deployment has tasks to run. */
   hasTasks?: true;
   /** The live deployment cannot run on this version of the platform: it was
@@ -135,7 +135,13 @@ function readApp(value: unknown): AppSummary | null {
         : null,
     hasPage: can.includes('frontend'),
     ...(can.length > 0 && !can.includes('frontend')
-      ? { pageless: can.includes('tasks') ? 'tasks' : 'backend' }
+      ? {
+          pageless: can.includes('tasks')
+            ? 'tasks'
+            : can.includes('widgets')
+              ? 'widgets'
+              : 'backend',
+        }
       : {}),
     ...(can.includes('tasks') ? { hasTasks: true } : {}),
     ...(record(view.compatibility) && view.compatibility.isSupported === false

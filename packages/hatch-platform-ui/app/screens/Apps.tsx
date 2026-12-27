@@ -28,6 +28,7 @@ import {
   IconBolt,
   IconExternalLink,
   IconInfoCircle,
+  IconLayoutGrid,
   IconLayoutSidebar,
   IconListCheck,
   IconLoader2,
@@ -181,9 +182,13 @@ export function Detail(props: {
           />
         ) : (
           <EmptyState
-            icon={IconBolt}
+            icon={rest === 'widgets' ? IconLayoutGrid : IconBolt}
             title={t('apps.pagelessTitle', { name: name() })}
-            description={t('apps.backendDescription')}
+            description={
+              rest === 'widgets'
+                ? t('apps.widgetsDescription')
+                : t('apps.backendDescription')
+            }
             action={details}
           />
         );

@@ -350,6 +350,18 @@ export function heldApps(state: AppSessions): ReadonlySet<string> {
   );
 }
 
+/** Without the failed opens of `appIds`. */
+export function withoutFailed(
+  state: AppSessions,
+  appIds: readonly string[],
+): AppSessions {
+  return appIds.reduce(
+    (rest, appId) =>
+      sessionOf(rest, appId)?.kind === 'failed' ? without(rest, appId) : rest,
+    state,
+  );
+}
+
 /** The sessions that run: what the UI closes when it goes away. */
 export function runningSessions(state: AppSessions): string[] {
   return Object.values(state).flatMap((session) =>

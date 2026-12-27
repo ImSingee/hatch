@@ -562,6 +562,7 @@
     "archivedDescription": "It does not run, and keeps its source and data. Restore it from its details.",
     "pagelessTitle": "%{name} has no screen",
     "tasksDescription": "It works through its tasks: run one, or see what ran.",
+    "widgetsDescription": "It shows as widgets, on a dashboard.",
     "backendDescription": "It works in the background, for schedules, webhooks or other Apps.",
     "openTasks": "Open tasks",
     "pin": "Pin to the Desk",
@@ -1482,17 +1483,7 @@
     "notScheduled": "not scheduled",
     "webhook": {
       "off": "Others cannot start it. Ask the Agent to turn its webhook on.",
-      "note": "POST a JSON object here, or GET with query parameters: it is the input of a run. The request needs the App's webhook secret as ?secret=, or an API key.",
-      "copy": "Copy address",
-      "copied": "Address copied",
-      "copyFailed": "Could not copy the address",
-      "newSecret": "New secret",
-      "newSecretTitle": "Replace the webhook secret?",
-      "newSecretDescription": "All webhooks of %{app} share one secret: the App's own and those of its tasks. Whoever calls them with the old one is refused at once.",
-      "newSecretFailed": "Could not replace the secret",
-      "secretTitle": "Webhook address with its secret",
-      "secretDescription": "It is shown only now. Whoever has it can start the task.",
-      "done": "Done"
+      "note": "POST a JSON object here, or GET with query parameters: it is the input of a run. The request needs the App's webhook secret as ?secret=, or an API key."
     },
     "filter": "Task",
     "anyTask": "All tasks",
@@ -1794,5 +1785,17 @@
       "saveFailed": "Could not save the catalog settings"
     },
     "removeNamed": "Remove %{name}"
+  },
+  "webhook": {
+    "copy": "Copy address",
+    "copied": "Address copied",
+    "copyFailed": "Could not copy the address",
+    "newSecret": "New secret",
+    "newSecretTitle": "Replace the webhook secret?",
+    "newSecretDescription": "All webhooks of %{app} share one secret: the App's own and those of its tasks. Whoever calls them with the old one is refused at once.",
+    "newSecretFailed": "Could not replace the secret",
+    "secretTitle": "Webhook address with its secret",
+    "secretDescription": "It is shown only now. Whoever has it can call this webhook.",
+    "done": "Done"
   }
 }

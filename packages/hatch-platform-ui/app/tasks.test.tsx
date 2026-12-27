@@ -193,7 +193,7 @@ async function openAt(
         'hatch.host.hello': {
           contract: { min: 1, max: 1 },
           host: { name: 'Hatch', version: '2.4.0', platform: 'macos' },
-          capabilities: ['url.open', 'links', 'commands'],
+          capabilities: ['url.open', 'links', 'commands', 'clipboard.write'],
         },
         'hatch.host.session.get': {
           origin: ORIGIN,
@@ -201,6 +201,7 @@ async function openAt(
           user: { id: 'u1', name: 'Avery', email: null },
         },
         'hatch.host.url.open': { opened: true },
+        'hatch.host.clipboard.write': { copied: true },
       },
     },
     ...options,
@@ -444,8 +445,15 @@ test('makes a new webhook secret only when the user says so', async () => {
   await app.press('label:New secret');
   await app.waitFor('text:Replace the webhook secret?');
   await app.press('label:New secret >> nth=0');
-  const secret = `text:${ORIGIN}/api/app/a1/tasks/water/webhook?secret=whs_n3w`;
+  const whole = `${ORIGIN}/api/app/a1/tasks/water/webhook?secret=whs_n3w`;
+  const secret = `text:${whole}`;
   await app.waitFor(secret);
+  // The page under it has a Copy address too, of the address without it.
+  await app.press('label:Copy address >> nth=0');
+  await app.waitFor('label:Address copied');
+  expect(
+    app.host.calls().filter((call) => call.name.includes('clipboard')),
+  ).toMatchObject([{ data: { text: whole } }]);
   await app.press('label:Done');
   await app.waitUntil(() => !app.shows(secret));
 });
