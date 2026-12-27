@@ -358,6 +358,8 @@ final class DeviceHttpHostTests: XCTestCase {
         host.stop(avery, session: "s1")
         let offline = await start()
         XCTAssertEqual(offline["reason"] as? String, "unconfirmed")
+        // The look that follows it fails too; the next is a minute away.
+        try await Task.sleep(nanoseconds: 200_000_000)
         grants = .success([])
         let state = await start()
         XCTAssertNotNil(state["link"] as? String)
