@@ -18,12 +18,28 @@ function App() {
             value: query(),
             onChange: query.set,
           }}
-          items={BEDS.filter((bed) => bed.includes(query())).map((bed) => ({
-            label: bed,
-            disabled: bed === 'Bed 1',
-            onSelect: () => chosen.set(bed),
-          }))}
-          footer={['separator', { label: 'Manage beds', onSelect: () => {} }]}
+          items={[
+            ...(query()
+              ? []
+              : [
+                  {
+                    label: 'Sort',
+                    items: ['By name', 'By age'].map((order) => ({
+                      label: order,
+                      onSelect: () => chosen.set(order),
+                    })),
+                  },
+                ]),
+            ...BEDS.filter((bed) => bed.includes(query())).map((bed) => ({
+              label: bed,
+              disabled: bed === 'Bed 1',
+              onSelect: () => chosen.set(bed),
+            })),
+          ]}
+          footer={[
+            'separator',
+            { label: 'Manage beds', onSelect: () => chosen.set('manage') },
+          ]}
         />
       </Row>
       <Text>{`chose:${chosen()}`}</Text>
