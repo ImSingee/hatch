@@ -38,13 +38,16 @@ neither has a setting, a database field or a CLI command.
   `docs/platform-ui-host.md`).
 - **Address.** The page starts with what its address names, and keeps the
   address of what is on screen: a dashboard, a chat, an App with its own route
-  (`/app/<slug>#<route>`), a section (`app/screens/page-address.ts`). Another
+  (`/app/<slug>#<route>`), its tasks and their runs, a section
+  (`app/screens/page-address.ts`). Another
   screen adds an entry to the history; an App's own steps already have theirs
   in the tab's history, and an App that is renamed keeps its entry. A page
   whose screen is loaded when it is shown says its address where it is
   pushed, not in that screen (`Me.tsx`): said later, it adds a second entry
-  and Forward leads nowhere. One limit: Forward does not lead again to a page
-  that was opened from a menu.
+  and Forward leads nowhere. A step of the browser's adds none: NSH takes the
+  page away inside `popstate`, or 300 ms later where pages slide, and until
+  then what shows is not what the entry names (`STEP_MS`). One limit: Forward
+  does not lead again to a page that was opened from a menu.
 - **Homepage.** The instance answers `/` with a redirect to the page the user
   opens Hatch to, read on every entry, so nothing else shows first. An app
   asks for it as it starts (`app/screens/start.ts`) and shows nothing for at
