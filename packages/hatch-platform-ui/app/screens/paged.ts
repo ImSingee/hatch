@@ -20,11 +20,16 @@ export type Paged<T> = {
   /** Why the last read failed; `null` once one answers. */
   failed: () => unknown;
   loadingMore: () => boolean;
+  /** Why the next page did not come, while there is one: the user asks for
+   * it again. */
+  moreFailed: () => unknown;
   hasMore: () => boolean;
   /** Reads the pages read so far again. */
   reload: () => Promise<void>;
-  /** Reads the next page; a failure rejects. */
+  /** Reads the next page. */
   loadMore: () => Promise<void>;
+  /** The list's end is on screen: reads the next page, unless that failed. */
+  reachedEnd: () => void;
   /** Drops what was read and starts over: `read` asks for something else. */
   restart: () => void;
   dispose: () => void;
@@ -41,6 +46,7 @@ export function createPaged<T extends { id: string }>(
   const loading = signal(true);
   const failed = signal<unknown>(null);
   const loadingMore = signal(false);
+  const moreFailed = signal<unknown>(null);
   /** Pages read: a reload reads them all again. */
   let pages = 1;
   /** Aborted as the list starts over, and as the page leaves. */
@@ -90,6 +96,7 @@ export function createPaged<T extends { id: string }>(
     const { signal: stopped } = controller;
     if (untracked(loadingMore) || !untracked(cursor)) return;
     loadingMore.set(true);
+    moreFailed.set(null);
     try {
       await serial(async () => {
         const from = untracked(cursor);
@@ -105,7 +112,7 @@ export function createPaged<T extends { id: string }>(
         pages += 1;
       });
     } catch (error) {
-      if (!stopped.aborted) throw error;
+      if (!stopped.aborted && !isCancelled(error)) moreFailed.set(error);
     } finally {
       if (!stopped.aborted) loadingMore.set(false);
     }
@@ -116,9 +123,13 @@ export function createPaged<T extends { id: string }>(
     loading,
     failed,
     loadingMore,
+    moreFailed: () => (cursor() === null ? null : moreFailed()),
     hasMore: () => cursor() !== null,
     reload,
     loadMore,
+    reachedEnd() {
+      if (untracked(moreFailed) === null) void loadMore();
+    },
     restart() {
       controller.abort();
       controller = new AbortController();
@@ -126,6 +137,7 @@ export function createPaged<T extends { id: string }>(
       items.set([]);
       cursor.set(null);
       failed.set(null);
+      moreFailed.set(null);
       loadingMore.set(false);
       loading.set(true);
       void reload();

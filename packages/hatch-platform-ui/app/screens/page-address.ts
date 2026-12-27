@@ -7,7 +7,9 @@
  * gets one of its own, and Back pops it. Here, another section or chat adds
  * an entry. Where the browser itself led to an entry, what shows there may
  * only correct that entry's address: a new entry would undo the step, and
- * Back would lead there again for ever.
+ * Back would lead there again for ever. A page may lie over a section the
+ * user never was in (a run opened from a chat lies over the App list): Back
+ * from it leads to what the entry names, not to that section.
  */
 import { UrlScheme, cleanup, effect, untracked } from 'nsh';
 import { linkTarget } from '../core/links';
@@ -23,6 +25,10 @@ const ROUTE_WRITE_MS = 400;
  * led to: a page Back takes away slides out for 300 ms where the pages do,
  * and only then the UI drops it. */
 const STEP_MS = 500;
+
+/** How long NSH may take to name the entry Back led to (`change`), once the
+ * page there is gone: it waits 1500 ms for that at most. */
+const NAMED_MS = 2000;
 
 const withoutRoute = (url: string) => url.split('#')[0];
 
@@ -81,6 +87,10 @@ export function pageAddress(origin: string): PageAddress | null {
       let led = true;
       /** What it led to is still looked for; the user may leave meanwhile. */
       let looking = false;
+      /** It was a step, and nothing is opened for it yet. */
+      let stepped = false;
+      /** What showed last, as an address. */
+      let last = '';
       let ledEnds: ReturnType<typeof setTimeout> | undefined;
       /** When the browser last led somewhere. */
       let steppedAt = 0;
@@ -102,6 +112,20 @@ export function pageAddress(origin: string): PageAddress | null {
         }
         const from = UrlScheme.url() ?? '';
         const to = addressOf(pathOf(page), origin);
+        const away = leaves(from, to, origin);
+        if (led && stepped && away && !leaves(last, to, origin)) {
+          // Back took a page away, and what lay under it is not where the
+          // user was. NSH says so next, unless an address is set.
+          later = setTimeout(
+            () => {
+              led = false;
+              write();
+            },
+            Math.max(0, steppedAt + NAMED_MS - Date.now()),
+          );
+          return;
+        }
+        last = to;
         // Once it shows what the entry names, the next step is the user's.
         clearTimeout(ledEnds);
         ledEnds = setTimeout(
@@ -123,7 +147,8 @@ export function pageAddress(origin: string): PageAddress | null {
             return;
           }
           writtenAt = Date.now();
-          const corrects = led && !(looking && leaves(from, to, origin));
+          // In another section, the user went on after the step.
+          const corrects = led && !((looking || stepped) && away);
           UrlScheme.setUrl(to, {
             history: corrects || sameScreen ? 'replace' : 'push',
           });
@@ -141,9 +166,10 @@ export function pageAddress(origin: string): PageAddress | null {
           write();
         });
       };
-      const leads = () => {
+      const leads = (byStep: boolean) => {
         clearTimeout(ledEnds);
         led = true;
+        stepped = byStep;
         looking = false;
         atOnce = false;
         steppedAt = Date.now();
@@ -151,13 +177,13 @@ export function pageAddress(origin: string): PageAddress | null {
       effect(() => {
         shown();
         if (browser!.inHistoryStep()) {
-          leads();
+          leads(true);
           inStep = true;
         }
         soon();
       });
       const show = (to: string, within: boolean) => {
-        leads();
+        leads(false);
         open(screenPath(to), within);
         soon();
       };
@@ -179,7 +205,7 @@ export function pageAddress(origin: string): PageAddress | null {
       // NSH pops a page for Back without a word about the address.
       cleanup(
         browser!.onHistoryStep(() => {
-          leads();
+          leads(true);
           atOnce = inStep;
           inStep = false;
           // Else what it leads to is still on its way, and is written then.

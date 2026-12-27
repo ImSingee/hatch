@@ -6,6 +6,7 @@ import {
   Badge,
   Button,
   Each,
+  IconCopy,
   IconHistory,
   IconPlayerStop,
   If,
@@ -18,11 +19,13 @@ import {
   Toast,
 } from '@hatch/ui';
 import { StepRow, StepText } from '@hatch/ui/surfaces';
-import { boundedText } from '../core/steps';
+import { UiError } from '../core/errors';
+import { MAX_STEP_TEXT, boundedText } from '../core/steps';
 import { isActiveRun, runDuration } from '../core/tasks';
-import type { TaskRunStep } from '../core/tasks';
+import type { TaskRunDetail, TaskRunStep } from '../core/tasks';
 import type { JsonValue } from '../core/types';
 import { errorText, exactTime } from './context';
+import type { Ctx } from './context';
 import { createRead } from './read';
 import { ReadPage } from './ReadPage';
 import {
@@ -35,28 +38,67 @@ import {
 } from './task-parts';
 import type { TaskPageProps } from './task-parts';
 
-/** A run that ended does not change; one that goes on does without an
- * event. */
-const READ_AGAIN_MS = 1200;
-const ENDED_READ_AGAIN_MS = 60_000;
+/** How long after an answer the run is read again: one that goes on changes
+ * without an event, one that ended does not, and one the instance does not
+ * have is not asked for again. */
+function readAgainAfter(run: TaskRunDetail | null, failed: unknown): number {
+  if (failed instanceof UiError && failed.code === 'not_found') return Infinity;
+  if (!run) return 15_000;
+  return isActiveRun(run) ? 1200 : 60_000;
+}
 
 const written = (value: JsonValue): string => JSON.stringify(value, null, 2);
 
-/** What a run or a step recorded, long ones without their middle. */
-function Recorded(props: { label: string; text: string; follow?: boolean }) {
-  const shown = () => boundedText(props.text);
+/** What a run or a step recorded. Long ones stand without their middle until
+ * the user asks for all; the copy is always of the whole. */
+function Recorded(props: {
+  ctx: Ctx;
+  label: string;
+  text: string;
+  follow?: boolean;
+}) {
+  const { copy } = props.ctx.host;
+  const all = signal(false);
+  const long = () => boundedText(props.text).hidden > 0;
+  const shown = () => boundedText(props.text, all() ? Infinity : MAX_STEP_TEXT);
   return (
-    <StepText
-      label={props.label}
-      text={shown().start}
-      gap={
-        shown().hidden > 0
-          ? t('chat.step.hidden', { count: String(shown().hidden) })
-          : undefined
-      }
-      end={shown().end}
-      follow={props.follow}
-    />
+    <Stack gap="xs" align="stretch">
+      <StepText
+        label={props.label}
+        text={shown().start}
+        gap={
+          shown().hidden > 0
+            ? t('chat.step.hidden', { count: String(shown().hidden) })
+            : undefined
+        }
+        end={shown().end}
+        follow={props.follow}
+      />
+      <If when={long()}>
+        <Row gap="sm">
+          <If when={!all()}>
+            <Button
+              size="sm"
+              label={t('tasks.showAll')}
+              onPress={() => all.set(true)}
+            />
+          </If>
+          {copy ? (
+            <Button
+              size="sm"
+              icon={IconCopy}
+              label={t('tasks.copyAll')}
+              onPress={() =>
+                void copy(untracked(() => props.text)).then(
+                  () => Toast.success(t('tasks.copied')),
+                  () => Toast.error(t('tasks.copyFailed')),
+                )
+              }
+            />
+          ) : null}
+        </Row>
+      </If>
+    </Stack>
   );
 }
 
@@ -73,8 +115,7 @@ export function TaskRunPage(props: TaskPageProps & { runId: string }) {
       return { app, run: await ctx.instance.taskRun(app.id, runId, stop) };
     },
     {
-      every: (now) =>
-        !now || isActiveRun(now.run) ? READ_AGAIN_MS : ENDED_READ_AGAIN_MS,
+      every: (now, failed) => readAgainAfter(now?.run ?? null, failed),
     },
   );
   const app = () => read.value()?.app ?? of.value()?.app ?? null;
@@ -151,6 +192,7 @@ export function TaskRunPage(props: TaskPageProps & { runId: string }) {
             <If when={run().error}>
               {(error) => (
                 <Recorded
+                  ctx={ctx}
                   label={t('tasks.errorTitle')}
                   text={runErrorText(error())}
                 />
@@ -158,6 +200,7 @@ export function TaskRunPage(props: TaskPageProps & { runId: string }) {
             </If>
             <If when={run().output !== null}>
               <Recorded
+                ctx={ctx}
                 label={t('tasks.output')}
                 text={written(run().output)}
               />
@@ -208,6 +251,7 @@ export function TaskRunPage(props: TaskPageProps & { runId: string }) {
                         <If when={step().error}>
                           {(error) => (
                             <Recorded
+                              ctx={ctx}
                               label={t('tasks.errorTitle')}
                               text={runErrorText(error())}
                             />
@@ -217,6 +261,7 @@ export function TaskRunPage(props: TaskPageProps & { runId: string }) {
                           when={step().output !== null && step().output !== ''}
                         >
                           <Recorded
+                            ctx={ctx}
                             label={t('tasks.output')}
                             text={written(step().output)}
                           />
@@ -268,12 +313,14 @@ export function TaskRunPage(props: TaskPageProps & { runId: string }) {
               </List>
             </Section>
             <Recorded
+              ctx={ctx}
               label={t('tasks.input')}
               text={written(run().input ?? {})}
             />
             <If when={run().log}>
               {(log) => (
                 <Recorded
+                  ctx={ctx}
                   label={t('tasks.log')}
                   text={log()}
                   follow={active()}

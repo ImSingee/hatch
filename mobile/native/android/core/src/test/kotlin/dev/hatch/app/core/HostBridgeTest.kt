@@ -4,6 +4,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -472,6 +473,37 @@ class RunLedgerTest {
         ledger.setVisible(emptySet(), start + 55_000)
         assertEquals(emptyList(), ledger.stopWaiting(start + 100_000).first)
         assertEquals(listOf("a"), ledger.stopWaiting(start + 115_000).first)
+    }
+
+    @Test
+    fun aHeldAppNeitherWaitsNorGivesItsPlaceUntilItIsLetGo() {
+        val ledger = RunLedger(2, backgroundMinutes = 1)
+        ledger.start("a", "", start)
+        assertTrue(ledger.hold("a", true, start))
+        ledger.start("b", "", start)
+        // `b` was shown later, and goes.
+        assertEquals(listOf("b"), ledger.start("c", "", start))
+        ledger.setVisible(setOf("c"), start)
+        val later = start + 3_600_000
+        assertEquals(emptyList<String>() to null, ledger.stopWaiting(later))
+        ledger.hold("a", false, later)
+        assertEquals(emptyList<String>() to later + 60_000, ledger.stopWaiting(later))
+        assertEquals(listOf("a"), ledger.stopWaiting(later + 60_000).first)
+    }
+
+    /** With every place held, one more App runs than the limit says: none of them may go. */
+    @Test
+    fun onlySoManyAppsAreHeld() {
+        val ledger = RunLedger(2)
+        for (app in listOf("a", "b")) {
+            ledger.start(app, "", start)
+            assertTrue(ledger.hold(app, true, start))
+        }
+        assertEquals(emptyList(), ledger.start("c", "", start))
+        assertFalse(ledger.hold("c", true, start))
+        assertTrue(ledger.hold("a", true, start))
+        ledger.stop("a")
+        assertTrue(ledger.hold("c", true, start))
     }
 
     @Test

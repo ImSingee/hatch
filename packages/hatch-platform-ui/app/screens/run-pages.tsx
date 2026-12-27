@@ -9,7 +9,6 @@ import {
   IconHistory,
   If,
   List,
-  Toast,
 } from '@hatch/ui';
 import type { EmptyStateProps } from '@hatch/ui';
 import { isActiveRun } from '../core/tasks';
@@ -44,10 +43,6 @@ export function RunPages<T extends TaskRun>(props: {
   children: (run: () => T) => JSX.Element;
 }) {
   const { runs } = props;
-  const loadMore = () =>
-    void runs
-      .loadMore()
-      .catch((error) => Toast.error(t('tasks.runsFailed'), errorText(error)));
   const nothing = () => !runs.loading() && runs.items().length === 0;
   return (
     <>
@@ -83,9 +78,18 @@ export function RunPages<T extends TaskRun>(props: {
           getKey={(run) => run.id}
           loading={runs.loading()}
           loadingMore={runs.loadingMore()}
-          onEndReached={loadMore}
+          onEndReached={runs.reachedEnd}
           renderItem={(run) => props.children(run)}
         />
+        <If when={runs.moreFailed()}>
+          {(error) => (
+            <RetryNote
+              title={t('app.loadMoreFailed')}
+              description={errorText(error())}
+              onRetry={() => void runs.loadMore()}
+            />
+          )}
+        </If>
       </If>
     </>
   );

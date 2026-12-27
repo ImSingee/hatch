@@ -57,6 +57,12 @@ function instance() {
     /** What `GetAppTaskRun` says beside the summary. */
     details: {} as Json,
     fails: new Set<string>(),
+    /** Lists answer their first page only. */
+    noNextPage: false,
+    /** What a method answers instead, though it did what was asked. */
+    says: {} as Record<string, StubResponse>,
+    /** How long a method takes, in milliseconds. */
+    takes: {} as Record<string, number>,
   };
   const answer = (method: string, body: Json): Json | null => {
     switch (method) {
@@ -164,12 +170,14 @@ function instance() {
       const method = request.url.split('/').pop() ?? '';
       const body = JSON.parse(request.body ?? '{}') as Json;
       calls.push({ method, body });
-      if (state.fails.has(method))
+      if (state.fails.has(method) || (state.noNextPage && body.cursor))
         return { status: 503, body: { code: 'unavailable' } };
       const body_ = answer(method, body);
+      const delay = state.takes[method];
+      if (state.says[method]) return { ...state.says[method], delay };
       return body_
-        ? { body: body_ as StubResponse['body'] }
-        : { status: 404, body: { code: 'not_found' } };
+        ? { body: body_ as StubResponse['body'], delay }
+        : { status: 404, body: { code: 'not_found' }, delay };
     },
     [`GET ${ORIGIN}/*`]: (): StubResponse => ({ status: 404, body: '' }),
   };
@@ -213,6 +221,12 @@ async function openAt(
 
 const link = (app: App, path: string) =>
   app.host.send('hatch.host.link.open', { path });
+
+const copies = (app: App) =>
+  app.host
+    .calls()
+    .filter((call) => call.name === 'hatch.host.clipboard.write')
+    .map((call) => (call.data as { text: string }).text);
 
 /** The address the browser is asked for: that of the page on screen. */
 async function address(app: App): Promise<string> {
@@ -287,6 +301,138 @@ test('keeps what is written while the page reads the task again', async () => {
   expect(server.asked('RunAppTask')).toEqual([]);
 });
 
+test('does not say that a run did not start when nobody knows', async () => {
+  const server = instance();
+  const app = await openAt('/app/garden/tasks/water', server, { clock: {} });
+  await app.waitFor('label:Bed');
+  await app.type('label:Bed', 'North');
+  app.clock?.pause();
+  const reads = server.asked('ListAppTaskRuns').length;
+  // It started, and a proxy lost the answer.
+  server.state.says.RunAppTask = { status: 502, body: 'Bad gateway' };
+  await app.press('label:Run now');
+  await app.waitFor('text:/^The run may have started/');
+  expect(app.shows('text:Could not start the run')).toBe(false);
+  // The latest runs tell, at once.
+  await app.waitUntil(() => server.asked('ListAppTaskRuns').length > reads);
+  await app.waitFor('text:Queued');
+});
+
+test('says why the instance refused a run', async () => {
+  const server = instance();
+  const app = await openAt('/app/garden/tasks/water', server);
+  await app.waitFor('label:Bed');
+  await app.type('label:Bed', 'North');
+  for (const [code, said] of [
+    ['TOO_MANY_REQUESTS', 'text:/^Too many runs of this App are waiting/'],
+    ['PAYLOAD_TOO_LARGE', 'text:The input is too large.'],
+  ] as const) {
+    server.state.says.RunAppTask = {
+      status: 429,
+      body: {
+        code: 'resource_exhausted',
+        details: [{ type: 'hatch.platform.v1.PublicError', debug: { code } }],
+      },
+    };
+    await app.press('label:Run now');
+    await app.waitFor(said);
+  }
+  await app.waitFor('text:Could not start the run >> nth=0');
+});
+
+test('starts a task by its button alone, and names the field that is wrong', async () => {
+  const server = instance();
+  const app = await openAt('/app/garden/tasks/water', server);
+  await app.waitFor('label:Bed');
+  await app.type('label:Bed', 'North');
+  await app.submit('label:Bed');
+  await app.wait(100);
+  expect(server.asked('RunAppTask')).toEqual([]);
+  await app.type('label:Plan', '{');
+  await app.press('label:Run now');
+  await app.waitFor('text:Plan: This is not valid JSON.');
+  await app.type('label:Plan', '}');
+  expect(app.shows('text:Plan: This is not valid JSON.')).toBe(false);
+});
+
+test('leaves the user where they went while Run was answered', async () => {
+  const server = instance();
+  const app = await openAt('/app/garden/tasks/water', server);
+  await app.waitFor('label:Bed');
+  await app.type('label:Bed', 'North');
+  server.state.takes.RunAppTask = 300;
+  // A press ends with the answers it waits for: the user goes before.
+  const pressed = app.press('label:Run now');
+  await link(app, '/app/garden/manage');
+  await pressed;
+  await app.waitFor('text:Run queued');
+  await app.wait(300);
+  expect(await address(app)).toBe('/app/garden/manage');
+});
+
+test('shows a long log without its middle, all of it, and copies it', async () => {
+  const server = instance();
+  const line = (index: number) => `line ${index} ${'.'.repeat(40)}`;
+  const log = Array.from({ length: 1000 }, (_, index) => line(index)).join(
+    '\n',
+  );
+  server.state.details = { log };
+  const app = await openAt('/app/garden/tasks/runs/r1', server);
+  const middle = 'text:/line 500 /';
+  await app.waitFor('text:/line 999 /');
+  expect(app.shows(middle)).toBe(false);
+  await app.press('label:Copy all');
+  await app.waitFor('text:Copied');
+  expect(copies(app)).toEqual([log]);
+  await app.press('label:Show all');
+  await app.waitUntil(() => app.count(middle) > 0);
+});
+
+test('shows each attempt of a step, with why the first one failed', async () => {
+  const server = instance();
+  server.state.runs = [run('r1', { stepCount: 2 })];
+  server.state.details = {
+    log: 'valve 3 opened',
+    steps: [
+      {
+        name: 'Open the valve',
+        attempt: 1,
+        status: 'failed',
+        error: 'valve 3 is stuck',
+      },
+      { name: 'Open the valve', attempt: 2, status: 'succeeded' },
+    ],
+  };
+  const app = await openAt('/app/garden/tasks/runs/r1', server);
+  // The failed one starts open.
+  await app.waitFor('text:valve 3 is stuck');
+  await app.waitFor('text:/attempt 2/');
+  expect(app.count('text:Open the valve')).toBe(2);
+  await app.waitFor('text:valve 3 opened');
+});
+
+test('asks slowly for a run it cannot read, and not again for one that is gone', async () => {
+  const server = instance();
+  const app = await openAt('/app/garden/tasks/runs/gone', server, {
+    clock: {},
+  });
+  await app.waitFor('text:Could not load the run');
+  const reads = () => server.asked('GetAppTaskRun').length;
+  const before = reads();
+  await app.clock?.runFor(120_000);
+  expect(reads()).toBe(before);
+
+  server.state.fails.add('GetAppTaskRun');
+  await link(app, '/app/garden/tasks/runs/r1');
+  await app.waitFor('text:Could not load the run');
+  const failed = reads();
+  await app.clock?.runFor(20_000);
+  expect(reads() - failed).toBeLessThanOrEqual(2);
+  server.state.fails.clear();
+  await app.clock?.runFor(20_000);
+  await app.waitFor('text:Succeeded');
+});
+
 test('shows the run that says why the input was refused', async () => {
   const server = instance();
   const app = await openAt('/app/garden/tasks/water', server);
@@ -300,17 +446,18 @@ test('shows the run that says why the input was refused', async () => {
 test('cancels a run, and says when it had ended before', async () => {
   const server = instance();
   server.state.runs = [run('r1', { status: 'running', durationMs: undefined })];
-  const app = await openAt('/app/garden/tasks/runs/r1', server);
+  const app = await openAt('/app/garden/tasks/runs/r1', server, { clock: {} });
   await app.waitFor('label:Cancel run');
   await app.press('label:Cancel run');
   await app.waitFor('text:Run canceled');
   await app.waitUntil(() => !app.shows('label:Cancel run'));
   expect(server.asked('CancelAppTaskRun')).toEqual([{ id: 'a1', runId: 'r1' }]);
 
-  // One that ends as the user asks.
+  // One that ends as the user asks, before the page reads it again.
   server.state.runs = [run('r2', { status: 'running', durationMs: undefined })];
   await link(app, '/app/garden/tasks/runs/r2');
   await app.waitFor('label:Cancel run');
+  app.clock?.pause();
   server.state.runs = [run('r2')];
   await app.press('label:Cancel run');
   await app.waitFor('text:The run had ended already');
@@ -326,7 +473,8 @@ test('lists the runs of one task or of all, a page at a time', async () => {
   };
   server.state.runs = [
     run('w1', { task: 'weigh' }),
-    ...Array.from({ length: 60 }, (_, index) => run(`r${index}`)),
+    ...Array.from({ length: 58 }, (_, index) => run(`r${index}`)),
+    run('last', { task: 'prune' }),
   ];
   const app = await openAt('/app/garden/tasks/runs?task=weigh', server);
   await app.waitFor('text:Garden · Runs');
@@ -339,13 +487,45 @@ test('lists the runs of one task or of all, a page at a time', async () => {
   expect(await address(app)).toBe('/app/garden/tasks/runs?task=weigh');
 
   // Those of every task instead: the next page follows at the end.
+  server.state.noNextPage = true;
   await link(app, '/app/garden/tasks/runs');
   await app.waitFor('text:Weigh the harvest');
   await app.waitFor('text:Water the beds');
   await app.scroll('text:Water the beds >> nth=0', 99_999);
-  await app.waitUntil(() =>
-    server.asked('ListAppTaskRuns').some((body) => body.cursor === '50'),
-  );
+  // One that failed is asked for again by the user.
+  await app.waitFor('text:Could not load more');
+  server.state.noNextPage = false;
+  await app.press('label:Try again');
+  await app.waitUntil(() => !app.shows('text:Could not load more'));
+  await app.scroll('text:Water the beds >> nth=0', 99_999);
+  await app.waitFor('text:/^prune/');
+});
+
+test('follows a run the filter brought, without the wait of the list before', async () => {
+  const server = instance();
+  server.state.tasks = {
+    available: true,
+    concurrency: 2,
+    tasks: [water(), { name: 'weigh', title: 'Weigh the harvest' }],
+  };
+  server.state.runs = [
+    run('w1', { task: 'weigh' }),
+    run('r1', { status: 'running', durationMs: undefined }),
+  ];
+  const app = await openAt('/app/garden/tasks/runs?task=weigh', server, {
+    clock: {},
+  });
+  await app.waitFor('text:Succeeded');
+  await app.press('label:Task');
+  await app.press('text:Water the beds');
+  await app.waitFor('text:Running');
+  expect(server.asked('ListAppTaskRuns').at(-1)).toMatchObject({
+    task: 'water',
+  });
+  expect(await address(app)).toBe('/app/garden/tasks/runs?task=water');
+  server.state.runs = [run('r1')];
+  await app.clock?.runFor(3000);
+  await app.waitFor('text:Succeeded', { timeout: 500 });
 });
 
 test('lists the runs of all Apps, a page at a time, and opens one', async () => {
@@ -451,11 +631,37 @@ test('makes a new webhook secret only when the user says so', async () => {
   // The page under it has a Copy address too, of the address without it.
   await app.press('label:Copy address >> nth=0');
   await app.waitFor('label:Address copied');
-  expect(
-    app.host.calls().filter((call) => call.name.includes('clipboard')),
-  ).toMatchObject([{ data: { text: whole } }]);
+  expect(copies(app)).toEqual([secret.slice('text:'.length)]);
   await app.press('label:Done');
   await app.waitUntil(() => !app.shows(secret));
+});
+
+test('loses no new webhook secret with the page or the answer', async () => {
+  const server = instance();
+  const app = await openAt('/app/garden/tasks/water', server);
+  const replace = async () => {
+    await app.waitFor('label:New secret');
+    await app.press('label:New secret');
+    await app.waitFor('text:Replace the webhook secret?');
+    await app.press('label:New secret >> nth=0');
+  };
+  server.state.takes.RotateAppWebhookSecret = 300;
+  const replaced = replace();
+  await app.waitUntil(
+    () => server.asked('RotateAppWebhookSecret').length === 1,
+  );
+  await link(app, '/app/garden/manage');
+  await replaced;
+  await app.waitFor('text:/secret=whs_n3w$/');
+  await app.press('label:Done');
+
+  await link(app, '/app/garden/tasks/water');
+  server.state.says.RotateAppWebhookSecret = {
+    status: 502,
+    body: 'Bad gateway',
+  };
+  await replace();
+  await app.waitFor('text:The secret may have been replaced');
 });
 
 test('opens by an address the App had before, and says when a read fails', async () => {
