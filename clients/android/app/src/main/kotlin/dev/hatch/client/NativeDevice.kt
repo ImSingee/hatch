@@ -25,6 +25,7 @@ import dev.hatch.shell.DeviceShare
 import dev.hatch.shell.DeviceShell
 import dev.hatch.shell.PickedFile
 import dev.hatch.shell.SavedFile
+import dev.hatch.shell.useUntil
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -227,15 +228,7 @@ class NativeDevice(
             // One that is made as it is read tells its size to no one before.
             val copy = File(copies(context), UUID.randomUUID().toString()).apply { parentFile?.mkdirs() }
             try {
-                it.createInputStream().use { from ->
-                    // The other app may write no more and not say so: only this ends the read.
-                    val forget = session.onCancel { runCatching(from::close) }
-                    try {
-                        copy.outputStream().use { to -> copy(from, to, session) }
-                    } finally {
-                        forget()
-                    }
-                }
+                it.createInputStream().useUntil(session) { from -> copy.outputStream().use { to -> copy(from, to, session) } }
             } catch (error: Exception) {
                 copy.delete()
                 throw error

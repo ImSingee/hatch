@@ -205,7 +205,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
                         share(transfer, file.type) { directory ->
                             val copy = File(directory, DownloadFile.name(file.name))
                             try {
-                                file.open().use { from -> copy.outputStream().use { to -> from.copyInto(to, transfer.cancellation) } }
+                                file.open().useUntil(transfer.cancellation) { from -> copy.outputStream().use { to -> from.copyInto(to, transfer.cancellation) } }
                             } catch (_: Exception) {
                                 throw gone(file)
                             }
@@ -276,7 +276,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
         if (file.size > DeviceCall.MAX_CONTENT) throw tooLarge
         val content =
             try {
-                file.open().use { it.upTo(DeviceCall.MAX_CONTENT) }
+                file.open().useUntil(session) { it.upTo(DeviceCall.MAX_CONTENT) }
             } catch (_: Exception) {
                 throw gone(file)
             }
@@ -342,8 +342,8 @@ class AppDevice(private val origin: String, private val appId: String, private v
             } catch (_: Exception) {
                 throw gone(file)
             }
-        content.use {
-            return ask(url, method, transfer.cancellation) { connection ->
+        return content.useUntil(transfer.cancellation) {
+            ask(url, method, transfer.cancellation) { connection ->
                 connection.doOutput = true
                 connection.setRequestProperty("x-hatch-body", "streamed")
                 connection.setRequestProperty("Content-Type", file.type.ifEmpty { "application/octet-stream" })
@@ -519,5 +519,19 @@ class AppDevice(private val origin: String, private val appId: String, private v
         private const val SILENCE_MILLIS = 6 * 60 * 1000
         private val TOO_LONG
             get() = DeviceRefusal("failed", "The backend answered with more than 1 MiB.")
+    }
+}
+
+/**
+ * [use], which also closes this once [cancellation] is cancelled: that ends a
+ * read of a file whose app stopped halfway and says nothing. On a thread of
+ * its own, as closing may wait for that app too.
+ */
+fun <T> InputStream.useUntil(cancellation: HttpCancellation, work: (InputStream) -> T): T = use {
+    val forget = cancellation.onCancel { thread { runCatching(::close) } }
+    try {
+        work(this)
+    } finally {
+        forget()
     }
 }

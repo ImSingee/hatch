@@ -204,6 +204,45 @@ class AppDeviceTest {
         assertEquals("file_gone", upload("t", id)["code"])
     }
 
+    /** The app a file comes from may stop halfway; each upload waiting for it would hold one of the few places. */
+    @Test
+    fun aCancelEndsTheReadingOfAFileThatStalls() {
+        class Stalled : PickedFile {
+            override val name = "a"
+            override val type = ""
+            override val size = 10L
+            val reads = java.util.concurrent.CountDownLatch(1)
+            val closed = java.util.concurrent.CountDownLatch(1)
+
+            override fun open() =
+                object : java.io.InputStream() {
+                    override fun read(): Int {
+                        reads.countDown()
+                        closed.await()
+                        throw IOException("closed")
+                    }
+
+                    override fun close() = closed.countDown()
+                }
+
+            override fun release() = Unit
+        }
+        for (use in listOf<(String) -> DeviceCall>({ DeviceCall.Upload("t", it, "/files", "PUT") }, { DeviceCall.SharePicked("t", it) })) {
+            val file = Stalled()
+            val id = pick(file).files().single()["id"] as String
+            val answer = background.submit<Map<String, Any?>> { device.call(use(id)) }
+            assertTrue(file.reads.await(10, TimeUnit.SECONDS))
+            device.call(DeviceCall.Cancel("t"))
+            assertEquals("cancelled", answer.get(5, TimeUnit.SECONDS)["code"])
+        }
+        val file = Stalled()
+        val id = pick(file).files().single()["id"] as String
+        val answer = background.submit<Map<String, Any?>> { device.call(DeviceCall.Read(id)) }
+        assertTrue(file.reads.await(10, TimeUnit.SECONDS))
+        device.end()
+        assertEquals(false, answer.get(5, TimeUnit.SECONDS)["ok"])
+    }
+
     @Test
     fun aPickOfTooManyHoldsNone() {
         val many = List(AppDevice.MAX_PICKED + 1) { Picked("a", ByteArray(0)) }
