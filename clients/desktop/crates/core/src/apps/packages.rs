@@ -874,5 +874,27 @@ mod tests {
             assert_eq!(why.code, OpenFailure::PACKAGE_UNAVAILABLE);
             assert_eq!(why.session_refused, refused);
         }
+        // What is no whole answer is none of the instance's.
+        let frame = |flags: u8, body: &[u8]| {
+            let mut bytes = vec![flags, 0, 0, 0, body.len() as u8];
+            bytes.extend_from_slice(body);
+            Reply::bytes(200, "application/connect+json", bytes)
+        };
+        let said = br#"{"error":{"code":"internal"}}"#;
+        for (what, reply, unreachable) in [
+            ("unreadable", frame(0, &[0xff]), true),
+            ("cut short", frame(0, b"{}").cut_short(), true),
+            ("no package", frame(0, b"{}"), true),
+            ("its own error", frame(2, said), false),
+        ] {
+            stub.route(
+                "POST /api/rpc/hatch.platform.v1.AppService/GetAppPackage",
+                reply,
+            );
+            let Err(DownloadFailure::Failed(why)) = runtime.block_on(source.download(APP)) else {
+                panic!("{what} is a failure");
+            };
+            assert_eq!(why.unreachable, unreachable, "{what}");
+        }
     }
 }

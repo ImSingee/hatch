@@ -787,8 +787,15 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         return true
     }
 
-    override fun copy(text: String) =
-        app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", text))
+    override fun copy(text: String): Boolean =
+        try {
+            app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", text))
+            true
+        } catch (error: RuntimeException) {
+            // The system's clipboard service refused it; the text stays out of the log.
+            Log.w(TAG, "the clipboard took nothing: ${error.javaClass.simpleName}")
+            false
+        }
 
     override suspend fun consents(account: DeviceAccount) = alarms.standing.consents(account)
 

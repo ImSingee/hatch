@@ -215,6 +215,8 @@ pub fn a_queue_plays(mtm: MainThreadMarker) {
     playing.play(&["/a.wav", "/b.wav"], 0.0);
     playing.wait_for("playing", |state| state["itemId"] == "/a.wav");
     playing.wait_for("playing", |state| state["itemId"] == "/b.wav");
+    PLAYER.set(Some(playing.player.clone()));
+    assert!(plays(), "a quiet Hatch stays for it");
     let hook = "/api/app/podcasts/hook/";
     let requests = playing.server.requests();
     assert!(
@@ -225,6 +227,7 @@ pub fn a_queue_plays(mtm: MainThreadMarker) {
     playing.wait_for("ended", |state| {
         (state["duration"].as_f64().unwrap() - 1.5).abs() < 0.1
     });
+    assert!(!plays());
 
     // 100 s take 20 s to load: it plays meanwhile, and a seek asks for that
     // place only.

@@ -183,6 +183,9 @@ fn a_ui_that_starts_takes_over_what_runs() {
     assert!(action.goes_on() && !it.stopped(&action.session));
     // The user may have changed them since.
     it.f.wait_until("the preferences now", |_| it.home.queries(read).len() == 2);
+    it.f.host.foreground();
+    let front = "the preferences as Hatch comes to the front";
+    it.f.wait_until(front, |_| it.home.queries(read).len() == 3);
 
     let host = it.f.host.clone();
     let (tx, opened) = mpsc::channel();
@@ -298,13 +301,17 @@ fn an_action_gets_a_theme_whose_ui_is_gone() {
     let bridge = it.runner.bridges.lock().unwrap()[&action.session].clone();
     let (tx, rx) = mpsc::channel();
     let reply = Box::new(move |said| tx.send(said).unwrap());
+    let waiting = || it.f.host.state().themes.waiting_now();
+    let before = waiting();
     bridge.call("hatch.theme.get", &Value::Null, reply);
-    // Long enough for it to wait on the read under way.
-    std::thread::sleep(Duration::from_millis(200));
+    it.f.wait_until("its wait for the read under way", |_| waiting() > before);
     gate.open();
     let said = rx.recv_timeout(Duration::from_secs(20)).unwrap();
     let color = &said["theme"]["cssVars"]["light"]["primary"];
     assert_eq!(*color, "#111111");
+    // Its question took the answer the picker's UI had asked for.
+    let asked = it.home.queries("GET /api/theme/native");
+    assert_eq!(asked.len(), 1);
 }
 
 #[test]

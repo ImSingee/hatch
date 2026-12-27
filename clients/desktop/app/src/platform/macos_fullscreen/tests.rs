@@ -37,7 +37,7 @@ fn wait(what: &str, done: impl Fn() -> bool) {
     }
 }
 
-fn host(root: &std::path::Path, runtime: &tokio::runtime::Runtime) -> Arc<DesktopHost> {
+pub fn host(root: &std::path::Path, runtime: &tokio::runtime::Runtime) -> Arc<DesktopHost> {
     let host = Host::new(
         DesktopShell::new(Paths::at(root.to_owned()), None),
         Instances::new("HatchDesktopTest/0"),

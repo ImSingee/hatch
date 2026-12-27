@@ -1,6 +1,6 @@
 use super::*;
 use crate::apps::bridge::{AppScope, BridgeShell, Navigated, ServerCall, WidgetReport};
-use crate::apps::catalog::NativeGrants;
+use crate::apps::catalog::{Acts, NativeGrants};
 use crate::apps::fullscreen::Entered;
 use crate::downloads::{Download, Stop};
 use crate::test_server::{Gate, Reply as Answer, StubInstance};
@@ -43,7 +43,7 @@ impl BridgeShell for Session {
         Navigated::Ended
     }
     fn report(&self, _: WidgetReport) {}
-    fn action_done(&self, _: &str, _: bool) -> bool {
+    fn action_done(&self, _: &'static Acts, _: &str, _: Value) -> bool {
         false
     }
     fn fullscreen(&self, _: bool, _: Box<dyn FnOnce(Entered) + Send>) {}

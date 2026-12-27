@@ -63,10 +63,9 @@ class PlatformEngineHostTest {
         override fun showLicenses() = true
 
         val copied = mutableListOf<String>()
+        var clipboardWorks = true
 
-        override fun copy(text: String) {
-            copied.add(text)
-        }
+        override fun copy(text: String): Boolean = clipboardWorks && copied.add(text)
 
         val consents = mutableMapOf<DeviceAccount, List<NativeConsentEntry>>()
 
@@ -348,6 +347,8 @@ class PlatformEngineHostTest {
         for (refused in listOf(edge + "a", 7, null)) {
             assertFailsWith<PlatformEngineHost.Refusal> { engine.answer(HostCall.ClipboardWrite, mapOf("text" to refused)) }
         }
+        services.clipboardWorks = false
+        assertEquals(false, engine.obj(HostCall.ClipboardWrite, mapOf("text" to "a"))["copied"])
         assertEquals(listOf(edge), services.copied)
         assertFalse(HostCall.ClipboardWrite in engine(Role.Picker).handled)
     }

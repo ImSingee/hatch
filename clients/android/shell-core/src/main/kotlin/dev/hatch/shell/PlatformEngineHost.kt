@@ -30,8 +30,8 @@ interface ShellServices {
     /** Shows the open source notices of what the app bundles. */
     fun showLicenses(): Boolean
 
-    /** Puts [text] on the clipboard, in place of what is there. */
-    fun copy(text: String)
+    /** Puts [text] on the clipboard, in place of what is there; whether it is there now. */
+    fun copy(text: String): Boolean
 
     /** What the account's user allows its Apps on this device. */
     suspend fun consents(account: DeviceAccount): List<NativeConsentEntry>
@@ -223,10 +223,7 @@ class PlatformEngineHost(
                 null
             }
             HostCall.LicensesShow -> mapOf("opened" to services.showLicenses())
-            HostCall.ClipboardWrite -> {
-                services.copy(text(input, "text", max = MAX_COPIED))
-                mapOf("copied" to true)
-            }
+            HostCall.ClipboardWrite -> mapOf("copied" to services.copy(text(input, "text", max = MAX_COPIED)))
             HostCall.ConsentsList ->
                 mapOf(
                     "consents" to

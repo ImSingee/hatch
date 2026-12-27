@@ -137,6 +137,12 @@ describe.skipIf(!nsh)('with NSH', () => {
     );
   }, 240_000);
 
+  it('finds a place by its name with the keyboard, on every look', () => {
+    expect(run(['test', 'app/search.test.tsx'], fixture('search'))).toMatch(
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
+    );
+  }, 240_000);
+
   it("shows an App in the language of the device's tag, whatever script it names", () => {
     expect(run(['test', 'app/language.test.tsx'], fixture('language'))).toMatch(
       /^ok\n[\s\S]*\b[1-9]\d* passed/,

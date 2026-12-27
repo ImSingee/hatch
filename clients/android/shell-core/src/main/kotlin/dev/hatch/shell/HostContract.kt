@@ -109,7 +109,7 @@ enum class Capability(val wire: String) {
     AppThemes("appThemes"),
     Language("language"),
     Licenses("licenses"),
-    /** 1.28: the host puts text on the clipboard. */
+    /** 1.29: the host puts text on the clipboard. */
     ClipboardWrite("clipboard.write"),
     /** 1.17: what the device's user allowed the Apps ([NativeStanding]). */
     Consents("consents"),

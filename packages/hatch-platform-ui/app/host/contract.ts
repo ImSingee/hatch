@@ -17,7 +17,7 @@ import {
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 28;
+export const HOST_CONTRACT_MINOR = 29;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -212,7 +212,7 @@ export type HostCapability =
   | 'language'
   /** The host shows its open source notices (`licenses.show`). */
   | 'licenses'
-  /** 1.28: the host puts text on the clipboard (`clipboard.write`). In a
+  /** 1.29: the host puts text on the clipboard (`clipboard.write`). In a
    * browser the page does. */
   | 'clipboard.write'
   /** 1.17: the host keeps what the device's user allowed each App
@@ -394,9 +394,20 @@ export type AppsOpenRequest = {
   /** With the route `''`, on a host that lists `apps.route`: its home is
    * meant, also for an App that runs, which else stays where it is. */
   home?: true;
+  /** The keyboard chords the App handles itself (`keyboard.reserve` of its
+   * live deployment, as its manifest writes them), when it names any: a host
+   * that hands `UI_CHORDS` back leaves these to the App. */
+  reserved?: readonly string[];
   /** With a `widget:<id>` surface only. */
   widget?: WidgetOpen;
 };
+
+/** The UI's shortcuts that work everywhere (⌘K, its search). An App on
+ * screen has the keyboard to itself, so a host that can hands a press of
+ * these back to the UI, unless the App reserved it. `mod` is Command on
+ * Apple platforms, Control elsewhere. */
+export const SEARCH_CHORD = 'mod+k';
+export const UI_CHORDS: readonly string[] = [SEARCH_CHORD];
 
 /** `apps.open` for a page of the instance that only the web has (1.10,
  * `pages`): a session of its own, shown with `apps.attach` and ended like

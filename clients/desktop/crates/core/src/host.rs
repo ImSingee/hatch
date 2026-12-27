@@ -10,6 +10,7 @@
 //! engine").
 
 mod announcements;
+pub mod app_actions;
 mod app_sessions;
 mod downloads;
 mod fullscreen;
@@ -18,6 +19,7 @@ pub(crate) mod media;
 mod menu;
 mod menu_bar;
 mod notifications;
+mod quiet;
 mod serving;
 mod standalone;
 mod themes;
@@ -30,6 +32,7 @@ pub use serving::ConsentQuestion;
 pub use updates::{Ending, UpdateItem};
 
 use crate::applications::Applications;
+use crate::apps::app_actions::Locale;
 use crate::apps::bridge::MAX_REQUEST_ID;
 use crate::apps::consent::{Answer, Answered};
 use crate::apps::sessions::{ACTION_ENGINES, AppSessions, Ended, Runner};
@@ -187,6 +190,14 @@ pub trait Shell: Send + Sync + 'static {
     /// Brings the app's window to the front, from behind the browser the
     /// user signed in with.
     fn come_forward(&self);
+    /// The host is in use for a shortcut, or no longer: the system lets the
+    /// process run while it is. Called in the order of the changes while the
+    /// host holds its state: it must not call the host back.
+    fn in_use(&self, _used: bool) {}
+    /// A quiet Hatch was not used for a while: on its UI thread the platform
+    /// layer asks [`Host::may_end`], and quits if so. It must not wait for
+    /// that.
+    fn unused(&self) {}
     /// Quits the app, as the user would from its menu. It must not wait for
     /// that.
     fn quit(&self);
@@ -321,6 +332,8 @@ struct State {
     /// the user stays signed in there.
     followed: HashMap<String, Followed>,
     bar: menu_bar::Bar,
+    actions: app_actions::Lists,
+    uses: quiet::Uses,
     /// [`notifications::SETTLE`], shorter in tests.
     settle: Duration,
     accounts: app_sessions::Accounts,
@@ -359,6 +372,9 @@ pub struct Host<S: Shell> {
     /// The Apps' items in the menu bar, and the turn to look which of them
     /// the applications draw.
     menu_bar: OnceLock<MenuBar>,
+    /// Where the Apps' actions are offered to the system: how it sorts and
+    /// finds.
+    locale: OnceLock<Arc<dyn Locale>>,
     /// Runs jobs on the player of the Apps' sound and video.
     media: OnceLock<Arc<dyn Player>>,
     looking: Mutex<()>,
@@ -367,6 +383,8 @@ pub struct Host<S: Shell> {
     /// The window came into view, or a dialog of the host ended: the next
     /// one may show.
     settled: Notify,
+    /// The instance said whether a session lives ([`State::asking`]).
+    asked: Notify,
     state: Mutex<State>,
 }
 
@@ -436,11 +454,13 @@ impl<S: Shell> Host<S> {
             changing: Arc::default(),
             slug_file: OnceLock::new(),
             menu_bar: OnceLock::new(),
+            locale: OnceLock::new(),
             media: OnceLock::new(),
             looking: Mutex::default(),
             updates: OnceLock::new(),
             announcements: OnceLock::new(),
             settled: Notify::new(),
+            asked: Notify::new(),
             state: Mutex::new(State {
                 store,
                 engine: None,
@@ -466,6 +486,8 @@ impl<S: Shell> Host<S> {
                 follower: None,
                 followed: HashMap::new(),
                 bar: menu_bar::Bar::default(),
+                actions: app_actions::Lists::default(),
+                uses: quiet::Uses::default(),
                 settle: notifications::SETTLE,
                 accounts: app_sessions::Accounts::default(),
                 covered: false,
@@ -1184,6 +1206,11 @@ impl<S: Shell> Host<S> {
         self.check_session();
         self.refresh_themes(&ThemeChange::All, Tell::IfChanged);
         self.check_login_item();
+        self.look_for_app_actions();
+        // The user may have changed them, here or elsewhere.
+        if let Some(sessions) = self.sessions_shown() {
+            sessions.read_preferences();
+        }
     }
 
     /// Asks the running engine's instance whether its session lives, at
@@ -1228,10 +1255,11 @@ impl<S: Shell> Host<S> {
         let (host, origin, token) = (self.clone(), origin.to_owned(), token.to_owned());
         Some(self.runtime.spawn(async move {
             let answer = host.instances.session_user(&origin, &token).await;
-            host.state().asking.retain(|asking| *asking != token);
             if answer == Err(StatusError::Unauthorized) {
                 host.expire(&origin, &token);
             }
+            host.state().asking.retain(|asking| *asking != token);
+            host.asked.notify_waiters();
         }))
     }
 
@@ -1258,6 +1286,7 @@ impl<S: Shell> Host<S> {
             state.signing_out = Some(origin.clone());
             self.forget_notices(&mut state, &origin);
             self.forget_menu_bar(&mut state, &origin);
+            self.forget_app_actions(&mut state, &origin);
             let directory = self.account_directory(&mut state, &origin);
             (state.accounts.take(&origin), directory)
         };
@@ -1427,9 +1456,17 @@ impl<S: Shell> Host<S> {
             reply(Ok(OpenFailure::signed_out().answer()));
             return;
         };
+        let (host, origin) = (self.clone(), origin.to_owned());
         self.runtime.spawn(async move {
             reply(Ok(match request {
-                Asked::App(request) => sessions.open(request).await,
+                Asked::App(request) => {
+                    let itself = request.widget.is_none().then(|| request.app_id.clone());
+                    let opened = sessions.open(request).await;
+                    if let (Some(app_id), None) = (itself, opened.get("error")) {
+                        host.app_was_opened(&origin, &app_id);
+                    }
+                    opened
+                }
                 Asked::Page(path) => sessions.open_page(&path).await,
             }));
         });
@@ -1577,6 +1614,7 @@ impl<S: Shell> Host<S> {
                 return;
             }
             state.themes.forget(&origin);
+            self.forget_app_actions(&mut state, &origin);
             self.forget_notices(&mut state, &origin);
             self.forget_menu_bar(&mut state, &origin);
             if let Some(storage) = &storage {
