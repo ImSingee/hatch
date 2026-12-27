@@ -468,8 +468,14 @@ export type ServersStopRequest = { sessionId: string };
 /** An App session with a server on this device. */
 export type HostServer = {
   sessionId: string;
-  /** Others can reach it now, rather than once there is a network again. */
+  /** Others can reach it now. */
   reachable: boolean;
+  /**
+   * What it waits for otherwise: `no-network`, `network-changed` or
+   * `no-port`, both of which end once the user opens the App, or
+   * `unconfirmed` (whether it is still granted). More may come.
+   */
+  reason: string | null;
 };
 
 /** `servers.changed`: every App session that has one now. */
@@ -1038,7 +1044,12 @@ export function readServersChanged(value: unknown): ServersChangedEvent | null {
       typeof entry.reachable !== 'boolean'
     )
       return null;
-    servers.push({ sessionId: entry.sessionId, reachable: entry.reachable });
+    const { sessionId, reachable, reason } = entry;
+    servers.push({
+      sessionId,
+      reachable,
+      reason: typeof reason === 'string' ? reason : null,
+    });
   }
   return { servers };
 }

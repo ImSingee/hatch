@@ -4,7 +4,7 @@
 
 use super::check::{Judged, Let, MAX_BODY, judge};
 use super::net::Place;
-use super::{COOKIES, DeviceAnswer, MAX_WAITING, Server};
+use super::{COOKIES, DeviceAnswer, Handed, MAX_WAITING, Server, WORK};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use http_body_util::{BodyExt, Full, Limited};
@@ -218,27 +218,11 @@ impl Server {
         closing: &watch::Receiver<()>,
     ) -> Answer {
         let id = crate::host::random_id();
-        let (sender, answered) = oneshot::channel();
-        {
-            let mut state = self.state();
-            // What let it in ended while the body came in, though the server
-            // may listen again by other rules.
-            let ended = closing.has_changed().is_err();
-            if ended || state.waiting.len() >= MAX_WAITING {
-                return refusal(StatusCode::SERVICE_UNAVAILABLE);
-            }
-            state.waiting.insert(id.clone(), sender);
-        }
-        // Also when the sender hangs up, which drops this.
-        let _waits = Waits {
-            server: self,
-            id: &id,
-        };
         let (body, encoding) = match std::str::from_utf8(&body) {
             Ok(text) => (text.to_owned(), "utf8"),
             Err(_) => (STANDARD.encode(&body), "base64"),
         };
-        self.outside.request(json!({
+        let request = json!({
             "requestId": id,
             "method": parts.method.as_str(),
             "path": parts.uri.path(),
@@ -247,7 +231,27 @@ impl Server {
             "body": body,
             "encoding": encoding,
             "from": from.to_string(),
-        }));
+        });
+        let (sender, answered) = oneshot::channel();
+        {
+            let mut state = self.state();
+            // What let it in ended while the body came in, though the server
+            // may listen again by other rules.
+            let ended = closing.has_changed().is_err();
+            state.handed.retain(|_, handed| handed.at.elapsed() < WORK);
+            if ended || state.handed.len() >= MAX_WAITING {
+                return refusal(StatusCode::SERVICE_UNAVAILABLE);
+            }
+            let (sender, at) = (Some(sender), Instant::now());
+            state.handed.insert(id.clone(), Handed { sender, at });
+            // Before anyone can say that its sender left.
+            self.outside.request(request);
+        }
+        // Also when the sender hangs up, which drops this.
+        let _waits = Waits {
+            server: self,
+            id: &id,
+        };
         match tokio::time::timeout(REQUEST, answered).await {
             Ok(Ok(answer)) => answer.into(),
             // The App or its server is gone.
@@ -258,13 +262,13 @@ impl Server {
 }
 
 struct Waits<'a> {
-    server: &'a Server,
+    server: &'a Arc<Server>,
     id: &'a str,
 }
 
 impl Drop for Waits<'_> {
     fn drop(&mut self) {
-        self.server.state().waiting.remove(self.id);
+        self.server.leave(self.id);
     }
 }
 

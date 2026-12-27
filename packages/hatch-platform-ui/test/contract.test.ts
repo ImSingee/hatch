@@ -534,8 +534,8 @@ describe('host contract', () => {
 
   it('reads the servers whole, or not at all', () => {
     const servers = [
-      { sessionId: 's1', reachable: true },
-      { sessionId: 's2', reachable: false },
+      { sessionId: 's1', reachable: true, reason: null },
+      { sessionId: 's2', reachable: false, reason: 'no-network' },
     ];
     expect(
       readServersChanged({ servers: servers.map((s) => ({ ...s, later: 1 })) }),

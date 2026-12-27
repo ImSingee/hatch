@@ -1835,6 +1835,7 @@ and be able to end it, so the UI marks them in the list of Apps and offers
   servers: Array<{
     sessionId: string;
     reachable: boolean;
+    reason: string | null; // why not, as in device-http.md
   }>;
 }
 // hatch.host.servers.stop
@@ -1844,8 +1845,10 @@ and be able to end it, so the UI marks them in the list of Apps and offers
 ```
 
 - The event has every session of this engine that others can reach now
-  (`reachable`), and those with a server that goes on off screen but waits for
-  a network. One that only pauses while its App is off screen is not in it. The
+  (`reachable`), and those with a server that goes on off screen but waits.
+  `reason` says for what: `no-network`; `network-changed` or `no-port`, where
+  the UI asks the user to open the App; `unconfirmed`, or a later one, for
+  which it only says that the server is paused. One that only pauses while its App is off screen is not in it. The
   host sends it on every change; a new engine starts with none.
 - `servers.stop` answers `null`, also when that session has no server any more.
   The App hears that its server ended, and may start it again only while it is

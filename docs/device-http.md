@@ -73,7 +73,7 @@ a `GET` must change nothing.
 Hatch adds `Referrer-Policy: same-origin` to every answer (with `no-referrer`
 a browser would send the App's own forms with `Origin: null`) and
 `X-Frame-Options: SAMEORIGIN` unless the App sets that or a
-`Content-Security-Policy`.
+`Content-Security-Policy` with `frame-ancestors`.
 
 ## Contract
 
@@ -92,12 +92,13 @@ The state: `{ running, link, addresses, port, reason, inBackground }`.
 | Event                              | Payload                                                             |
 | ---------------------------------- | ------------------------------------------------------------------- |
 | `hatch.native.device-http.request` | `{ requestId, method, path, query, headers, body, encoding, from }` |
+| `hatch.native.device-http.left`    | `{ requestId }`: nobody waits for the answer to it any more         |
 | `hatch.native.device-http.changed` | the state, when it is another one than the App was told last        |
 
 - `running` is true while the App has a server, also one that waits; then
   `link` is `null`, `addresses` is empty and `reason` says why: `no-network`,
-  `off-screen` (it has no `background`), `network-changed` (below) or
-  `no-port` (none could be had).
+  `off-screen` (it has no `background`), `network-changed` (below),
+  `no-port` (none could be had) or `unconfirmed` (below).
 - `port` is a wish, 1024 to 65535. Another one is used when it is taken.
   Without it the App gets the port it had last.
 - `start` while a server runs gives it the new options. With other access or
@@ -109,12 +110,21 @@ The state: `{ running, link, addresses, port, reason, inBackground }`.
   grant for it), `not_consented`, `not_in_front`, `too_many` or
   `invalid_argument`. It needs the App on screen, also when nothing is asked:
   an App whose server the user just stopped does not start it again behind
-  them.
+  them. An App that was just opened calls it before the UI shows it: the call
+  waits for that, at most 15 seconds. One that left the screen is refused at
+  once.
 - `renewLink` makes another key. Every link and cookie given away before is
   worth nothing from then on.
 - An answer the shell cannot send (a header that is none, a body over 4 MiB)
   fails `respond` with `invalid_argument`, and the sender gets 500. One whose
   sender left, or that came after the 25 seconds, fails it with `not_found`.
+  The App has to `respond` all the same: until then the request counts among
+  the 8 it works on.
+- `left` comes when the sender hung up, when their 25 seconds are over and when
+  the server stopped under the request. The SDK aborts `request.signal`, so
+  that a handler can stop too, and calls `status`: an App from which nothing at
+  all is heard within 10 seconds of `left` has an engine that stopped or hangs,
+  and its server ends.
 
 ## Limits
 
@@ -122,7 +132,8 @@ The state: `{ running, link, addresses, port, reason, inBackground }`.
 | ----------------------------------------- | ------------------------- |
 | Body of a request, of an answer           | 1 MiB, 4 MiB              |
 | First line and headers                    | 32 KiB, 100 headers       |
-| Requests an App answers at once           | 8, then 503               |
+| Requests an App works on at once          | 8, then 503               |
+| One the App never says it is done with    | counts for 2 minutes      |
 | Connections of one sender, of all servers | 32, 96, then 503          |
 | The App's answer                          | 25 s, then 504            |
 | A connection on which nothing moves       | 15 s                      |
@@ -151,11 +162,18 @@ again: they allowed it in another network.
 
 | Event                                              | What happens                                                                                                |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| The App closes, crashes or reloads                 | The server ends; requests under way get 503. The App starts it again itself                                 |
+| The App closes or reloads                          | The server ends; requests under way get 503. The App starts it again itself                                 |
+| The App's engine stops (out of memory) or hangs    | The server ends with the next request, 10 seconds after its sender gave up (above)                          |
 | The user presses "Stop server" in the list of Apps | It ends, and the App hears it                                                                               |
 | Consent withdrawn                                  | It ends; the key is deleted. If the disk refuses, see below                                                 |
 | Grant ended or narrowed, App archived or deleted   | Hatch reads the grant again on the instance's `apps.updated` event. The server ends, consent and key go too |
 | Signed out, or another instance chosen             | It ends with every App session. Signing out deletes the key and the consent with the account's data         |
+
+When Hatch cannot read the grant then (the instance fails or is busy), it asks
+again until it can, first after 5 seconds and at most a minute apart. After two
+minutes without an answer the server waits (`unconfirmed`): nobody is let in,
+but consent, key and links stay until the grant is known to have ended. A
+consent is checked also while the App is not open.
 
 When the disk refuses what ends a consent, the consent and the key are over
 until Hatch restarts, and gone for good with the next write that works. Until

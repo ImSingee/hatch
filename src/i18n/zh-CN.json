@@ -1628,7 +1628,7 @@
   "ops.native.title": "原生能力",
   "ops.native.summary_one": "已授权 {{granted}} 项，共 {{count}} 项",
   "ops.native.summary_other": "已授权 {{granted}} 项，共 {{count}} 项",
-  "ops.native.description": "App 声明的设备功能。只有在这里授权后，能力才会在手机和桌面应用里生效。改动在 App 下次启动时生效：App 未运行时打开它，或重新加载它。敏感能力还会在每台设备上征求用户同意。",
+  "ops.native.description": "App 声明的设备功能。只有在这里授权后，能力才会在手机和桌面应用里生效。改动在 App 下次启动时生效：App 未运行时打开它，或重新加载它。只有 App 的网络服务器会立即跟随：撤销后服务器停止，之前给出的链接永久失效。敏感能力还会在每台设备上征求用户同意。",
   "ops.native.sensitive": "敏感",
   "ops.native.state.granted": "已授权",
   "ops.native.state.ungranted": "未授权",

@@ -76,8 +76,8 @@ pub fn new_key() -> String {
 }
 
 /// Compared in a time that says nothing of where they differ.
-fn is_key(given: &str, key: &str) -> bool {
-    given.as_bytes().ct_eq(key.as_bytes()).into()
+fn is_key(given: impl AsRef<[u8]>, key: &str) -> bool {
+    given.as_ref().ct_eq(key.as_bytes()).into()
 }
 
 /// The request as the App hears of it, without its body.
@@ -158,11 +158,11 @@ pub fn judge(
     if access == Access::Link {
         let own_cookie = cookie_name(at.port());
         let in_cookie = || {
-            cookies(headers).any(|cookie| {
-                cookie
-                    .split_once('=')
-                    .is_some_and(|(name, given)| name == own_cookie && is_key(given, key))
-            })
+            let own = |cookie: &[u8]| {
+                let given = cookie.strip_prefix(own_cookie.as_bytes())?;
+                Some(is_key(given.strip_prefix(b"=")?, key))
+            };
+            cookies(headers).any(|cookie| own(cookie) == Some(true))
         };
         let in_header = || {
             headers
@@ -214,18 +214,19 @@ fn cookie_name(port: u16) -> String {
 }
 
 /// Whether a cookie has a name that is Hatch's, however it is written.
-fn is_own_cookie(cookie: &str) -> bool {
-    let name = cookie.trim_start().get(..COOKIES.len());
-    name.is_some_and(|name| name.eq_ignore_ascii_case(COOKIES))
+fn is_own_cookie(cookie: &[u8]) -> bool {
+    let name = cookie.trim_ascii_start().get(..COOKIES.len());
+    name.is_some_and(|name| name.eq_ignore_ascii_case(COOKIES.as_bytes()))
 }
 
-fn cookies(headers: &HeaderMap) -> impl Iterator<Item = &str> {
+/// As bytes: a page may have set one that is not ASCII, and a browser sends
+/// them all in one line.
+fn cookies(headers: &HeaderMap) -> impl Iterator<Item = &[u8]> {
     headers
         .get_all(COOKIE)
         .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(';'))
-        .map(str::trim)
+        .flat_map(|value| value.as_bytes().split(|byte| *byte == b';'))
+        .map(<[u8]>::trim_ascii)
         .filter(|cookie| !cookie.is_empty())
 }
 
@@ -267,8 +268,9 @@ fn heard(headers: &HeaderMap, key: &str) -> Map<String, Value> {
             found.insert(name.as_str().to_owned(), values.join(", ").into());
         }
     }
-    let kept: Vec<&str> = cookies(headers)
+    let kept: Vec<_> = cookies(headers)
         .filter(|cookie| !is_own_cookie(cookie))
+        .map(String::from_utf8_lossy)
         .collect();
     if !kept.is_empty() {
         found.insert(COOKIE.as_str().to_owned(), kept.join("; ").into());
@@ -301,8 +303,10 @@ pub fn told(given: &Map<String, Value>) -> Result<HeaderMap, String> {
     let same = HeaderValue::from_static("same-origin");
     headers.insert(hyper::header::REFERRER_POLICY, same);
     // Else a page elsewhere could lay itself over the App's, and have the
-    // user press what they do not see.
-    if !headers.contains_key(hyper::header::CONTENT_SECURITY_POLICY) {
+    // user press what they do not see. A browser goes by the policy alone
+    // where that says who may.
+    let policies = headers.get_all(hyper::header::CONTENT_SECURITY_POLICY);
+    if !policies.iter().any(names_frames) {
         headers
             .entry(hyper::header::X_FRAME_OPTIONS)
             .or_insert(HeaderValue::from_static("SAMEORIGIN"));
@@ -310,12 +314,24 @@ pub fn told(given: &Map<String, Value>) -> Result<HeaderMap, String> {
     Ok(headers)
 }
 
+/// Whether a policy, or one of several, says who may show the page in a
+/// frame.
+fn names_frames(policies: &HeaderValue) -> bool {
+    let directives = policies.as_bytes().split(|byte| b",;".contains(byte));
+    directives
+        .filter_map(|directive| {
+            let mut words = directive.split(u8::is_ascii_whitespace);
+            words.find(|word| !word.is_empty())
+        })
+        .any(|name| name.eq_ignore_ascii_case(b"frame-ancestors"))
+}
+
 /// Whether the header is one that only Hatch sets, or nobody.
 fn is_hatchs(name: &HeaderName, value: &str) -> bool {
     HOP_BY_HOP.contains(&name.as_str())
         || *name == CONTENT_LENGTH
         || name.as_str().starts_with("access-control-")
-        || (*name == hyper::header::SET_COOKIE && is_own_cookie(value))
+        || (*name == hyper::header::SET_COOKIE && is_own_cookie(value.as_bytes()))
 }
 
 impl DeviceAnswer {

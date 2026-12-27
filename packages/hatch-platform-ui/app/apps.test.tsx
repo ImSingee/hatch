@@ -1406,8 +1406,15 @@ test('shows which Apps have a server on this device, and stops one', async () =>
   await app.waitFor('label:Seed swap, Running, Reachable on the network');
   // In words, not only by the colour of a dot.
   expect(app.shows('text:Reachable on the network')).toBe(true);
-  await servers([{ sessionId: 's1', reachable: false }]);
-  await app.waitFor('label:Seed swap, Running, Server waits for a network');
+  // A reason of a later host is not made up into one the UI knows.
+  for (const [reason, words] of [
+    ['network-changed', 'Server paused. Open the App to go on'],
+    ['later', 'Server paused'],
+    ['no-network', 'Server waits for a network'],
+  ]) {
+    await servers([{ sessionId: 's1', reachable: false, reason }]);
+    await app.waitFor(`label:Seed swap, Running, ${words}`);
+  }
 
   await app.rightClick('label:Seed swap, Running, Server waits for a network');
   await app.press('text:Stop server');

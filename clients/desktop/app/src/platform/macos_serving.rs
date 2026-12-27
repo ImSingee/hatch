@@ -6,7 +6,7 @@ use super::macos::{self, on_main};
 use block2::RcBlock;
 use dispatch2::{DispatchQueue, DispatchTime};
 use hatch_desktop_core::apps::consent::{Answer, Answered};
-use hatch_desktop_core::apps::sessions::ConsentQuestion;
+use hatch_desktop_core::host::ConsentQuestion;
 use nsh_platform_macos::objc2::MainThreadMarker;
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::runtime::ProtocolObject;
@@ -14,7 +14,7 @@ use nsh_platform_macos::objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAlertSecondButtonReturn, NSButton, NSModalResponse,
 };
 use nsh_platform_macos::objc2_foundation::{
-    NSActivityOptions, NSObjectProtocol, NSProcessInfo, NSString,
+    NSActivityOptions, NSLocale, NSObjectProtocol, NSProcessInfo, NSString,
 };
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
@@ -51,10 +51,10 @@ pub fn ask_consent(question: ConsentQuestion, answer: Answered) {
         let alert = NSAlert::new(mtm);
         alert.setMessageText(&NSString::from_str(&question.title));
         alert.setInformativeText(&NSString::from_str(&question.message));
-        let allow = alert.addButtonWithTitle(&NSString::from_str("Allow"));
+        let allow = alert.addButtonWithTitle(&NSString::from_str(question.allow));
         // Not even once it is steady: Return may be meant for the App.
         allow.setKeyEquivalent(&NSString::from_str(""));
-        let decline = alert.addButtonWithTitle(&NSString::from_str("Don’t Allow"));
+        let decline = alert.addButtonWithTitle(&NSString::from_str(question.decline));
         decline.setKeyEquivalent(&NSString::from_str("\u{1b}"));
         let sheet = alert.window();
         // It never keeps Hatch from quitting.
@@ -88,6 +88,12 @@ pub fn ask_consent(question: ConsentQuestion, answer: Answered) {
         }));
         watch();
     }));
+}
+
+/// The languages in System Settings, best first.
+pub fn languages() -> Vec<String> {
+    let languages = NSLocale::preferredLanguages();
+    languages.iter().map(|tag| tag.to_string()).collect()
 }
 
 /// Takes the question away, if it still shows: it goes unanswered.

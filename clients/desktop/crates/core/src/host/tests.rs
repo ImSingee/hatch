@@ -43,6 +43,7 @@ struct Recorded {
     asked: Vec<(Question, Option<Agreed>)>,
     /// And those whether an App may do something.
     consents: Vec<(ConsentQuestion, Answered)>,
+    languages: Vec<String>,
 }
 
 #[derive(Clone, Default)]
@@ -68,6 +69,9 @@ impl Shell for FakeShell {
     }
     fn ask(&self, question: Question, answer: Agreed) {
         self.0.lock().unwrap().asked.push((question, Some(answer)));
+    }
+    fn languages(&self) -> Vec<String> {
+        self.0.lock().unwrap().languages.clone()
     }
     fn ask_consent(&self, question: ConsentQuestion, answer: Answered) {
         self.0.lock().unwrap().consents.push((question, answer));

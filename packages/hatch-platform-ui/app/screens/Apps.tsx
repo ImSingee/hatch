@@ -591,16 +591,19 @@ function AppList(props: {
         return undefined;
     }
   };
-  /** That other devices reach the App here, in words. */
+  /** That other devices reach the App here, or why not, in words. */
   const serverText = (session: AppSession | null) => {
-    switch (serverOf(session)?.reachable) {
-      case true:
-        return t('apps.reachable');
-      case false:
-        // It is reachable again by itself.
-        return t('apps.serverWaits');
+    const server = serverOf(session);
+    if (!server) return undefined;
+    if (server.reachable) return t('apps.reachable');
+    switch (server.reason) {
+      case 'no-network':
+        return t('apps.serverWaitsNetwork');
+      case 'network-changed':
+      case 'no-port':
+        return t('apps.serverWaitsUser');
       default:
-        return undefined;
+        return t('apps.serverWaits');
     }
   };
 

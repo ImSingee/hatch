@@ -6,9 +6,11 @@ use crate::builtin;
 use crate::paths::Paths;
 use crate::platform;
 #[cfg(target_os = "macos")]
-use hatch_desktop_core::apps::{consent::Answered, sessions::ConsentQuestion};
+use hatch_desktop_core::apps::consent::Answered;
 use hatch_desktop_core::contract::{HELLO, INSTANCES_LIST};
 use hatch_desktop_core::ground::Ground;
+#[cfg(target_os = "macos")]
+use hatch_desktop_core::host::ConsentQuestion;
 use hatch_desktop_core::host::{Agreed, EngineId, EngineStart, Host, Question, Shell};
 use hatch_desktop_core::menu_bar::MenuBarItem;
 use hatch_desktop_core::notices::{Notice, Withdraw};
@@ -194,6 +196,11 @@ impl Shell for DesktopShell {
     #[cfg(target_os = "macos")]
     fn ask_consent(&self, question: ConsentQuestion, answer: Answered) {
         platform::ask_consent(question, answer);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn languages(&self) -> Vec<String> {
+        platform::languages()
     }
 
     #[cfg(target_os = "macos")]

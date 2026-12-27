@@ -85,7 +85,8 @@ hatch app native revoke <app> health --json
 
 - `list` shows each declared capability with its state: `granted`,
   `ungranted`, `lapsed` (granted, but the live deployment declares none of
-  the param values the grant names; not in effect, so grant again) or
+  the param values the grant names; not in effect, so grant again;
+  `device-http` goes on without them, for who has the server's link) or
   `undeclared` (a grant kept from a deployment that declared it; not in
   effect). A grant applies only to what the live deployment
   declares, so deploy the declaration first, then grant.
@@ -95,7 +96,10 @@ hatch app native revoke <app> health --json
   conversation. Never grant to get past an error.
 - A shell applies a grant or revoke when it next starts the App: when the
   user opens it while it is not running, or reloads it. An App already
-  running keeps the grant it started with.
+  running keeps the grant it started with. `device-http` is the exception: a
+  revoke stops the App's server at once and deletes the user's consent and the
+  server's key, so links given away before never work again, also after a new
+  grant. Say so before you revoke it.
 
 ## Using a capability
 

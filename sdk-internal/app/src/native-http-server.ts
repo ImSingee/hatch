@@ -54,6 +54,13 @@ export type DeviceRequest = {
   // oxlint-disable-next-line typescript/no-explicit-any
   json(): any;
   bytes(): Uint8Array;
+  /**
+   * Aborts once nobody waits for the answer: the sender hung up, their 25
+   * seconds are over, or the server stopped. The request counts among the 8
+   * an App works on until the handler is done, so give this to what takes
+   * long, such as `fetch`.
+   */
+  signal: AbortSignal;
 };
 
 /** At most one of `html`, `text`, `json` and `bytes`: at most 4 MiB. */
@@ -72,7 +79,10 @@ export type DeviceResponse = {
   headers?: Record<string, string | string[]>;
 };
 
-/** Has 25 seconds; one that throws answers with 500, without the reason. */
+/**
+ * Has 25 seconds, then `request.signal` aborts; one that throws answers with
+ * 500, without the reason.
+ */
 export type DeviceRequestHandler = (
   request: DeviceRequest,
 ) => DeviceResponse | Promise<DeviceResponse>;
@@ -89,9 +99,11 @@ export type DeviceServerState = {
   addresses: string[];
   /**
    * Why nobody can reach a running server now: `no-network` (neither Wi-Fi
-   * nor Ethernet), `off-screen` (it comes back with the App) or
+   * nor Ethernet), `off-screen` (it comes back with the App),
    * `network-changed` (an `open` one waits until the user sees the App
-   * again). More may come.
+   * again), `no-port` (none is free; Hatch tries again when the user opens
+   * the App) or `unconfirmed` (the instance does not answer whether the App
+   * may still have a server). More may come.
    */
   reason: string | null;
   /** It goes on while the App is off screen. */
@@ -119,6 +131,8 @@ const state = signal<DeviceServerState>(STOPPED);
 let handler: DeviceRequestHandler | null = null;
 /** The one of a start under way: requests may come before it is answered. */
 let starting: DeviceRequestHandler | null = null;
+/** The requests handed to a handler that is not done with them. */
+const underway = new Map<string, AbortController>();
 /** One start at a time. */
 let turn: Promise<unknown> = Promise.resolve();
 let following = false;
@@ -161,6 +175,12 @@ function follow(): void {
   host.on('hatch.native.device-http.request', (payload) => {
     void answer(payload as SentRequest);
   });
+  host.on('hatch.native.device-http.left', (payload) => {
+    const { requestId } = payload as { requestId: string };
+    underway.get(requestId)?.abort();
+    // Any call: the shell ends the server of an App that says nothing now.
+    void askState().catch(() => undefined);
+  });
 }
 
 type SentRequest = {
@@ -195,7 +215,7 @@ function toBase64(bytes: Uint8Array): string {
   return btoa(binary.join(''));
 }
 
-function readRequest(sent: SentRequest): DeviceRequest {
+function readRequest(sent: SentRequest, signal: AbortSignal): DeviceRequest {
   const { method, path, query, headers, body, encoding, from } = sent;
   const bytes = () =>
     encoding === 'base64' ? fromBase64(body) : new TextEncoder().encode(body);
@@ -216,6 +236,7 @@ function readRequest(sent: SentRequest): DeviceRequest {
       }
     },
     bytes,
+    signal,
   };
 }
 
@@ -254,6 +275,12 @@ function writeAnswer(response: DeviceResponse): Answer {
   return { status, headers, body: '', encoding: 'utf8' };
 }
 
+function begun(requestId: string): AbortController {
+  const abort = new AbortController();
+  underway.set(requestId, abort);
+  return abort;
+}
+
 async function answer(sent: SentRequest): Promise<void> {
   const failed = (status: number): Answer => ({
     status,
@@ -263,15 +290,18 @@ async function answer(sent: SentRequest): Promise<void> {
   });
   const respond = (it: Answer) =>
     native.call(DEVICE_HTTP, 'respond', { requestId: sent.requestId, ...it });
+  const { signal } = begun(sent.requestId);
   let done: Answer;
   try {
     const to = handler ?? starting;
-    done = to ? writeAnswer(await to(readRequest(sent))) : failed(503);
+    done = to ? writeAnswer(await to(readRequest(sent, signal))) : failed(503);
   } catch (error) {
-    if (!(error instanceof BadBody))
+    if (!(error instanceof BadBody || signal.aborted))
       console.error('A request to the device server failed:', error);
     done = failed(error instanceof BadBody ? 400 : 500);
   }
+  underway.delete(sent.requestId);
+  // Also when nobody waits: until then it counts.
   try {
     await respond(done);
   } catch (error) {
@@ -348,9 +378,10 @@ async function begin(
 export const deviceServer = {
   /**
    * Starts the App's server, or gives the running one a new handler and new
-   * options. Call it as the user asks for it, with the App on screen: the
-   * first call, and the first with `open`, asks them. It waits for their
-   * answer, and for a start before it.
+   * options. Call it as the user asks for it, with the App on screen, or as
+   * the App opens: it waits until the App shows. The first call, and the
+   * first with `open`, asks the user. It waits for their answer, and for a
+   * start before it.
    *
    * Fails with a `HostCallError`, whose `code` says why: `not_consented` (the
    * user said no: do not ask again until they act), `not_in_front` (the App is

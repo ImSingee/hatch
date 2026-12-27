@@ -1015,11 +1015,19 @@ applies a change when it next starts the App: when it opens the App while it
 is not running, or reloads it. An App already running keeps the grant it
 started with until then.
 
+`device-http` is the exception: Hatch for Mac follows a change at once. A
+revoke stops the App's server on every Mac that is online and deletes the
+user's consent and the server's key there, so links given away before never
+work again, also after a new grant. A grant without `access=open` stops a
+server that is open to everyone; links stay valid. A Mac that is offline
+follows when it is back.
+
 `app native list` prints `{ appId, catalogVersion, native, capabilities }`.
 Each capability has `capability`, `state` (`granted`: declared and granted;
 `ungranted`: declared, not granted; `lapsed`: declared and granted, but the
 live deployment declares none of the param values the grant names, so it is
-not in effect until it is granted again or a deployment declares them;
+not in effect until it is granted again or a deployment declares them
+(`device-http` goes on without them, for who has the server's link);
 `undeclared`: a grant kept from a deployment that declared it, not in effect
 until a deployment declares it again), `declared`, `declaredParams`, `sensitive` (each device also asks its
 user before the App uses it) and `grant`: `{ params, effectiveParams,

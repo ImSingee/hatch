@@ -640,7 +640,9 @@ generic feature; no App ever needs a shell build of its own.
   and a grant that names param values none of which are declared (health
   granted `steps`, a deployment declaring only `sleep`) is `lapsed` and not
   in effect, so a shell never gets the capability with none of the values
-  the grant named. Deploys never change rows, so a rollback that declares a
+  the grant named. Where the catalog says that a capability without values is
+  the lesser access (`lessWithoutValues`: `device-http`, for who has the
+  link), the grant goes on without them instead. Deploys never change rows, so a rollback that declares a
   capability again restores its grant.
 - **Delivery.** `GetApp` reports the grants in effect as
   `frontend.nativeGrants` (`[{ capability, params }]`). Shells read it when

@@ -40,6 +40,8 @@
 //! - `ask_consent(question, answer)`, `unask_consent()`: asks whether an App
 //!   may do something, and takes the question away unanswered, from any
 //!   thread (macOS alone, where Apps can have a server).
+//! - `languages()`: the languages the user prefers, best first, for that
+//!   question (macOS alone).
 //! - `downloads_folder()`: the user's Downloads folder, where the platform
 //!   saves downloads (`None`: the host lists no `downloads`).
 //! - `mark_download(file)`: marks a file as one from the network, from any
@@ -101,7 +103,7 @@ pub use macos_menu_bar::{menu_bar, show_menu_bar};
 #[cfg(target_os = "macos")]
 pub use macos_notices::{notifications, notify, withdraw};
 #[cfg(target_os = "macos")]
-pub use macos_serving::{ask_consent, unask_consent};
+pub use macos_serving::{ask_consent, languages, unask_consent};
 #[cfg(target_os = "macos")]
 pub use macos_standalone::{open_in_hatch, own_app, say_where};
 

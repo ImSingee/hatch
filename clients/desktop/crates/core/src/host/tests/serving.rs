@@ -2,8 +2,9 @@
 
 use super::apps::{FakeRunner, launch_with};
 use super::*;
-use crate::apps::consent::Answer as Said;
-use crate::apps::sessions::ConsentQuestion;
+use crate::apps::consent::{self, Answer as Said, Consents};
+use crate::apps::data;
+use crate::apps::device_http::check::Access;
 use crate::trust::tests::Keys;
 use std::sync::atomic::Ordering;
 
@@ -153,7 +154,7 @@ fn the_user_sees_the_servers_and_takes_them_back() {
     assert_eq!(it.consents(), json!([]));
 
     it.allow(&session);
-    let reachable = json!([{ "sessionId": session, "reachable": true }]);
+    let reachable = json!([{ "sessionId": session, "reachable": true, "reason": null }]);
     it.f.wait_until("the UI to hear", |_| it.told() == reachable);
     let consents = it.consents();
     assert_eq!(consents[0]["appId"], GARDEN);
@@ -172,6 +173,37 @@ fn the_user_sees_the_servers_and_takes_them_back() {
     assert_eq!((it.told(), it.consents()), (json!([]), json!([])));
 }
 
+/// In the language the UI shows itself in, with the App and its instance.
+#[test]
+fn the_question_is_in_the_users_language() {
+    let it = garden(SERVERS_MINOR, false);
+    let session = it.open();
+    let asked = || {
+        let started = it.begin(&session, START);
+        let (question, answered) = it.question();
+        answered(Said::Unanswered);
+        assert_eq!(answer(&started)["code"], "not_in_front");
+        (question.title, question.allow, question.decline)
+    };
+    let device = |tags: &[&str]| {
+        let tags = tags.iter().map(|tag| (*tag).to_owned()).collect();
+        it.f.shell.0.lock().unwrap().languages = tags;
+    };
+    let english = asked();
+    assert_eq!((english.1, english.2), ("Allow", "Don’t Allow"));
+    assert!(english.0.contains("“Garden”"));
+    // Theirs where they picked none: the first the UI has.
+    device(&["ja-JP", "zh-Hans-CN", "en-CN"]);
+    let chinese = asked();
+    assert_eq!((chinese.1, chinese.2), ("允许", "不允许"));
+    assert!(chinese.0.contains("“Garden”"));
+    device(&["zh-Hant-TW", "en-TW"]);
+    assert_eq!(asked(), english);
+    let pick = json!({ "language": "zh-CN" });
+    it.call(LANGUAGE_CHANGED, pick).unwrap();
+    assert_eq!(asked(), chinese);
+}
+
 /// The instance says that some App changed: what it may have is read again.
 #[test]
 fn a_grant_that_ends_on_the_instance_ends_the_server() {
@@ -185,4 +217,29 @@ fn a_grant_that_ends_on_the_instance_ends_the_server() {
     it.f.host.network_changed();
     it.f.wait_until("the server to end", |_| it.told() == json!([]));
     assert_eq!(it.consents(), json!([]));
+}
+
+/// What ended is over also when no App was opened since Hatch started, and
+/// the grant is back by the time one is.
+#[test]
+fn a_grant_that_ends_before_an_app_opens_ends_the_consent() {
+    let it = garden(SERVERS_MINOR, false);
+    let origin = it.stub.origin();
+    let storage = it.f.host.state().store.app_storage(&origin).unwrap();
+    let account = data::account_dir(&it._dir.path().join("apps/data"), &storage, "u1");
+    std::fs::create_dir_all(&account).unwrap();
+    let consents = Consents::new(account.join(consent::FILE));
+    let scope = Access::Link.consent();
+    consents.record(GARDEN, "device-http", &scope).unwrap();
+
+    grant(&it.stub, json!([]));
+    let updated = b"data: {\"type\":\"apps.updated\"}\n\n".to_vec();
+    let events = Answer::bytes(200, "text/event-stream", updated);
+    it.stub.route("GET /api/events", events);
+    it.f.host.network_changed();
+    it.f.wait_until("the consent to end", |_| {
+        consents.list().unwrap().is_empty()
+    });
+    grant(&it.stub, json!([{ "capability": "device-http" }]));
+    it.allow(&it.open());
 }

@@ -23,13 +23,14 @@ pub use downloads::{Download, Stop};
 pub use links::{Agreed, Question};
 pub use menu::MenuCommand;
 pub use menu_bar::MenuBar;
+pub use serving::ConsentQuestion;
 pub use updates::{Ending, UpdateItem};
 
 use crate::applications::Applications;
 use crate::apps::bridge::{MAX_REQUEST_ID, WidgetReport};
 use crate::apps::consent::{Answer, Answered};
 use crate::apps::sessions::{
-    Account, AccountEvents, AppSessions, ConsentQuestion, Ended, Leaves, Reachable, Runner,
+    Account, AccountEvents, AppSessions, Asks, Ended, Leaves, Reachable, Runner,
 };
 use crate::apps::{
     OpenFailure, OpenRequest, Runtime, WidgetUnits, data as app_data, packages::AppPackages,
@@ -139,6 +140,10 @@ pub trait Shell: Send + Sync + 'static {
     /// have meant for the App. It must not wait for the answer.
     fn ask_consent(&self, _question: ConsentQuestion, answer: Answered) {
         answer(Answer::Unanswered);
+    }
+    /// The languages the user prefers on this device, best first.
+    fn languages(&self) -> Vec<String> {
+        Vec::new()
     }
     /// The question of [`Self::ask_consent`] goes away unanswered, if it
     /// still shows.
@@ -2183,8 +2188,8 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
         host.shell.send(self.engine, event, data);
     }
 
-    fn ask(&self, question: ConsentQuestion, answer: Answered) {
-        self.ask_consent(question, answer);
+    fn ask(&self, asks: Asks, answer: Answered) {
+        self.ask_consent(&asks, answer);
     }
 
     fn unask(&self) {
