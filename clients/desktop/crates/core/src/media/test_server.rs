@@ -36,6 +36,8 @@ pub struct Answer {
     /// Ends the connection once this many bytes of the body are sent; none:
     /// before it says anything.
     pub drops_after: Option<usize>,
+    /// After its last byte the connection stays, instead, and says nothing.
+    pub stands: bool,
     /// Bytes a second; as fast as it goes when `None`.
     pub pace: Option<usize>,
 }
@@ -210,7 +212,9 @@ fn serve(mut stream: TcpStream, shared: &Mutex<Shared>) {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
-    let _ = stream.shutdown(Shutdown::Write);
+    if !answer.stands {
+        let _ = stream.shutdown(Shutdown::Write);
+    }
 }
 
 /// `seconds` of a silent sound: 16000 bytes each, after a head of 44.

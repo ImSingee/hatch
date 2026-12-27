@@ -44,6 +44,7 @@ struct Test {
     server: MediaServer,
     runtime: tokio::runtime::Runtime,
     plays: bool,
+    waits: Waits,
 }
 
 /// One item the device loads.
@@ -64,6 +65,10 @@ impl Test {
             server: MediaServer::start(answer),
             runtime,
             plays: true,
+            waits: Waits {
+                retry: Duration::from_millis(5),
+                ..Waits::default()
+            },
         }
     }
 
@@ -79,11 +84,11 @@ impl Test {
             plays: true,
         };
         let (tell, lost) = channel();
-        let loader = Loader::retrying(
+        let loader = Loader::waiting(
             &load,
             Clients::new("HatchDesktopTest/0"),
             self.runtime.handle().clone(),
-            Duration::from_millis(5),
+            self.waits,
             move |why| {
                 let _ = tell.send(why);
             },
@@ -114,7 +119,7 @@ impl Test {
 }
 
 impl Item {
-    fn read(&self, id: u64, part: Part) -> Got {
+    fn begin(&self, id: u64, part: Part) -> Receiver<Got> {
         let (done, got) = channel();
         let asks = Asks {
             got: Some(Got::default()),
@@ -122,6 +127,11 @@ impl Item {
             plays: self.plays,
         };
         self.loader.read(id, part, Box::new(asks));
+        got
+    }
+
+    fn read(&self, id: u64, part: Part) -> Got {
+        let got = self.begin(id, part);
         got.recv_timeout(Duration::from_secs(20)).unwrap()
     }
 
@@ -198,6 +208,39 @@ fn a_lost_connection_goes_on_from_the_last_byte() {
     assert!(got.whole);
     assert_eq!(got.bytes, file);
     assert_eq!(test.ranges(), ["bytes=0-", "bytes=30000-"]);
+}
+
+/// The system may not tell that the connection is gone.
+#[test]
+fn an_answer_that_stands_still_goes_on_from_the_last_byte() {
+    let stands = |answer: Answer| Answer {
+        stands: true,
+        ..answer.drops_after(30_000)
+    };
+    let file = silence(4.0);
+    let (served, stood) = (file.clone(), AtomicBool::new(false));
+    let mut test = Test::new(move |request| {
+        let answer = Answer::ranged(&served, request);
+        if stood.swap(true, Ordering::SeqCst) {
+            answer
+        } else {
+            stands(answer)
+        }
+    });
+    test.waits.still = Duration::from_secs(1);
+    let got = test.item("/a.wav").read(1, ALL);
+    assert!(got.whole);
+    assert_eq!(got.bytes, file);
+    assert_eq!(test.ranges(), ["bytes=0-", "bytes=30000-"]);
+
+    // Without ranges all of it would come again.
+    let mut test = Test::new(move |_| stands(Answer::whole(&file)));
+    test.waits.still = Duration::from_millis(50);
+    let item = test.item("/a.wav");
+    let got = item.begin(1, ALL);
+    let waited = got.recv_timeout(Duration::from_millis(500));
+    assert_eq!(waited.unwrap_err(), RecvTimeoutError::Timeout);
+    assert_eq!(test.ranges(), ["bytes=0-"]);
 }
 
 /// A server may answer less than the range it was asked for, and say how
@@ -413,13 +456,7 @@ fn a_closed_loader_ends_its_requests() {
     let file = silence(60.0);
     let test = Test::new(move |request| Answer::ranged(&file, request).pace(16_000));
     let item = test.item("/a.wav");
-    let (done, got) = channel();
-    let asks = Asks {
-        got: Some(Got::default()),
-        done,
-        plays: true,
-    };
-    item.loader.read(1, ALL, Box::new(asks));
+    let got = item.begin(1, ALL);
     item.loader.close();
     // Dropped, without a word: the device is told by what drops it.
     let why = got.recv_timeout(Duration::from_secs(20)).unwrap_err();

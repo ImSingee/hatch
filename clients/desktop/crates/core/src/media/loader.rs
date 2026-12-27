@@ -15,10 +15,27 @@ use tokio::task::AbortHandle;
 
 /// How long an answer may stand still.
 const STALL: Duration = Duration::from_secs(30);
-/// How long after a request without an answer the one more try comes.
-const RETRY_AFTER: Duration = Duration::from_secs(1);
 /// The largest artwork, in bytes.
 const MAX_ARTWORK: usize = 2 * 1024 * 1024;
+
+/// How long the loader waits before it asks again.
+#[derive(Debug, Clone, Copy)]
+pub struct Waits {
+    /// After a request without an answer.
+    pub retry: Duration,
+    /// Since the last bytes of an answer whose rest can be asked for alone.
+    /// The system may not tell that the connection is gone.
+    pub still: Duration,
+}
+
+impl Default for Waits {
+    fn default() -> Self {
+        Self {
+            retry: Duration::from_secs(1),
+            still: Duration::from_secs(10),
+        }
+    }
+}
 
 /// What the device's player loads, and from where.
 #[derive(Debug, Clone, PartialEq)]
@@ -168,7 +185,7 @@ struct Shared {
     addresses: MediaAddresses,
     token: String,
     clients: Clients,
-    retry_after: Duration,
+    waits: Waits,
     lost: Box<dyn Fn(Lost) + Send + Sync>,
     state: Mutex<State>,
 }
@@ -196,15 +213,15 @@ impl Loader {
         runtime: tokio::runtime::Handle,
         lost: impl Fn(Lost) + Send + Sync + 'static,
     ) -> Self {
-        Self::retrying(load, clients, runtime, RETRY_AFTER, lost)
+        Self::waiting(load, clients, runtime, Waits::default(), lost)
     }
 
-    /// [`Self::new`] with another wait before the one more try.
-    pub fn retrying(
+    /// [`Self::new`] with other waits.
+    pub fn waiting(
         load: &Load,
         clients: Clients,
         runtime: tokio::runtime::Handle,
-        retry_after: Duration,
+        waits: Waits,
         lost: impl Fn(Lost) + Send + Sync + 'static,
     ) -> Self {
         let shared = Arc::new(Shared {
@@ -212,7 +229,7 @@ impl Loader {
             addresses: load.addresses.clone(),
             token: load.token.clone(),
             clients,
-            retry_after,
+            waits,
             lost: Box::new(lost),
             state: Mutex::default(),
         });
@@ -277,7 +294,8 @@ impl Drop for Loader {
 enum Came {
     /// All that was asked for.
     Whole,
-    /// It ended before that, as a server may that sends a part of a range.
+    /// It ended before that, as a server may that sends a part of a range, or
+    /// it stands still.
     Short,
     /// The connection broke off.
     Broken,
@@ -312,7 +330,7 @@ impl Shared {
                 Came::Short if from > begun => self.first.clone(),
                 Came::Short | Came::Broken if !retried => {
                     retried = true;
-                    tokio::time::sleep(self.retry_after).await;
+                    tokio::time::sleep(self.waits.retry).await;
                     self.first.clone()
                 }
                 Came::Short | Came::Broken => {
@@ -401,8 +419,18 @@ impl Shared {
         if !loading.wants_bytes() {
             return Ok(Came::Whole);
         }
+        let begun = *from;
         loop {
-            let chunk = match answer.chunk().await {
+            let next = answer.chunk();
+            let next = if about.ranges && *from > begun {
+                match tokio::time::timeout(self.waits.still, next).await {
+                    Ok(next) => next,
+                    Err(_) => return Ok(Came::Short),
+                }
+            } else {
+                next.await
+            };
+            let chunk = match next {
                 Ok(Some(chunk)) => chunk,
                 Ok(None) => {
                     let wanted = ends.map(|length| to.map_or(length, |to| length.min(to + 1)));

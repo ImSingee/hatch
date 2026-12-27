@@ -119,9 +119,12 @@ impl Playing {
         let tell = |id, report| {
             OnMain.run(Box::new(move |center| center.reported(id, report)));
         };
-        let retry = Duration::from_millis(50);
+        let waits = Waits {
+            retry: Duration::from_millis(50),
+            ..Waits::default()
+        };
         let tell = Box::new(tell);
-        let player = Player::retrying(mtm, clients.clone(), handle.clone(), retry, tell);
+        let player = Player::waiting(mtm, clients.clone(), handle.clone(), waits, tell);
         // SAFETY: on the main thread.
         unsafe { player.0.player.borrow().setMuted(true) };
         CENTER.set(Some(MediaCenter::new(Parts {

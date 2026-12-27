@@ -8,7 +8,7 @@ use dispatch2::{DispatchQueue, DispatchRetained, MainThreadBound};
 use hatch_desktop_core::media::center::{
     self, Device, Job, MediaCenter, Owner, Parts, Position, Report,
 };
-use hatch_desktop_core::media::loader::{About, Clients, Load, Loader, Loading, Lost, Part};
+use hatch_desktop_core::media::loader::{About, Clients, Load, Loader, Loading, Lost, Part, Waits};
 use hatch_desktop_core::media::{Failure, VIEW};
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::runtime::{
@@ -122,7 +122,7 @@ struct Inner {
     mtm: MainThreadMarker,
     clients: Clients,
     runtime: tokio::runtime::Handle,
-    retry_after: Duration,
+    waits: Waits,
     tell: Tell,
     /// Another one once it broke.
     player: RefCell<Retained<AVPlayer>>,
@@ -178,14 +178,14 @@ impl Player {
         runtime: tokio::runtime::Handle,
         tell: Tell,
     ) -> Self {
-        Self::retrying(mtm, clients, runtime, Duration::from_secs(1), tell)
+        Self::waiting(mtm, clients, runtime, Waits::default(), tell)
     }
 
-    fn retrying(
+    fn waiting(
         mtm: MainThreadMarker,
         clients: Clients,
         runtime: tokio::runtime::Handle,
-        retry_after: Duration,
+        waits: Waits,
         tell: Tell,
     ) -> Self {
         let inner = Rc::new_cyclic(|this| Inner {
@@ -193,7 +193,7 @@ impl Player {
             mtm,
             clients,
             runtime,
-            retry_after,
+            waits,
             tell,
             player: RefCell::new(player(mtm)),
             broken: RefCell::default(),
@@ -498,11 +498,11 @@ impl Inner {
                 inner.request_failed(&item);
             }
         });
-        let loader = Arc::new(Loader::retrying(
+        let loader = Arc::new(Loader::waiting(
             &load,
             self.clients.clone(),
             self.runtime.clone(),
-            self.retry_after,
+            self.waits,
             move |_| failed(()),
         ));
         let queue = DispatchQueue::new("app.hatch.desktop.media", None);
