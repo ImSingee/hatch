@@ -72,6 +72,39 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
         answer.await()
     }
 
+    /** Who waits for the user to be done with the system's sheet about health data, or with its settings. `HealthQuestions` asks one thing at a time. */
+    private var askingHealth: CompletableDeferred<Unit>? = null
+    private val health = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { askedHealth() }
+    private val healthSettings = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { askedHealth() }
+
+    private fun askedHealth() {
+        askingHealth?.complete(Unit)
+        askingHealth = null
+    }
+
+    /** Has the system ask for the health [permissions], and returns once its sheet is gone, answered or not. */
+    suspend fun askForHealth(permissions: List<String>) = askHealth { health.launch(permissions.toTypedArray()) }
+
+    /**
+     * Health Connect, which lists Hatch with what it may do; returns once the
+     * user left it. The page of Hatch alone (`MANAGE_HEALTH_PERMISSIONS`)
+     * opens only for the system.
+     */
+    suspend fun openHealthSettings() = askHealth { healthSettings.launch(Intent("android.health.connect.action.HEALTH_HOME_SETTINGS")) }
+
+    private suspend fun askHealth(launch: () -> Unit) {
+        val answer = CompletableDeferred<Unit>()
+        askingHealth = answer
+        exitFullscreen()
+        try {
+            launch()
+        } catch (_: RuntimeException) {
+            // The device has none, or one this app may not start.
+            askedHealth()
+        }
+        answer.await()
+    }
+
     /** Who waits for the files of the system's picker. */
     private var picking: ((List<Uri>?) -> Unit)? = null
     private val picker =
@@ -219,6 +252,7 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
         // parent's own detach.
         shell.detach(this)
         asking?.complete(Unit)
+        askingHealth?.complete(Unit)
         super.onDestroy()
     }
 

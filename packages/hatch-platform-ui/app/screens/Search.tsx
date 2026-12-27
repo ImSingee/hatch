@@ -16,6 +16,7 @@ import {
   IconPalette,
   IconRobot,
   IconSearch,
+  IconSparkles,
   IconUser,
   IconButton,
 } from '@hatch/ui';
@@ -126,6 +127,7 @@ const SETTINGS: Record<
   appearance: { title: () => t('appearance.title'), icon: IconPalette },
   backends: { title: () => t('backends.title'), icon: IconBolt },
   builder: { title: () => t('builder.title'), icon: IconHammer },
+  providers: { title: () => t('providers.title'), icon: IconSparkles },
 };
 
 export function Search(props: {

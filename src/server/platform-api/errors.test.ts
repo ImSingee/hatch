@@ -4,6 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { PublicErrorSchema } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/error_pb';
+import { ProviderListRefusedSchema } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/provider_pb';
 
 // Run credentials (and their database) play no part here.
 vi.mock('~server/agent-runner/run-auth', () => ({
@@ -25,6 +26,41 @@ describe('public RPC error codes', () => {
       httpStatus: 409,
     });
     expect(error.rawMessage).toMatch(/is not on master/);
+  });
+
+  it("carries a provider's own refusal, which a client shows as it is", () => {
+    const refused = (details: string) =>
+      publicError(
+        new AppError(`Refused (401): ${details}`, 400, {
+          code: 'providers.remoteListRefused',
+          params: { status: 401, details },
+        }),
+      );
+    const error = refused('invalid x-api-key');
+    expect(error.findDetails(PublicErrorSchema)[0]).toMatchObject({
+      code: 'PROVIDER_LIST_REFUSED',
+      httpStatus: 400,
+    });
+    expect(error.findDetails(ProviderListRefusedSchema)[0]).toMatchObject({
+      status: 401,
+      details: 'invalid x-api-key',
+    });
+    expect(
+      refused('-').findDetails(ProviderListRefusedSchema)[0]?.details,
+    ).toBe('');
+  });
+
+  it('tells an answer that is no model list from a wrong request', () => {
+    for (const code of [
+      'providers.remoteListNotJson',
+      'providers.remoteListNoData',
+      'providers.remoteListTooLarge',
+    ])
+      expect(
+        publicError(new AppError('No list.', 400, { code })).findDetails(
+          PublicErrorSchema,
+        )[0],
+      ).toMatchObject({ code: 'PROVIDER_LIST_UNUSABLE', httpStatus: 400 });
   });
 
   it('keeps other conflicts generic', () => {

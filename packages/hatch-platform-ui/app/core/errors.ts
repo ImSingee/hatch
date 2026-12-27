@@ -45,6 +45,18 @@ export type UiErrorCode =
   | 'theme_active'
   /** The user gave the theme to delete to an App. */
   | 'theme_used_by_app'
+  /** The AI provider has the model already. */
+  | 'provider_model_exists'
+  /** The API type cannot make pictures, and the provider has models for it. */
+  | 'provider_has_image_models'
+  /** A test needs a chat model that is on. */
+  | 'provider_needs_chat_model'
+  /** The AI provider did not answer the instance. */
+  | 'provider_unreachable'
+  /** The AI provider refused to list its models (`refusal`). */
+  | 'provider_list_refused'
+  /** It answered, though not with a list of models. */
+  | 'provider_list_unusable'
   /** No app on the device opened a link. */
   | 'link_not_opened'
   | 'download_not_started'
@@ -53,6 +65,8 @@ export type UiErrorCode =
   | 'redirect_blocked'
   | 'server';
 
+export type ProviderRefusal = { status: number; details: string };
+
 export class UiError extends Error {
   constructor(
     readonly code: UiErrorCode,
@@ -60,6 +74,9 @@ export class UiError extends Error {
     readonly status?: number,
     /** `widget_unavailable`: the ids of the widgets, as the request had them. */
     readonly widgets: readonly string[] = [],
+    /** `provider_list_refused`: what the provider answered, in its own words;
+     * `details: ''`: it gave none. */
+    readonly refusal: ProviderRefusal | null = null,
   ) {
     super(message);
     this.name = 'UiError';
@@ -106,6 +123,18 @@ export function errorCodeOf(
       return 'theme_active';
     case 'THEME_USED_BY_APP':
       return 'theme_used_by_app';
+    case 'PROVIDER_MODEL_EXISTS':
+      return 'provider_model_exists';
+    case 'PROVIDER_HAS_IMAGE_MODELS':
+      return 'provider_has_image_models';
+    case 'PROVIDER_NEEDS_CHAT_MODEL':
+      return 'provider_needs_chat_model';
+    case 'PROVIDER_UNREACHABLE':
+      return 'provider_unreachable';
+    case 'PROVIDER_LIST_REFUSED':
+      return 'provider_list_refused';
+    case 'PROVIDER_LIST_UNUSABLE':
+      return 'provider_list_unusable';
   }
   switch (connectCode) {
     case 'agent.modelUnavailable':

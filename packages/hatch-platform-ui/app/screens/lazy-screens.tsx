@@ -124,6 +124,10 @@ export const lazyScreens = {
     () => import('./AgentRunner').then((file) => file.AgentRunner),
     () => t('runner.title'),
   ),
+  AiProviders: lazy(
+    () => import('./AiProviders').then((file) => file.AiProviders),
+    () => t('providers.title'),
+  ),
   AnnouncementTexts: lazy(() =>
     import('./AnnouncementTexts').then((file) => file.AnnouncementTexts),
   ),
@@ -181,6 +185,7 @@ const settings: Record<SettingsPage, Lazy<never>> = {
   appearance: lazyScreens.Appearance,
   backends: lazyScreens.Backends,
   builder: lazyScreens.Builder,
+  providers: lazyScreens.AiProviders,
 };
 
 /** What a page opened at `target` shows first. */

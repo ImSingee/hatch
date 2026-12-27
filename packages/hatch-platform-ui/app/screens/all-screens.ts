@@ -1,5 +1,6 @@
 import { AboutHatch } from './AboutHatch';
 import { Account } from './Account';
+import { AiProviders } from './AiProviders';
 import { AnnouncementTexts } from './AnnouncementTexts';
 import { Agent } from './Agent';
 import { AgentRunner } from './AgentRunner';
@@ -23,6 +24,7 @@ export const allScreens: Screens = {
   Account,
   Agent,
   AgentRunner,
+  AiProviders,
   AnnouncementTexts,
   Appearance,
   Apps,

@@ -28,6 +28,7 @@ import {
   readInstancesList,
   readInstancesRemove,
   readInstancesSelect,
+  readClipboardWrite,
   readLicensesShow,
   readCommand,
   readCovered,
@@ -56,6 +57,7 @@ import {
   ThemeShownPost,
 } from './contract';
 import type {
+  ClipboardWriteRequest,
   PageOpenRequest,
   AppsAttachRequest,
   AppsCloseRequest,
@@ -81,6 +83,7 @@ import type {
   WidgetsUnitsPost,
 } from './contract';
 import { base64Bytes, streamOf } from '../core/bytes';
+import { browser } from './browser';
 import { pickFiles, pickPhotos } from './picker';
 import { NativeChatText, NativeSurface } from './surface';
 
@@ -520,6 +523,20 @@ export async function connectHost(): Promise<HostApi> {
             }),
           ).opened
       : null,
+    copy:
+      browser?.copy ??
+      (can('clipboard.write')
+        ? async (text) => {
+            const { copied } = readClipboardWrite(
+              await host.call(
+                HOST_CALLS.clipboardWrite,
+                { text } satisfies ClipboardWriteRequest,
+                { timeout: CALL_TIMEOUT_MS },
+              ),
+            );
+            if (!copied) throw new Error('not copied');
+          }
+        : null),
     consents: can('consents')
       ? {
           async list() {
