@@ -118,6 +118,11 @@ export function errorCodeOf(
   publicCode?: string,
 ): UiErrorCode {
   switch (publicCode) {
+    // Connect answers both with one code and one HTTP status, 429.
+    case 'PAYLOAD_TOO_LARGE':
+      return 'too_large';
+    case 'TOO_MANY_REQUESTS':
+      return 'too_many';
     case 'DASHBOARD_WIDGET_UNAVAILABLE':
       return 'widget_unavailable';
     case 'PASSWORD_INCORRECT':

@@ -310,13 +310,16 @@ test('says why the instance refused a run', async () => {
   const app = await openAt('/app/garden/tasks/water', server);
   await app.waitFor('label:Bed');
   await app.type('label:Bed', 'North');
-  for (const [status, said] of [
-    [429, 'text:/^Too many runs of this App are waiting/'],
-    [413, 'text:The input is too large.'],
+  for (const [code, said] of [
+    ['TOO_MANY_REQUESTS', 'text:/^Too many runs of this App are waiting/'],
+    ['PAYLOAD_TOO_LARGE', 'text:The input is too large.'],
   ] as const) {
     server.state.says.RunAppTask = {
-      status,
-      body: { code: 'resource_exhausted' },
+      status: 429,
+      body: {
+        code: 'resource_exhausted',
+        details: [{ type: 'hatch.platform.v1.PublicError', debug: { code } }],
+      },
     };
     await app.press('label:Run now');
     await app.waitFor(said);
