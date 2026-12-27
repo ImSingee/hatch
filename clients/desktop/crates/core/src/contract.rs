@@ -43,6 +43,14 @@ pub const MENU_BAR_GET: &str = "hatch.host.menuBar.get";
 pub const MENU_BAR_SET: &str = "hatch.host.menuBar.set";
 pub const MENU_BAR_LOGIN: &str = "hatch.host.menuBar.openAtLogin";
 pub const MENU_BAR_CHANGED: &str = "hatch.host.menuBar.changed";
+/// What the user of this device allowed the Apps.
+pub const CONSENTS_LIST: &str = "hatch.host.consents.list";
+pub const CONSENTS_WITHDRAW: &str = "hatch.host.consents.withdraw";
+/// The Apps' servers on this device ([`crate::apps::device_http`]).
+pub const SERVERS_STOP: &str = "hatch.host.servers.stop";
+pub const SERVERS_CHANGED: &str = "hatch.host.servers.changed";
+/// The first contract whose UI shows the servers, and what the user allowed.
+pub const SERVERS_MINOR: u32 = 23;
 pub const COMMAND: &str = "hatch.host.command";
 /// Whether an App covers the platform UI, full screen: what the UI shows
 /// meanwhile, nobody sees.
@@ -89,7 +97,7 @@ pub const PICKER_HANDLED: [&str; 13] = [
 /// The calls the host answers for a signed-in engine, as above. The App
 /// calls are refused where the host runs no Apps (it lists them in `hello`
 /// only where it does).
-pub const SIGNED_IN_HANDLED: [&str; 24] = [
+pub const SIGNED_IN_HANDLED: [&str; 27] = [
     HELLO,
     SESSION_GET,
     SESSION_EXPIRED,
@@ -114,11 +122,15 @@ pub const SIGNED_IN_HANDLED: [&str; 24] = [
     MENU_BAR_GET,
     MENU_BAR_SET,
     MENU_BAR_LOGIN,
+    CONSENTS_LIST,
+    CONSENTS_WITHDRAW,
+    SERVERS_STOP,
 ];
 
 /// The calls refused in an application of one App, whose instance is the
-/// App's, and so is its item in the menu bar.
-pub const NOT_STANDALONE: [&str; 7] = [
+/// App's, and so is its item in the menu bar; it has no page that shows what
+/// the user allowed, and offers nothing that needs it.
+pub const NOT_STANDALONE: [&str; 10] = [
     INSTANCES_ADD,
     INSTANCES_REMOVE,
     INSTANCES_SELECT,
@@ -126,6 +138,9 @@ pub const NOT_STANDALONE: [&str; 7] = [
     MENU_BAR_GET,
     MENU_BAR_SET,
     MENU_BAR_LOGIN,
+    CONSENTS_LIST,
+    CONSENTS_WITHDRAW,
+    SERVERS_STOP,
 ];
 
 /// The optional capabilities (`hello`'s `capabilities`) of the picker engine.
@@ -181,6 +196,10 @@ pub const STANDALONE_CAPABILITY: &str = "standalone";
 /// [`MENU_BAR_MINOR`] has no page that brings a hidden item back.
 pub const MENU_BAR_CAPABILITY: &str = "menuBar";
 pub const MENU_BAR_MINOR: u32 = 18;
+
+/// The capabilities a signed-in engine gets where Apps can have a server on
+/// this device: what the user allowed them, and which have one.
+pub const SERVERS_CAPABILITIES: [&str; 2] = ["consents", "servers"];
 
 /// Schemes `url.open` opens: those the UI asks for (`app/core/links.ts`).
 pub const OPENABLE_SCHEMES: [&str; 4] = ["https", "http", "mailto", "tel"];

@@ -36,9 +36,16 @@ import { RetryNote } from './notification-parts';
 /** A capability in the user's words; one this UI does not know (a newer
  * host's) by its id, so it can be taken back all the same. */
 function capabilityName(capability: string): string {
-  if (capability === 'alarm') return t('me.permissions.alarm');
-  if (capability === 'health') return t('me.permissions.health');
-  return capability;
+  switch (capability) {
+    case 'alarm':
+      return t('me.permissions.alarm');
+    case 'device-http':
+      return t('me.permissions.deviceHttp');
+    case 'health':
+      return t('me.permissions.health');
+    default:
+      return capability;
+  }
 }
 
 /** What of the capability was allowed, where the host says it and this UI
@@ -55,10 +62,18 @@ function covered({ capability, params }: HostConsent): string[] {
   ];
 }
 
+/** What goes with it once it is taken back. */
 function withdrawn(capability: string): string {
-  if (capability === 'alarm') return t('me.permissions.withdrawAlarm');
-  if (capability === 'health') return t('me.permissions.withdrawHealth');
-  return t('me.permissions.withdrawOther');
+  switch (capability) {
+    case 'alarm':
+      return t('me.permissions.withdrawAlarm');
+    case 'device-http':
+      return t('me.permissions.withdrawDeviceHttp');
+    case 'health':
+      return t('me.permissions.withdrawHealth');
+    default:
+      return t('me.permissions.withdrawOther');
+  }
 }
 
 const keyOf = (consent: HostConsent) =>

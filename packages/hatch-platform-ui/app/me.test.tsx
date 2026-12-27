@@ -533,14 +533,16 @@ test('shows what Apps were allowed here, and takes it back', async () => {
   expect(older.shows('text:App permissions')).toBe(false);
 
   let readable = true;
+  const at = '2026-12-20T09:00:00.000Z';
   let consents = [
-    { appId: 'a2', capability: 'alarm', at: '2026-12-20T09:00:00.000Z' },
+    { appId: 'a2', capability: 'alarm', at },
     {
       appId: 'a1',
       capability: 'health',
       params: { read: ['steps', 'sleep', 'aura'], write: ['weight'] },
       at: null,
     },
+    { appId: 'a3', capability: 'device-http', at: null },
     // An App the instance no longer lists, and what a newer host may ask.
     { appId: 'gone', capability: 'telepathy', at: null },
   ];
@@ -587,7 +589,14 @@ test('shows what Apps were allowed here, and takes it back', async () => {
     capability: 'alarm',
   });
 
-  await app.press('text:Unknown App');
+  await app.press('text:Answering other devices on the network');
+  await app.waitFor(
+    'text:Withdrawing this stops its server, and the links it gave away no longer work. It can ask you again.',
+  );
+  await app.press('label:Close');
+  await app.waitUntil(() => !app.shows('label:Withdraw'));
+
+  await app.press('text:telepathy');
   await app.press('label:Withdraw');
   await app.waitFor('text:Could not withdraw the permission');
   expect(app.shows('text:Unknown App')).toBe(true);

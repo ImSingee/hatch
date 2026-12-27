@@ -37,7 +37,7 @@ app: {
 | `media`           | Native audio and video; `capture` records                       | `capture`: `camera`, `microphone`                                                  | only with capture |
 | `fullscreen`      | The App fills the screen without the shell's chrome             |                                                                                    | no                |
 | `widget`          | Home-screen and desktop widgets                                 |                                                                                    | no                |
-| `device-http`     | HTTP requests other devices make to this device                 |                                                                                    | yes               |
+| `device-http`     | HTTP requests other devices make to this device                 | `access`: `open`                                                                   | yes               |
 | `actions`         | Actions in Siri, Shortcuts and behind the icon                  |                                                                                    | no                |
 | `alarm`           | Alarms that ring when the device is silenced                    |                                                                                    | yes               |
 | `health`          | Reads and adds the user's health data, of the declared types    | `read`, `write`: the types, listed in [Health data](health.md). At least one value | yes               |
@@ -51,14 +51,17 @@ app: {
   iOS 17 and later also `widget` and `live-activity`, from iOS 17.2 `actions`,
   and on iOS 26 and later `alarm`. Its Android app offers `background-task`,
   `widget`, `live-activity`, `alarm` and `fullscreen`
-  ([below](#full-screen)), and Hatch for Mac offers `menu-bar` and
-  `fullscreen`. No shell offers any other capability yet. Declare one only
+  ([below](#full-screen)), and Hatch for Mac offers `menu-bar`, `fullscreen`
+  and `device-http`. No shell offers any other capability yet. Declare one only
   when the user asks for it, and build the App so it works without it (below).
 - `widget`, `live-activity` and `menu-bar` are used from the backend:
   [Home-screen widgets, Live Activities and the menu bar](glance.md).
 - `alarm` rings on the phone with the App closed: [Alarms](alarms.md).
 - `health` reads and adds what the phone's Health app keeps:
   [Health data](health.md).
+- `device-http` lets other devices on the user's network ask the App
+  directly: [A server on the device](device-server.md). Add `access: ['open']`
+  only for devices that cannot send a key.
 - `media` plays sound and video: [Sound and video](media.md). Recording
   (`capture`) has no calls yet, so do not declare it.
 - `actions` goes with a list of them, `app.actions`: a deploy with that list
@@ -87,8 +90,9 @@ hatch app native revoke <app> health --json
 
 - `list` shows each declared capability with its state: `granted`,
   `ungranted`, `lapsed` (granted, but the live deployment declares none of
-  the param values the grant names; not in effect, so grant again) or
-  `undeclared` (a grant kept from a deployment that declared it; not in
+  the param values the grant names; not in effect, so grant again;
+  `device-http` stays `granted` then, with empty `effectiveParams`, for who has
+  the server's link) or `undeclared` (a grant kept from a deployment that declared it; not in
   effect). A grant applies only to what the live deployment
   declares, so deploy the declaration first, then grant.
 - `grant` without `--param` grants every declared value; `--param` grants a
@@ -97,7 +101,15 @@ hatch app native revoke <app> health --json
   conversation. Never grant to get past an error.
 - A shell applies a grant or revoke when it next starts the App: when the
   user opens it while it is not running, or reloads it. An App already
-  running keeps the grant it started with.
+  running keeps the grant it started with. `device-http` is the exception: a
+  revoke stops the App's server on every Mac that is online and deletes the
+  user's consent and the server's key there, so links given away before do not
+  work again, also after a new grant. Say so before you revoke it. Do not
+  promise it for a Mac that cannot follow: one that cannot read the grant lets
+  others in for up to two minutes more; one that is offline follows when it is
+  back, unless the capability is granted again by then, and its links go on
+  working; one whose disk refuses to delete the key has it again if Hatch
+  restarts before a write works.
 
 ## Using a capability
 
