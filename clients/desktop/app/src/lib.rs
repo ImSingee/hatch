@@ -196,10 +196,13 @@ fn end_session() -> ExitCode {
     }
 }
 
-/// Whether this run shows nothing until the user brings the app out.
+/// Whether this run shows nothing until the user brings the app out: never
+/// the released app, whatever profile it runs.
 #[cfg(target_os = "macos")]
-fn starts_quietly(identity: &Identity, variable: Option<&str>) -> bool {
-    matches!(identity, Identity::Profile(_)) && variable == Some("1")
+fn starts_quietly(identity: &Identity, bundle_id: Option<&str>, variable: Option<&str>) -> bool {
+    matches!(identity, Identity::Profile(_))
+        && bundle_id != Some(paths::BUNDLE_ID)
+        && variable == Some("1")
 }
 
 /// Holds this copy for this process; `None` when the process that has it
@@ -242,6 +245,7 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
     if !smoke
         && starts_quietly(
             &identity,
+            platform::bundle_id().as_deref(),
             std::env::var("HATCH_DESKTOP_QUIET").ok().as_deref(),
         )
     {
@@ -430,13 +434,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_profile_starts_quietly() {
+    fn only_a_development_build_starts_quietly() {
         let profile = Identity::Profile("dev".into());
-        assert!(starts_quietly(&profile, Some("1")));
-        assert!(!starts_quietly(&profile, None));
-        let app = Identity::App("app.hatch.desktop.app.water".into());
-        for other in [Identity::Released, app] {
-            assert!(!starts_quietly(&other, Some("1")));
+        let bundle = Some("app.hatch.desktop.next.dev");
+        assert!(starts_quietly(&profile, None, Some("1")));
+        assert!(starts_quietly(&profile, bundle, Some("1")));
+        assert!(!starts_quietly(&profile, bundle, None));
+        let released = Some(paths::BUNDLE_ID);
+        for of in [Identity::Released, profile] {
+            assert!(!starts_quietly(&of, released, Some("1")));
         }
     }
 }

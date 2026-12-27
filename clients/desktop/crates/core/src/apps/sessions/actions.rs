@@ -192,11 +192,14 @@ impl AppSessions {
         }
         let late = "The App did not answer in time.";
         let result = tokio::select! {
+            // First: the end stops the engine too, and that alone would read
+            // as an App that gave no answer.
+            biased;
+            () = ending => Err(Unacted::ended()),
             result = self.perform(app_id, asked) => result,
             () = deadline => {
                 Err(Unacted::new(Why::Late, OpenFailure::PACKAGE_UNAVAILABLE, late))
             }
-            () = ending => Err(Unacted::ended()),
         };
         if result.as_ref().is_err_and(|it| it.why == Why::Refused) {
             self.events.unauthorized();

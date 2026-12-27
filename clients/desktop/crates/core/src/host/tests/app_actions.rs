@@ -24,6 +24,12 @@ pub(super) struct Locked {
     locked: AtomicBool,
 }
 
+impl Locked {
+    pub(super) fn lock(&self, locked: bool) {
+        self.locked.store(locked, Ordering::SeqCst);
+    }
+}
+
 impl Credentials for Locked {
     fn get(&self, name: &str) -> Result<Option<String>, String> {
         match self.locked.load(Ordering::SeqCst) {
@@ -311,13 +317,13 @@ fn a_refused_session_ends_and_its_apps_keep_their_names() {
 fn a_session_the_system_keeps_back_is_not_a_missing_one() {
     let stub = instance();
     let store = Arc::new(Locked::default());
-    store.locked.store(true, Ordering::SeqCst);
+    store.lock(true);
     let it = shortcuts(&[&stub], false, store.clone());
     let words = "Open Hatch once, then try again.".to_owned();
     assert_eq!(it.fails(&stub), (Failure::Locked, words));
     assert!(stub.requests().is_empty());
     // Once it gives the session out, the same run works.
-    store.locked.store(false, Ordering::SeqCst);
+    store.lock(false);
     let asks = it.run(&log(&stub), Fields::default()).unwrap();
     assert!(matches!(asks, Ran::Asks { .. }));
 }

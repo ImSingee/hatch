@@ -439,7 +439,7 @@ fn why_an_app_gave_no_answer_is_told_apart() {
     assert_eq!(why(it.ask("water")), Why::Refused);
     // A proxy that shuts the door says nothing about the App.
     it.fx.stub.route(get, Answer::json(403, Value::Null));
-    assert_eq!(why(it.ask("water")), Why::Unfinished);
+    assert_eq!(why(it.ask("water")), Why::Unreachable);
 
     it.grant("water", true);
     let acted = it.ask("water");

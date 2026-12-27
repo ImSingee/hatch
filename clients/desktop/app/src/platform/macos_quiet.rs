@@ -69,6 +69,8 @@ pub(super) fn appear() {
     let mtm = MainThreadMarker::new().expect("on the main thread");
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    // A test keeps out of the user's way.
+    #[cfg(not(test))]
     #[allow(deprecated)]
     app.activateIgnoringOtherApps(true);
     if let Some(host) = host {

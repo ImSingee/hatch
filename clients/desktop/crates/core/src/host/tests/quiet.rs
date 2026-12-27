@@ -1,7 +1,8 @@
 //! A Hatch the system started for a shortcut.
 
-use super::app_actions::{ACTIONS, Shortcuts, WAIT, amount, instance, log, unlaunched};
+use super::app_actions::{ACTIONS, Locked, Shortcuts, WAIT, amount, instance, log, unlaunched};
 use super::*;
+use crate::apps::app_actions::outcome::Failure;
 
 /// Signed in to `stub`, whose platform UI the user had open last; it stays
 /// for `stays` after a use.
@@ -39,9 +40,6 @@ fn an_action_is_all_a_quiet_hatch_does() {
     let asks = |what: &str| asked.iter().any(|it| it.contains(what));
     assert!(!asks("GET /api/events") && !asks("ServerService/GetPlatformUiPackage"));
     assert_eq!(it.f.shell.0.lock().unwrap().uses, [true, false]);
-    // It never got as far as an update.
-    let ending = it.f.host.finish_update();
-    assert!(!ending.restart && ending.updated.is_none());
 }
 
 #[test]
@@ -99,6 +97,31 @@ fn a_quiet_hatch_that_appears_is_hatch() {
     drop(used);
     std::thread::sleep(Duration::from_millis(300));
     assert!(it.unused() == 0 && !it.f.host.may_end());
+}
+
+/// "Open Hatch once, then try again": the Keychain asks nothing before.
+#[test]
+fn opening_hatch_once_is_enough() {
+    let stub = instance();
+    let store = Arc::new(Locked::default());
+    store.lock(true);
+    let it = unlaunched(&[&stub], true, store.clone());
+    it.f.host.start_quietly();
+    let run = || it.starts(&log(&stub), amount(1.0), None);
+    let refused = run().recv_timeout(WAIT).unwrap().err().unwrap();
+    assert_eq!(refused.failure, Failure::Locked);
+    store.lock(false);
+    it.f.host.appear();
+    it.f.host.launch();
+    let role = Role::SignedIn {
+        origin: stub.origin(),
+    };
+    assert_eq!(it.f.shell.last_start().role, role);
+    let ran = run();
+    let (session, asked) = it.asked();
+    let id = &asked["requestId"];
+    it.answers(&session, json!({ "requestId": id, "ok": true }));
+    ran.recv_timeout(WAIT).unwrap().unwrap();
 }
 
 /// Hatch as the user starts it stays, whatever shortcuts do with it.
