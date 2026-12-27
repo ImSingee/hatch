@@ -3,6 +3,7 @@ package dev.hatch.shell
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.nio.channels.Selector
 import java.nio.channels.ServerSocketChannel
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
@@ -37,7 +38,11 @@ class SystemSocketsTest {
     @Test
     fun `a socket that cannot be made is none, and the next one may be`() {
         var fails = true
-        val sockets = SystemSockets(scope, open = { if (fails) throw IOException("too many open files") else ServerSocketChannel.open() })
+        var none = true
+        fun <T> orFail(failing: Boolean, make: () -> T) = if (failing) throw IOException("too many open files") else make()
+        val sockets = SystemSockets(scope, open = { orFail(fails, ServerSocketChannel::open) }, select = { orFail(none, Selector::open) })
+        assertNull(onMain { sockets.listen(DeviceHttpIp.LOCALHOST, 0) })
+        none = false
         assertNull(onMain { sockets.listen(DeviceHttpIp.LOCALHOST, 0) })
         fails = false
         assertNull(onMain { sockets.listen(DeviceHttpIp.LOCALHOST, 70_000) })

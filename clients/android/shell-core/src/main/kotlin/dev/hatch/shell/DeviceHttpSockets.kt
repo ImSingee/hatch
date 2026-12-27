@@ -54,8 +54,9 @@ internal class SystemSockets(
     private val scope: CoroutineScope,
     private val log: (String) -> Unit = {},
     private val open: () -> ServerSocketChannel = ServerSocketChannel::open,
+    private val select: () -> Selector = Selector::open,
 ) : DeviceHttpSockets {
-    private val selector by lazy { Selector.open().also { Thread(::run, "device-http").apply { isDaemon = true }.start() } }
+    private val selector by lazy { select().also { Thread(::run, "device-http").apply { isDaemon = true }.start() } }
     private val tasks = ConcurrentLinkedQueue<() -> Unit>()
     private val buffer = ByteBuffer.allocate(PIECE)
 
@@ -64,6 +65,12 @@ internal class SystemSockets(
 
     override suspend fun listen(address: DeviceHttpIp, port: Int): DeviceHttpListener? {
         val answer = CompletableDeferred<Listener?>()
+        try {
+            selector
+        } catch (error: IOException) {
+            log("no sockets: ${error.message}")
+            return null
+        }
         post {
             var channel: ServerSocketChannel? = null
             answer.complete(

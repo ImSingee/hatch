@@ -125,9 +125,10 @@ or `null`.
   Without it the App gets the port it had last.
 - `start` while a server runs gives it the new options. With other access or
   another port the open connections end first. A `start` that fails leaves the
-  server as it was; what the user allowed before it failed stays allowed. The
-  SDK makes one `start` after another, and leaves requests to the handler of
-  before until the new one is let in.
+  server as it was, but for one that finds no port at all: that ends it. What
+  the user allowed before it failed stays allowed. The SDK makes one `start`
+  after another, and leaves requests to the handler of before until the new one
+  is let in.
 - A request's `access` is what let its sender in. Requests by the new access may
   come before `start` is answered, so the SDK gives each to a handler that was
   started with that access, never to another: one for `link` may answer with
@@ -317,8 +318,8 @@ neither.
   ends every such server. The first time, Hatch asks for the notification
   permission; without it the server goes on, and only the list of Apps shows it.
 - **A device that sleeps** takes a request as its Wi-Fi wakes it, which not
-  every one does at once. It asks for the grant first then, and lets nobody in
-  before the instance answered. While someone is connected Hatch keeps it awake.
+  every one does at once. When it asked for the grant more than a minute ago, it
+  does so first, and lets nobody in before the instance answered. While someone is connected Hatch keeps it awake.
 - **Without `background`** the server pauses off screen, and the screen stays on
   while the App is before the user, as on iOS.
 - **Nothing starts again** with Hatch or the device: `restarts` is always `null`.

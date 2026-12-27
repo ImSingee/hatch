@@ -416,7 +416,8 @@ export const deviceServer = {
    * not declared or not granted), `too_many` (as many Apps as may go on in the
    * background do), `system_denied` (Android's settings do not let Hatch reach
    * the local network) or `invalid_argument`. One that fails leaves the server
-   * as it was; what the user allowed before it failed stays allowed.
+   * as it was, unless no port can be had: that ends it (`failed`). What the
+   * user allowed before it failed stays allowed.
    */
   start(
     next: DeviceRequestHandler,
