@@ -1130,7 +1130,7 @@
     },
     "homepage": {
       "title": "Homepage",
-      "description": "Where the classic version of Hatch opens, on every device you use it on. This version opens at the Desk.",
+      "description": "The page Hatch opens at, on every device you use it on.",
       "loadFailed": "Could not load your homepage",
       "failed": "Could not save your homepage",
       "label": "Open Hatch to",
@@ -1138,7 +1138,7 @@
       "unavailable": "Unavailable",
       "gone": "Previously chosen homepage (unavailable)",
       "goneTitle": "Your saved homepage is unavailable",
-      "goneDescription": "The classic version opens the default dashboard until it is available again or you choose another homepage.",
+      "goneDescription": "Hatch opens the default dashboard until it is available again or you choose another homepage.",
       "entry": "Page of the App",
       "entryDescription": "Leave blank to open the App where it starts.",
       "routes": "Pages the App names",

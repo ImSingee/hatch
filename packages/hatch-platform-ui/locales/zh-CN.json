@@ -1130,7 +1130,7 @@
     },
     "homepage": {
       "title": "主页",
-      "description": "经典版 Hatch 打开时显示的页面，在你的所有设备上通用。当前版本打开时显示“桌面”。",
+      "description": "打开 Hatch 时显示的页面，在你的所有设备上通用。",
       "loadFailed": "无法加载主页设置",
       "failed": "无法保存主页",
       "label": "打开 Hatch 时显示",
@@ -1138,7 +1138,7 @@
       "unavailable": "不可用",
       "gone": "之前选择的主页（不可用）",
       "goneTitle": "你保存的主页不可用",
-      "goneDescription": "在它恢复可用或你选择其他主页之前，经典版会打开默认仪表盘。",
+      "goneDescription": "在它恢复可用或你选择其他主页之前，Hatch 会打开默认仪表盘。",
       "entry": "App 入口页",
       "entryDescription": "留空则打开 App 首页。",
       "routes": "App 提供的页面",

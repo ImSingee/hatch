@@ -43,9 +43,13 @@ neither has a setting, a database field or a CLI command.
   in the tab's history, and an App that is renamed keeps its entry. A page
   whose screen is loaded when it is shown says its address where it is
   pushed, not in that screen (`Me.tsx`): said later, it adds a second entry
-  and Forward leads nowhere. Two
-  limits: `/` always shows the Desk, whatever the homepage setting says, and
-  Forward does not lead again to a page that was opened from a menu.
+  and Forward leads nowhere. One
+  limit: Forward does not lead again to a page that was opened from a menu.
+- **Homepage.** The instance answers `/` with a redirect to the page the user
+  opens Hatch to, read on every entry, so nothing else shows first. An app
+  asks for it as it starts (`app/screens/start.ts`) and shows nothing for at
+  most two seconds; then, or without an answer, it shows the Desk. A link or a
+  push that launched the app goes first.
 - **Only the section on screen is made**, so a page opened at a chat starts no
   widgets.
 - **The theme** follows the user's, and that of an App they gave one, also when

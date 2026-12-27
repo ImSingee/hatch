@@ -126,8 +126,10 @@ describe('the homepage', () => {
   ];
   it.each(targets)('reads and writes %j', (sent, target) => {
     expect(
-      readHomepageSettings({ homepage: { target: sent, available: true } }),
-    ).toEqual({ target, available: true, apps: [] });
+      readHomepageSettings({
+        homepage: { target: sent, available: true, path: '/somewhere' },
+      }),
+    ).toEqual({ target, available: true, path: '/somewhere', apps: [] });
     expect(homepageInput(target)).toEqual(sent);
   });
 
@@ -139,6 +141,7 @@ describe('the homepage', () => {
       }),
     ).toMatchObject({
       available: false,
+      path: '/dashboard',
       apps: [{ id: 'a1', name: 'Garden desk' }],
     });
   });
