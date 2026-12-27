@@ -204,13 +204,14 @@ function Signed(props: {
   const language = createLanguage(ctx, props.showIn, props.kept);
   void language.load();
   cleanup(language.dispose);
-  // Settings on the web changes the first three, an App's Manage the Apps
+  // Settings on the web changes the first four, an App's Manage the Apps
   // and their themes.
   cleanup(
     pages.onLeft(() => {
       host.themeChanged?.();
       void ctx.appThemes.refresh();
       void language.load();
+      void ctx.models.load().catch(() => undefined);
       void apps.made()?.state.refresh();
     }),
   );

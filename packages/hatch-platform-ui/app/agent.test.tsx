@@ -4129,6 +4129,8 @@ function makesChats(
 ) {
   const chats: Chat[] = [quietChat()];
   const made: string[] = [];
+  /** The chat each file went to. */
+  const stored = new Map<string, string>();
   const server = instance(
     chats,
     {},
@@ -4151,16 +4153,18 @@ function makesChats(
         chats.unshift({ id, title: '', updatedAt: at(9), messages: [] });
         return { body: { id } };
       },
-      [`PUT ${ORIGIN}/*`]: (request: StubRequest) => ({
-        body: {
-          attachment: {
-            id: request.url.split('/').at(-1),
-            name: 'beds.csv',
-            mimeType: 'text/csv',
-            size: 3,
+      [`PUT ${ORIGIN}/*`]: (request: StubRequest) => {
+        const [session, , id] = request.url.split('/').slice(-3);
+        // One upload belongs to one chat.
+        if ((stored.get(id) ?? session) !== session)
+          return { status: 409, body: { error: 'Already in use.' } };
+        stored.set(id, session);
+        return {
+          body: {
+            attachment: { id, name: 'beds.csv', mimeType: 'text/csv', size: 3 },
           },
-        },
-      }),
+        };
+      },
     },
   };
 }
@@ -4266,6 +4270,45 @@ test('stores the files of a new chat once it is made', async () => {
   });
 });
 
+test('stores the files of a failed start again for the next chat', async () => {
+  const lost = { status: 503, body: { code: 'unavailable' } };
+  const server = makesChats([lost, lost]);
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+    clock: {},
+  });
+  await app.waitFor('text:What do you want to build?');
+  app.onPick(() => [
+    { name: 'beds.csv', type: 'text/csv', data: new Uint8Array([97, 44, 98]) },
+  ]);
+  await app.press('label:Attach');
+  await app.press('text:Files');
+  await app.waitFor('text:beds.csv');
+  await app.type('label:Message', 'Plan these.');
+  await app.press('label:Send');
+  await app.waitFor('text:Could not start a chat');
+  await app.clock?.runFor(10_000);
+  // Opened, the chat it made is a page of its own.
+  await app.waitFor('text:Untitled chat');
+  await app.press('text:Untitled chat');
+  await app.waitFor('text:Ask the Agent');
+  await app.press('label:New chat');
+  await app.waitFor('text:beds.csv');
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 3);
+  const uploads = app
+    .requests()
+    .filter((request) => request.method === 'PUT')
+    .map((request) => request.url.split('/'));
+  expect(uploads.map((url) => url.at(-3))).toEqual(['n1', 'n2']);
+  expect(runStarts(app)[2]).toMatchObject({
+    sessionId: 'n2',
+    attachmentIds: [uploads[1].at(-1)],
+  });
+});
+
 test('goes on sending a new chat the user left, and does not call them back', async () => {
   const server = makesChats([{ ...started(), delay: 1_000 }]);
   const app = await open('./main.tsx', {
@@ -4351,6 +4394,52 @@ test('sends the user to Settings while the instance has no model', async () => {
           JSON.stringify(call.data).includes('/settings/providers'),
       ),
   );
+});
+
+test('starts a chat once the page of Settings gave the instance a model', async () => {
+  let catalog: object = { providers: [] };
+  const server = makesChats([], {
+    'POST /api/rpc/hatch.platform.v1.AgentService/GetModelCatalog': () => ({
+      body: catalog,
+    }),
+  });
+  const { handlers, params } = host();
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: {
+      handlers: {
+        ...handlers,
+        'hatch.host.hello': {
+          contract: { min: 1, max: 1 },
+          host: { name: 'Test host', version: '1.7.0', platform: 'macos' },
+          capabilities: [
+            'url.open',
+            'apps.open',
+            'apps.close',
+            'apps.attach',
+            'pages',
+          ],
+        },
+        'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+        'hatch.host.apps.attach': { attached: true },
+        'hatch.host.apps.close': {},
+      },
+      params,
+    },
+    network: server.network,
+  });
+  await app.waitFor('text:Connect an AI provider to start');
+  await app.press('label:Open Settings');
+  await app.waitUntil(() =>
+    app.host.calls().some((call) => call.name === 'hatch.host.apps.attach'),
+  );
+  catalog = {
+    providers: [{ id: 'p1', models: [{ modelId: 'm1' }] }],
+    defaultModel: { providerId: 'p1', modelId: 'm1' },
+  };
+  await app.press('label:Back');
+  await app.waitFor('label:Message');
+  expect(app.shows('text:Connect an AI provider to start')).toBe(false);
 });
 
 test('starts a chat with the Agent from the Apps', async () => {

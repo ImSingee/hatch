@@ -320,13 +320,14 @@ export function createUploads(
     uploads.set(untracked(uploads).filter((upload) => upload.id !== id));
   }
 
-  /** Stores the files kept until the chat was made. `false` when one of
+  /** Stores the files kept until the chat was made, each under an id of its
+   * own: one an earlier chat took stays that chat's. `false` when one of
    * them could not be: it says so. */
   async function storeHeld(): Promise<boolean> {
     const stored = await Promise.all(
       untracked(uploads).flatMap((upload) => {
         const file = sources.get(upload.id);
-        return upload.held && file ? [store(upload.id, upload.id, file)] : [];
+        return upload.held && file ? [store(upload.id, randomId(), file)] : [];
       }),
     );
     return stored.every((id) => id !== null);
