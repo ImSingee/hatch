@@ -5,10 +5,10 @@ import Foundation
 ///
 /// The list is the platform's `NATIVE_HOST_CALLS`
 /// (`src/server/apps/native/nsh-config.ts`); a repository test keeps them
-/// equal. The grant is exactly `{ "host": [...] }`: these names, then the
-/// prefix (`hatch.native.<id>.*`) of each native capability the App holds,
-/// and nothing else (no network, clipboard, files or URLs). It must always
-/// be set: without a grant NSH lets a package do whatever it declares.
+/// equal. The grant is exactly these names, then the prefix
+/// (`hatch.native.<id>.*`) of each native capability the App holds and what
+/// NSH itself guards for it (`nshPermissions`), and nothing else (no network,
+/// clipboard, files or URLs). It must always be set: without a grant NSH lets a package do whatever it declares.
 public enum HostCalls {
     public static let names: [String] = [
         "hatch.rpc",
@@ -29,12 +29,21 @@ public enum HostCalls {
         "hatch.widget.refreshed",
     ]
 
+    /// What NSH itself guards that a capability brings
+    /// (`NATIVE_CAPABILITY_NSH_PERMISSIONS` in `src/app-native-config.ts`):
+    /// the sound of the App's own clips.
+    static let nshPermissions: [String: String] = [
+        "media": "audio",
+    ]
+
     /// The capabilities document NSH reads (`grantCapabilities`) for an App
     /// holding `grants`, with the widget calls when it runs a widget.
     public static func grant(_ grants: NativeGrants = .none, widget: Bool = false) -> String {
-        let document = ["host": names + (widget ? widgetNames : []) + grants.hostPatterns]
-        // Strings only: serializing them cannot fail.
-        let data = try! JSONSerialization.data(withJSONObject: document, options: [.withoutEscapingSlashes])
+        var document: [String: Any] = ["host": names + (widget ? widgetNames : []) + grants.hostPatterns]
+        for (id, permission) in nshPermissions where grants.holds(id) { document[permission] = true }
+        // Strings and `true` only: serializing them cannot fail.
+        let data = try! JSONSerialization.data(
+            withJSONObject: document, options: [.withoutEscapingSlashes, .sortedKeys])
         return String(decoding: data, as: UTF8.self)
     }
 }

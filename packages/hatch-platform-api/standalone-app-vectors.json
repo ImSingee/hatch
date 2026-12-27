@@ -10,6 +10,7 @@
     },
     "name": "Todo",
     "icon": "icon.png",
+    "native": ["media"],
     "ios": { "bundleId": "com.example.todo" }
   },
   "vectors": [
