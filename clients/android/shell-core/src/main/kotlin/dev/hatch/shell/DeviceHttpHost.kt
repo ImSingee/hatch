@@ -291,8 +291,11 @@ class DeviceHttpRun internal constructor(
     /** How long until the next try, after one that failed. */
     private var wait = 0L
 
-    /** For how long the instance was asked for the grant since it last said what it is. */
+    /** For how long the instance was asked for the grant since it last said what it is, while the device was awake. */
     private var unread = 0L
+
+    /** When [unread] began: what passed since and is not in it, the device slept. */
+    private var unreadSince = 0L
     private var isCounting = false
 
     /** The gate of this run, for all its capabilities: a no counts until it ends, and one question comes after another. */
@@ -510,6 +513,7 @@ class DeviceHttpRun internal constructor(
 
     private fun known() {
         unread = 0
+        unreadSince = host.shell.now()
         wait = 0
         if (isOld) return
         slept = false
@@ -544,9 +548,9 @@ class DeviceHttpRun internal constructor(
             }
     }
 
-    /** The timer of [watch] stands still while the device sleeps: awake, it never takes this long. */
+    /** A moment of sleep is let pass: [count] is a step behind, and its timer may be late. */
     private fun noticeSleep() {
-        if (watching?.isActive == true && host.shell.now() - lookedAt > patience.again + patience.answer) slept = true
+        if (isCounting && host.shell.now() - unreadSince - unread > patience.answer) slept = true
     }
 
     /** The answer that comes now was asked for before the device slept. */
@@ -584,6 +588,7 @@ class DeviceHttpRun internal constructor(
     private fun count() {
         if (isCounting || !needsGrant) return
         isCounting = true
+        unreadSince = host.shell.now() - unread
         scope.launch {
             do {
                 delay(patience.step)

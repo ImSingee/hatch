@@ -318,8 +318,8 @@ neither.
   ends every such server. The first time, Hatch asks for the notification
   permission; without it the server goes on, and only the list of Apps shows it.
 - **A device that sleeps** takes a request as its Wi-Fi wakes it, which not
-  every one does at once. When it asked for the grant more than a minute ago, it
-  does so first, and lets nobody in before the instance answered. While someone is connected Hatch keeps it awake.
+  every one does at once. After more than a few seconds asleep it asks for the
+  grant first, and lets nobody in before the instance answered. While someone is connected Hatch keeps it awake.
 - **Without `background`** the server pauses off screen, and the screen stays on
   while the App is before the user, as on iOS.
 - **Nothing starts again** with Hatch or the device: `restarts` is always `null`.

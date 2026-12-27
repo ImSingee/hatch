@@ -424,6 +424,26 @@ class DeviceHttpHostTest {
         assertEquals(emptyList(), host.served)
     }
 
+    /** Also half a minute, and though the instance was asked right before it: it did not answer. */
+    @Test
+    fun `a short sleep counts too`() {
+        for (answered in listOf(true, false)) {
+            launch(emptyList())
+            allow()
+            val port = start(background = true)["port"] as Int
+            if (!answered) grants = Result.failure(IOException("offline"))
+            thread.pass(51_000)
+            asleep += 30_000
+            grants = Result.success(null)
+            val sender = assertNotNull(sockets.connect(port))
+            sender.say("GET / HTTP/1.1\r\nHost: 192.168.1.7:$port\r\n\r\n")
+            assertNull(sender.answer, "$answered")
+            thread.settle()
+            assertTrue(sender.closed, "$answered")
+            assertEquals(emptyList(), host.served)
+        }
+    }
+
     /** It says what the grant was before the device slept. */
     @Test
     fun `an answer from before the device slept lets nobody in`() {
