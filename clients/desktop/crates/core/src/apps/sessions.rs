@@ -435,6 +435,9 @@ struct State {
     unasked: HashSet<String>,
     /// The Apps that started, and which of them goes first.
     ledger: RunLedger,
+    /// The reads of the user's preferences so far, and the last one whose
+    /// answer the ledger has.
+    preferences: (u64, u64),
     visible: HashSet<String>,
     /// The App each session was opened for, also one that ended: what an App
     /// plays goes on then, and in a version of it that may play no more,
@@ -555,6 +558,7 @@ impl AppSessions {
                 unasked: HashSet::new(),
                 starts: 0,
                 ledger,
+                preferences: (0, 0),
                 visible: HashSet::new(),
                 apps: HashMap::new(),
                 next: 0,
@@ -1466,11 +1470,14 @@ impl AppSessions {
     /// Reads what the user set for their Apps: as these are made, and again
     /// as a platform UI takes them over and as Hatch comes to the front.
     pub fn read_preferences(self: &Arc<Self>) {
-        let reads = Self::read_background_minutes(Arc::downgrade(self));
+        let mut state = self.state();
+        state.preferences.0 += 1;
+        let reads = Self::read_background_minutes(Arc::downgrade(self), state.preferences.0);
+        drop(state);
         self.runtime.spawn(reads);
     }
 
-    async fn read_background_minutes(sessions: Weak<Self>) {
+    async fn read_background_minutes(sessions: Weak<Self>, read: u64) {
         let Some(this) = sessions.upgrade() else {
             return;
         };
@@ -1484,7 +1491,14 @@ impl AppSessions {
             )
             .await;
         if let Some(minutes) = answer.ok().as_ref().and_then(super::background_minutes) {
-            this.state().ledger.set_background_minutes(minutes);
+            let mut state = this.state();
+            // An older answer may come after a newer one.
+            if read < state.preferences.1 {
+                return;
+            }
+            state.preferences.1 = read;
+            state.ledger.set_background_minutes(minutes);
+            drop(state);
             this.wake.notify_one();
         }
     }
@@ -2017,6 +2031,42 @@ mod tests {
             stub,
             _dir: dir,
         }
+    }
+
+    /// The answers to two reads may come the other way round.
+    #[test]
+    fn an_older_answer_does_not_replace_newer_preferences() {
+        let fx = fixture();
+        let read = "POST /api/rpc/hatch.platform.v1.PreferenceService/GetDeskPreferences";
+        let minutes = |count: u32| {
+            Answer::json(
+                200,
+                json!({ "preferences": { "backgroundAppMinutes": count } }),
+            )
+        };
+        let wait = |what: &str, done: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while !done() {
+                assert!(Instant::now() < deadline, "{what}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        wait("no first read", &|| fx.stub.queries(read).len() == 1);
+        let now = Instant::now();
+        fx.sessions.state().ledger.start("notes", now);
+        let ends_after =
+            |count: u64| fx.sessions.next_end() == Some(now + Duration::from_secs(count * 60));
+
+        let gate = crate::test_server::Gate::new();
+        fx.stub.route(read, minutes(1).gated(&gate));
+        fx.sessions.read_preferences();
+        gate.wait_reached();
+        fx.stub.route(read, minutes(30));
+        fx.sessions.read_preferences();
+        wait("not the newer ones", &|| ends_after(30));
+        gate.open();
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(ends_after(30));
     }
 
     /// A runner that drops the callback has not said its engines stopped.

@@ -16,7 +16,7 @@ use crate::store::Session;
 use crate::tongue::Tongue;
 use crate::trust::write_whole;
 use serde_json::{Map, Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -40,6 +40,8 @@ const PAGES: usize = 50;
 pub(super) struct Lists {
     /// By instance and user.
     kept: HashMap<(String, String), List>,
+    /// Those the disk did not take: the next read writes them.
+    unsaved: HashSet<(String, String)>,
     /// The last read, by instance.
     reads: HashMap<String, Reading>,
     /// [`ACTION_DEADLINE`], shorter in tests.
@@ -240,18 +242,25 @@ impl<S: Shell> Host<S> {
         };
         let before = list.clone();
         change(list);
-        if *list == before {
+        let changed = *list != before;
+        let document = serde_json::to_vec(list).expect("a list is JSON");
+        let unsaved = &mut state.actions.unsaved;
+        let account = (session.origin.clone(), session.user.id.clone());
+        if !changed && !unsaved.contains(&account) {
             return;
         }
-        let document = serde_json::to_vec(list).expect("a list is JSON");
         if let Err(why) = write_whole(&file, &document) {
             log::warn!("hatch: what the Apps offer Shortcuts was not kept: {why}");
+            unsaved.insert(account);
+        } else {
+            unsaved.remove(&account);
         }
     }
 
     /// The user leaves `origin`.
     pub(super) fn forget_app_actions(&self, state: &mut State, origin: &str) {
         state.actions.kept.retain(|(of, _), _| of != origin);
+        state.actions.unsaved.retain(|(of, _)| of != origin);
         state.actions.reads.remove(origin);
     }
 
@@ -528,7 +537,8 @@ impl<S: Shell> Host<S> {
             if *user.get_or_insert_with(|| session.user.id.clone()) != session.user.id {
                 return Err(Failure::SignedOut);
             }
-            let offer = self.offer_now(&id.app, &session).await?;
+            let offer = timeout_at(until, self.offer_now(&id.app, &session)).await;
+            let offer = offer.map_err(|_| Failure::TooLong)??;
             if !self.holds(&mut self.state(), &session) {
                 continue;
             }
@@ -569,7 +579,9 @@ impl<S: Shell> Host<S> {
                     log::warn!("hatch: the App gave no answer: {}", unacted.failure);
                     return Err(match unacted.why {
                         Why::Late => Failure::TooLong,
-                        Why::Refused => self.refused(&session).await,
+                        Why::Refused => timeout_at(until, self.refused(&session))
+                            .await
+                            .unwrap_or(Failure::TooLong),
                         Why::Gone => Failure::Gone,
                         Why::OpenedBefore => Failure::Reopen,
                         Why::Unreachable => self.or_no_session(&session, Failure::Unreachable),
@@ -608,7 +620,8 @@ impl<S: Shell> Host<S> {
 
     // ---- Open App ----
 
-    /// Opens the App in Hatch's window, on its instance.
+    /// Opens the App in Hatch's window, on its instance. Done once Hatch has
+    /// the link, as on iOS: not a word that the App opened.
     pub async fn open_shortcut(self: &Arc<Self>, app: &AppRef) -> Result<(), Unmet> {
         let name = self.shortcut_name(app);
         match self.slug_now(app).await {

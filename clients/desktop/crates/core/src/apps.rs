@@ -285,14 +285,19 @@ impl From<RpcError> for OpenFailure {
     }
 }
 
-/// The instance gave no usable package.
+/// No usable package came. What the instance itself says of one is an
+/// [`RpcError`].
 impl From<PackageError> for OpenFailure {
     fn from(why: PackageError) -> Self {
+        let unreachable = matches!(why, PackageError::Transient(_));
         let code = match why {
             PackageError::TooLarge(_) => Self::INCOMPATIBLE_PACKAGE,
             _ => Self::PACKAGE_UNAVAILABLE,
         };
-        Self::new(code, why.to_string())
+        Self {
+            unreachable,
+            ..Self::new(code, why.to_string())
+        }
     }
 }
 

@@ -14,6 +14,7 @@ use std::path::Path;
 use std::time::Duration;
 use url::Url;
 
+use crate::apps::OpenFailure;
 use crate::apps::packages::DownloadFailure;
 use crate::downloads;
 use crate::ground::Ground;
@@ -602,7 +603,10 @@ impl Instances {
             let error = serde_json::from_slice(&body).unwrap_or(Value::Null);
             return Err(package_error(&error, status));
         }
-        read_connect_stream(&body).map_err(|error| package_error(&error, status))
+        read_connect_stream(&body).map_err(|error| match error {
+            StreamError::Said(error) => package_error(&error, status),
+            StreamError::Broken(why) => PackageError::Transient(why.into()),
+        })
     }
 
     /// The instance's trust material (`AppService.GetAppRuntimeTrust`).
@@ -868,7 +872,10 @@ impl Instances {
                 return Err(PackageError::TooLarge(None).into());
             }
         }
-        let messages = read_connect_stream(&body).map_err(|error| RpcError::of(&error, status))?;
+        let messages = read_connect_stream(&body).map_err(|error| match error {
+            StreamError::Said(error) => OpenFailure::from(RpcError::of(&error, status)),
+            StreamError::Broken(why) => PackageError::Transient(why.into()).into(),
+        })?;
         let mut parts = messages.into_iter();
         let info = parts
             .next()
@@ -896,9 +903,18 @@ pub fn connect_envelope(message: &Value) -> Vec<u8> {
     framed
 }
 
+/// Why a Connect stream gave no messages.
+#[derive(Debug)]
+pub enum StreamError {
+    /// The error in its end: the instance's own word.
+    Said(Value),
+    /// It is no whole Connect stream.
+    Broken(&'static str),
+}
+
 /// The messages of a Connect JSON server stream. The end-of-stream frame
 /// (flag 2) ends it; one with an error is that error.
-pub fn read_connect_stream(bytes: &[u8]) -> Result<Vec<Value>, Value> {
+pub fn read_connect_stream(bytes: &[u8]) -> Result<Vec<Value>, StreamError> {
     let mut messages = Vec::new();
     let mut at = 0;
     while at + 5 <= bytes.len() {
@@ -908,14 +924,14 @@ pub fn read_connect_stream(bytes: &[u8]) -> Result<Vec<Value>, Value> {
                 as usize;
         let start = at + 5;
         let Some(end) = start.checked_add(length).filter(|end| *end <= bytes.len()) else {
-            return Err(json!({ "code": "invalid_argument", "message": "truncated stream" }));
+            return Err(StreamError::Broken("truncated stream"));
         };
         let value: Value = serde_json::from_slice(&bytes[start..end])
-            .map_err(|_| json!({ "code": "invalid_argument", "message": "unreadable message" }))?;
+            .map_err(|_| StreamError::Broken("unreadable message"))?;
         at = end;
         if flags & 0x02 != 0 {
             if let Some(error) = value.get("error").filter(|e| !e.is_null()) {
-                return Err(error.clone());
+                return Err(StreamError::Said(error.clone()));
             }
             return Ok(messages);
         }
@@ -1499,14 +1515,15 @@ mod tests {
         let mut failed = vec![2];
         failed.extend_from_slice(&(error.len() as u32).to_be_bytes());
         failed.extend_from_slice(&error);
-        assert_eq!(
-            read_connect_stream(&failed).unwrap_err()["code"],
-            "unimplemented"
-        );
+        let Err(StreamError::Said(said)) = read_connect_stream(&failed) else {
+            panic!("the instance's own error");
+        };
+        assert_eq!(said["code"], "unimplemented");
 
         let mut truncated = connect_envelope(&json!({}));
         truncated.truncate(6);
-        assert!(read_connect_stream(&truncated).is_err());
+        let cut = read_connect_stream(&truncated);
+        assert!(matches!(cut, Err(StreamError::Broken(_))));
     }
 
     #[test]

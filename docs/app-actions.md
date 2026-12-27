@@ -160,7 +160,8 @@ their fields and the ids of what the user picked: none of them may change.
   What a run reads goes into it. A read that fails changes nothing.
 - **Open App** asks the instance where the App is, as its address may be another
   App's by now. After 3 s without an answer it goes to the one it knows; for
-  an App it does not know yet it waits 10 s.
+  an App it does not know yet it waits 10 s. The step is done once Hatch has
+  the link: it does not say whether the App opened.
 - **An id that is on no list still stands** in its shortcut, and the run says
   what is wrong with it. Signing in to the same instance again makes it work.
 - **The result** of the step is text. `say` is the dialog that is shown and

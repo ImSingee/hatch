@@ -289,6 +289,24 @@ fn an_app_that_does_not_answer_took_too_long() {
     });
 }
 
+/// The time holds for the instance's answers too.
+#[test]
+fn an_instance_that_does_not_answer_took_too_long() {
+    let refused = || Answer::json(401, json!({ "code": "unauthenticated" }));
+    for slow in [ACTIONS, STATUS] {
+        let stub = instance();
+        let it = one(&stub);
+        it.renew();
+        it.f.host.state().actions.deadline = Some(Duration::from_secs(1));
+        let gate = Gate::new();
+        // The App's start is refused, and whether the session lives is asked.
+        stub.route(APP, refused());
+        stub.route(slow, refused().gated(&gate));
+        assert_eq!(it.fails(&stub).0, Failure::TooLong, "{slow}");
+        gate.open();
+    }
+}
+
 /// The session ended: what the user made of its Apps' actions keeps its
 /// names, and says what to do.
 #[test]
@@ -400,6 +418,32 @@ fn a_sign_out_takes_the_list_with_it() {
     let saved = it.f.host.shortcut_actions_of(&[log(&stub)]);
     assert_eq!(saved[0].title, "log");
     assert_eq!(it.fails(&stub).0, Failure::SignedOut);
+}
+
+/// A list that could not be written is written with the next read, also when
+/// that says the same.
+#[test]
+fn a_list_that_was_not_kept_is_kept_later() {
+    let stub = instance();
+    let it = one(&stub);
+    it.renew();
+    let file = it.files().remove(0);
+    std::fs::remove_file(&file).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    let read_again = || {
+        it.f.host.state().actions.forget_reads();
+        it.renew();
+    };
+    stub.route(
+        ACTIONS,
+        offer(json!([{ "name": "log", "title": "Drink", "inputs": [] }])),
+    );
+    read_again();
+    assert_eq!(it.titles(), ["Drink | Water"]);
+    std::fs::remove_dir(&file).unwrap();
+    read_again();
+    let kept = std::fs::read_to_string(&file).unwrap_or_default();
+    assert!(kept.contains("Drink"), "{kept}");
 }
 
 /// What was read for one user is not another's.
