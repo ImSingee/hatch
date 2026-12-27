@@ -52,6 +52,7 @@ import { appPath } from '../core/apps';
 import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
 import { linkTarget } from '../core/links';
+import { pagePlace, screenPath } from '../core/pages';
 import type { HostApi } from '../host/api';
 import { browser } from '../host/browser';
 import { HostContractError } from '../host/contract';
@@ -174,11 +175,25 @@ function Signed(props: {
   const address = createAddress();
   /** The page's own address, in a browser. */
   const page = pageAddress(session.origin);
+  /** Opens a web address: in an app, one this UI has a page for shows that.
+   * An App's address opens outside: a screen that can run Apps asks for the
+   * App itself. */
+  const openUrl = (url: string): Promise<void> => {
+    if (!page && pagePlace(url, session.origin) === 'screen') {
+      const path = screenPath(url);
+      const kind = linkTarget(path, session.origin)?.kind;
+      if (kind && kind !== 'app' && kind !== 'url') {
+        openLink(path);
+        return Promise.resolve();
+      }
+    }
+    return pages.openUrl(url);
+  };
   const ctx: Ctx = {
     host,
     instance,
     user: session.user,
-    openUrl: pages.openUrl,
+    openUrl,
     onPageLeft: pages.onLeft,
     showsAt: address.showsAt,
     token: props.token,

@@ -148,9 +148,10 @@ export function screenPath(value: string): string {
     .map((segment, index) =>
       fixed.includes(index) ? words[index].toLowerCase() : segment,
     );
-  const query =
-    first === 'agent' && words.length === 1 ? newChatQuery(url) : search;
-  return `/${path.join('/')}${query}${hash}`;
+  // As the hosts make its link (`pagePlace`).
+  if (first === 'agent' && words.length === 1)
+    return `/agent${newChatQuery(url)}`;
+  return `/${path.join('/')}${search}${hash}`;
 }
 
 /** Whether `apps.open` may name `path` as a page's first address. */

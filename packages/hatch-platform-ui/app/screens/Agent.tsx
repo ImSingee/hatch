@@ -177,7 +177,9 @@ export function Agent(props: {
         saveRead(withBaseline(read(), page.sessions));
         markOpenSeen();
         // A chat whose first message has not gone has nothing to read.
-        const waiting = page.sessions.find((row) => newChat.waitsIn(row.id));
+        const waiting = page.sessions.find(
+          (row) => row.messageCount === 0 && newChat.waitsIn(row.id),
+        );
         if (waiting) saveRead(markSeen(read(), waiting.id, waiting.updatedAt));
         loadFailed.set(null);
         olderFailed.set(null);
@@ -241,9 +243,12 @@ export function Agent(props: {
       readLoaded = true;
       void refresh();
     });
+  const loadModels = () => void ctx.models.load().catch(() => undefined);
   const timer = setInterval(() => {
     today.set(calendarDay());
     void refresh();
+    // One added elsewhere: nothing can be sent before it is there.
+    if (untracked(ctx.models.catalog)?.models.length === 0) loadModels();
   }, REFRESH_MS);
   cleanup(() => clearInterval(timer));
   // Back to the Agent: what the open chat shows now is seen.
@@ -432,10 +437,20 @@ export function Agent(props: {
       // Listed even when that read failed, so the new chat opens.
       list.set(withCreated(list(), id, model));
       // Elsewhere by now: the chat waits in the list.
-      if (!untracked(starting) || untracked(selected) !== null) return;
+      if (!untracked(starting) || untracked(openId) !== null) return;
       query.set('');
       select(id);
     },
+  });
+  // The user writes a new chat: the one of a link, looked for again meanwhile,
+  // would open over it.
+  effect(() => {
+    newChat.text();
+    newChat.uploads();
+    untracked(() => {
+      unread.set(null);
+      if (search.quiet) seeking.set(null);
+    });
   });
   /** Shows the page a new chat starts on, with what was typed there before
    * unless something else is asked for. */
@@ -443,6 +458,7 @@ export function Agent(props: {
     select(null);
     starting.set(true);
     asked.set(untracked(asked) + 1);
+    loadModels();
     if (seed.prompt !== undefined || seed.appId !== undefined)
       void newChat.seed(seed);
   };
@@ -609,7 +625,8 @@ export function Agent(props: {
             <props.NewChat ctx={ctx} chat={newChat} asked={asked} />
           ),
         }}
-        detailLoading={seeking() !== null}
+        // Looking again leaves what shows: the user may be writing there.
+        detailLoading={seeking() !== null && !search.quiet}
         detailTitle={nameOf}
         detailScroll={false}
         renderDetail={(row) => (
