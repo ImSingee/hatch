@@ -209,6 +209,29 @@ final class DownloadsTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: downloads.staging.path), [])
     }
 
+    /// The page gives up its load before WebKit began it, as it can while the
+    /// app is slow to allow it: WebKit says nothing more of such a load.
+    func testAFileThePageGivesUpBeforeItsLoadBeganShowsNothing() async throws {
+        let path = "/app/notes/embed/", file = "/api/app/a1/app/export"
+        let instance = try await LoopbackInstance(answering: path, with: 200, body: "<p>Notes", files: [file: ("200 OK", "")])
+        defer { instance.close() }
+        let downloads = Self.downloads()
+        let runner = try WebAppRunnerTests().runner(
+            on: instance, opening: path, scope: .app(target: path), downloads: downloads)
+        defer { runner.stop() }
+        try await runner.start()
+        let web = try XCTUnwrap(runner.view as? WKWebView)
+        instance.hold(file)
+        web.evaluateJavaScript(
+            "location.href = '\(file)'; setTimeout(() => window.stop(), 100); true", completionHandler: nil)
+        // The app stands still until the page has given up.
+        Thread.sleep(forTimeInterval: 0.5)
+        // Longer than a download runs before it shows.
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertNil(Self.root.presentedViewController)
+        XCTAssertEqual((try? FileManager.default.contentsOfDirectory(atPath: downloads.staging.path)) ?? [], [])
+    }
+
     /// The session goes to the instance's file and to no other address, and
     /// what the instance refuses is said.
     func testAFileOfTheInstanceIsFetchedWithTheSessionAndNeverSentOn() async throws {
