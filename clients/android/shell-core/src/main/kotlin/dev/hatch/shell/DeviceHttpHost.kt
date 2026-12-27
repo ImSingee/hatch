@@ -547,10 +547,11 @@ class DeviceHttpRun internal constructor(
     // The question and the grant
 
     private fun known() {
+        // First: what follows forgets that the device slept.
+        if (isOld) return
         unread = 0
         unreadSince = host.shell.now()
         wait = 0
-        if (isOld) return
         slept = false
         unsure.toList().also { unsure.clear() }.forEach { it() }
     }

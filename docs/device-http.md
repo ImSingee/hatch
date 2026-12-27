@@ -268,10 +268,9 @@ App starts again, rather than one that should not.
 ### When the disk refuses
 
 When the disk refuses what ends a consent, the consent and the key are over
-until Hatch restarts (on a phone also when the session expires and the same
-user signs in again), and gone for good with the next write that works. Until
-then the App stays in "App permissions", which says that it failed. The consent
-is not deleted before the key: each time Hatch writes the consents it tries the
+until Hatch restarts, on a phone also for the next session of the same user, and
+gone for good with the next write that works. Until then the App stays in "App
+permissions", which says that it failed. The consent is not deleted before the key: each time Hatch writes the consents it tries the
 key again, and while that fails the App stays in the list and a new yes for its
 server does not count. Its server does not start again with Hatch either way.
 

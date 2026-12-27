@@ -491,6 +491,27 @@ class DeviceHttpHostTest {
         assertEquals(emptyList(), host.served)
     }
 
+    /** It also hides no sleep from those who come after it. */
+    @Test
+    fun `a request after an answer from before the device slept waits for the next one`() {
+        allow()
+        val state = start(background = true)
+        val port = state["port"] as Int
+        slow = 5_000
+        thread.pass(52_000)
+        asleep += 3_600_000
+        grants = Result.success(null)
+        // The old one is here, the one asked for after it is not.
+        thread.pass(5_000)
+        val sender = assertNotNull(sockets.connect(port))
+        thread.settle()
+        sender.say("GET /${(state["link"] as String).substringAfter(":$port/")} HTTP/1.1\r\nHost: 192.168.1.7:$port\r\n\r\n")
+        thread.pass(5_000)
+        assertEquals(emptyList(), events.filter { it.first == DeviceHttp.REQUEST_EVENT })
+        assertTrue(sender.closed)
+        assertEquals(emptyList(), host.served)
+    }
+
     /** Only time in which the grant was asked for says that nobody knows it. */
     @Test
     fun `an old failure keeps no server waiting`() {
