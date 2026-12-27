@@ -22,7 +22,8 @@ type httpsPreparation struct {
 	now         func() time.Time
 	startedAt   time.Time
 	retryAt     time.Time
-	ready       bool
+	listening   bool
+	ready       string // domain whose certificate was obtained
 	dns         *dnsStatus
 }
 
@@ -49,7 +50,7 @@ func (p *httpsPreparation) rateLimited() snapshot {
 func (p *httpsPreparation) prepare(ctx context.Context, domain string) snapshot {
 	connected := p.status("connected", "ready", "")
 	connected.Origin = "https://" + domain
-	if p.ready {
+	if p.ready == domain {
 		return connected
 	}
 	if p.now().Before(p.retryAt) {
@@ -70,9 +71,13 @@ func (p *httpsPreparation) prepare(ctx context.Context, domain string) snapshot 
 		}
 		return p.waiting()
 	}
-	if err := p.listen(); err != nil {
-		return p.status("error", "listener-error", "Your HTTPS certificate is ready, but Hatch could not start its private HTTPS listener. Retrying automatically.")
+	if !p.listening {
+		if err := p.listen(); err != nil {
+			return p.status("error", "listener-error", "Your HTTPS certificate is ready, but Hatch could not start its private HTTPS listener. Retrying automatically.")
+		}
+		p.listening = true
 	}
-	p.ready = true
+	p.ready = domain
+	p.startedAt = time.Time{}
 	return connected
 }
