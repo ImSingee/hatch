@@ -162,7 +162,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 22** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 26** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -221,7 +221,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 22 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 26 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -1887,6 +1887,26 @@ There is no event: the UI reads the list each time its page comes on screen.
 
 The mock host keeps one consent, of an App the instance does not have.
 
+#### Apps' actions on the home screen: `hatch.host.actions.list`, `actions.pin`
+
+Capability `actions`, since 1.26; a signed-in engine's only. A launcher that
+takes shortcuts from an app can hold what an App offers outside its window
+([app-actions.md](app-actions.md#the-android-client)). The App's page then
+lists its actions, each to add to the home screen; without the capability, or
+where the App offers none, it has no such section. Only the Android host lists
+it, and only where the launcher takes them. Elsewhere actions are in the
+system's own places (Shortcuts).
+
+`actions.list` takes `{ appId }` and answers what the App offers the signed-in
+user now, in its own order: `{ actions: Array<{ name, title }> }`. The host
+asks the instance, and its shortcuts follow the answer.
+
+`actions.pin` takes `{ appId, name }` and answers `{ asked: boolean }`. `true`:
+the launcher asks the user, and what they say to it the host does not learn.
+`false`: it did not take it, or the App does not offer the action any more. The
+UI names an action and nothing else; the host makes the shortcut from its own
+list.
+
 #### The instance picker
 
 A host keeps the instances the user signs in to and a session for each,
@@ -2940,7 +2960,7 @@ Not in this slice:
   capture, the Android host (`clients/android`) all but camera capture
   and push so far (neither has `chat.text`, which only a browser page's host needs, nor lists `commands`, but for the phone app of one
   App, nor makes applications of one App, `standalone`, nor has a menu bar, `menuBar`; the iOS
-  host shows no App full screen yet), and the desktop host (`clients/desktop`) the
+  host shows no App full screen yet, and has no `actions`, as Shortcuts has them), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
   widgets, links, downloads, notifications, pages of the instance,
   the menu and, on macOS, applications of one App, the menu bar and an App in

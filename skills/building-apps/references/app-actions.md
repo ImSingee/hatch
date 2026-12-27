@@ -16,7 +16,8 @@ opened Hatch again after the deploy.
 
 On Android there is no voice and no automation. Touching and holding the Hatch
 icon shows up to four actions, of each App **the first two it declares**, from
-the App opened last on; from there the user can drag one to the home screen. So
+the App opened last on; from there the user can drag one to the home screen, and any other of the
+App's from its page in Hatch: Apps, the App's details, "Add to home screen". So
 put the most used first, and keep titles short: a launcher cuts them after about
 12 letters. A press opens a small card that asks for what has no default, runs
 the action and shows `say`. Inputs with a default are not asked for there: where

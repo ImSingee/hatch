@@ -19,6 +19,7 @@ import dev.hatch.app.core.AppStorage
 import dev.hatch.app.core.PlatformUiGrant
 import dev.hatch.app.core.StrictJson
 import dev.hatch.app.core.UrlConnectionTransport
+import dev.hatch.shell.ActionId
 import dev.hatch.shell.AppEngine
 import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.WaitingAlert
@@ -779,6 +780,14 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         screen.startActivity(Intent(screen, NoticesActivity::class.java))
         return true
     }
+
+    override val takesActions: Boolean
+        get() = actions.takesPins
+
+    override suspend fun actions(account: DeviceAccount, appId: String) = actions.center.offered(account, appId)
+
+    override suspend fun pin(account: DeviceAccount, appId: String, name: String) =
+        instances.session(account.origin)?.second?.id == account.user && actions.pin(ActionId(account.origin, appId, name))
 
     override suspend fun consents(account: DeviceAccount) = alarms.standing.consents(account)
 

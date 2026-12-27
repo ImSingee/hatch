@@ -305,6 +305,20 @@ class AppActionCenterTest {
         assertEquals("Yard", center.shortcuts().find(id())?.app)
     }
 
+    /** For the App's page: what a home screen may be asked for. */
+    @Test
+    fun `an App's actions are read for its page`() = runTest {
+        offers(ONE, app("garden", "Garden"))
+        val center = center()
+        val account = DeviceAccount(ONE, "u1")
+        assertEquals(listOf("log-water"), center.offered(account, "garden").map { it.name })
+        assertEquals(emptyList(), center.offered(account, "atlas"))
+        shell.offers[ONE] = { throw IOException("offline") }
+        assertFailsWith<IOException> { center.offered(account, "garden") }
+        assertFailsWith<IOException> { center.offered(DeviceAccount(ONE, "u2"), "garden") }
+        assertEquals(emptyList(), center(only = "atlas").offered(account, "garden"))
+    }
+
     @Test
     fun `the user hears why a run failed`() = runTest {
         offers(ONE, app("garden", "Garden", water.copy(inputs = emptyList())))

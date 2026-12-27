@@ -1243,6 +1243,44 @@ test("downloads an App's source and repository where the host saves files", asyn
   ]);
 });
 
+test("puts an App's action on the home screen where the launcher takes it", async () => {
+  let offered: unknown = {
+    actions: [
+      { name: 'log-water', title: 'Log water' },
+      { name: 'next', title: 'When next?' },
+    ],
+  };
+  let asked = true;
+  const app = await openApps({
+    width: 390,
+    height: 1400,
+    host: host(['links', 'actions'], {
+      'hatch.host.actions.list': () => offered,
+      'hatch.host.actions.pin': () => ({ asked }),
+    }),
+  });
+  await app.host.send('hatch.host.link.open', {
+    path: '/app/harvest-log/manage',
+  });
+  await app.waitFor('text:Log water');
+  await app.press('text:Log water');
+  await app.waitUntil(() => calls(app, 'actions.pin').length === 1);
+  expect(calls(app, 'actions.pin')[0].data).toEqual({
+    appId: 'a2',
+    name: 'log-water',
+  });
+  expect(app.shows('text:Your home screen did not take the action')).toBe(
+    false,
+  );
+  asked = false;
+  await app.press('text:When next?');
+  await app.waitFor('text:Your home screen did not take the action');
+  // It offers none now.
+  offered = { actions: [] };
+  await app.press('label:Refresh');
+  await app.waitUntil(() => !app.shows('text:Log water'));
+});
+
 const ANNOUNCED = {
   announcements: [
     {

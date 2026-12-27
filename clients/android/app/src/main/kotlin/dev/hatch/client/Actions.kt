@@ -139,6 +139,26 @@ class Actions(private val app: HatchApplication, private val shell: Shell) : App
             .build()
     }
 
+    /** Whether the launcher takes one that the app offers. */
+    val takesPins: Boolean
+        get() = ShortcutManagerCompat.isRequestPinShortcutSupported(app)
+
+    /** Asks the launcher to put the action on the home screen; false when it does not take it, or the action is gone. */
+    suspend fun pin(id: ActionId): Boolean {
+        val shortcut = center.shortcuts().find(id) ?: return false
+        return withContext(Dispatchers.IO) {
+            try {
+                val info = info(shortcut, emptySet())
+                // One that is on the home screen already and was turned off cannot be asked for.
+                ShortcutManagerCompat.enableShortcuts(app, listOf(info))
+                ShortcutManagerCompat.requestPinShortcut(app, info, null)
+            } catch (error: IllegalStateException) {
+                Log.w(TAG, "the launcher was not asked for a shortcut", error)
+                false
+            }
+        }
+    }
+
     /** The action's own icon, or its App's, on the plate the launcher cuts to its shape. */
     private fun icon(shortcut: ActionShortcut): IconCompat {
         val density = app.resources.displayMetrics.density

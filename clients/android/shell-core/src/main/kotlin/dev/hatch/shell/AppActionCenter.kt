@@ -102,6 +102,17 @@ class AppActionCenter(
             onlyApp != null,
         )
 
+    /** What the App offers [account] now, which the shortcuts follow. Throws [IOException] where that cannot be learnt. */
+    suspend fun offered(account: DeviceAccount, appId: String): List<AppAction> {
+        if (!own(account.origin, appId)) return emptyList()
+        val token = shell.session(account.origin)?.takeIf { it.second.id == account.user }?.first ?: throw IOException("Not signed in.")
+        return try {
+            offer(ActionId(account.origin, appId, ""), account, token)?.actions.orEmpty()
+        } catch (failure: AppActionException) {
+            if (failure.failure == AppActionFailure.Gone) emptyList() else throw IOException("The App's actions cannot be read.", failure)
+        }
+    }
+
     /** The user opened the App. */
     suspend fun opened(origin: String, appId: String) {
         val account = account(origin) ?: return

@@ -20,6 +20,7 @@ import {
   IconExternalLink,
   IconHistory,
   IconPlayerPlay,
+  IconPlus,
   IconRefresh,
   IconSettings,
   If,
@@ -36,6 +37,7 @@ import {
 } from '@hatch/ui';
 import type { AppSummary } from '../core/apps';
 import { oneAtATime } from '../core/promises';
+import type { HostAppAction } from '../host/contract';
 import { ApplicationSection } from './Application';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
@@ -92,6 +94,9 @@ export function AppDetails(props: {
    * latest one's answer shows. */
   const iconReading = signal<string | null>(null);
 
+  /** What the App offers to run from the home screen, as the host reads it. */
+  const actions = signal<readonly HostAppAction[]>([]);
+
   /** Reads the App and the pins; a failed read keeps what showed, with a
    * note to try again. */
   const readAll = () => {
@@ -103,6 +108,11 @@ export function AppDetails(props: {
       .then(
         (found) => {
           app.set(found);
+          // Without them the page shows no actions.
+          ctx.host.actions?.list(found.id).then(
+            (offered) => actions.set(offered),
+            () => undefined,
+          );
           const path = found.iconPath;
           if (!path) {
             iconPath.set(null);
@@ -162,6 +172,15 @@ export function AppDetails(props: {
       .catch((error) => {
         if (!isCancelled(error))
           Toast.error(t('appDetails.manageFailed'), errorText(error));
+      });
+
+  const pin = (current: AppSummary, action: HostAppAction) =>
+    void ctx.host.actions
+      ?.pin({ appId: current.id, name: action.name })
+      .catch((error) => isCancelled(error))
+      .then((asked) => {
+        // Once the launcher asks, it says the rest itself.
+        if (!asked) Toast.error(t('appDetails.addActionFailed'));
       });
 
   const { download } = ctx.host;
@@ -267,6 +286,25 @@ export function AppDetails(props: {
                 />
               </List>
             </Section>
+            <If when={actions().length > 0}>
+              <Section
+                title={t('appDetails.actions')}
+                description={t('appDetails.actionsDescription')}
+              >
+                <List
+                  items={actions()}
+                  getKey={(action) => action.name}
+                  renderItem={(action) => (
+                    <ListItem
+                      icon={IconPlus}
+                      title={action().title}
+                      description={t('appDetails.addAction')}
+                      onPress={() => pin(current(), action())}
+                    />
+                  )}
+                />
+              </Section>
+            </If>
             <Section title={t('appDetails.manage')}>
               <List>
                 <ListItem

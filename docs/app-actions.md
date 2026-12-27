@@ -189,7 +189,9 @@ nothing outside Hatch gets a step's `value`: an answer needs `say`.
   slug and the host as on iOS; a launcher that shows only the short one gets
   "Log water", or the long one where two of the titles are alike.
 - **Pinned.** The user puts one on the home screen in their launcher's own
-  way. A pinned action keeps its id; its title and picture follow the list.
+  way, or any of an App's from its page in Hatch (Apps, the App's details,
+  "Add to home screen"; `hatch.host.actions.pin` in
+  [platform-ui-host.md](platform-ui-host.md)). A pinned action keeps its id; its title and picture follow the list.
   It is turned off, "This action is no longer available.", once its instance
   answered in full and the action is not there, and on again when it is back.
   A read that fails and a sign-out turn nothing off: a pinned one then says

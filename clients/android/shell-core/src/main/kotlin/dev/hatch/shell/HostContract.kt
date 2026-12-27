@@ -58,6 +58,7 @@ object HostContract {
             Capability.InstancesChoose,
             Capability.SessionSignOut,
             Capability.Consents,
+            Capability.Actions,
             Capability.AppsOpen,
             Capability.AppsAttach,
             Capability.AppsClose,
@@ -106,6 +107,8 @@ enum class Capability(val wire: String) {
     Licenses("licenses"),
     /** 1.17: what the device's user allowed the Apps ([NativeStanding]). */
     Consents("consents"),
+    /** 1.26: the launcher takes the Apps' actions ([AppActionCenter]). */
+    Actions("actions"),
     Instances("instances"),
     InstancesChoose("instances.choose"),
     /** The host sends `hatch.host.link.open` for a `hatch:` link. */
@@ -154,6 +157,8 @@ enum class HostCall(val wire: String, val capability: Capability?) {
     LicensesShow("hatch.host.licenses.show", Capability.Licenses),
     ConsentsList("hatch.host.consents.list", Capability.Consents),
     ConsentsWithdraw("hatch.host.consents.withdraw", Capability.Consents),
+    ActionsList("hatch.host.actions.list", Capability.Actions),
+    ActionsPin("hatch.host.actions.pin", Capability.Actions),
     InstancesChoose("hatch.host.instances.choose", Capability.InstancesChoose),
     InstancesList("hatch.host.instances.list", Capability.Instances),
     InstancesAdd("hatch.host.instances.add", Capability.Instances),

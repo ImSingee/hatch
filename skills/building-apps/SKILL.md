@@ -725,7 +725,7 @@ Read only the reference relevant to the requested capability:
   full screen, health data, alarms, actions and more), granting them with
   `hatch app native`, `native.supports(id)`, and the device consent sensitive
   ones need.
-- [Actions in Siri and Shortcuts](references/app-actions.md): what a native
+- [Actions in Siri, Shortcuts and behind the icon](references/app-actions.md): what a native
   App offers outside its window (`app.actions`, `onAppAction`): inputs, what
   Siri says, and what a shortcut gets back.
 - [Alarms](references/alarms.md): alarms a native App rings on the phone,

@@ -17,7 +17,7 @@ import {
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 22;
+export const HOST_CONTRACT_MINOR = 26;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -65,6 +65,10 @@ export const HOST_CALLS = {
   consentsList: 'hatch.host.consents.list',
   /** Takes back one of those. */
   consentsWithdraw: 'hatch.host.consents.withdraw',
+  /** What an App offers to run from the home screen. */
+  actionsList: 'hatch.host.actions.list',
+  /** Asks the launcher to put one of those on the home screen. */
+  actionsPin: 'hatch.host.actions.pin',
   /** In a signed-in engine: leave for the instance picker. */
   instancesChoose: 'hatch.host.instances.choose',
   /** In the picker only: the saved instances. */
@@ -164,7 +168,7 @@ export const REQUIRED_HOST_CALLS: readonly string[] = [
 /** What a host lists in `capabilities` for each group of optional calls
  * it answers. Some are a call's name after `hatch.host.` (`url.open`);
  * others name a group (`widgets`, `push`, `theme`, `language`,
- * `licenses`, `consents`), whose calls each one documents. */
+ * `licenses`, `consents`, `actions`), whose calls each one documents. */
 export type HostCapability =
   | 'url.open'
   | 'apps.open'
@@ -202,6 +206,9 @@ export type HostCapability =
   /** 1.17: the host keeps what the device's user allowed each App
    * (`consents.list`), and takes it back (`consents.withdraw`). */
   | 'consents'
+  /** 1.26: the device's launcher takes an App's actions: the host says what
+   * an App offers (`actions.list`) and asks for one (`actions.pin`). */
+  | 'actions'
   /** This engine is the instance picker: the host started the
    * built-in copy, signed out, to manage instances and sign in. It answers
    * `instances.list`, `add`, `remove`, `select` and `signIn.*` and sends
@@ -256,6 +263,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'language',
   'licenses',
   'consents',
+  'actions',
   'instances',
   'instances.choose',
   'links',
@@ -649,6 +657,19 @@ export type ConsentsWithdrawRequest = { appId: string; capability: string };
 
 /** `consents.withdraw`'s answer: whether the App no longer has it. */
 export type ConsentsWithdrawResponse = { withdrawn: boolean };
+
+/** An action an App offers outside its window (`docs/app-actions.md`). */
+export type HostAppAction = { name: string; title: string };
+
+/** `actions.list`'s request. */
+export type ActionsListRequest = { appId: string };
+
+/** `actions.pin`'s request. */
+export type ActionsPinRequest = { appId: string; name: string };
+
+/** `actions.pin`'s answer: whether the launcher now asks the user. What they
+ * say to it, the host does not learn. */
+export type ActionsPinResponse = { asked: boolean };
 
 /** A saved instance, as `instances.list` names it. */
 export type SavedInstance = {
@@ -1424,6 +1445,28 @@ export function readConsentsWithdraw(value: unknown): ConsentsWithdrawResponse {
   if (!record(value) || typeof value.withdrawn !== 'boolean')
     throw invalid('consents.withdraw answer');
   return { withdrawn: value.withdrawn };
+}
+
+/** Reads `actions.list`'s answer: an App declares 20 at most. */
+export function readActionsList(value: unknown): HostAppAction[] {
+  if (
+    !record(value) ||
+    !Array.isArray(value.actions) ||
+    value.actions.length > 100
+  )
+    throw invalid('actions.list answer');
+  return value.actions.map((entry: unknown) => {
+    if (!record(entry) || !text(entry.name, 200) || !text(entry.title, 200))
+      throw invalid('actions.list answer');
+    return { name: entry.name, title: entry.title };
+  });
+}
+
+/** Reads `actions.pin`'s answer. */
+export function readActionsPin(value: unknown): ActionsPinResponse {
+  if (!record(value) || typeof value.asked !== 'boolean')
+    throw invalid('actions.pin answer');
+  return { asked: value.asked };
 }
 
 /** Reads a host's `{ error: { code, message } }`, or `null` when the

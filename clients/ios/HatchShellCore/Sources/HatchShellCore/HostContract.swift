@@ -30,6 +30,9 @@ public enum HostContract {
         case licensesShow = "hatch.host.licenses.show"
         case consentsList = "hatch.host.consents.list"
         case consentsWithdraw = "hatch.host.consents.withdraw"
+        // The Apps' actions on the home screen: the Android app's alone.
+        case actionsList = "hatch.host.actions.list"
+        case actionsPin = "hatch.host.actions.pin"
         case instancesChoose = "hatch.host.instances.choose"
         case instancesList = "hatch.host.instances.list"
         case instancesAdd = "hatch.host.instances.add"
@@ -81,6 +84,7 @@ public enum HostContract {
             case .languageChanged: return .language
             case .licensesShow: return .licenses
             case .consentsList, .consentsWithdraw: return .consents
+            case .actionsList, .actionsPin: return .actions
             case .instancesChoose: return .instancesChoose
             case .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove: return .standalone
             case .menuBarGet, .menuBarSet, .menuBarOpenAtLogin: return .menuBar
@@ -135,6 +139,8 @@ public enum HostContract {
         /// What the device's user allowed the Apps, where the host offers
         /// them a capability that needs it.
         case consents
+        /// The launcher takes an App's actions. iOS has them in Shortcuts.
+        case actions
         case instances
         case instancesChoose = "instances.choose"
         /// The host sends `hatch.host.link.open` for a `hatch:` link.
@@ -186,7 +192,7 @@ public enum HostContract {
                 (.appsClose, .picker), (.widgets, .picker), (.widgetsWeb, .picker), (.appsRoute, .picker), (.push, .picker), (.notificationsDeleted, .picker),
                 (.theme, .picker),
                 (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker), (.pages, .picker),
-                (.consents, .picker), (.standalone, .picker), (.menuBar, .picker), (.chatText, .picker):
+                (.consents, .picker), (.actions, .picker), (.standalone, .picker), (.menuBar, .picker), (.chatText, .picker):
                 return false
             default: return true
             }
