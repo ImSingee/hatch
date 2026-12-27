@@ -107,16 +107,19 @@ class NativeDevice(
                     .clipData = ClipData.newRawUri("", uri)
             }
         }
-        var refusal: DeviceRefusal? = null
-        onMain {
+        var refusal = DeviceRefusal("failed", "No share sheet came up.")
+        val shown = onMain {
             when {
                 waiting > 0 -> refusal = DeviceRefusal("busy", "A picker is open.")
                 !view.isOnScreen -> refusal = DeviceRefusal("not_in_front", "The App is not on screen.")
-                else -> context.startActivity(Intent.createChooser(send, null))
+                else -> {
+                    context.startActivity(Intent.createChooser(send, null))
+                    return@onMain true
+                }
             }
-            refusal == null
+            false
         }
-        refusal?.let { throw it }
+        if (!shown) throw refusal
     }
 
     override fun save(given: HttpCancellation, fetch: (File, HttpCancellation) -> File?): SavedFile {

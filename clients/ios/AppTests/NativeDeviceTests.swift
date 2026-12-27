@@ -140,7 +140,9 @@ final class NativeDeviceTests: XCTestCase {
             try await device.share(share)
             let sheet = try XCTUnwrap(Self.root.presentedViewController as? UIActivityViewController)
             // An iPad shows it at a place in the App, and none without one.
-            if let popover = sheet.popoverPresentationController { XCTAssertEqual(popover.sourceView, engine) }
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                XCTAssertEqual(try XCTUnwrap(sheet.popoverPresentationController).sourceView, engine)
+            }
             device.arrival = 0.5
             do {
                 try await device.share(share)

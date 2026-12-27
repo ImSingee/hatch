@@ -1,6 +1,7 @@
 package dev.hatch.client
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
 import android.content.ContentProvider
 import android.content.ContentResolver
@@ -60,6 +61,7 @@ class NativeDeviceTest {
                 override fun getCacheDir() = directory
 
                 override fun startActivity(intent: Intent) {
+                    if (opensNothing) throw ActivityNotFoundException()
                     started += intent
                 }
             }
@@ -90,6 +92,7 @@ class NativeDeviceTest {
 
     /** The screens of other apps the App opened. */
     private val started = CopyOnWriteArrayList<Intent>()
+    @Volatile private var opensNothing = false
     private val app = InstrumentationRegistry.getInstrumentation().targetContext
     private val directory = File(app.cacheDir, "device-test-${UUID.randomUUID()}").apply { mkdirs() }
     private val context = Files(directory).context(app)
@@ -251,14 +254,15 @@ class NativeDeviceTest {
         assertFailsWith<IllegalArgumentException> { device.share(DeviceShare.Content(other, "")) }
         other.delete()
 
-        pickInBackground()
+        opensNothing = true
+        assertEquals("failed", assertFailsWith<DeviceRefusal> { device.share(DeviceShare.Words("a", null)) }.code)
+        opensNothing = false
+        pick(DevicePick(false, emptyList(), false))
         assertEquals("busy", assertFailsWith<DeviceRefusal> { device.share(DeviceShare.Words("a", null)) }.code)
         answer()
         assertEquals(0, started.size)
         file.parentFile!!.deleteRecursively()
     }
-
-    private fun pickInBackground() = pick(DevicePick(false, emptyList(), false))
 
     @Test
     fun theLongestTextFitsOnTheClipboard() {
