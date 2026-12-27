@@ -490,7 +490,8 @@ function AppList(props: {
     // to the front, as Show again brings it, and one that runs here is shown
     // where it is, with what the user typed.
     const now = sessionOf(untracked(sessions), app.id);
-    const { route, home } = wanted;
+    const { home } = wanted;
+    const route = wanted.resume && now?.kind === 'running' ? '' : wanted.route;
     if (now?.kind === 'running' && state.hostApps?.onRoute && (route || home))
       actions.showAgain(app, route);
     else if (state.elsewhere(app.id, route, home))

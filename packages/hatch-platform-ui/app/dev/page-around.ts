@@ -5,9 +5,15 @@ import { UrlScheme, host } from 'nsh';
 import type { Page } from '../core/browser';
 
 const address = host.params.address as string;
+/** Whether the browser asks before the page goes, as a call the test can
+ * read. */
+const asks = (type: string, asked: boolean) => {
+  if (type === 'beforeunload')
+    host.post('hatch.host.url.open', { url: address, asks: asked });
+};
 const page: Page = {
-  addEventListener: () => undefined,
-  removeEventListener: () => undefined,
+  addEventListener: (type) => asks(type, true),
+  removeEventListener: (type) => asks(type, false),
   // Where the page goes, as a call the test can read.
   location: {
     href: address,
