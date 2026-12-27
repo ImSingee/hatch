@@ -39,6 +39,7 @@ import type {
   DataPage,
   DataRow,
   DataTableName,
+  RowProblem,
   SchemaChange,
 } from '../core/data-tables';
 import { UiError } from '../core/errors';
@@ -184,7 +185,7 @@ function Tables(props: {
           options={props.tables().map(({ name, rows }) => ({
             value: name,
             label: name,
-            description: rowCount(rows),
+            ...(rows > 0 ? { description: rowCount(rows) } : {}),
           }))}
           value={place().table}
           onChange={(table) => {
@@ -344,6 +345,42 @@ function RowEditor(props: {
   );
 }
 
+/** Why the table did not take a change. */
+function failureText(error: unknown): string {
+  if (error instanceof UiError) {
+    if (error.code === 'not_found') return t('dataTables.rowGone');
+    if (error.code === 'conflict') return t('dataTables.conflict');
+    if (error.status === 400) return t('dataTables.refused');
+    if (error.status === 413) return t('dataTables.tooLong');
+  }
+  return errorText(error);
+}
+
+function problemText(problem: RowProblem): string {
+  switch (problem.kind) {
+    case 'json':
+      return t('dataTables.notJson');
+    case 'object':
+      return t('dataTables.notObject');
+    case 'unknown':
+      return t('dataTables.unknownField', { field: problem.field });
+    case 'system':
+      return t('dataTables.systemField', { field: problem.field });
+    case 'missing':
+      return t('dataTables.missingField', { field: problem.field });
+    case 'type':
+      return t('dataTables.wrongType', {
+        field: problem.field,
+        type: problem.type,
+      });
+    case 'choice':
+      return t('dataTables.wrongChoice', {
+        field: problem.field,
+        choices: problem.choices.join(', '),
+      });
+  }
+}
+
 function RowForm(props: {
   requests: Requests;
   of: Opened;
@@ -355,12 +392,16 @@ function RowForm(props: {
 }) {
   const { requests, of, row } = props;
   const text = signal(rowText(row));
+  const parse = () => parseRow(untracked(text), of.fields, row === null);
   const working = signal(false);
   const work = async (change: () => Promise<void>) => {
     props.hold(true);
     working.set(true);
     try {
       await change();
+    } catch (error) {
+      if (isCancelled(error)) throw error;
+      throw new Error(failureText(error));
     } finally {
       working.set(false);
       // Also after a failure: the row may be another one by now.
@@ -369,7 +410,7 @@ function RowForm(props: {
     props.onClose();
   };
   const save = async () => {
-    const parsed = parseRow(untracked(text));
+    const parsed = parse();
     if ('problem' in parsed) return;
     if (!row || of.id === null)
       return work(async () => {
@@ -381,7 +422,7 @@ function RowForm(props: {
     if (!change) return props.onClose();
     return work(async () => {
       if (!(await requests.patch(of.table, id, change)))
-        throw new UiError('not_found', t('dataTables.rowGone'));
+        throw new UiError('not_found', 'The row is gone.');
       Toast.success(t('dataTables.saved'));
     });
   };
@@ -402,7 +443,10 @@ function RowForm(props: {
       });
     } catch (error) {
       if (!isCancelled(error))
-        Toast.error(t('dataTables.deleteFailed'), errorText(error));
+        Toast.error(
+          t('dataTables.deleteFailed'),
+          error instanceof Error ? error.message : undefined,
+        );
     }
   };
   const kinds = of.fields
@@ -417,14 +461,8 @@ function RowForm(props: {
       id="data-table-row"
       saveDraft={false}
       validate={(): Record<string, string> => {
-        const parsed = parseRow(untracked(text));
-        if (!('problem' in parsed)) return {};
-        return {
-          row:
-            parsed.problem === 'json'
-              ? t('dataTables.notJson')
-              : t('dataTables.notObject'),
-        };
+        const parsed = parse();
+        return 'problem' in parsed ? { row: problemText(parsed.problem) } : {};
       }}
       onSubmit={save}
     >

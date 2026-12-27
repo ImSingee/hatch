@@ -15,6 +15,35 @@ import {
   queryDataTable,
 } from './data-table/service';
 
+/** What Postgres says of a change that breaks a rule of the table, without
+ * the values its own text quotes; other errors as they are. */
+function brokenRule(error: unknown): unknown {
+  const { code, constraint_name: name } = (error ?? {}) as {
+    code?: unknown;
+    constraint_name?: unknown;
+  };
+  if (typeof code !== 'string' || error instanceof AppError) return error;
+  const by = typeof name === 'string' && name ? ` (${name})` : '';
+  const nothing = ' Nothing of the batch was changed.';
+  if (code === '23505')
+    return new AppError(
+      `Another row already has a value that must be unique${by}.${nothing}`,
+      409,
+    );
+  if (code === '23503')
+    return new AppError(
+      'A reference names a row that does not exist, or a row to delete is ' +
+        `still referred to${by}.${nothing}`,
+      409,
+    );
+  if (code.startsWith('22') && code.length === 5)
+    return new AppError(
+      `A value is out of the range of its field.${nothing}`,
+      400,
+    );
+  return error;
+}
+
 export async function queryAppDataTable(
   id: string,
   input: ParsedQueryAppDataTableRequest,
@@ -122,6 +151,8 @@ export async function queryAppDataTable(
         ...(await mutateDataTable(id, mutation, {
           resultMaxChars: DATA_AGENT_RESULT_MAX_CHARS,
           ...(maxValueChars === undefined ? {} : { maxValueChars }),
+        }).catch((error: unknown) => {
+          throw brokenRule(error);
         })),
       };
     }

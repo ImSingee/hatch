@@ -243,6 +243,29 @@ describe('queryAppDataTable', () => {
     );
   });
 
+  it.each([
+    ['23505', 409, 'must be unique (items_by_name)'],
+    ['23503', 409, 'does not exist'],
+    ['22003', 400, 'out of the range'],
+  ])(
+    'names a broken rule (%s) without the values Postgres quotes',
+    async (code, status, text) => {
+      mocks.mutate.mockRejectedValue(
+        Object.assign(new Error('Key (name)=(private) already exists.'), {
+          code,
+          constraint_name: 'items_by_name',
+        }),
+      );
+      const refused = await queryAppDataTable('app', {
+        action: 'mutate',
+        operations: [{ type: 'delete', table: 'items', id: 'row' }],
+      }).catch((error: unknown) => error as Error & { status: number });
+      expect(refused).toMatchObject({ status });
+      expect((refused as Error).message).toContain(text);
+      expect((refused as Error).message).not.toContain('private');
+    },
+  );
+
   it('forwards raw SQL, custom timeout, and cancellation unchanged', async () => {
     mocks.executeRaw.mockResolvedValue({ results: [], truncated: false });
     const abort = new AbortController();

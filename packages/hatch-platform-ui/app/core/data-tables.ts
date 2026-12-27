@@ -9,11 +9,19 @@ import { record } from './types';
 
 export type DataTableName = {
   name: string;
-  /** An estimate, as Postgres keeps it. */
+  /** An estimate, as Postgres keeps it; 0 also before it first counts. */
   rows: number;
 };
 
-export type DataField = { name: string; kind: string; optional: boolean };
+export type DataField = {
+  name: string;
+  kind: string;
+  optional: boolean;
+  /** A new row without it gets a value. */
+  filled: boolean;
+  /** An `enum`'s values. */
+  choices: readonly string[] | null;
+};
 
 export type DataRow = Record<string, unknown>;
 
@@ -83,17 +91,60 @@ const same = (left: unknown, right: unknown): boolean => {
   );
 };
 
-/** The row the user wrote, or why it is none. */
+/** Why what the user wrote is no row of the table. */
+export type RowProblem =
+  | { kind: 'json' | 'object' }
+  | { kind: 'unknown' | 'system' | 'missing'; field: string }
+  | { kind: 'type'; field: string; type: string }
+  | { kind: 'choice'; field: string; choices: readonly string[] };
+
+const FITS: Record<string, (value: unknown) => boolean> = {
+  integer: (value) => Number.isInteger(value),
+  number: (value) => typeof value === 'number',
+  boolean: (value) => typeof value === 'boolean',
+  string: (value) => typeof value === 'string',
+  reference: (value) => typeof value === 'string',
+  datetime: (value) =>
+    typeof value === 'string' && !Number.isNaN(Date.parse(value)),
+};
+
+/** The row the user wrote, or the first thing wrong with it, as the instance
+ * would find it: its refusal does not name the field. */
 export function parseRow(
   text: string,
-): { row: DataRow } | { problem: 'json' | 'object' } {
+  fields: readonly DataField[],
+  isNew: boolean,
+): { row: DataRow } | { problem: RowProblem } {
   let row: unknown;
   try {
     row = JSON.parse(text);
   } catch {
-    return { problem: 'json' };
+    return { problem: { kind: 'json' } };
   }
-  return record(row) ? { row } : { problem: 'object' };
+  if (!record(row)) return { problem: { kind: 'object' } };
+  for (const field of Object.keys(row)) {
+    if (SYSTEM_FIELDS.has(field)) return { problem: { kind: 'system', field } };
+    if (!fields.some(({ name }) => name === field))
+      return { problem: { kind: 'unknown', field } };
+  }
+  for (const { name: field, kind, ...rules } of fields) {
+    if (!Object.hasOwn(row, field)) {
+      if (rules.optional || (isNew && rules.filled)) continue;
+      return { problem: { kind: 'missing', field } };
+    }
+    const value = row[field];
+    // `null` is a value of its own there.
+    if (kind === 'json') continue;
+    if (value === null) {
+      if (rules.optional) continue;
+      return { problem: { kind: 'missing', field } };
+    }
+    if (rules.choices && !rules.choices.some((choice) => choice === value))
+      return { problem: { kind: 'choice', field, choices: rules.choices } };
+    if (FITS[kind]?.(value) === false)
+      return { problem: { kind: 'type', field, type: kind } };
+  }
+  return { row };
 }
 
 /**
@@ -158,6 +209,11 @@ export function dataTableRequests(instance: Pick<Instance, 'rpc'>, id: string) {
         name,
         kind: record(field) ? string(field.kind) : '',
         optional: record(field) && field.optional === true,
+        filled: record(field) && field.default !== undefined,
+        choices:
+          record(field) && Array.isArray(field.enumValues)
+            ? field.enumValues.map(String)
+            : null,
       }));
     },
     async page(

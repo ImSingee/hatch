@@ -17,6 +17,8 @@ function instance(count = 3) {
     dataTable: true,
     kept: 'data' as string | null,
     fail: null as StubResponse | null,
+    /** The answer to a change. */
+    refuse: null as StubResponse | null,
     /** Holds the answer about this table back. */
     slow: null as { table: string; until: Promise<void> } | null,
     rows: Array.from({ length: count }, (_, n): Json => ({
@@ -143,6 +145,7 @@ function instance(count = 3) {
       const input = body.input as Json;
       inputs.push(input);
       if (state.fail) return state.fail;
+      if (state.refuse && input.action === 'mutate') return state.refuse;
       return {
         body: { result: await answer(input) } as StubResponse['body'],
       };
@@ -253,6 +256,34 @@ test('sends nothing for what is no row or no change', async () => {
   await app.press('label:Save');
   await app.waitUntil(() => !app.shows('role:dialog'));
   expect(server.sent('mutate')).toEqual([]);
+});
+
+test('names the field that is wrong, before anything is sent', async () => {
+  const server = instance();
+  const app = await openTables(server);
+  await app.press('label:Add a row');
+  await app.waitFor('label:Row');
+  const wrong: [Json, string][] = [
+    [{ note: 'x' }, '“title” needs a value.'],
+    [{ title: null }, '“title” needs a value.'],
+    [{ title: 5 }, '“title” does not fit: it takes string.'],
+    [{ title: 'x', size: 1 }, 'The table has no field “size”.'],
+    [{ title: 'x', id: 'y' }, 'Hatch keeps “id” itself. Leave it out.'],
+  ];
+  for (const [row, text] of wrong) {
+    await write(app, row);
+    await app.press('label:Add');
+    await app.waitFor(`text:${text}`);
+  }
+  expect(server.sent('mutate')).toEqual([]);
+  server.state.refuse = { status: 409, body: { code: 'aborted', message: '' } };
+  await write(app, { title: 'x' });
+  await app.press('label:Add');
+  await app.waitFor('text:/^Another row already has a value/');
+  server.state.refuse = null;
+  await app.press('label:Add');
+  await app.waitUntil(() => !app.shows('role:dialog'));
+  expect(server.state.rows.at(-1)).toMatchObject({ title: 'x' });
 });
 
 test('keeps what was written when the row went meanwhile', async () => {

@@ -365,6 +365,17 @@ describe('interactive Platform API contracts and authority', () => {
         .catch((error) => error as ConnectError);
       expect(sql).toBeInstanceOf(ConnectError);
       expect(String(sql)).not.toContain('private_fixture_value');
+      // A structured operation says what is wrong; SQL's own text stays out.
+      for (const [input, message] of [
+        [{ action: 'inspect' }, 'Data Table is not available.'],
+        [{ action: 'raw_sql', sql: 'select 1' }, 'Resource not found.'],
+      ] as const)
+        await expect(
+          api.queryAppDataTable(request(input)),
+        ).rejects.toMatchObject({
+          code: Code.NotFound,
+          rawMessage: message,
+        });
       const spoofed = await call('AppService/AssociateAppSession', {
         body: { id: 'app-one', sessionId: 'spoofed-session' },
       });
