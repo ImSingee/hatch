@@ -12,8 +12,10 @@ export type Page = {
   };
   fetch: (
     url: string,
-    init: { method: string; cache: 'no-store' },
+    init: { method: string; cache: 'no-store'; signal: unknown },
   ) => Promise<{ status: number }>;
+  /** The page's own, as its `fetch` is. */
+  AbortController: new () => { signal: unknown; abort: () => void };
   localStorage: {
     getItem: (key: string) => string | null;
     setItem: (key: string, value: string) => void;
@@ -35,9 +37,13 @@ export type Browser = {
   /** Loads the page again. */
   reload: () => void;
   /** Whether the instance no longer has a file this page may still load: it
-   * has another build since. `false` when it cannot be asked. */
+   * has another build since. `false` when it cannot be asked, or does not
+   * answer in a few seconds: the user waits for this. */
   isOutdated: () => Promise<boolean>;
 };
+
+/** How long to wait for what the instance says of its files. */
+const ASK_FOR_MS = 3000;
 
 /** The files a page may load later, as `nsh package` lists them in it. */
 function laterFiles(page: Page): string[] {
@@ -80,15 +86,31 @@ export function browserOf(page: Page): Browser {
     },
     reload: () => page.location.reload(),
     async isOutdated() {
+      const asking = new page.AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        const answers = await Promise.all(
-          laterFiles(page).map((url) =>
-            page.fetch(url, { method: 'HEAD', cache: 'no-store' }),
-          ),
-        );
-        return answers.some(({ status }) => status === 404);
+        const missing = laterFiles(page).map(async (url) => {
+          const { status } = await page.fetch(url, {
+            method: 'HEAD',
+            cache: 'no-store',
+            signal: asking.signal,
+          });
+          if (status !== 404) throw new Error(`${url}: ${status}`);
+          return true;
+        });
+        // The first missing file is enough, whatever becomes of the others.
+        return await Promise.race([
+          Promise.any(missing),
+          new Promise<false>((resolve) => {
+            timer = setTimeout(() => resolve(false), ASK_FOR_MS);
+          }),
+        ]);
       } catch {
         return false;
+      } finally {
+        clearTimeout(timer);
+        // The next try needs the connections.
+        asking.abort();
       }
     },
   };

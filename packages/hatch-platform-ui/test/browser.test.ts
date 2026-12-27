@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { browserOf } from '../app/core/browser';
 import type { Page } from '../app/core/browser';
 
@@ -20,6 +20,7 @@ function page(fetch: Page['fetch']) {
         id === 'nsh-app' ? { textContent: JSON.stringify(files) } : null,
     },
     fetch,
+    AbortController,
   });
 }
 
@@ -31,4 +32,33 @@ it('tells a page whose files are gone from one without a connection', async () =
   expect(await gone(null).isOutdated()).toBe(false);
   const offline = page(() => Promise.reject(new TypeError('Failed to fetch')));
   expect(await offline.isOutdated()).toBe(false);
+});
+
+it('tells it without waiting for a file that gets no answer', async () => {
+  const stalled = new Promise<never>(() => undefined);
+  const signals: AbortSignal[] = [];
+  const instance = (answers: Record<string, Promise<{ status: number }>>) =>
+    page((url, { signal }) => {
+      signals.push(signal as AbortSignal);
+      return answers[url] ?? stalled;
+    });
+  const gone = Promise.resolve({ status: 404 });
+  const lost = Promise.reject(new TypeError('Failed to fetch'));
+  const part = '/files/nsh-text-view.2.wasm';
+  expect(await instance({ [part]: gone }).isOutdated()).toBe(true);
+  expect(
+    await instance({ '/files/app.1.js': lost, [part]: gone }).isOutdated(),
+  ).toBe(true);
+
+  vi.useFakeTimers();
+  try {
+    const answer = instance({}).isOutdated();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await answer).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
+  // What is still under way would keep the connections from the next try.
+  expect(signals).toHaveLength(6);
+  expect(signals.every(({ aborted }) => aborted)).toBe(true);
 });

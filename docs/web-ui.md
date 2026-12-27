@@ -113,7 +113,7 @@ The first code block in a chat adds 0.8 MB of syntaxes.
   gone. In place of the screen it then says "Hatch was updated" with Reload;
   when the instance cannot be reached, it offers to try again. The page tells
   the two apart by asking for its files' headers (`isOutdated` in
-  `app/core/browser.ts`). Code colours and math load inside NSH, which leaves
+  `app/core/browser.ts`), for three seconds at most. Code colours and math load inside NSH, which leaves
   them out without a word.
 
 ## Build and files

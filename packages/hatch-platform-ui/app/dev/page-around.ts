@@ -16,6 +16,7 @@ const page: Page = {
   },
   document: { getElementById: () => null },
   fetch: () => Promise.reject(new Error('No network of its own.')),
+  AbortController,
   localStorage: { getItem: () => null, setItem: () => undefined },
 };
 // Around the frame the UI's code runs in.
