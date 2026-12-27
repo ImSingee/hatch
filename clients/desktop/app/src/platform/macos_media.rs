@@ -1,6 +1,7 @@
 //! Sound and video of native Apps (`docs/media.md`): the core's rules
 //! ([`hatch_desktop_core::media`]) on `AVPlayer`, with the system's controls.
 
+use super::macos_apps::seen;
 use crate::shell::DesktopHost;
 use controls::NowPlaying;
 use dispatch2::{DispatchQueue, DispatchRetained, MainThreadBound};
@@ -18,9 +19,9 @@ use nsh_platform_macos::objc2::{
 };
 use nsh_platform_macos::objc2_app_kit::NSView;
 use nsh_platform_macos::objc2_foundation::{
-    NSActivityOptions, NSData, NSDictionary, NSError, NSKeyValueObservingOptions, NSNotification,
-    NSNotificationCenter, NSNumber, NSObjectNSKeyValueObserverRegistration, NSProcessInfo,
-    NSString, NSURL, NSUUID, ns_string,
+    NSActivityOptions, NSData, NSDictionary, NSError, NSIntersectionRect,
+    NSKeyValueObservingOptions, NSNotification, NSNotificationCenter, NSNumber,
+    NSObjectNSKeyValueObserverRegistration, NSProcessInfo, NSString, NSURL, NSUUID, ns_string,
 };
 use nsh_platform_macos::{AppView, FocusDirection, NativeComponent};
 use objc2_av_foundation::{
@@ -85,6 +86,15 @@ pub(super) fn register_picture(view: &AppView, owner: Owner) {
     }
 }
 
+/// Looks again whether the user can see a picture, which AppKit does not tell.
+pub(super) fn look() {
+    PLAYER.with_borrow(|player| {
+        if let Some(player) = player {
+            player.0.light();
+        }
+    });
+}
+
 /// Runs the center's jobs on the main thread, where it lives.
 struct OnMain;
 
@@ -123,11 +133,16 @@ struct Inner {
     pictures: RefCell<Vec<Picture>>,
     /// Whose video it plays.
     shown: RefCell<Option<Owner>>,
-    activity: RefCell<Option<Retained<ProtocolObject<dyn NSObjectProtocol>>>>,
+    activity: Activity,
+    display: Activity,
 }
+
+/// What the system keeps on for the player, until it ends.
+type Activity = RefCell<Option<Retained<ProtocolObject<dyn NSObjectProtocol>>>>;
 
 struct Picture {
     owner: Owner,
+    view: Retained<NSView>,
     layer: Retained<AVPlayerLayer>,
 }
 
@@ -187,6 +202,7 @@ impl Player {
             pictures: RefCell::default(),
             shown: RefCell::default(),
             activity: RefCell::default(),
+            display: RefCell::default(),
         });
         inner.watch_player();
         Self(inner)
@@ -209,6 +225,7 @@ impl Player {
         view.setWantsLayer(true);
         self.0.pictures.borrow_mut().push(Picture {
             owner,
+            view: view.clone(),
             layer: layer.clone(),
         });
         self.0.draw();
@@ -259,8 +276,9 @@ impl Drop for PictureView {
         // SAFETY: on the main thread, as every component is.
         unsafe { self.layer.setPlayer(None) };
         if let Some(player) = self.player.upgrade() {
-            let mut pictures = player.pictures.borrow_mut();
-            pictures.retain(|picture| picture.layer != self.layer);
+            let gone = |picture: &Picture| picture.layer == self.layer;
+            player.pictures.borrow_mut().retain(|one| !gone(one));
+            player.light();
         }
     }
 }
@@ -337,19 +355,64 @@ impl Device for Player {
     }
 
     fn keeps_awake(&mut self, awake: bool) {
-        let mut activity = self.0.activity.borrow_mut();
-        let process = NSProcessInfo::processInfo();
-        if !awake {
-            if let Some(activity) = activity.take() {
-                // SAFETY: the one it began.
-                unsafe { process.endActivity(&activity) };
-            }
-        } else if activity.is_none() {
-            // macOS itself stays awake while sound comes out.
-            *activity = Some(process.beginActivityWithOptions_reason(
-                NSActivityOptions::UserInitiatedAllowingIdleSystemSleep,
-                ns_string!("An App plays"),
-            ));
+        // macOS itself stays awake while sound comes out.
+        let how = NSActivityOptions::UserInitiatedAllowingIdleSystemSleep;
+        keep(&self.0.activity, awake, how, ns_string!("An App plays"));
+        self.0.light();
+    }
+}
+
+/// Whether what is above `view` lets any of it show: an App may have
+/// scrolled it away. `visibleRect` knows no clip of a layer.
+fn in_sight(view: &NSView) -> bool {
+    let place = |view: &NSView| view.convertRect_toView(view.bounds(), None);
+    let mut part = place(view);
+    // SAFETY: on the main thread, and each is kept while it is asked.
+    let above = |view: &NSView| unsafe { view.superview() };
+    let mut next = above(view);
+    while let Some(view) = next {
+        next = above(&view);
+        let clips = view.layer().is_some_and(|layer| layer.masksToBounds());
+        if clips || view.clipsToBounds() || next.is_none() {
+            part = NSIntersectionRect(part, place(&view));
+        }
+    }
+    part.size.width > 0.0 && part.size.height > 0.0
+}
+
+/// Begins or ends `activity`, if it is not so already.
+fn keep(activity: &Activity, on: bool, how: NSActivityOptions, why: &NSString) {
+    let mut activity = activity.borrow_mut();
+    let process = NSProcessInfo::processInfo();
+    if !on {
+        if let Some(activity) = activity.take() {
+            // SAFETY: the one it began.
+            unsafe { process.endActivity(&activity) };
+        }
+    } else if activity.is_none() {
+        *activity = Some(process.beginActivityWithOptions_reason(how, why));
+    }
+}
+
+/// What a worker holds of the main thread's. It is let go of there later:
+/// the main thread may be waiting for the worker, as the app quits.
+struct Bound<T: 'static>(Option<MainThreadBound<T>>);
+
+impl<T> Bound<T> {
+    fn new(what: T, mtm: MainThreadMarker) -> Self {
+        Self(Some(MainThreadBound::new(what, mtm)))
+    }
+
+    fn get(&self, mtm: MainThreadMarker) -> &T {
+        self.0.as_ref().expect("held until it is dropped").get(mtm)
+    }
+}
+
+impl<T> Drop for Bound<T> {
+    fn drop(&mut self) {
+        let held = self.0.take();
+        if MainThreadMarker::new().is_none() {
+            super::on_main(Box::new(move || drop(held)));
         }
     }
 }
@@ -377,6 +440,27 @@ impl Inner {
             // SAFETY: on the main thread.
             unsafe { picture.layer.setPlayer(shows.then_some(&**player)) };
         }
+        self.light();
+    }
+
+    /// Keeps the display on while the user watches: a video plays, or loads
+    /// to, and its picture is in sight. `AVPlayer`'s own setting goes by the
+    /// video alone, and keeps it on for a paused one and one without a view.
+    fn light(&self) {
+        let shown = self.shown.borrow();
+        let watched = self.activity.borrow().is_some()
+            && self.pictures.borrow().iter().any(|picture| {
+                shown.as_ref() == Some(&picture.owner)
+                    && seen(&picture.view)
+                    && in_sight(&picture.view)
+            });
+        let how = NSActivityOptions::IdleDisplaySleepDisabled;
+        keep(
+            &self.display,
+            watched,
+            how,
+            ns_string!("An App shows a video"),
+        );
     }
 
     /// Runs `then` with the player on the main thread, later.
@@ -384,7 +468,7 @@ impl Inner {
     where
         T: Send + 'static,
     {
-        let bound = Arc::new(MainThreadBound::new((self.this.clone(), then), self.mtm));
+        let bound = Arc::new(Bound::new((self.this.clone(), then), self.mtm));
         move |what| {
             let bound = bound.clone();
             super::on_main(Box::new(move || {
@@ -632,7 +716,11 @@ impl Inner {
                 item.item.duration().seconds(),
             )
         };
-        if !item.plays.get() || item.start.get().is_some() || !well {
+        // Told to go on right after a pause, it is still paused for a moment,
+        // at the rate it was told.
+        // SAFETY: on the main thread.
+        let goes_on = unsafe { self.player.borrow().rate() } != 0.0;
+        if !item.plays.get() || item.start.get().is_some() || !well || goes_on {
             return;
         }
         if at < duration - 0.5 {
@@ -643,10 +731,8 @@ impl Inner {
         let check = self.later(move |inner: &Rc<Inner>, _: ()| {
             let item = inner.numbered(number);
             // SAFETY: on the main thread.
-            let status = unsafe { inner.player.borrow().timeControlStatus() };
-            if status == AVPlayerTimeControlStatus::Paused
-                && let Some(item) = item.filter(|item| item.plays.get())
-            {
+            let stopped = unsafe { inner.player.borrow().rate() } == 0.0;
+            if stopped && let Some(item) = item.filter(|item| item.plays.get()) {
                 inner.paused(&item);
             }
         });

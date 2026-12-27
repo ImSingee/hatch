@@ -148,6 +148,9 @@ struct File {
     length: Option<u64>,
     /// It came in ranges.
     ranges: bool,
+    /// The type and the endings the first answer gave: a later part need not
+    /// name the type again.
+    named: Option<(Option<String>, Vec<String>)>,
 }
 
 #[derive(Default)]
@@ -368,24 +371,27 @@ impl Shared {
                 });
             }
         };
-        let ends = {
+        let named = || {
+            let mime = text(headers, header::CONTENT_TYPE).map(|value| {
+                let mime = value.split(';').next().unwrap_or_default();
+                mime.trim().to_ascii_lowercase()
+            });
+            let endings = [request, &self.first].into_iter().filter_map(ending);
+            (mime, endings.collect())
+        };
+        let (ends, (mime, endings)) = {
             let mut state = self.state();
             if !state.file.is_same(headers, status, length, checked) {
                 state.changed = true;
                 return Err(Failure::Failed.into());
             }
             // A part may leave the length out (`bytes 0-999/*`).
-            (status == 206).then_some(state.file.length).flatten()
+            let ends = (status == 206).then_some(state.file.length).flatten();
+            (ends, state.file.named.get_or_insert_with(named).clone())
         };
         let about = About {
-            mime: text(headers, header::CONTENT_TYPE).map(|value| {
-                let mime = value.split(';').next().unwrap_or_default();
-                mime.trim().to_ascii_lowercase()
-            }),
-            endings: [request, &self.first]
-                .into_iter()
-                .filter_map(ending)
-                .collect(),
+            mime,
+            endings,
             length,
             ranges: status == 206,
         };

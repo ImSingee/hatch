@@ -234,6 +234,10 @@ there.
   and keeps the place. While something loads or plays the app asks the system
   not to slow it down (App Nap). macOS itself stays awake while sound comes
   out, but not with the lid closed.
+- The display stays on while a video plays, or loads to, and the user can see
+  its picture. It may sleep for a paused video, for sound, and with the picture
+  scrolled away or in a window that is closed, minimized or covered whole
+  (looked at once a second).
 - There is no audio session: nothing interrupts it, and other applications
   play along.
 - Now Playing in Control Center, the keyboard's media keys and those of

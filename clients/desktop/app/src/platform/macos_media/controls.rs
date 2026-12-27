@@ -1,7 +1,6 @@
 //! The system's controls for what plays: Now Playing in Control Center and
 //! on the lock screen, the keyboard's media keys and those of headphones.
 
-use dispatch2::MainThreadBound;
 use hatch_desktop_core::media::center::{Controls, Shown};
 use hatch_desktop_core::media::playback::Move;
 use nsh_platform_macos::objc2::rc::Retained;
@@ -83,7 +82,7 @@ impl NowPlaying {
     /// shown by then.
     fn read(&self, file: Arc<Vec<u8>>) {
         let state: Weak<State> = Rc::downgrade(&self.this);
-        let state = MainThreadBound::new(state, self.mtm);
+        let state = super::Bound::new(state, self.mtm);
         self.runtime.spawn_blocking(move || {
             let Some(picture) = thumbnail(&file) else {
                 return;

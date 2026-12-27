@@ -9,6 +9,7 @@ use super::{macos_downloads, macos_fullscreen, macos_media};
 use crate::shell::DesktopHost;
 use block2::{Block, RcBlock};
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
+use hatch_desktop_core::apps::bridge::Bridge;
 use hatch_desktop_core::apps::fullscreen::{Entered, PLACE};
 use hatch_desktop_core::apps::sessions::{Ended, Leaves, NativeStart, Runner, Started, WebStart};
 use hatch_desktop_core::apps::web::{
@@ -16,7 +17,7 @@ use hatch_desktop_core::apps::web::{
     is_attachment, replace_with,
 };
 use hatch_desktop_core::apps::{OpenFailure, Runtime};
-use hatch_desktop_core::media::PLAY;
+use hatch_desktop_core::media;
 use hatch_desktop_core::pages;
 use nsh_engine::HostChannel;
 use nsh_platform_macos::objc2::rc::{Allocated, Retained};
@@ -283,6 +284,28 @@ pub(super) fn tell(session: &str, name: &str, data: Value) {
     });
 }
 
+/// Answers the calls `name` of an engine.
+fn answer(channel: &HostChannel, name: &'static str, bridge: Arc<Bridge>) {
+    let by_the_user = name == "hatch.nav.open" || name == media::PLAY;
+    channel.handle(name, move |call| {
+        let data = call.data().clone();
+        let reply = Box::new(move |answer| call.resolve(answer));
+        if !by_the_user && !media::CALLS.contains(&name) {
+            return bridge.call(name, &data, reply);
+        }
+        // The player's calls go one way, which keeps their order.
+        let bridge = bridge.clone();
+        on_main(move |_| {
+            // Whether the user sees the App now counts, not at the last
+            // check. The surfaces are the main thread's.
+            if by_the_user {
+                report_visible();
+            }
+            bridge.call(name, &data, reply);
+        });
+    });
+}
+
 /// Starts a native App, or one of its widgets: its package's bundle under
 /// the grant of its catalog, its own storage and caches, and a channel that
 /// answers only its bridge's calls.
@@ -290,22 +313,7 @@ fn native(mtm: MainThreadMarker, start: NativeStart) -> Result<Shown, String> {
     let channel = HostChannel::new();
     channel.set_params(start.params);
     for name in start.calls {
-        let bridge = start.bridge.clone();
-        channel.handle(name, move |call| {
-            let name = call.name().to_owned();
-            let data = call.data().clone();
-            let reply = Box::new(move |answer| call.resolve(answer));
-            if !["hatch.nav.open", PLAY].contains(&name.as_str()) {
-                return bridge.call(&name, &data, reply);
-            }
-            // Whether the user sees the App now counts, not at the last
-            // check. The surfaces are the main thread's.
-            let bridge = bridge.clone();
-            on_main(move |_| {
-                report_visible();
-                bridge.call(&name, &data, reply);
-            });
-        });
+        answer(&channel, name, start.bridge.clone());
     }
     let mut bundle = start
         .loaded
@@ -517,7 +525,11 @@ fn on_screen(session: &str) -> bool {
 
 /// Whether the user can see `container`: on show, in a window that others
 /// do not cover whole.
-fn seen(container: &NSView) -> bool {
+pub(super) fn seen(container: &NSView) -> bool {
+    #[cfg(test)]
+    if tests::UNCOVERED.get() {
+        return on_show(container).is_some();
+    }
     on_show(container).is_some_and(|window| {
         window
             .occlusionState()
@@ -720,6 +732,7 @@ fn watch_visibility() {
                 std::thread::sleep(std::time::Duration::from_secs(1));
                 on_main(|_| {
                     report_visible();
+                    macos_media::look();
                     dismiss_left();
                     uncover_left();
                 });
@@ -1518,7 +1531,12 @@ fn web(mtm: MainThreadMarker, start: WebStart, started: Started) -> Shown {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use hatch_desktop_core::apps::bridge::{AppScope, BridgeShell, Navigated, WidgetReport};
+    use hatch_desktop_core::apps::catalog::NativeGrants;
     use hatch_desktop_core::apps::web::WebHandoff;
+    use nsh_engine::Bundle;
+    use nsh_platform_macos::objc2_foundation::{NSDate, NSRunLoop};
+    use serde_json::json;
     use std::cell::Cell;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
@@ -1531,6 +1549,8 @@ pub(super) mod tests {
         /// Whether the user sees every view, for one that is in no window;
         /// `None`: what the surfaces say.
         pub(super) static SEEN: Cell<Option<bool>> = const { Cell::new(None) };
+        /// No window is covered, for a test whose own always is.
+        pub static UNCOVERED: Cell<bool> = const { Cell::new(false) };
     }
 
     /// Tickets answered by leading elsewhere: with a redirect, and with a
@@ -1565,6 +1585,80 @@ pub(super) mod tests {
     /// Its id, once it is there.
     pub fn surface_id(session: &str) -> Option<String> {
         surface_of(session).map(|(id, _)| id)
+    }
+
+    /// The calls of an App for its sound, as they come.
+    struct Calls(std::sync::mpsc::Sender<&'static str>);
+
+    impl BridgeShell for Calls {
+        fn theme(&self, _: Box<dyn FnOnce(Option<Value>) + Send>) {}
+        fn unauthorized(&self) {}
+        fn deployment_stale(&self) {}
+        fn navigate(&self, _: &str, _: &str) -> Navigated {
+            Navigated::Ended
+        }
+        fn report(&self, _: WidgetReport) {}
+        fn action_done(&self, _: &str, _: bool) -> bool {
+            false
+        }
+        fn fullscreen(&self, _: bool, _: Box<dyn FnOnce(Entered) + Send>) {}
+        fn media(&self, name: &'static str, _: Value, _: Box<dyn FnOnce(Value) + Send>) {
+            let _ = self.0.send(name);
+        }
+    }
+
+    #[test]
+    fn what_an_app_asks_for_in_a_row_comes_so() {
+        super::super::macos_main_thread::run("an App's calls keep their order");
+    }
+
+    pub fn an_apps_calls_keep_their_order(mtm: MainThreadMarker) {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let grants = NativeGrants::parse(&json!([{ "capability": "media" }]));
+        let scope = AppScope::new("radio", "d1", grants).unwrap();
+        let (calls, came) = std::sync::mpsc::channel();
+        let bridge = Bridge::new(
+            scope.offering(vec![media::CAPABILITY]),
+            "http://127.0.0.1:1".into(),
+            "sample-token".into(),
+            Default::default(),
+            runtime.handle().clone(),
+            Arc::new(Calls(calls)),
+            tokio::sync::watch::channel(()).1,
+        );
+        let channel = HostChannel::new();
+        let asks = [media::PLAY, media::SET_RATE, media::PAUSE, media::PLAY];
+        for name in media::CALLS {
+            answer(&channel, name, bridge.clone());
+        }
+        let id = "com.example.radio";
+        let options = AppOptions {
+            app_id: id.into(),
+            host: channel,
+            ..AppOptions::default()
+        };
+        let view = AppView::new(mtm, options);
+        let code = format!(
+            "import {{ target, setup }} from 'nsh:rt'; import {{ host }} from 'nsh';
+            target?.('0.11.0');
+            setup(null, null, null, null, '{{\"id\":\"{id}\",\"name\":\"radio\"}}');
+            for (const name of {}) void host.call(name, {{}});",
+            json!(asks)
+        );
+        let may = json!({ "host": media::CALLS });
+        let may = nsh_core::access::Capabilities::from_json(&may).unwrap();
+        let mut bundle = Bundle::source(code).with_app_id(Some(id));
+        bundle.policy.declared = Some(may.clone());
+        bundle.policy.granted = Some(may);
+        view.load(bundle.into());
+        let (began, mut heard) = (Instant::now(), Vec::new());
+        while heard.len() < asks.len() {
+            assert!(began.elapsed() < Duration::from_secs(20), "only {heard:?}");
+            let soon = NSDate::dateWithTimeIntervalSinceNow(0.01);
+            NSRunLoop::currentRunLoop().runUntilDate(&soon);
+            heard.extend(came.try_iter());
+        }
+        assert_eq!(heard, asks);
     }
 
     /// An instance: the handoff, its pages, and `/hop`, which it answers

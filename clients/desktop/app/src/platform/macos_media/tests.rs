@@ -6,7 +6,9 @@ use super::*;
 use hatch_desktop_core::media::center::{Controls, Grant, Host, Parts, Player as _, Shown};
 use hatch_desktop_core::media::playback::Move;
 use media_server::{Answer, MediaServer, Request, silence};
-use nsh_platform_macos::objc2_foundation::{NSDate, NSRunLoop};
+use nsh_platform_macos::objc2::MainThreadOnly;
+use nsh_platform_macos::objc2_app_kit::{NSBackingStoreType, NSWindow, NSWindowStyleMask};
+use nsh_platform_macos::objc2_foundation::{NSDate, NSPoint, NSRect, NSRunLoop, NSSize};
 use serde_json::json;
 use std::ffi::c_void;
 use std::mem::replace;
@@ -28,6 +30,18 @@ fn fails_a_file_that_does_not_come() {
     if has_output() {
         run("a file that does not come fails");
     }
+}
+
+#[test]
+fn keeps_the_display_on_for_a_video() {
+    if has_output() {
+        run("the display stays on for a video");
+    }
+}
+
+#[test]
+fn quits_without_a_wait_for_a_worker() {
+    run("a worker waits for nothing");
 }
 
 /// Nothing plays on a Mac with no sound output, as one that builds in CI.
@@ -256,6 +270,101 @@ pub fn a_queue_plays(mtm: MainThreadMarker) {
     // SAFETY: on the main thread.
     unsafe { playing.player.0.player.borrow().pause() };
     playing.wait_for("paused", |_| true);
+}
+
+pub fn the_display_stays_on_for_a_video(mtm: MainThreadMarker) {
+    super::super::macos_apps::tests::UNCOVERED.set(true);
+    let playing = Playing::new(mtm);
+    let long = silence(100.0);
+    playing
+        .server
+        .answer(move |request| Answer::ranged(&long, request));
+    let play = |kind: &str| {
+        let item = json!({ "id": "1", "path": "/a.wav", "title": "A", "kind": kind });
+        let args = json!({ "items": [item] });
+        playing
+            .center(|center, owner| center.play(owner, "secret", &args))
+            .unwrap();
+        playing.wait_for("playing", past(0.0));
+    };
+    // What the check of every second sees.
+    let stays_on = || {
+        look();
+        playing.player.0.display.borrow().is_some()
+    };
+    let frame = NSRect::new(NSPoint::ZERO, NSSize::new(200.0, 100.0));
+    // SAFETY: a window that is let go of here only.
+    let window = unsafe {
+        let window = NSWindow::initWithContentRect_styleMask_backing_defer(
+            NSWindow::alloc(mtm),
+            frame,
+            NSWindowStyleMask::Titled,
+            NSBackingStoreType::Buffered,
+            false,
+        );
+        window.setReleasedWhenClosed(false);
+        window
+    };
+    window.setLevel(isize::MIN / 2);
+    window.orderFront(None);
+    let picture = |owner: Owner| {
+        let picture = playing.player.picture(owner);
+        picture.view().setFrame(frame);
+        window.contentView().unwrap().addSubview(&picture.view());
+        picture
+    };
+    PLAYER.set(Some(playing.player.clone()));
+
+    play("video");
+    assert!(!stays_on(), "no picture of it");
+    let others = picture(Owner {
+        app_id: "other".into(),
+        ..playing.owner.clone()
+    });
+    assert!(!stays_on(), "another App's");
+    let its = picture(playing.owner.clone());
+    assert!(stays_on());
+    playing.order(Move::Pause);
+    assert!(!stays_on(), "paused");
+    // At once, before `AVPlayer` said that it is paused.
+    playing.order(Move::Resume);
+    playing.wait_for("playing", |_| true);
+    assert!(stays_on());
+    window.orderOut(None);
+    assert!(!stays_on(), "its window is closed");
+    window.orderFront(None);
+    assert!(stays_on());
+    its.view().setHidden(true);
+    assert!(!stays_on(), "hidden");
+    its.view().setHidden(false);
+    its.view().setFrameOrigin(NSPoint::new(0.0, 500.0));
+    assert!(!stays_on(), "scrolled out of sight");
+    its.view().setFrameOrigin(NSPoint::ZERO);
+    assert!(stays_on());
+    its.view().removeFromSuperview();
+    drop(its);
+    assert!(playing.player.0.display.borrow().is_none(), "gone");
+    let its = picture(playing.owner.clone());
+    assert!(stays_on());
+    play("audio");
+    assert!(!stays_on(), "sound only");
+    play("video");
+    assert!(stays_on());
+    playing.center(|center, owner| center.stop(owner));
+    assert!(playing.player.0.display.borrow().is_none(), "stopped");
+    drop((its, others));
+}
+
+pub fn a_worker_waits_for_nothing(mtm: MainThreadMarker) {
+    let playing = Playing::new(mtm);
+    let held = playing.player.0.later(|_, _: ()| {});
+    let (done, over) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        drop(held);
+        let _ = done.send(());
+    });
+    // As the main thread waits for the workers when the app quits.
+    over.recv_timeout(Duration::from_secs(5)).unwrap();
 }
 
 pub fn a_file_that_does_not_come_fails(mtm: MainThreadMarker) {

@@ -3,7 +3,7 @@ use super::super::cases;
 use super::super::test_server::{Answer, MediaServer, Request, silence};
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 
 const HOOK: &str = "/api/app/podcasts/hook";
 const ALL: Part = Part { from: 0, to: None };
@@ -229,6 +229,30 @@ fn a_server_that_sends_ranges_in_parts_is_asked_for_the_rest() {
     }
 }
 
+/// A part asked for with `If-Range` need not name the type again.
+#[test]
+fn the_first_answer_says_what_the_file_is() {
+    let file = silence(4.0);
+    let test = Test::new(move |request| {
+        let mut answer = Answer::ranged(&file, request).with("etag", "\"a\"");
+        if request.from() > 0 {
+            answer.headers.retain(|(name, _)| *name != "content-type");
+        }
+        answer
+    });
+    let item = test.item("/episode");
+    let about = |from| {
+        let part = Part {
+            from,
+            to: Some(from + 99),
+        };
+        item.read(from, part).about.unwrap()
+    };
+    let first = about(0);
+    assert_eq!(first.mime.as_deref(), Some("audio/wav"));
+    assert_eq!(about(20_000), first);
+}
+
 /// Bytes of two files make no sound: the rest is asked for with the first
 /// one's version, and the item fails when it is another file.
 #[test]
@@ -398,7 +422,8 @@ fn a_closed_loader_ends_its_requests() {
     item.loader.read(1, ALL, Box::new(asks));
     item.loader.close();
     // Dropped, without a word: the device is told by what drops it.
-    assert!(got.recv_timeout(Duration::from_secs(20)).is_err());
+    let why = got.recv_timeout(Duration::from_secs(20)).unwrap_err();
+    assert_eq!(why, RecvTimeoutError::Disconnected);
     assert!(!item.read(2, ALL).whole);
     assert!(item.lost.try_recv().is_err());
 }

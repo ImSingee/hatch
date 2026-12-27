@@ -5,7 +5,7 @@ use nsh_platform_macos::objc2::MainThreadMarker;
 
 const CHECK: &str = "HATCH_TEST_ON_MAIN_THREAD";
 type Check = (&'static str, fn(MainThreadMarker));
-const CHECKS: [Check; 11] = [
+const CHECKS: [Check; 14] = [
     (
         "an app is full screen",
         super::macos_fullscreen::tests::an_app_is_full_screen,
@@ -46,6 +46,18 @@ const CHECKS: [Check; 11] = [
     (
         "a file that does not come fails",
         super::macos_media::tests::a_file_that_does_not_come_fails,
+    ),
+    (
+        "the display stays on for a video",
+        super::macos_media::tests::the_display_stays_on_for_a_video,
+    ),
+    (
+        "a worker waits for nothing",
+        super::macos_media::tests::a_worker_waits_for_nothing,
+    ),
+    (
+        "an App's calls keep their order",
+        super::macos_apps::tests::an_apps_calls_keep_their_order,
     ),
 ];
 
