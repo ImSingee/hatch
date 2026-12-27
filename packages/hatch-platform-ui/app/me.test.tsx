@@ -332,6 +332,9 @@ const rpcs = (app: App, method: string) =>
 const body = (app: App, method: string) =>
   JSON.parse(rpcs(app, method).at(-1)?.body ?? '{}') as unknown;
 
+/** The Desk's tile of the pin: the sidebar, which comes first, has it too. */
+const BEDS_TILE = 'label:Garden beds >> nth=1';
+
 async function openMe(options: OpenOptions): Promise<App> {
   const app = await open('./main.tsx', {
     platform: 'macos',
@@ -759,7 +762,7 @@ test("shows a pinned App's details from the Desk, and opens it", async () => {
     host: host(),
   });
   await app.waitFor('label:Garden beds');
-  await app.rightClick('label:Garden beds');
+  await app.rightClick(BEDS_TILE);
   await app.press('label:App details');
   await app.waitFor('text:Beds, sowing dates and what to water.');
   await app.waitFor('text:Pinned');
@@ -1373,7 +1376,7 @@ test("manages an App inside the app, back on the App's details after", async () 
     host: pagesHost(),
   });
   await app.waitFor('label:Garden beds');
-  await app.rightClick('label:Garden beds');
+  await app.rightClick(BEDS_TILE);
   await app.press('label:App details');
   await app.press('text:Manage on the web');
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
@@ -1529,7 +1532,7 @@ test("does what the app's menu asks about the page on screen", async () => {
   await choose('back');
   await choose('zoomIn');
   expect(app.shows('label:Garden beds')).toBe(true);
-  await app.rightClick('label:Garden beds');
+  await app.rightClick(BEDS_TILE);
   await app.press('label:App details');
   await app.waitFor('text:garden-desk · a1');
   expect(await browser()).toBe('/app/garden-desk/manage');
@@ -1621,7 +1624,7 @@ test('goes back from the page that covers a screen, not from the screen', async 
   const closed = (count: number) =>
     app.waitUntil(() => calls(app, 'apps.close').length === count);
   await app.waitFor('label:Garden beds');
-  await app.rightClick('label:Garden beds');
+  await app.rightClick(BEDS_TILE);
   await app.press('label:App details');
   await app.press('text:Manage on the web');
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
@@ -1661,7 +1664,7 @@ test('gives an App a theme and an accent of its own, and takes them back', async
     host: host(),
   });
   await app.waitFor('label:Garden beds');
-  await app.rightClick('label:Garden beds');
+  await app.rightClick(BEDS_TILE);
   await app.press('label:App details');
   await app.press('text:Theme');
   await app.waitFor('text:Theme of Garden desk');

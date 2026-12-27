@@ -87,9 +87,9 @@ function Gallery() {
           id: name,
           label: name,
           icon: { name },
-          onPress: () => Toast.info(`Opens ${name}`),
+          onPress: () => Toast.success(`Opens ${name}`),
           menu: [
-            { label: 'Open', onSelect: () => Toast.info(`Opens ${name}`) },
+            { label: 'Open', onSelect: () => Toast.success(`Opens ${name}`) },
           ],
         })),
       }}
