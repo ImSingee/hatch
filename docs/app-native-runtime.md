@@ -669,7 +669,8 @@ generic feature; no App ever needs a shell build of its own.
   `background-task`, `widget` and `live-activity`
   ([glance.md](glance.md#android)), `alarm` ([alarms.md](alarms.md)) and
   `fullscreen` ([below](#full-screen)); Hatch for Mac offers `menu-bar`
-  ([glance.md](glance.md#the-macos-menu-bar)) and `fullscreen`; the other shells offer none yet.
+  ([glance.md](glance.md#the-macos-menu-bar)), `media`
+  ([media.md](media.md#on-macos)) and `fullscreen`; the other shells offer none yet.
   `hatch.native.supports` answers `capabilities` (offered and
   granted), `offered`, `granted` and `catalogVersion`; the web player offers
   none and answers no version. A capability call the shell does not offer

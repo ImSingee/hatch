@@ -5,7 +5,7 @@
 //! UI attaches it to; a component that goes away only takes the view out
 //! of the window, and the session keeps running.
 
-use super::{macos_downloads, macos_fullscreen};
+use super::{macos_downloads, macos_fullscreen, macos_media};
 use crate::shell::DesktopHost;
 use block2::{Block, RcBlock};
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
@@ -16,6 +16,7 @@ use hatch_desktop_core::apps::web::{
     is_attachment, replace_with,
 };
 use hatch_desktop_core::apps::{OpenFailure, Runtime};
+use hatch_desktop_core::media::PLAY;
 use hatch_desktop_core::pages;
 use nsh_engine::HostChannel;
 use nsh_platform_macos::objc2::rc::{Allocated, Retained};
@@ -294,7 +295,7 @@ fn native(mtm: MainThreadMarker, start: NativeStart) -> Result<Shown, String> {
             let name = call.name().to_owned();
             let data = call.data().clone();
             let reply = Box::new(move |answer| call.resolve(answer));
-            if name != "hatch.nav.open" {
+            if !["hatch.nav.open", PLAY].contains(&name.as_str()) {
                 return bridge.call(&name, &data, reply);
             }
             // Whether the user sees the App now counts, not at the last
@@ -332,6 +333,9 @@ fn native(mtm: MainThreadMarker, start: NativeStart) -> Result<Shown, String> {
             ..AppOptions::default()
         },
     );
+    if let Some(owner) = start.media {
+        macos_media::register_picture(&view, owner);
+    }
     view.load(bundle.into());
     Ok(Shown::Native {
         name: start.name,

@@ -518,6 +518,7 @@ impl BridgeShell for Asked {
         false
     }
     fn fullscreen(&self, _: bool, _: Box<dyn FnOnce(Entered) + Send>) {}
+    fn media(&self, _: &'static str, _: Value, _: Box<dyn FnOnce(Value) + Send>) {}
 }
 
 /// A signed package of the test's App, which opens another App per click.
@@ -587,6 +588,7 @@ fn the_runner_starts_shows_and_stops_both_kinds() {
         let (tell, native) = started();
         runner.start_native(
             NativeStart {
+                media: None,
                 session: "native".into(),
                 nsh_app_id: id.into(),
                 name: "Plants".into(),

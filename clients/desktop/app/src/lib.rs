@@ -276,7 +276,8 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
     } else {
         log::warn!("hatch: the saved instances were not read whole; no storage is cleaned up");
     }
-    let instances = Instances::new(&format!("{PRODUCT}/{VERSION} ({})", platform::NAME));
+    let user_agent = format!("{PRODUCT}/{VERSION} ({})", platform::NAME);
+    let instances = Instances::new(&user_agent);
     let info = HostInfo {
         name: PRODUCT.into(),
         version: VERSION.into(),
@@ -342,6 +343,10 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
             data: app_data,
             packages: app_packages,
         });
+        #[cfg(target_os = "macos")]
+        if smoke.is_none() {
+            platform::serve_media(&host, &user_agent, runtime.handle().clone());
+        }
     }
     // The application of an App has Hatch's code, which Hatch updates.
     if smoke.is_none() && app.is_none() {

@@ -804,6 +804,7 @@ fn end(ended: &RefCell<Option<Box<dyn FnOnce()>>>) {
     let Some(ended) = ended.take() else { return };
     super::macos_links::leave();
     super::macos_menu_bar::leave();
+    super::macos_media::quit();
     super::macos_apps::stop_all();
     let engine = WINDOW.with_borrow_mut(|shown| shown.as_mut().and_then(|s| s.engine.take()));
     if let Some(engine) = engine {

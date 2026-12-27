@@ -8,6 +8,7 @@
 //! prefix, `hatch.native.<id>.*`, so it needs no list of each capability's
 //! calls.
 
+use crate::media;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 
@@ -31,15 +32,17 @@ pub const MENU_BAR: &str = "menu-bar";
 /// The App alone in the window, full screen ([`super::fullscreen`]).
 pub const FULLSCREEN: &str = "fullscreen";
 
-/// The capabilities of a host that draws the Apps' menu bar items, and of
-/// one that shows an App full screen.
-pub fn implemented(menu_bar: bool, fullscreen: bool) -> &'static [&'static str] {
-    match (menu_bar, fullscreen) {
-        (true, true) => &[MENU_BAR, FULLSCREEN],
-        (true, false) => &[MENU_BAR],
-        (false, true) => &[FULLSCREEN],
-        (false, false) => &[],
-    }
+/// The capabilities of a host that draws the Apps' menu bar items, plays
+/// their sound and video, and shows an App full screen.
+pub fn implemented(menu_bar: bool, media: bool, fullscreen: bool) -> Vec<&'static str> {
+    let all = [
+        (MENU_BAR, menu_bar),
+        (media::CAPABILITY, media),
+        (FULLSCREEN, fullscreen),
+    ];
+    all.into_iter()
+        .filter_map(|(id, implemented)| implemented.then_some(id))
+        .collect()
 }
 
 /// Sensitive whatever their params.
@@ -193,17 +196,23 @@ pub fn grant(grants: &NativeGrants, widget: bool) -> Value {
 }
 
 /// The grant of an engine started for one action of the App's menu bar item:
-/// the base calls, the one that answers it, and those for full screen where
-/// the App holds that, which say that nobody sees this engine.
+/// the base calls, the one that answers it, and those for full screen and
+/// for sound and video where the App holds that, which say that nobody sees
+/// this engine, and what the App plays.
 pub fn action_grant(grants: &NativeGrants) -> Value {
     let fullscreen: &[&str] = if grants.holds(FULLSCREEN) {
         &[FULLSCREEN_ENTER, FULLSCREEN_EXIT]
     } else {
         &[]
     };
+    let media: &[&str] = if grants.holds(media::CAPABILITY) {
+        &media::CALLS
+    } else {
+        &[]
+    };
     let host: Vec<&str> = host_calls(false)
         .chain([ACTION_DONE])
-        .chain(fullscreen.iter().copied())
+        .chain(fullscreen.iter().chain(media).copied())
         .collect();
     serde_json::json!({ "host": host })
 }

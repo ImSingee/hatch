@@ -50,8 +50,8 @@ app: {
 - Hatch's native iOS app offers `background-task` and `media`; on iOS 17 and later also
   `widget` and `live-activity`, and on iOS 26 and later `alarm`. Its Android
   app offers `background-task`, `widget`, `live-activity`, `alarm` and
-  `fullscreen` ([below](#full-screen)), and Hatch for Mac offers `menu-bar`
-  and `fullscreen`. No shell offers any other capability yet. Declare one only
+  `fullscreen` ([below](#full-screen)), and Hatch for Mac offers `menu-bar`,
+  `media` and `fullscreen`. No shell offers any other capability yet. Declare one only
   when the user asks for it, and build the App so it works without it (below).
 - `widget`, `live-activity` and `menu-bar` are used from the backend:
   [Home-screen widgets, Live Activities and the menu bar](glance.md).

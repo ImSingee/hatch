@@ -13,6 +13,7 @@ mod announcements;
 mod downloads;
 mod fullscreen;
 mod links;
+pub(crate) mod media;
 mod menu;
 mod menu_bar;
 mod notifications;
@@ -23,6 +24,8 @@ pub use links::{Agreed, Question};
 pub use menu::MenuCommand;
 pub use menu_bar::MenuBar;
 pub use updates::{Ending, UpdateItem};
+
+use self::media::MediaCall;
 
 use crate::applications::Applications;
 use crate::apps::bridge::{MAX_REQUEST_ID, WidgetReport};
@@ -35,6 +38,7 @@ use crate::downloads::Folders;
 use crate::ground::Ground;
 use crate::instance::{BeginError, Instances, MAX_SIGN_IN, Poll, Probe, StatusError, User};
 use crate::links::Link;
+use crate::media::center::Player;
 use crate::menu_bar::MenuBarItem;
 use crate::notices::{Followed, Notice, Withdraw};
 use crate::origin::instance_origin;
@@ -340,6 +344,8 @@ pub struct Host<S: Shell> {
     /// The Apps' items in the menu bar, and the turn to look which of them
     /// the applications draw.
     menu_bar: OnceLock<MenuBar>,
+    /// Runs jobs on the player of the Apps' sound and video.
+    media: OnceLock<Arc<dyn Player>>,
     looking: Mutex<()>,
     updates: OnceLock<Arc<Updates>>,
     announcements: OnceLock<Arc<crate::announcements::Source>>,
@@ -409,6 +415,7 @@ impl<S: Shell> Host<S> {
             changing: Arc::default(),
             slug_file: OnceLock::new(),
             menu_bar: OnceLock::new(),
+            media: OnceLock::new(),
             looking: Mutex::default(),
             updates: OnceLock::new(),
             announcements: OnceLock::new(),
@@ -940,6 +947,12 @@ impl<S: Shell> Host<S> {
                     data.get("sessionId").and_then(Value::as_str),
                 ) {
                     sessions.close(session);
+                    // Its sound goes on when only its engine ends.
+                    if data.get("byUser") == Some(&Value::Bool(true))
+                        && let Some(owner) = sessions.player_of(session)
+                    {
+                        self.media_job(move |center| center.stop(&owner));
+                    }
                 }
                 reply(Ok(Value::Null));
             }
@@ -1075,8 +1088,13 @@ impl<S: Shell> Host<S> {
             if state.refused.iter().any(|refused| refused == token) {
                 return;
             }
+            let directory = self.account_directory(&mut state, origin);
             if !state.store.expire(origin, token) {
                 return;
+            }
+            if let Some(directory) = directory {
+                let origin = origin.to_owned();
+                self.media_job(move |center| center.ended(&origin, &directory));
             }
             state.refused.push(token.to_owned());
             self.forget_notices(&mut state, origin);
@@ -1182,7 +1200,7 @@ impl<S: Shell> Host<S> {
         // 1. Blocks at once: no engine gets the session, and no sign-in to
         // the instance and no App open begins, until the token is
         // forgotten.
-        let sessions = {
+        let (sessions, directory) = {
             let mut state = self.state();
             if state.engine.as_ref().map(|(id, _)| *id) != Some(engine) {
                 drop(state);
@@ -1197,7 +1215,8 @@ impl<S: Shell> Host<S> {
             state.signing_out = Some(origin.clone());
             self.forget_notices(&mut state, &origin);
             self.forget_menu_bar(&mut state, &origin);
-            state.apps.take().map(|(_, sessions)| sessions)
+            let directory = self.account_directory(&mut state, &origin);
+            (state.apps.take().map(|(_, sessions)| sessions), directory)
         };
         self.stop_downloads(&origin);
         // 2. Every App session of the engine ends (`signed_out`).
@@ -1213,6 +1232,8 @@ impl<S: Shell> Host<S> {
                 Some(sessions) => sessions.settled().await,
                 None => true,
             };
+            // So does the player, which outlives them.
+            let settled = host.stop_media(&origin, directory).await && settled;
             // The list says signed out before anything moves aside: an app
             // that stops from here comes back signed out, and its launch
             // moves aside what is left ([`Self::launch`]), so it is never
@@ -1672,7 +1693,7 @@ impl<S: Shell> Host<S> {
         // Gone from this device first, before any request: while the
         // instance takes its time, no picker can select it or sign in to
         // it, and adding it again starts afresh.
-        let (token, storage, app_storage) = {
+        let (token, storage, app_storage, directory) = {
             let mut state = self.state();
             if !state.store.contains(&origin) {
                 drop(state);
@@ -1685,6 +1706,7 @@ impl<S: Shell> Host<S> {
                 attempt.cancel.cancel();
             }
             let token = state.store.any_token(&origin);
+            let directory = self.account_directory(&mut state, &origin);
             let storage = state.store.storage(&origin);
             let app_storage = state.store.app_storage(&origin);
             // The list decides: a failure leaves it saved, storage and all,
@@ -1703,7 +1725,7 @@ impl<S: Shell> Host<S> {
             if let Some(storage) = &storage {
                 state.bar.forget(storage);
             }
-            (token, storage, app_storage)
+            (token, storage, app_storage, directory)
         };
         self.stop_downloads(&origin);
         // Named by no entry now, and never again: an origin saved again
@@ -1718,10 +1740,12 @@ impl<S: Shell> Host<S> {
             if let Some(apps) = self.apps.get() {
                 let mut dirs = vec![apps.data.join(&storage), apps.packages.join(&storage)];
                 dirs.extend(app_storage.map(|name| apps.data.join(name)));
-                self.runtime.spawn_blocking(move || {
-                    for dir in dirs {
-                        app_data::delete(&dir);
-                    }
+                let (host, origin) = (self.clone(), origin.clone());
+                self.runtime.spawn(async move {
+                    // What plays writes its place there until it stops.
+                    host.stop_media(&origin, directory).await;
+                    let delete = move || dirs.iter().for_each(|dir| app_data::delete(dir));
+                    let _ = tokio::task::spawn_blocking(delete).await;
                 });
             }
         }
@@ -2008,17 +2032,20 @@ impl<S: Shell> Host<S> {
                 Err(Some(Late))
             } else {
                 state.attempt = None;
+                let directory = self.account_directory(&mut state, origin);
                 match state.store.sign_in(origin, &token, user) {
                     Ok(previous) => {
                         state.refused.retain(|refused| *refused != token);
-                        Ok(previous)
+                        Ok((previous, directory))
                     }
                     Err(failure) => Err(Some(Unsaved(failure))),
                 }
             }
         };
         match saved {
-            Ok(previous) => {
+            Ok((previous, directory)) => {
+                // What played with the session this one replaces.
+                self.stop_media(origin, directory).await;
                 if let Some(previous) = previous {
                     self.revoke_later(origin, previous);
                 }
@@ -2159,6 +2186,13 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
             ),
         };
         host.shell.send(self.engine, event, data);
+    }
+
+    fn media(&self, directory: &Path, call: MediaCall, reply: Box<dyn FnOnce(Value) + Send>) {
+        if let Some(host) = self.host.upgrade() {
+            let directory = directory.to_owned();
+            host.media_call(&self.origin, &self.token, directory, call, reply);
+        }
     }
 
     /// A call for an App was refused with 401.
