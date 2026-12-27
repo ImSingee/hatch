@@ -68,7 +68,10 @@ final class AppDeviceTests: XCTestCase {
             try? FileManager.default.createDirectory(at: outgoing.directory, withIntermediateDirectories: true)
             return outgoing
         }
+        /// What happens while the user is asked where a file goes.
+        var choosing: () async -> Void = {}
         func save(_ outgoing: any OutgoingFile, _ file: URL) async -> Bool {
+            await choosing()
             if saves { saved[file.lastPathComponent] = try? Data(contentsOf: file) }
             return saves
         }
@@ -282,6 +285,18 @@ final class AppDeviceTests: XCTestCase {
         shell.saves = false
         let declined = await save("/named")
         XCTAssertEqual(declined["result"] as? String, "cancelled")
+    }
+
+    /// Too late to stop: the file may be where the user wanted it.
+    func testACancelWhileTheUserIsAskedChangesNothing() async throws {
+        shell.choosing = { [device] in _ = await device!.call(.cancel(transfer: "s")) }
+        let call = DeviceCall.save(transfer: "s", from: .content(Data("a".utf8), type: ""), name: "a.txt")
+        let kept = await device.call(call)
+        XCTAssertEqual(kept["result"] as? String, "saved")
+        XCTAssertEqual(Array(shell.saved.keys), ["a.txt"])
+        shell.saves = false
+        let declined = await device.call(call)
+        XCTAssertEqual(code(declined), "cancelled")
     }
 
     func testAnAppSharesWordsAndFiles() async throws {

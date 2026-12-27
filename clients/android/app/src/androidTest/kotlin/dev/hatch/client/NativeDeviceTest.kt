@@ -239,6 +239,20 @@ class NativeDeviceTest {
         assertEquals(emptyList(), told)
     }
 
+    /** Too late to stop: the file goes where the user wants it. */
+    @Test
+    fun aCancelWhileTheUserIsAskedChangesNothing() {
+        val given = HttpCancellation()
+        val saves = background.submit<SavedFile> { device.save(given) { into, _ -> File(into, "a.txt").apply { writeText("new") } } }
+        until { offered.size == 1 }
+        given.cancel()
+        onMain {}
+        assertFalse(saves.isDone)
+        onMain { downloads.picked(document.uri) }
+        assertEquals(SavedFile.Saved, saves.get(10, TimeUnit.SECONDS))
+        assertEquals("new", File(directory, "document").readText())
+    }
+
     /** One that counted as shown while its file comes would run in the background without end. */
     @Test
     fun anAppPicksOnceItsFileIsThereAndNotBefore() {

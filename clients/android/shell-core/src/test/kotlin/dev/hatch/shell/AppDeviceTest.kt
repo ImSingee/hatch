@@ -46,6 +46,9 @@ class AppDeviceTest {
         val progress = CopyOnWriteArrayList<Long>()
         @Volatile var unauthorized = 0
 
+        /** What happens while the user is asked where a file goes. */
+        var choosing: () -> Unit = {}
+
         /** The user's own cancel of the save under way. */
         @Volatile var user = HttpCancellation()
 
@@ -87,6 +90,7 @@ class AppDeviceTest {
             user = HttpCancellation()
             given.onCancel(user::cancel)
             val file = fetch(directory, user) ?: return if (user.isCancelled) SavedFile.Cancelled else SavedFile.Nothing
+            choosing()
             if (outcome == SavedFile.Saved) saved[file.name] = file.readText()
             return outcome
         }
@@ -373,6 +377,17 @@ class AppDeviceTest {
             for ((key, value) in expected) assertEquals(value, answer[key], answer.toString())
         }
         held.countDown()
+    }
+
+    /** Too late to stop: the file may be where the user wanted it. */
+    @Test
+    fun aCancelWhileTheUserIsAskedChangesNothing() {
+        shell.choosing = { device.call(DeviceCall.Cancel("s")) }
+        val call = DeviceCall.SaveContent("s", "a".toByteArray(), "a.txt")
+        assertEquals("saved", device.call(call)["result"])
+        assertEquals(setOf("a.txt"), shell.saved.keys.toSet())
+        shell.outcome = SavedFile.Cancelled
+        assertEquals("cancelled", device.call(call)["code"])
     }
 
     @Test
