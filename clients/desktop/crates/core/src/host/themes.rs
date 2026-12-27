@@ -135,7 +135,7 @@ impl<S: Shell> Host<S> {
             .map(|(_, w)| w.clone())
             .collect();
         drawn.extend([self.own(), state.themes.shown.clone()]);
-        if let Some((_, sessions)) = &state.apps {
+        if let Some(sessions) = state.accounts.shown() {
             drawn.extend(sessions.native_apps().into_iter().map(Some));
         }
         let files = self.themes_dir(state, origin).map(std::fs::read_dir);
@@ -279,12 +279,10 @@ impl<S: Shell> Host<S> {
                 Some((engine, Role::SignedIn { origin }))
                     if state.signing_out.as_ref() != Some(origin) =>
                 {
-                    let sessions = state.apps.as_ref().filter(|(id, _)| id == engine);
-                    let sessions = sessions.map(|(_, sessions)| sessions.clone());
                     (
                         *engine,
                         origin.clone(),
-                        sessions,
+                        state.accounts.of_engine(*engine),
                         state.themes.shown.clone(),
                     )
                 }
@@ -317,7 +315,14 @@ impl<S: Shell> Host<S> {
                 if !all || had.is_none() || now != had {
                     return;
                 }
-                let idle = host.idle_apps(&mut host.state(), &origin);
+                let idle = {
+                    let mut state = host.state();
+                    // The user left the instance meanwhile.
+                    if state.themes.origin.as_ref() != Some(&origin) {
+                        return;
+                    }
+                    host.idle_apps(&mut state, &origin)
+                };
                 for app in idle {
                     let to = Some((engine, Tell::IfChanged));
                     host.read_theme(&origin, Some(app), to).await;
@@ -356,8 +361,9 @@ impl<S: Shell> Host<S> {
     /// sessions, for an App's. A read is kept and sent only if no read begun
     /// after it was: themes arrive in the order they were asked for, and one
     /// that comes too late gives the theme kept since. One that ends after
-    /// its session did, or after the user went to another instance, is
-    /// dropped: nothing is drawn in it now.
+    /// its session did is dropped: nothing is drawn in it now. One of an
+    /// instance not on screen is only answered, to an App that runs without a
+    /// platform UI.
     pub(super) async fn read_theme(
         &self,
         origin: &str,
@@ -375,10 +381,11 @@ impl<S: Shell> Host<S> {
             .await
             .ok()?;
         let mut state = self.state();
-        if state.store.session(origin).map(|now| now.token) != Some(session.token)
-            || state.themes.origin.as_deref() != Some(origin)
-        {
+        if state.store.session(origin).map(|now| now.token) != Some(session.token) {
             return None;
+        }
+        if state.themes.origin.as_deref() != Some(origin) {
+            return Some(theme);
         }
         let had = self.kept(&mut state, origin, &whose);
         if state.themes.latest.get(&whose).is_some_and(|l| read < *l) {
@@ -418,8 +425,7 @@ impl<S: Shell> Host<S> {
         }
         if told
             && let Some(app) = &whose
-            && let Some((id, sessions)) = &state.apps
-            && *id == engine
+            && let Some(sessions) = state.accounts.of_engine(engine)
         {
             sessions.theme_changed(app, &theme);
         }

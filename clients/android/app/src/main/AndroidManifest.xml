@@ -20,6 +20,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+    <!-- The Apps' sound and video (docs/media.md). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <!-- Sessions stay on this device: no backup, no transfer to another.
          Back comes as a callback from Android 13 on, as `ShellRoot` orders
@@ -63,6 +65,17 @@
             android:exported="false"
             android:label="@string/notices_title"
             android:theme="@style/Theme.Hatch.Notices" />
+
+        <!-- What a user shares from an App: only the app they pick may read it. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.shared"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_files" />
+        </provider>
 
         <!-- The Apps' home-screen widgets (docs/glance.md, "Android"). -->
         <receiver
@@ -122,6 +135,13 @@
             android:name=".AlarmService"
             android:exported="false"
             android:foregroundServiceType="systemExempted" />
+
+        <!-- While an App's sound or video plays. The system's controls reach
+             its session, not this: no other app may start it. -->
+        <service
+            android:name=".MediaService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <activity
             android:name=".AlarmActivity"

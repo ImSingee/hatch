@@ -173,6 +173,7 @@ class GlanceTest {
                         NativeConsentStore(File(app.cacheDir, "glance-open")),
                         { emptyMap() },
                         { open -> BackgroundTaskCalls(shell.tasks.host, shell.scope, DeviceAccount(ORIGIN, "nobody"), "test", open) },
+                        shell.media,
                     )
                 val transport =
                     object : HttpTransport {
@@ -181,7 +182,7 @@ class GlanceTest {
                         override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean) = throw IOException("offline")
                     }
                 val calls = NativeAppRunner.Shell({ null }, {}, { null }, { _, _ -> OpenAppResult.Unavailable }, {}, {}, device)
-                val started = NativeAppRunner(activity, pkg, RunningPackage(APP, pkg.build.toInt(), "test"), described, "", null, ORIGIN, "test", transport, File(app.cacheDir, "glance-open"), app.cacheDir, calls)
+                val started = NativeAppRunner(activity, pkg, RunningPackage(APP, pkg.build.toInt(), "test"), described, "", null, ORIGIN, "test", transport, File(app.cacheDir, "glance-open"), app.cacheDir, calls, shell.downloads, { _, _ -> false })
                 runner = started
                 (started.view as NshView).handle("hatch.nav.setTitle") { _, reply -> reply.resolve(mapOf("ok" to true)).also { ready.countDown() } }
             }

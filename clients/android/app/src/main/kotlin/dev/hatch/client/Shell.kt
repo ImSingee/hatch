@@ -129,10 +129,18 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     /** The Apps' background tasks, of every instance. */
     val tasks = BackgroundApps(app, this)
+
+    /** The Apps' sound and video: one player, whichever instance is on screen. */
+    val media = AppMedia(app, this)
     private val localNetwork = LocalNetwork()
     private val main = Handler(Looper.getMainLooper())
 
     private var screen: ShellActivity? = null
+
+    init {
+        // What Apps held in a run that stopped goes.
+        scope.launch(Dispatchers.IO) { NativeDevice.dropEarlier(app) }
+    }
 
     /** What the user downloads. */
     val downloads =
@@ -518,8 +526,13 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         glances.syncSoon()
         // Those an expired session left wait for this sign-in.
         tasks.scheduleSoon()
-        // Another account's alarms on this instance end with this one's sign-in.
-        signedInUser(role.origin)?.let { user -> scope.launch { alarms.host.signedOut(role.origin, except = user) } }
+        // Another account's alarms and sound on this instance end with this one's sign-in.
+        signedInUser(role.origin)?.let { user ->
+            scope.launch {
+                alarms.host.signedOut(role.origin, except = user)
+                media.center.signedOut(role.origin, except = user)
+            }
+        }
         scope.launch {
             if (localNetwork.mayAsk) localNetwork.allow(role.origin)
             if (start != starts || this@Shell.screen !== screen) return@launch
@@ -684,13 +697,21 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     override fun signedOut(origin: String) = forgetLanguage()
 
+    /** What users shared from the Apps of [origin] goes with its session. */
+    private fun dropShared(origin: String) {
+        val delete = NativeDevice.dropShared(origin)
+        scope.launch(Dispatchers.IO) { delete() }
+    }
+
     override suspend fun willSignOut(origin: String, token: String?) {
         opens.drop(origin)
         downloads.stopAll(origin)
+        dropShared(origin)
         // Here too: [appsSignedOut] does not run where the start of the sign-out could not be saved.
         glances.headless.stop(origin)
         tasks.host.signedOut(origin)
         alarms.host.signedOut(origin)
+        media.center.signedOut(origin)
         try {
             glances.host.signedOut(origin)
         } catch (error: IOException) {
@@ -713,15 +734,20 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         forgetLanguage()
         opens.drop(origin)
         downloads.stopAll(origin)
+        dropShared(origin)
         glances.expired(origin)
+        // Not after the tasks, which may take a while to end: by then another sign-in may play.
+        scope.launch { media.center.signedOut(origin) }
         scope.launch { tasks.host.expired(origin) }
     }
 
     override suspend fun removed(origin: String) {
         downloads.stopAll(origin)
+        dropShared(origin)
         // A check or App load under way is given up first, so nothing writes the files back.
         glances.headless.stop(origin)
         tasks.host.signedOut(origin)
+        media.center.signedOut(origin)
         packages?.remove(origin)
         appPackages.remove(origin)?.remove()
         trusts.remove(origin)?.remove()
@@ -785,6 +811,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         tasks.host.signedOut(origin)
         // While their record is where they look for it.
         alarms.host.signedOut(origin)
+        media.center.signedOut(origin)
         val apps = BuiltInPlatformUi.apps(app, origin)
         // One rename while the session is still kept; the deletion, which can take long, comes after.
         val moved =

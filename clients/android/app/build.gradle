@@ -207,6 +207,9 @@ dependencies {
     implementation 'androidx.window:window:1.5.1'
     implementation 'androidx.lifecycle:lifecycle-process:2.10.0'
     implementation 'androidx.work:work-runtime:2.10.5'
+    // The Apps' sound and video, and the system's controls for it.
+    implementation 'androidx.media3:media3-exoplayer:1.11.2'
+    implementation 'androidx.media3:media3-session:1.11.2'
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'androidx.test:core:1.6.1'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'

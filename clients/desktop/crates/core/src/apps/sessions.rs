@@ -1,8 +1,9 @@
-//! The App sessions of one signed-in engine (`apps.open`, `apps.attach`,
+//! The App sessions of one signed-in account (`apps.open`, `apps.attach`,
 //! `apps.close`, `apps.closed`): which run, which go when the limit needs a
 //! place or an App waited off screen long enough, and what each is made of.
 //! The platform layer ([`Runner`]) runs and shows them; every session ends
-//! with the engine that opened it ([`AppSessions::end_all`]).
+//! with the platform UI's engine that shows them, or with the account's
+//! session where none does ([`AppSessions::end_all`]).
 //!
 //! The Desk's widgets run as sessions of their own, one per placement,
 //! counted apart from the Apps: the UI runs them only while the Desk shows,
@@ -162,10 +163,13 @@ impl Leaves<'_> {
 pub trait Runner: Send + Sync + 'static {
     /// The runtimes this platform shows.
     fn runtimes(&self) -> &[Runtime];
+    /// Starts a session, after every start and stop asked for before. Only
+    /// queues it: `started` is called later, from no caller of this.
     fn start_native(&self, start: NativeStart, started: Started);
+    /// As [`Self::start_native`].
     fn start_web(&self, start: WebStart, started: Started);
-    /// Stops a session and lets its view go; one that ended changes
-    /// nothing.
+    /// Stops a session and lets its view go, in the same order; one that
+    /// ended changes nothing.
     fn stop(&self, session: &str);
     /// Moves a session's view into the `HatchAppSurface` component of
     /// `view_id`, waiting for that component if it has not got its id yet;
@@ -224,7 +228,8 @@ pub trait Runner: Send + Sync + 'static {
     }
 }
 
-/// What the sessions tell the engine that opened them, and ask of it.
+/// What the sessions tell the platform UI that shows them, if one does, and
+/// ask of it.
 pub trait AccountEvents: Send + Sync + 'static {
     /// The host ended `session` (`apps.closed`).
     fn closed(&self, session: &str, reason: Ended);
@@ -288,6 +293,8 @@ pub struct Account {
     /// In the application of one App: it runs until the application ends,
     /// on screen or not.
     pub stays: bool,
+    /// The room for engines without a window, which all accounts share.
+    pub action_room: Arc<tokio::sync::Semaphore>,
 }
 
 /// What runs in one session at a time: an App, one Desk placement of one of
@@ -453,8 +460,6 @@ pub struct AppSessions {
     ending: Notify,
     /// An engine that acted for an App is gone.
     acted: Notify,
-    /// The room for such engines.
-    engines: Arc<tokio::sync::Semaphore>,
     serving: serving::Serving,
     /// [`ACTION_DEADLINE`] and [`ACTION_YIELD`], shorter in tests.
     action_deadline: std::sync::atomic::AtomicU64,
@@ -564,13 +569,12 @@ impl AppSessions {
             settle: Notify::new(),
             ending: Notify::new(),
             acted: Notify::new(),
-            engines: Arc::new(tokio::sync::Semaphore::new(ACTION_ENGINES)),
             action_deadline: (ACTION_DEADLINE.as_millis() as u64).into(),
             action_yield: (ACTION_YIELD.as_millis() as u64).into(),
             start_deadline: (START_DEADLINE.as_millis() as u64).into(),
             settle_deadline: (SETTLE_DEADLINE.as_millis() as u64).into(),
         });
-        runtime.spawn(Self::read_background_minutes(Arc::downgrade(&sessions)));
+        sessions.read_preferences();
         runtime.spawn(Self::stop_waiting(Arc::downgrade(&sessions)));
         let revocations = sessions.packages.revocations();
         runtime.spawn(Self::end_revoked(Arc::downgrade(&sessions), revocations));
@@ -594,6 +598,10 @@ impl AppSessions {
     #[cfg(test)]
     pub fn next_end(&self) -> Option<Instant> {
         self.state().ledger.stop_waiting(Instant::now()).1
+    }
+
+    pub fn runs(&self, session: &str) -> bool {
+        self.state().running.contains_key(session)
     }
 
     /// The running sessions' ids.
@@ -775,9 +783,14 @@ impl AppSessions {
     ) -> Result<String, OpenFailure> {
         let live = opened.app.clone();
         let deployment = live.deployment_id.clone().unwrap_or_default();
+        let offered = self.state().offered.clone();
+        let offered = match purpose {
+            Purpose::Action { .. } => catalog::for_action(&offered),
+            _ => offered,
+        };
         let scope = AppScope::new(&live.app_id, &deployment, live.native_grants.clone())
             .ok_or_else(|| OpenFailure::new(OpenFailure::NOT_FOUND, "Not a plain App id."))?
-            .offering(self.state().offered.clone());
+            .offering(offered);
         let widget = matches!(purpose, Purpose::Widget { .. });
         let scope = match purpose {
             Purpose::App { .. } => scope.for_app(self.runner.has_share()),
@@ -923,12 +936,14 @@ impl AppSessions {
             ground: self.events.ground(&live.app_id, widget),
         };
         let (tx, rx) = tokio::sync::oneshot::channel();
-        self.runner.start_native(
-            start,
-            Box::new(move |result| {
-                let _ = tx.send(result);
-            }),
-        );
+        self.unless_ended(&session, || {
+            self.runner.start_native(
+                start,
+                Box::new(move |result| {
+                    let _ = tx.send(result);
+                }),
+            );
+        });
         let started = self.started(&session, self.wait_start(rx).await).await;
         let unasked = matches!(runs, Runs::App(app) if self.state().unasked.contains(app));
         if started.is_ok() && (restarts || unasked) {
@@ -997,13 +1012,34 @@ impl AppSessions {
             page,
         };
         let (tx, rx) = tokio::sync::oneshot::channel();
-        self.runner.start_web(
-            start,
-            Box::new(move |result| {
-                let _ = tx.send(result);
-            }),
-        );
+        self.unless_ended(&session, || {
+            self.runner.start_web(
+                start,
+                Box::new(move |result| {
+                    let _ = tx.send(result);
+                }),
+            );
+        });
         self.started(&session, self.wait_start(rx).await).await
+    }
+
+    /// Has the runner `start` a session if it is still listed. Under the
+    /// lock, as [`Self::take_off`]: the runner, which keeps the order, never
+    /// starts one whose stop is over.
+    fn unless_ended(&self, session: &str, start: impl FnOnce()) {
+        let state = self.state();
+        if state.running.contains_key(session) {
+            start();
+        }
+    }
+
+    /// Takes `session` off the list and stops it: what it ran, if it was
+    /// there. One step under the lock, so whoever finds it gone starts after
+    /// its stop: the account's next sessions use the same storage.
+    fn take_off(&self, state: &mut State, session: &str) -> Option<Runs> {
+        let runs = state.remove(session)?;
+        self.runner.stop(session);
+        Some(runs)
     }
 
     /// Lists a session of `runs` that is about to start, under a new id.
@@ -1149,7 +1185,7 @@ impl AppSessions {
                 };
                 let evicted = state.sessions_of(&victims);
                 for id in &evicted {
-                    state.running.remove(id);
+                    self.take_off(state, id);
                 }
                 for app in &victims {
                     state.unasked.remove(app);
@@ -1167,10 +1203,9 @@ impl AppSessions {
             }
             (result, _) => result,
         };
-        state.remove(session);
+        self.take_off(state, session);
         drop(guard);
         self.serving.left();
-        self.runner.stop(session);
         Err(match result {
             Err(failure) => failure,
             Ok(()) if self.is_ended() => OpenFailure::signed_out(),
@@ -1203,12 +1238,11 @@ impl AppSessions {
 
     /// `apps.close`: ends a session the UI closed (no `apps.closed`).
     pub fn close(&self, session: &str) {
-        let removed = self.state().remove(session);
+        let removed = self.take_off(&mut self.state(), session);
         if let Some(runs) = removed {
             self.app_over(&runs);
             self.serving.left();
             self.tell_servers();
-            self.runner.stop(session);
         }
     }
 
@@ -1304,17 +1338,15 @@ impl AppSessions {
                 // Nor does it know of an action's engine.
                 running.started && !matches!(running.runs, Runs::Action(_))
             });
-            (told, state.remove(session))
+            (told, self.take_off(&mut state, session))
         };
         if let Some(runs) = removed {
             self.app_over(&runs);
         }
         self.serving.left();
         self.tell_servers();
-        match told {
-            Some(true) => self.tell_ended(session, reason),
-            Some(false) => self.runner.stop(session),
-            None => {}
+        if told == Some(true) {
+            self.tell_ended(session, reason);
         }
     }
 
@@ -1344,15 +1376,14 @@ impl AppSessions {
         last.max_by_key(|(number, _)| *number)?.1
     }
 
-    /// `session` is off the list: it stops, and the UI hears why.
+    /// `session` was taken off the list: the UI hears why.
     fn tell_ended(&self, session: &str, reason: Ended) {
         log::info!("hatch: App session {session} ended ({})", reason.as_str());
-        self.runner.stop(session);
         self.events.closed(session, reason);
     }
 
     /// Ends every session, and opens none from now on: the engine that
-    /// opened them stopped.
+    /// showed them stopped, or the account is signed out.
     pub fn end_all(&self, reason: Ended) {
         self.ended.store(true, Ordering::SeqCst);
         self.serving.end();
@@ -1428,6 +1459,13 @@ impl AppSessions {
             self.runner
                 .send(&session, THEME_EVENT, json!({ "theme": theme.theme() }));
         }
+    }
+
+    /// Reads what the user set for their Apps: as these are made, and again
+    /// as a platform UI takes them over.
+    pub fn read_preferences(self: &Arc<Self>) {
+        let reads = Self::read_background_minutes(Arc::downgrade(self));
+        self.runtime.spawn(reads);
     }
 
     async fn read_background_minutes(sessions: Weak<Self>) {
@@ -1825,6 +1863,8 @@ mod tests {
         asks: Mutex<Vec<(u64, Asks, Answered)>>,
         unasked: Mutex<Vec<u64>>,
         servers: Mutex<Vec<Reachable>>,
+        /// Runs once, right before an engine starts.
+        about_to_start: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     }
 
     impl AccountEvents for Events {
@@ -1834,6 +1874,9 @@ mod tests {
         }
         fn theme_ahead(&self, _: &str) {}
         fn ground(&self, _: &str, _: bool) -> Ground {
+            if let Some(happens) = self.about_to_start.lock().unwrap().take() {
+                happens();
+            }
             Ground::default()
         }
         fn known_theme(&self, _: &str) -> Option<Value> {
@@ -1950,6 +1993,7 @@ mod tests {
                 platform: "macos".into(),
                 offered: catalog::implemented(true, true, true, true),
                 stays: false,
+                action_room: Arc::new(tokio::sync::Semaphore::new(ACTION_ENGINES)),
             },
             Instances::new("HatchDesktopTest/0"),
             runtime.handle().clone(),
@@ -2128,6 +2172,55 @@ mod tests {
         assert!(fx.runner.stopped.lock().unwrap().contains(&session));
         assert!(fx.sessions.sessions().is_empty());
         assert!(fx.places(&["notes".into()]).is_empty());
+    }
+
+    /// One off the list is stopped already: sessions made from then on may
+    /// use its storage, and the runner starts them after that stop.
+    #[test]
+    fn what_is_off_the_list_is_stopped() {
+        let fx = fixture();
+        let ends: [fn(&AppSessions, &str); 2] = [
+            |sessions, session| sessions.close(session),
+            |sessions, session| sessions.end(session, Ended::Closed),
+        ];
+        for ends in ends {
+            let opened = fx.open("notes");
+            fx.start().1(Ok(()));
+            let id = answer(&opened)["sessionId"].as_str().unwrap().to_owned();
+            // What follows the removal waits for this.
+            let told = fx.sessions.serving.told.lock().unwrap();
+            let ending = {
+                let (sessions, id) = (fx.sessions.clone(), id.clone());
+                std::thread::spawn(move || ends(&sessions, &id))
+            };
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while fx.sessions.sessions().contains(&id) {
+                assert!(Instant::now() < deadline, "it does not end");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let stopped = fx.runner.stopped.lock().unwrap().contains(&id);
+            drop(told);
+            ending.join().unwrap();
+            assert!(stopped);
+        }
+    }
+
+    /// A session that ended before its engine started starts none: its stop
+    /// is over, and the account's next sessions use the same storage.
+    #[test]
+    fn what_ended_before_its_engine_started_starts_none() {
+        let fx = fixture();
+        crate::trust::tests::Keys::new().serve_app(&fx.stub, "notes", 4);
+        let sessions = Arc::downgrade(&fx.sessions);
+        let ends = move || sessions.upgrade().unwrap().end_all(Ended::SignedOut);
+        *fx.events.about_to_start.lock().unwrap() = Some(Box::new(ends));
+        let opened = fx.ask(json!({ "appId": "notes", "surface": "app" }));
+        assert_eq!(
+            answer(&opened)["error"]["code"],
+            OpenFailure::PACKAGE_UNAVAILABLE
+        );
+        assert!(fx.events.about_to_start.lock().unwrap().is_none());
+        assert!(fx.runner.natives.lock().unwrap().is_empty());
     }
 
     /// An open of an App that is starting waits for that start and answers

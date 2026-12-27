@@ -17,7 +17,9 @@
     "reload": "重新加载",
     "loadFailedTitle": "此页面没有加载成功",
     "loadFailedDescription": "请检查网络后重试。",
-    "name": "Hatch"
+    "name": "Hatch",
+    "refresh": "刷新",
+    "refreshFailed": "刷新失败，当前显示的是之前的内容。"
   },
   "announcements": {
     "title": "公告",
@@ -268,15 +270,15 @@
       "askCanceled": "这个问题已取消。",
       "request": "请求",
       "requestUnavailable": "（请求参数不可用）",
-      "hidden": "… 中间 %{count} 个字符未显示 …"
+      "hidden": "… 中间 %{count} 个字符未显示 …",
+      "summary": "摘要"
     },
     "emptyTitle": "向 Agent 提问",
     "emptyDescription": "描述你想要的 App，或想对某个 App 做的修改。",
     "loadFailed": "无法加载此对话",
-    "compacting": "正在总结较早的消息…",
-    "compacted": "较早的消息已总结。",
-    "compactFailed": "较早的消息未能总结。",
-    "stopped": "已停止。",
+    "compacting": "正在总结较早的消息",
+    "compacted": "较早的消息已总结",
+    "compactFailed": "较早的消息未能总结",
     "failed": "运行失败。",
     "failedWith": "运行失败：%{detail}",
     "cutShort": "回复达到模型的输出上限，被截断了。",
@@ -386,7 +388,31 @@
       "request_env": "请求环境变量"
     },
     "problemDismiss": "关闭这条提示",
-    "workedOnHere": "这个对话做过的 App"
+    "workedOnHere": "这个对话做过的 App",
+    "work": {
+      "running": "处理中",
+      "completed": "已完成",
+      "failed": "失败",
+      "cancelled": "已停止",
+      "incomplete": "提前结束",
+      "runningFor": "处理中，已用时 %{duration}",
+      "completedFor": "已完成，用时 %{duration}",
+      "failedAfter": "失败，用时 %{duration}",
+      "cancelledAfter": "已停止，用时 %{duration}",
+      "incompleteAfter": "提前结束，用时 %{duration}",
+      "steps": {
+        "one": "1 个步骤",
+        "other": "%{count} 个步骤"
+      },
+      "waiting": "等待你的回复",
+      "writing": "撰写中"
+    },
+    "compactTokens": "约 %{before} token",
+    "compactTokensRange": "约 %{before} → 约 %{after} token",
+    "expandMessage": "显示全部",
+    "collapseMessage": "收起",
+    "endedBeforeTools": "Agent 还要使用更多工具，但回复已提前结束。",
+    "endedEarly": "模型在完成回复前停止了。"
   },
   "error": {
     "network": "实例没有响应。请检查网络后重试。",
@@ -733,8 +759,6 @@
     "instance": "实例",
     "address": "地址",
     "serverVersion": "服务器版本",
-    "openWeb": "账户设置",
-    "openWebDescription": "在网页上管理名字、头像、密码和登录方式",
     "switchInstance": "切换实例",
     "switchInstanceDescription": "打开另一个 Hatch 实例，或添加一个。",
     "webNotOpened": "无法打开网页",
@@ -762,7 +786,6 @@
     "signOutDescription": "这台设备将退出 %{address}，所有打开的 App 都会关闭。",
     "signOutFailed": "无法退出登录",
     "signOutInHost": "请在应用的菜单中退出登录。",
-    "accountOnWeb": "在网页上管理你的账户、API 密钥和其他用户。",
     "chosen": "已选择",
     "appearance": {
       "title": "外观",
@@ -836,7 +859,17 @@
       "namesFailed": "无法加载 App 名称",
       "emptyTitle": "还没有允许任何权限",
       "emptyDescription": "App 首次使用闹钟等敏感功能前，会先在此设备上询问你。"
-    }
+    },
+    "account": "账户",
+    "accountDescription": "你的昵称、头像、密码和登录方式",
+    "onWeb": "网页",
+    "space": "空间",
+    "providers": "AI 服务商",
+    "users": "用户",
+    "delivery": "通知投递",
+    "deliveryDescription": "通知发到哪里、发哪些",
+    "tailscale": "Tailscale",
+    "status": "状态"
   },
   "menuBar": {
     "title": "菜单栏",
@@ -1015,5 +1048,119 @@
     "signedInAs": "登录账户",
     "signOutDescription": "%{name} 会关闭，这台设备将退出 %{address}。",
     "notificationsNote": "这台设备会收到 %{name} 的所有通知，不会收到其他 App 的通知。"
+  },
+  "backends": {
+    "title": "后端",
+    "description": "每个已部署 App 的后端。实例重启后，各项时间会重新计算。",
+    "loadFailed": "无法加载后端",
+    "emptyTitle": "没有 App 后端",
+    "emptyDescription": "目前没有已部署的 App 带有后端。部署带后端的 App 后，会显示在这里。",
+    "running": "运行中",
+    "starting": "正在启动",
+    "restarting": "正在重启",
+    "stopped": "已停止",
+    "serverless": "按需运行",
+    "longRunning": "常驻运行",
+    "startedAgo": "%{when}启动",
+    "stoppedAgo": "%{when}停止",
+    "draining": "%{count} 个正在收尾",
+    "exitCode": "退出码 %{code}",
+    "start": "启动",
+    "stop": "停止",
+    "forceStop": "强制停止",
+    "restart": "重启",
+    "manage": "管理 App",
+    "unsupported": "此 App 的部署不能在当前版本的 Hatch 上运行。请先重新部署 App，再启动它的后端。",
+    "status": "状态",
+    "mode": "运行方式",
+    "process": "进程和端口",
+    "startedAt": "启动时间",
+    "stoppedAt": "上次停止",
+    "lastExit": "上次退出",
+    "restarts": {
+      "one": "实例启动以来已自动重启 1 次。",
+      "other": "实例启动以来已自动重启 %{count} 次。"
+    },
+    "drainingNote": {
+      "one": "1 个旧实例正在处理剩余请求，完成后会退出。",
+      "other": "%{count} 个旧实例正在处理剩余请求，完成后会退出。"
+    },
+    "drainingEnd": "强制停止会立即结束。",
+    "lastError": "上次错误",
+    "started": "后端已启动",
+    "stoppedNow": "后端已停止",
+    "restarted": "后端已重启",
+    "changeFailed": "无法更改 %{name} 的后端"
+  },
+  "builder": {
+    "title": "构建器",
+    "description": "负责构建部署的构建器，以及所有 App 中尚未完成的部署。",
+    "loadFailed": "无法加载构建器",
+    "builders": "构建器",
+    "online": "在线",
+    "offlineBadge": "离线",
+    "slots": "%{running} / %{concurrency} 个构建",
+    "seen": "%{when}联系过",
+    "offline": "没有在线的构建器。在有构建器连上之前，需要构建器构建的部署会被拒绝。这段时间请用 hatch app deploy --local 部署。",
+    "notConfigured": "此实例没有构建器",
+    "notConfiguredDescription": "部署在运行 CLI 的机器上构建：hatch app deploy --local。要在实例上构建，请设置 HATCH_BUILDER_TOKEN 并启动构建器。",
+    "queue": "部署队列",
+    "queueDescription": "从早到晚排列。构建器按这个顺序领取，同一个 App 同时只构建一个。",
+    "queueEmpty": "没有排队或进行中的部署。",
+    "queueMore": "这里显示最早的 %{count} 个。其余的请运行 hatch app deployments queue 查看。",
+    "onBuilder": "在 %{id} 上",
+    "onAny": "由构建器构建",
+    "local": "本地构建",
+    "cancel": "取消 %{name} 的部署",
+    "canceled": "部署已取消",
+    "cancelFailed": "无法取消部署，它可能已在发布。",
+    "status": {
+      "queued": "排队中",
+      "awaitingArtifact": "等待本地构建",
+      "building": "构建中",
+      "verifying": "校验中",
+      "releasing": "发布中"
+    }
+  },
+  "runner": {
+    "title": "Agent Runner",
+    "description": "承载 Agent 工作的 Runner。没有 Runner，对话无法运行。",
+    "loadFailed": "无法加载 Agent Runner",
+    "connected": "已连接",
+    "offline": "离线",
+    "attention": "需要处理",
+    "updated": "%{when}更新",
+    "runners": "Runner",
+    "activeRuns": "进行中的运行",
+    "blockedRuns": "等待回答",
+    "staleLeases": "失联的运行",
+    "timing": "每个 Runner 每 %{heartbeat} 秒报告一次。Runner 超过 %{lease} 秒没有报告，它的运行即为失联。",
+    "runnersEmpty": "没有已连接的 Runner。启动 agent-runner 服务后，几秒内会显示在这里。",
+    "protocol": "协议 v%{version}",
+    "connectedAgo": "%{when}连接",
+    "seen": "%{when}联系过",
+    "runs": {
+      "one": "1 个运行",
+      "other": "%{count} 个运行"
+    },
+    "runsEmpty": "Agent 当前没有在工作。",
+    "untitledChat": "未命名对话",
+    "dispatching": "等待 Runner",
+    "runnerOffline": "%{id} 已离线",
+    "startedAgo": "%{when}开始",
+    "leaseExpired": "Runner 已失联，运行即将结束",
+    "leaseMissing": "没有 Runner 承载它",
+    "running": "运行中",
+    "blocked": "等待中"
+  },
+  "about": {
+    "title": "关于",
+    "description": "构建此实例所用的源码。",
+    "loadFailed": "无法加载实例的版本信息",
+    "commit": "提交",
+    "commitTime": "提交时间",
+    "copy": "复制提交号",
+    "copied": "已复制提交号",
+    "copyFailed": "无法复制。请选中提交号后自行复制。"
   }
 }

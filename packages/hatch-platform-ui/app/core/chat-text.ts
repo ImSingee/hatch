@@ -4,6 +4,7 @@
  * row is named here, so a new one says nothing until someone decides it may.
  */
 import type { ChatItem, Step } from './transcript';
+import type { WorkItem } from './work';
 
 export type ChatWords = {
   /** An Agent's Markdown as it reads. */
@@ -11,6 +12,8 @@ export type ChatWords = {
   /** A step's line. */
   step: (step: Step) => string;
   notice: (item: Extract<ChatItem, { kind: 'notice' }>) => string;
+  /** The line over a reply's work, once the reply ended. */
+  work: (item: WorkItem) => string;
   /** The name of an App that shows; `null` for one that does not. */
   app: (appId: string) => string | null;
 };
@@ -36,6 +39,9 @@ export function rowText(item: ChatItem, words: ChatWords): string {
         .join('\n');
     case 'app':
       return words.app(item.appId) ?? '';
+    // While it runs its time counts on: what was read of it is soon wrong.
+    case 'work':
+      return item.phase === 'running' ? '' : words.work(item);
     // The values typed there are secrets; nothing of the row leaves the UI.
     case 'env':
     case 'retry':

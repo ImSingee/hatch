@@ -101,6 +101,19 @@ suspend fun HeadlessRuns.await(run: HeadlessRun, timeoutMillis: Long): HeadlessO
         }
     }
 
+/** A call of an App that is open. */
+object OpenAppCall {
+    private val ACTS = setOf("hatch.rpc", "hatch.files.upload")
+
+    /**
+     * Whether call [name] may have changed what the App's widgets and Live
+     * Activities show, going by its [answer]. Not one its session is refused
+     * for: it changed nothing, and in a background task the read of them that
+     * follows would end the session, which a task never does.
+     */
+    fun mayHaveActed(name: String, answer: Map<String, Any?>): Boolean = name in ACTS && answer["code"] != "unauthenticated" && answer["status"] != 401
+}
+
 /**
  * The background task an open App runs in its own engine: the request goes
  * to it as an event, and it answers with `started` and `done`, which come on

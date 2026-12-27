@@ -1,11 +1,15 @@
 package dev.hatch.client
 
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.View
 import com.longbridge.nsh.NshCacheOptions
+import com.longbridge.nsh.NshComponent
 import com.longbridge.nsh.NshPackage
 import com.longbridge.nsh.NshView
 import dev.hatch.app.core.AppDescription
@@ -19,23 +23,29 @@ import dev.hatch.app.core.GlanceActionResult
 import dev.hatch.app.core.HandOff
 import dev.hatch.app.core.Health
 import dev.hatch.app.core.HostBridge
+import dev.hatch.app.core.HostCalls
 import dev.hatch.app.core.HostEvents
 import dev.hatch.app.core.HttpCancellation
 import dev.hatch.app.core.HttpRequest
 import dev.hatch.app.core.HttpTransport
 import dev.hatch.app.core.Json
+import dev.hatch.app.core.Media
 import dev.hatch.app.core.NativeCapabilityHandler
+import dev.hatch.app.core.NativeComponentGate
 import dev.hatch.app.core.NativeConsentGate
 import dev.hatch.app.core.NativeConsentPrompt
 import dev.hatch.app.core.NativeConsentStore
 import dev.hatch.app.core.OpenAppResult
 import dev.hatch.app.core.WidgetSurface
 import dev.hatch.app.core.cancelledBy
+import dev.hatch.shell.AppDevice
 import dev.hatch.shell.BackgroundTaskRequest
 import dev.hatch.shell.BackgroundTaskResult
 import dev.hatch.shell.GlanceTapCalls
 import dev.hatch.shell.HostContract
+import dev.hatch.shell.MediaCalls
 import dev.hatch.shell.NativeTheme
+import dev.hatch.shell.OpenAppCall
 import dev.hatch.shell.OpenAppTask
 import dev.hatch.shell.OpenAppTaps
 import dev.hatch.shell.RunningPackage
@@ -45,6 +55,7 @@ import dev.hatch.shell.WidgetUnits
 import dev.hatch.shell.hostCallExecutor
 import dev.hatch.shell.AppOpenFailure
 import java.io.File
+import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 
 /** Sets an App's limits, grant, launch parameters and directories: what every engine gets before it runs a package. */
@@ -79,6 +90,10 @@ class NativeAppRunner(
     accountDirectory: File,
     cacheRoot: File,
     private val shell: Shell,
+    /** Takes the files the App saves. */
+    downloads: Downloads,
+    /** Asks the user for files with the system's picker ([ShellActivity.pickFiles]). */
+    pickFiles: (Intent, (List<Uri>?) -> Unit) -> Boolean,
     /** What shows until the App draws. */
     /** What it starts in; the built-in theme without one. */
     theme: NativeTheme? = null,
@@ -99,6 +114,8 @@ class NativeAppRunner(
         val glancesChanged: () -> Unit,
         /** The capabilities the device answers itself, and its user's say over the sensitive ones. */
         val device: Device,
+        /** The user sees the App, or just opened it: it may start to play. On the main thread. */
+        val inFront: () -> Boolean = { false },
     )
 
     /** What one run of an App may use of the device. */
@@ -109,6 +126,8 @@ class NativeAppRunner(
         val handlers: (onScreen: () -> Boolean) -> Map<String, NativeCapabilityHandler>,
         /** The App's background tasks, for an engine that runs them; not offered to a Desk widget's. */
         val tasks: (OpenAppTask) -> NativeCapabilityHandler,
+        /** The player of its sound and video, for a Desk widget's engine too. */
+        val media: AppMedia,
         /** The device's health data, for an engine in a window; null where there is none. */
         val health: ((onScreen: () -> Boolean, running: () -> Boolean) -> NativeCapabilityHandler)? = null,
     )
@@ -131,6 +150,9 @@ class NativeAppRunner(
 
     /** Capability calls, apart too: one may wait for the user's answer. */
     private val capabilities = hostCallExecutor(threads = 4, queued = 64)
+
+    /** Calls of `device`, apart too: they wait for the user, or for a file on its way. */
+    private val files = hostCallExecutor(threads = 8, queued = 64)
     private val build = pkg.build.toInt()
 
     /** The credential the bridge sends; emptied when the session ends, so a late call sends none. */
@@ -138,6 +160,20 @@ class NativeAppRunner(
 
     private val bridge: HostBridge
 
+    /** Files, links, the clipboard and sharing; a Desk widget has none. */
+    private val screen =
+        if (widget != null) null
+        else
+            NativeDevice(
+                activity,
+                engine,
+                origin,
+                downloads,
+                pickFiles,
+                send = { event, data -> main.post { if (this.token != null) engine.send(event, data) } },
+                unauthorized = ::unauthorized,
+            )
+    private val device = screen?.let { AppDevice(origin, app.appId, token, it) }
     private val fullscreen = FullscreenCalls(this, ::asksOnScreen, ::fullscreenChanged)
 
     /** What it asks the user; a Desk widget's engine asks nothing. */
@@ -145,6 +181,9 @@ class NativeAppRunner(
 
     /** The background task it runs. */
     private val task = OpenAppTask()
+
+    /** What its sound and video are asked of. */
+    private val media: MediaCalls
 
     /** The glance taps it runs, and the capabilities it can answer them for. */
     private val taps = OpenAppTaps()
@@ -167,6 +206,9 @@ class NativeAppRunner(
                 override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean) =
                     changes.lines(request, deadlineMillis, line)
             }
+        val player = shell.device.media
+        val surface = if (widget == null) MediaCalls.Surface.App { this.token != null && shell.inFront() } else MediaCalls.Surface.Widget
+        media = player.calls(origin, token, app.appId, surface, { if (this.token != null) engine.send(Media.EVENT, it) }) { engine.isOnScreen }
         val shown = Glances.offered(activity)
         // A Desk widget's engine is not the App's: it runs neither its tasks nor its taps.
         val glanceTaps = if (widget == null) shown.associateWith { GlanceTapCalls(it, taps) } else emptyMap()
@@ -179,17 +221,29 @@ class NativeAppRunner(
                 { this.token },
                 http,
                 Bridge(),
-                offered = shown + shell.device.offered + if (widget == null) setOf(BackgroundTasks.CAPABILITY) + setOfNotNull(Health.CAPABILITY.takeIf { health != null }) else emptySet(),
+                offered = shown + shell.device.offered + Media.CAPABILITY + if (widget == null) setOf(BackgroundTasks.CAPABILITY) + setOfNotNull(Health.CAPABILITY.takeIf { health != null }) else emptySet(),
                 capabilityHandlers =
-                    shell.device.handlers(::asksOnScreen) + glanceTaps + (FullscreenRule.CAPABILITY to fullscreen) +
+                    shell.device.handlers(::asksOnScreen) + glanceTaps + (Media.CAPABILITY to media) + (FullscreenRule.CAPABILITY to fullscreen) +
                         (if (widget == null) mapOf(BackgroundTasks.CAPABILITY to shell.device.tasks(task)) else emptyMap()) +
                         (if (health != null) mapOf(Health.CAPABILITY to health) else emptyMap()),
                 consent = NativeConsentGate(shell.device.consents, questions ?: NativeConsentPrompt.NEVER),
+                device = device,
             )
         val glances = shown.any(app.nativeGrants::holds)
         try {
-            engine.apply(EngineSetup.of("android", route, build, app.appId, accountDirectory, cacheRoot, app.nativeGrants, widget, theme?.let { Json.stringify(it.nsh) }))
+            engine.apply(
+                EngineSetup.of("android", route, build, app.appId, accountDirectory, cacheRoot, app.nativeGrants, widget, theme?.let { Json.stringify(it.nsh) }, device != null)
+            )
             val appId = app.appId
+            engine.registerComponent(Media.VIEW) { context ->
+                NativeComponentGate.make(
+                    Media.CAPABILITY,
+                    app.nativeGrants,
+                    setOf(Media.CAPABILITY),
+                    make = { MediaPictureComponent(context.context, player.device, media) },
+                    placeholder = { EmptyComponent(context.context) },
+                )
+            }
             // An error the App did not catch: the engine goes on.
             engine.setErrorListener { message -> Log.e(TAG, "App $appId: $message") }
             // `@hatch/ui` asks for the theme as it starts, on every surface,
@@ -200,7 +254,10 @@ class NativeAppRunner(
             for (name in bridge.hostCalls) {
                 val pool =
                     when {
+                        // At once: what it ends may hold every thread of the pool. It waits for nothing.
+                        name == "hatch.files.cancel" -> Executor { it.run() }
                         name == "hatch.data.events" -> polls
+                        name in HostCalls.deviceNames -> files
                         name.startsWith(HostBridge.NATIVE_PREFIX) && name != "hatch.native.supports" -> capabilities
                         else -> calls
                     }
@@ -211,16 +268,22 @@ class NativeAppRunner(
                     }
                     // Its answer may come after the run ended.
                     val fromTask = task.running
+                    val answered = if (name in HostCalls.deviceNames) device?.expects(data) ?: {} else ({})
                     try {
                         pool.execute {
                             inTask.set(fromTask)
                             // A call queued before the session ended is not made.
-                            val answer = if (this.token == null) HostBridge.refuse("unavailable", "The App stopped.") else bridge.call(name, data)
+                            val answer =
+                                try {
+                                    if (this.token == null) HostBridge.refuse("unavailable", "The App stopped.") else bridge.call(name, data)
+                                } finally {
+                                    answered()
+                                }
                             reply.resolve(answer)
-                            // A call its session is refused for changed nothing, and in a task must not end the session by a read of the glances.
-                            if (glances && name == "hatch.rpc" && this.token != null && answer["code"] != "unauthenticated") shell.glancesChanged()
+                            if (glances && this.token != null && OpenAppCall.mayHaveActed(name, answer)) shell.glancesChanged()
                         }
                     } catch (_: RejectedExecutionException) {
+                        answered()
                         reply.resolve(HostBridge.refuse("resource_exhausted", "Too many requests are waiting."))
                     }
                 }
@@ -289,11 +352,7 @@ class NativeAppRunner(
             return result
         }
 
-        override fun unauthorized() {
-            // Nobody may be there to sign in again; the next call outside a task says it too.
-            if (inTask.get() == true) return
-            main.post { if (token != null) shell.unauthorized() }
-        }
+        override fun unauthorized() = this@NativeAppRunner.unauthorized()
 
         /** The deployment is no longer live: the App hears of a newer build. */
         override fun deploymentStale() {
@@ -302,18 +361,26 @@ class NativeAppRunner(
         }
     }
 
+    private fun unauthorized() {
+        // Nobody may be there to sign in again; the next call outside a task says it too.
+        if (inTask.get() == true) return
+        main.post { if (token != null) shell.unauthorized() }
+    }
+
     /**
      * A call under way finishes, though its answer reaches no one: the user
      * may have closed the App right after they saved in it. Waits for changes
-     * end.
+     * end, and files on their way.
      */
     override fun stop() {
         if (token == null) return
         token = null
         questions?.end()
         task.end()
+        media.end()
         fullscreen.exit()
         waits.cancel()
+        device?.end()
         taps.end()
         release(engine)
         // The engine closes the package it runs.
@@ -322,7 +389,12 @@ class NativeAppRunner(
         calls.shutdown()
         polls.shutdown()
         capabilities.shutdown()
+        files.shutdown()
     }
+
+    /** Whatever else ends the App, its sound goes on. */
+    override val userCloses: () -> Unit
+        get() = media.userCloses
 
     override fun theme(theme: NativeTheme) {
         if (token == null) return
@@ -337,6 +409,9 @@ class NativeAppRunner(
 
     override val isOnScreen: Boolean
         get() = engine.isOnScreen
+
+    override val isPicking: Boolean
+        get() = screen?.isPicking ?: false
 
     override suspend fun backgroundTask(request: BackgroundTaskRequest): BackgroundTaskResult =
         if (token == null || widget != null) BackgroundTaskResult.SKIPPED else task.run(request) { engine.send(BackgroundTasks.EVENT, it) }
@@ -360,4 +435,13 @@ class NativeAppRunner(
         /** How long `hatch.nav.open` waits for the main thread. */
         const val OPEN_APP_WAIT_MILLIS = 5_000L
     }
+}
+
+/** What a native component shows without its capability: nothing. */
+private class EmptyComponent(context: Context) : NshComponent {
+    private val view = View(context)
+
+    override fun view(): View = view
+
+    override fun setProp(name: String, value: Any?) {}
 }

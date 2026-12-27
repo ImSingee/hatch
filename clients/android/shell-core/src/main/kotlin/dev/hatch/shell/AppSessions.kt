@@ -197,6 +197,13 @@ interface AppSessionRunner {
     /** Ends it for good; the session's view goes with it. */
     fun stop()
 
+    /**
+     * What the user's close ends that [stop] leaves, such as the App's sound.
+     * It may be called after [stop] and keeps no engine.
+     */
+    val userCloses: () -> Unit
+        get() = {}
+
     /** The App's theme changed (`hatch.theme`). */
     fun theme(theme: NativeTheme)
 
@@ -207,9 +214,9 @@ interface AppSessionRunner {
     val isOnScreen: Boolean
 
     /**
-     * Its page waits for the files of the system's picker, an app of its own
-     * that sends this one to the background: the session counts as shown
-     * until the user is done there.
+     * The App waits for the system's picker, an app of its own that sends
+     * this one to the background: the session counts as shown until the user
+     * is done there.
      */
     val isPicking: Boolean
         get() = false
@@ -274,6 +281,8 @@ class AppSessionEvents(
     val widget: (WidgetReport) -> Unit = {},
     /** The App asked to open an App (`hatch.nav.open`): `apps.navigate`. */
     val navigate: (slug: String, route: String) -> OpenAppResult = { _, _ -> OpenAppResult.Unavailable },
+    /** Whether the user sees the App, or just opened it. */
+    val inFront: () -> Boolean = { false },
 )
 
 /** Starts the runners of App sessions. */
@@ -353,6 +362,12 @@ class AppSessions(
 
     /** The ids of sessions still starting: what an App or a widget says may come before its open answers. */
     private val starting = mutableSetOf<String>()
+
+    /** An App closed other than by the user: its last session, and what the user's close still ends. */
+    private class Restarting(val sessionId: String, val userCloses: () -> Unit)
+
+    /** By key, until the App runs again. */
+    private val restarting = mutableMapOf<String, Restarting>()
     private val slots = mutableMapOf<String, WeakReference<AppSurfaceSlot>>()
 
     /** `apps.attach` calls whose surface has no `viewId` yet. */
@@ -466,6 +481,7 @@ class AppSessions(
                 navigate = { slug, route ->
                     if (endedEarly) OpenAppResult.Unavailable else navigate(id, widget, slug, route)
                 },
+                inFront = { !endedEarly && inFront(id, widget) },
             )
         val before = revocations
         val theme = appId?.let { themes?.current(it) }
@@ -498,6 +514,7 @@ class AppSessions(
         }
         sessions[id] = Session(id, key, runner, widget, appId)
         byKey[key] = id
+        restarting.remove(key)
         if (!widget) {
             for (victim in ledger.start(key, route, now())) {
                 byKey[victim]?.let { end(it, Reason.EVICTED) }
@@ -546,8 +563,24 @@ class AppSessions(
         if (opening[key] === start) opening.remove(key)
     }
 
-    /** `apps.close`: ends the session; one that ended changes nothing. The UI asked, so no `apps.closed` goes back. */
-    fun close(sessionId: String) {
+    /**
+     * `apps.close`: ends the session; one that ended changes nothing. The UI
+     * asked, so no `apps.closed` goes back. [byUser]: the user closed the App;
+     * the UI also closes one to start it again, and the user may still close
+     * that one before it does.
+     */
+    fun close(sessionId: String, byUser: Boolean = false) {
+        val session = sessions[sessionId]
+        if (session == null) {
+            val (key, left) = restarting.entries.find { it.value.sessionId == sessionId } ?: return
+            if (byUser) {
+                restarting.remove(key)
+                left.userCloses()
+            }
+            return
+        }
+        val userCloses = session.runner.userCloses
+        if (byUser) userCloses() else if (!session.widget) restarting[session.key] = Restarting(sessionId, userCloses)
         end(sessionId, null)
     }
 
@@ -576,20 +609,26 @@ class AppSessions(
         }
     }
 
-    /**
-     * The App asked to open another. One the user does not see would pull
-     * them out of what they do, so it is refused; one that was not shown yet
-     * may, as when it moves on at once: they just opened it. A widget has no
-     * such start.
-     */
+    /** The App asked to open another. One the user does not see would pull them out of what they do, so it is refused. */
     private fun navigate(sessionId: String, widget: Boolean, slug: String, route: String): OpenAppResult {
-        // What shows may have changed inside the UI, which says nothing.
-        refreshVisibility()
-        if (stopped || (sessionId !in sessions && sessionId !in starting)) return OpenAppResult.Unavailable
-        if (sessionId !in visible && (widget || sessions[sessionId]?.wasShown == true)) return OpenAppResult.NotInFront
+        // To ask may end a session that is past its background minutes.
+        if (!inFront(sessionId, widget)) return if (runs(sessionId)) OpenAppResult.NotInFront else OpenAppResult.Unavailable
         if (leaves(slug, route)) return OpenAppResult.Opened
         send(HostEvent.AppsNavigate.wire, mapOf("sessionId" to sessionId, "slug" to slug, "route" to route))
         return OpenAppResult.Opened
+    }
+
+    private fun runs(sessionId: String) = !stopped && (sessionId in sessions || sessionId in starting)
+
+    /**
+     * Whether the user sees the session. One that was not shown yet counts,
+     * as when an App moves on at once: they just opened it. A widget has no
+     * such start.
+     */
+    private fun inFront(sessionId: String, widget: Boolean): Boolean {
+        // What shows may have changed inside the UI, which says nothing.
+        refreshVisibility()
+        return runs(sessionId) && (sessionId in visible || !(widget || sessions[sessionId]?.wasShown == true))
     }
 
     // Surfaces
@@ -672,6 +711,7 @@ class AppSessions(
         timer = null
         for (started in opening.values) started.cancel()
         opening.clear()
+        restarting.clear()
         for (id in sessions.keys.toList()) end(id, reason)
         for (waiters in waiting.values) for (waiter in waiters) waiter.answer.complete(false)
         waiting.clear()

@@ -485,6 +485,21 @@ class PlatformEngineHostTest {
         assertEquals(listOf("r1"), launcher.runners.single().refreshes)
     }
 
+    /** The UI also closes an App to start it again: only `byUser` stops what the App plays. */
+    @Test
+    fun aCloseSaysWhetherItIsTheUsers() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        val launcher = AppSessionsTest.Launcher()
+        engine.apps = AppSessions(launcher, 3, backgroundScope, { _, _ -> }, { _, _ -> }, now = { 0L })
+        for ((more, byUser) in listOf(emptyMap<String, Any?>() to false, mapOf("byUser" to true) to true, mapOf("byUser" to false) to false)) {
+            val opened = engine.obj(HostCall.AppsOpen, mapOf("appId" to "a1", "slug" to "notes", "name" to "Notes", "runtime" to "native", "surface" to "app"))
+            engine.answer(HostCall.AppsClose, mapOf("sessionId" to opened["sessionId"]) + more)
+            assertTrue(launcher.runners.last().stopped)
+            assertEquals(byUser, launcher.runners.last().userClosed, "$more")
+        }
+    }
+
     @Test
     fun opensOnlyThePagesTheAppShows() = runTest {
         setUp()

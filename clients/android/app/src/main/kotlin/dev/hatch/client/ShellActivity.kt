@@ -1,6 +1,5 @@
 package dev.hatch.client
 
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -91,19 +90,18 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
      * user left it. The page of Hatch alone (`MANAGE_HEALTH_PERMISSIONS`)
      * opens only for the system.
      */
-    suspend fun openHealthSettings() = askHealth {
-        try {
-            healthSettings.launch(Intent("android.health.connect.action.HEALTH_HOME_SETTINGS"))
-        } catch (_: ActivityNotFoundException) {
-            askedHealth()
-        }
-    }
+    suspend fun openHealthSettings() = askHealth { healthSettings.launch(Intent("android.health.connect.action.HEALTH_HOME_SETTINGS")) }
 
     private suspend fun askHealth(launch: () -> Unit) {
         val answer = CompletableDeferred<Unit>()
         askingHealth = answer
         exitFullscreen()
-        launch()
+        try {
+            launch()
+        } catch (_: RuntimeException) {
+            // The device has none, or one this app may not start.
+            askedHealth()
+        }
         answer.await()
     }
 
@@ -139,7 +137,8 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
                     .putExtra(Intent.EXTRA_TITLE, name)
             )
             true
-        } catch (_: ActivityNotFoundException) {
+        } catch (_: RuntimeException) {
+            // The device has none, or one this app may not start.
             false
         }
 
@@ -160,7 +159,8 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
         return try {
             picker.launch(intent)
             true
-        } catch (_: ActivityNotFoundException) {
+        } catch (_: RuntimeException) {
+            // None, or one this app may not start.
             picking = null
             false
         }

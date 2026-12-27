@@ -78,6 +78,9 @@
     <string name="alarm_missed">Missed: %1$s</string>
     <string name="alarms_silent_title">Alarms can\'t ring</string>
     <string name="alarms_silent">Apps have set alarms on this phone, but its settings don\'t let %1$s ring them. Allow notifications and alarms for %1$s.</string>
+    <string name="media">Sound and video</string>
+    <string name="media_back">Back 15 seconds</string>
+    <string name="media_forward">Forward 15 seconds</string>
     <string name="reload">Reload</string>
     <string name="fullscreen_note">%1$s is full screen. Go back to leave.</string>
     <string name="settings">Settings</string>

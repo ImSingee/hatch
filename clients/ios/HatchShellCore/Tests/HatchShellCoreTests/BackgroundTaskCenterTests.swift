@@ -568,6 +568,7 @@ final class BackgroundTaskCenterTests: XCTestCase {
         XCTAssertTrue(OpenAppCall.mayHaveActed(refused), "the user is there")
         await OpenAppCall.$inTask.withValue(true) {
             XCTAssertFalse(OpenAppCall.mayHaveActed(refused))
+            XCTAssertFalse(OpenAppCall.mayHaveActed(["ok": true, "status": 401]), "an upload")
             for other in [["ok": true], HostBridge.refuse("unavailable", "")] {
                 XCTAssertTrue(OpenAppCall.mayHaveActed(other))
             }
