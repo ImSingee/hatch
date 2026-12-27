@@ -1,5 +1,7 @@
 {
   "app": {
+    "today": "Today",
+    "yesterday": "Yesterday",
     "connecting": "Connecting",
     "incompatibleTitle": "Update the app",
     "incompatibleDescription": "This version of the app cannot show this screen. Update the app, then open it again.",
@@ -159,6 +161,10 @@
     "untitled": "Untitled chat",
     "emptyTitle": "No chats yet",
     "emptyDescription": "Start a chat to have the Agent build or change an App.",
+    "search": "Search chats",
+    "noMatchTitle": "No chat by that name",
+    "noMatchDescription": "Try a shorter or different name.",
+    "searchIncomplete": "Older chats could not be searched",
     "working": "Working",
     "needsInput": "Needs your answer",
     "failed": "Failed",

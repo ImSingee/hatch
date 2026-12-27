@@ -196,6 +196,97 @@ test('pages the chats, and marks them unread until opened', async () => {
   ).toBe(true);
 });
 
+/** Noon, `days` before today: no change of the clocks moves it to another
+ * day. */
+const daysAgo = (days: number) => {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - days, 12);
+};
+
+test('lists the chats under the day they changed', async () => {
+  const days = [0, 0, 1, 3, 400];
+  const { network } = instance(
+    days.map((ago, index) => ({
+      id: `c${index}`,
+      title: `Chat ${index}`,
+      updatedAt: daysAgo(ago).toISOString(),
+    })),
+  );
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    width: 390,
+    height: 844,
+    network,
+    host: host(),
+  });
+  await app.waitFor('text:Chat 4');
+  const name = (date: Date, parts: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat('en-US', parts).format(date);
+  const wanted = [
+    'Today',
+    'Chat 0',
+    'Chat 1',
+    'Yesterday',
+    'Chat 2',
+    name(daysAgo(3), { weekday: 'long' }),
+    'Chat 3',
+    name(daysAgo(400), { month: 'long', day: 'numeric', year: 'numeric' }),
+    'Chat 4',
+  ];
+  expect(app.texts().filter((text) => wanted.includes(text))).toEqual(wanted);
+});
+
+test('searches the chats that are not listed yet too', async () => {
+  const { network } = instance(manyChats(175));
+  let refused = true;
+  const post = network?.[`POST ${ORIGIN}/*`] as (
+    request: StubRequest,
+  ) => StubResponse | Promise<StubResponse>;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: {
+      ...network,
+      [`POST ${ORIGIN}/*`]: (request: StubRequest) => {
+        const { cursor, limit } = JSON.parse(request.body ?? '{}');
+        // The last page.
+        return refused && Number(cursor) + Number(limit) >= 175
+          ? { status: 503, body: { code: 'unavailable' } }
+          : post(request);
+      },
+    },
+    host: linkHost(),
+  });
+  await app.press('text:Agent');
+  await app.waitFor('text:Chat 175');
+  await app.press('text:Chat 175');
+  await app.waitFor('text:Ask the Agent');
+  await app.type('label:Search chats', 'CHAT 7');
+  await app.waitFor('text:Chat 70');
+  // The last page does not come: what is there shows, and it can be asked
+  // for again.
+  await app.waitFor('text:Older chats could not be searched');
+  expect(app.shows('text:Chat 7')).toBe(false);
+  refused = false;
+  await app.press('text:Try again');
+  await app.waitFor('text:Chat 7');
+  expect(app.shows('text:Older chats could not be searched')).toBe(false);
+  // The open chat stays, though the search leaves it out.
+  expect(app.shows('text:Ask the Agent')).toBe(true);
+  // So does the search when a link (the browser's back too) goes to a chat
+  // it leaves out, or to the list.
+  await app.host.send('hatch.host.link.open', { path: '/agent/c174' });
+  await app.waitFor('text:Chat 174');
+  await app.host.send('hatch.host.link.open', { path: '/agent' });
+  await app.waitUntil(() => !app.shows('text:Chat 174'));
+  expect(app.value('label:Search chats')).toBe('CHAT 7');
+  await app.type('label:Search chats', '000');
+  await app.waitFor('text:No chat by that name');
+  await app.clear('label:Search chats');
+  await app.waitFor('text:Chat 174');
+});
+
 test('renames and deletes a chat from its menu, keeping the open chat', async () => {
   const chats = manyChats(3);
   const { network } = instance(chats);
