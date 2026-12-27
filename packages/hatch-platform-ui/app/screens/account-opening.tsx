@@ -1,5 +1,5 @@
 /** What Hatch opens on, and how long an App left keeps running. */
-import { cleanup, effect, signal, untracked } from 'nsh';
+import { cleanup, computed, effect, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Card,
@@ -125,8 +125,10 @@ export function Homepage(props: { ctx: Ctx }) {
   /** The pages the picked App says it has: only a help to fill the field in,
    * so a failure leaves them out. */
   const routes = signal<AppRoute[]>([]);
+  // The id alone: every key typed in the field makes another target.
+  const appId = computed(() => app()?.appId ?? null);
   effect(() => {
-    const id = app()?.appId;
+    const id = appId();
     routes.set([]);
     if (!id) return;
     const controller = new AbortController();

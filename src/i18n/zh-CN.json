@@ -1,4 +1,5 @@
 {
+  "common.useDifferentAccount": "使用其他账户",
   "common.signOut": "退出登录",
   "nav.accountMenu": "账户菜单",
   "nav.notifications": "通知",
@@ -1001,7 +1002,6 @@
   "cliAuth.windowTitle": "批准设备",
   "cliAuth.opening": "正在打开请求",
   "cliAuth.signOutFailed": "无法退出登录，请重试。",
-  "cliAuth.useDifferentAccount": "使用其他账户",
   "cliAuth.retry.later": "请稍后再试。",
   "cliAuth.retry.seconds_one": "请在 {{count}} 秒后重试。",
   "cliAuth.retry.seconds_other": "请在 {{count}} 秒后重试。",

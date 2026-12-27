@@ -25,6 +25,24 @@ export type Read<T> = {
   put: (value: T) => void;
 };
 
+/** Runs `again` when the user is back: in the app or the tab after another
+ * one, or on this page after another. Made while the page is. */
+export function onReturn(ctx: Pick<Ctx, 'host'>, again: () => void): void {
+  const seen = onScreen();
+  let shown = false;
+  let away = false;
+  effect(() => {
+    if (!seen() || ctx.host.covered() || lifecycle() !== 'active') {
+      // Not before it was on screen: the first read is still to come then.
+      away = shown;
+      return;
+    }
+    if (away) untracked(again);
+    shown = true;
+    away = false;
+  });
+}
+
 export function createRead<T>(
   ctx: Ctx,
   read: (signal: AbortSignal) => Promise<T>,
@@ -73,7 +91,11 @@ export function createRead<T>(
         clearTimeout(timer);
       });
     });
-  } else void follow();
+  } else {
+    void follow();
+    // Another device, the CLI or the Agent may have changed it meanwhile.
+    onReturn(ctx, () => void follow());
+  }
   // The web's page may have changed it.
   cleanup(ctx.onPageLeft(() => void follow()));
   return {

@@ -61,10 +61,16 @@ export function createAccount(ctx: Pick<Ctx, 'instance' | 'user'>) {
       user.set({ ...untracked(user), name });
     },
     async setPicture(base64) {
-      const next = base64 === null ? null : await instance.setAvatar(base64);
-      if (base64 === null) await instance.clearAvatar();
+      if (base64 === null) {
+        await instance.clearAvatar();
+        pictures++;
+        picture.set(null);
+        return;
+      }
+      await instance.setAvatar(base64);
       pictures++;
-      picture.set(next);
+      // Stored, also when it cannot be read back now: a later read shows it.
+      await readPicture();
     },
     dispose: () => controller.abort(),
   };

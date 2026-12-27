@@ -1,6 +1,7 @@
 // Generated from en.json by `pnpm i18n:types`. Do not edit.
 // Literal types keep i18next key and interpolation checks; text stays in JSON.
 export type TranslationResource = {
+  'common.useDifferentAccount': 'Use a different account';
   'common.signOut': 'Sign out';
   'nav.accountMenu': 'Account menu';
   'nav.notifications': 'Notifications';
@@ -1003,7 +1004,6 @@ export type TranslationResource = {
   'cliAuth.windowTitle': 'Approve a device';
   'cliAuth.opening': 'Opening request';
   'cliAuth.signOutFailed': 'Couldn’t sign out. Try again.';
-  'cliAuth.useDifferentAccount': 'Use a different account';
   'cliAuth.retry.later': 'Try again later.';
   'cliAuth.retry.seconds_one': 'Try again in {{count}} second.';
   'cliAuth.retry.seconds_other': 'Try again in {{count}} seconds.';

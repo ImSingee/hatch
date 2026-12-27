@@ -2447,10 +2447,10 @@ what the instance runs each have a page (`/settings/backends`, `builder`,
 on screen. The account has one too (`/settings/account`): the picture and
 nickname, the homepage, the user's background minutes, the
 password, the passkeys, the API keys and the active sessions, each
-read, saved and failing on its own. Two of its steps are bound to a browser:
+read, saved and failing on its own, and read again when the user is back on
+the page. Two of its steps are bound to a browser:
 adding a passkey opens the Web's `/passkeys/add` in the system's browser (a
-page inside the app has no passkeys), and the list is read again when the user
-is back; and only a browser copies a new API key with a button, while an app,
+page inside the app has no passkeys), on the web in a tab of its own; and only a browser copies a new API key with a button, while an app,
 whose UI has no clipboard, lets the user select it.
 The AI providers, the users, the delivery of notifications and Tailscale open
 the Web's page. The Web's dock labels belong to the Web Desk and are left out.

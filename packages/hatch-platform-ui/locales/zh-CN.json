@@ -1130,7 +1130,7 @@
     },
     "homepage": {
       "title": "主页",
-      "description": "选择你的账户打开 Hatch 时显示的页面。主页设置在你的所有设备上通用。",
+      "description": "经典版 Hatch 打开时显示的页面，在你的所有设备上通用。当前版本打开时显示“桌面”。",
       "loadFailed": "无法加载主页设置",
       "failed": "无法保存主页",
       "label": "打开 Hatch 时显示",
@@ -1138,7 +1138,7 @@
       "unavailable": "不可用",
       "gone": "之前选择的主页（不可用）",
       "goneTitle": "你保存的主页不可用",
-      "goneDescription": "在它恢复可用或你选择其他主页之前，Hatch 会打开默认仪表盘。",
+      "goneDescription": "在它恢复可用或你选择其他主页之前，经典版会打开默认仪表盘。",
       "entry": "App 入口页",
       "entryDescription": "留空则打开 App 首页。",
       "routes": "App 提供的页面",
@@ -1154,7 +1154,7 @@
     },
     "background": {
       "title": "后台 App",
-      "description": "离开 App 后，它会在后台继续运行这么久，之后被关闭。再次打开时会重新加载。",
+      "description": "在 Hatch 的各端 App 和经典版中，离开一个 App 后，它会在后台继续运行这么久，之后被关闭。再次打开时会重新加载。",
       "label": "继续运行",
       "unit": "分钟",
       "range": "请输入 %{min} 到 %{max} 之间的整数分钟。",
@@ -1174,8 +1174,7 @@
       "tooShort": "至少使用 %{min} 个字符",
       "tooLong": "最多使用 %{max} 个字符",
       "mismatch": "两次输入的密码不一致",
-      "changed": "密码已修改",
-      "failed": "无法修改密码"
+      "changed": "密码已修改"
     },
     "passkeys": {
       "title": "通行密钥",
@@ -1189,7 +1188,6 @@
       "nameRequired": "请输入名称",
       "rename": "重命名通行密钥",
       "renameOne": "重命名 %{name}",
-      "renameFailed": "无法重命名通行密钥",
       "delete": "删除通行密钥",
       "deleteOne": "删除 %{name}",
       "deleteTitle": "删除 %{name}？",
@@ -1227,6 +1225,7 @@
       "done": "我已保存",
       "lastUsed": "上次使用：%{when}",
       "neverUsed": "从未使用",
+      "created": "创建于 %{date}",
       "expires": "%{date} 过期",
       "expiredOn": "已于 %{date} 过期",
       "expired": "已过期",
