@@ -24,6 +24,7 @@ type Configuration = (typeof CONFIGURATIONS)[number];
 const FOLDER = 'build/app';
 const ICON_SIZE = 1024;
 const ENTITLEMENTS = 'Hatch.entitlements';
+const INFO = `${FOLDER}/Info.plist`;
 
 const per = <T>(value: (configuration: Configuration) => T) =>
   Object.fromEntries(CONFIGURATIONS.map((name) => [name, value(name)]));
@@ -44,9 +45,19 @@ export function withoutHealth(entitlements: string): string {
   return out;
 }
 
+/** `App/Info.plist` for an App with these capabilities: only one that plays
+ * may ask iOS to play on off screen. */
+export function appInfo(plist: string, native: readonly string[]): string {
+  if (native.includes('media')) return plist;
+  const [before, after, more] = plist.split(/\s*<string>audio<\/string>/);
+  if (after === undefined || more !== undefined)
+    throw new Error('App/Info.plist must declare the audio mode once.');
+  return before + after;
+}
+
 /** The XcodeGen spec, beside `project.yml` in everything but its ids. */
 export function appProject(config: AppConfig, build: string) {
-  const { bundleId, health } = requireSection(config.ios, '--ios-bundle-id');
+  const { bundleId } = requireSection(config.ios, '--ios-bundle-id');
   const id = (configuration: Configuration) =>
     bundleId + (configuration === 'Debug' ? '.dev' : '');
   // Xcode reads `$(…)` in a setting, so a `$` of the name comes from one.
@@ -92,7 +103,10 @@ export function appProject(config: AppConfig, build: string) {
         settings: {
           base: {
             ASSETCATALOG_COMPILER_APPICON_NAME: 'AppMade',
-            ...(health
+            INFOPLIST_FILE: INFO,
+            // The phrases for Siri are fixed as the app is built.
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS: '$(inherited) HATCH_ONE_APP',
+            ...(config.native.includes('health')
               ? {}
               : {
                   HATCH_HEALTH: 'NO',
@@ -175,11 +189,18 @@ function prepare(ios: string, folder: string) {
     path.join(set, 'AppIcon.png'),
   );
   rmSync(flat);
-  if (!config.ios?.health)
+  if (!config.native.includes('health'))
     writeFileSync(
       path.join(out, ENTITLEMENTS),
       withoutHealth(readFileSync(path.join(ios, 'App', ENTITLEMENTS), 'utf8')),
     );
+  writeFileSync(
+    path.join(ios, INFO),
+    appInfo(
+      readFileSync(path.join(ios, 'App/Info.plist'), 'utf8'),
+      config.native,
+    ),
+  );
   json(path.join(out, APP_CONFIG_FILE), config);
   json(path.join(out, 'project.json'), project);
   console.log(

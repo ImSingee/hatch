@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import type { AppConfig } from '../../../packages/hatch-platform-api/standalone-app';
-import { appProject, withoutHealth } from './prepare-app';
+import { appInfo, appProject, withoutHealth } from './prepare-app';
 
 type Json = Record<string, unknown>;
 
@@ -17,6 +17,7 @@ describe('the project of such an app', () => {
     },
     name: 'To $do',
     icon: 'icon.png',
+    native: [],
     ios: { bundleId: 'com.example.todo' },
   };
   const project = appProject(config, '202612250000');
@@ -56,17 +57,14 @@ describe('the project of such an app', () => {
   });
 
   it('asks for HealthKit only where the App uses it', () => {
-    const settings = (health?: true) =>
-      appProject(
-        { ...config, ios: { bundleId: 'com.example.todo', health } },
-        '1',
-      ).targets.Hatch.settings.base;
-    expect(settings()).toMatchObject({
+    const settings = (native: string[]) =>
+      appProject({ ...config, native }, '1').targets.Hatch.settings.base;
+    expect(settings(['alarm'])).toMatchObject({
       HATCH_HEALTH: 'NO',
       CODE_SIGN_ENTITLEMENTS: 'build/app/Hatch.entitlements',
     });
-    expect(settings(true)).not.toHaveProperty('HATCH_HEALTH');
-    expect(settings(true)).not.toHaveProperty('CODE_SIGN_ENTITLEMENTS');
+    expect(settings(['health'])).not.toHaveProperty('HATCH_HEALTH');
+    expect(settings(['health'])).not.toHaveProperty('CODE_SIGN_ENTITLEMENTS');
     const hatch = readFileSync(
       new URL('../App/Hatch.entitlements', import.meta.url),
       'utf8',
@@ -76,6 +74,19 @@ describe('the project of such an app', () => {
     expect(keys(withoutHealth(hatch))).toEqual(
       keys(hatch).filter((key) => key !== 'com.apple.developer.healthkit'),
     );
+  });
+
+  it('declares background sound for an App that plays only', () => {
+    const plist = readFileSync(
+      new URL('../App/Info.plist', import.meta.url),
+      'utf8',
+    );
+    const modes = (native: string[]) =>
+      /<key>UIBackgroundModes<\/key>\s*<array>([^]*?)<\/array>/
+        .exec(appInfo(plist, native))![1]
+        .match(/\w+(?=<\/string>)/g);
+    expect(modes(['alarm', 'media'])).toEqual(['audio', 'fetch']);
+    expect(modes(['alarm'])).toEqual(['fetch']);
   });
 
   it('gives a Debug build ids of its own and keeps a $ in the name', () => {

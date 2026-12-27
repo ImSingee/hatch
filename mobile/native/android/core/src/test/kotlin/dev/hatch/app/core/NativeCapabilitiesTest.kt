@@ -61,6 +61,14 @@ class NativeCapabilitiesTest {
     }
 
     @Test
+    fun mediaBringsTheSoundOfTheAppsClips() {
+        val grant = JSONObject(HostCalls.grant(NativeGrants(listOf(NativeGrant("media")))))
+        assertEquals(setOf("host", "audio"), grant.keySet())
+        assertTrue(grant.getBoolean("audio"))
+        assertEquals(HostCalls.names + "hatch.native.media.*", Json.toJava(grant.getJSONArray("host")))
+    }
+
+    @Test
     fun theGrantAddsExactlyEachGrantedPrefix() {
         val grant = JSONObject(HostCalls.grant(NativeGrants(listOf(widget, health))))
         assertEquals(setOf("host"), grant.keySet())

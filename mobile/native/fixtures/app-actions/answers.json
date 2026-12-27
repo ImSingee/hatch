@@ -166,6 +166,44 @@
       }
     },
     {
+      "name": "a long error is cut like say",
+      "open": false,
+      "done": {
+        "ok": false,
+        "error": {
+          "code": "failed",
+          "message": {
+            "repeat": {
+              "of": "🌱",
+              "times": 301
+            }
+          }
+        }
+      },
+      "expected": {
+        "error": {
+          "repeat": {
+            "of": "🌱",
+            "times": 300
+          }
+        }
+      }
+    },
+    {
+      "name": "a blank error is none",
+      "open": false,
+      "done": {
+        "ok": false,
+        "error": {
+          "code": "failed",
+          "message": " \n "
+        }
+      },
+      "expected": {
+        "error": "Garden could not do this."
+      }
+    },
+    {
       "name": "an error with no message",
       "open": false,
       "done": {

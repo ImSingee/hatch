@@ -29,6 +29,7 @@ final class AppLauncher: AppSessionLauncher {
     /// An App that holds `widget` or `live-activity` called its backend.
     private let glanceActed: (String) -> Void
     private let tasks: BackgroundTaskCenter
+    private let media: AppMedia
     private let taps: GlanceTaps
     private let questions: ConsentQuestions
     private let consents: NativeConsentStore
@@ -39,6 +40,8 @@ final class AppLauncher: AppSessionLauncher {
     private let account: DeviceAccount
     /// The App as the instance described it, as it opens.
     private let described: (AppDescription) async -> Void
+    /// The user opens the App; a Desk widget of it is none.
+    private let opened: (_ appId: String) -> Void
     weak var sessions: AppSessions?
 
     struct Source: AppPackageSource {
@@ -56,19 +59,23 @@ final class AppLauncher: AppSessionLauncher {
     init(
         apps: HatchHost.Apps, transport: HTTPTransport, unauthorized: @escaping () -> Void,
         openLink: @escaping (URL) -> Bool, downloads: Downloads, offered: @escaping () -> Set<String>,
-        glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, taps: GlanceTaps,
+        glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, media: AppMedia,
+        taps: GlanceTaps,
         questions: ConsentQuestions, consents: NativeConsentStore, alarms: AlarmHost?,
-        health: (any HealthStore)?, described: @escaping (AppDescription) async -> Void
+        health: (any HealthStore)?, described: @escaping (AppDescription) async -> Void,
+        opened: @escaping (_ appId: String) -> Void
     ) {
         self.downloads = downloads
         self.taps = taps
         self.tasks = tasks
+        self.media = media
         self.questions = questions
         self.consents = consents
         self.alarms = alarms
         self.health = health
         account = apps.account
         self.described = described
+        self.opened = opened
         self.offered = offered
         self.glanceActed = glanceActed
         self.openLink = openLink
@@ -147,6 +154,7 @@ final class AppLauncher: AppSessionLauncher {
             else { throw AppOpenFailure(AppOpenFailure.unsupportedRuntime, "The platform UI shows a web App's widget itself.") }
             return try await native(request.appId, app, route: "", widget: surface, events: events)
         }
+        opened(app.appId)
         switch runtime {
         case "native": return try await native(request.appId, app, route: request.route, events: events)
         default: return try await web(app, route: request.route, end: events.end)
@@ -186,7 +194,7 @@ final class AppLauncher: AppSessionLauncher {
                 origin: url, token: token, transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot,
                 offered: offered(), consents: consents, shell: shell, report: events.widget,
                 acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil,
-                questions: questions, alarms: alarms, health: health)
+                questions: questions, alarms: alarms, health: health, media: media, inFront: events.inFront)
         } catch let failure as AppOpenFailure {
             throw failure
         } catch {

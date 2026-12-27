@@ -10,11 +10,11 @@
     },
     "name": "Todo",
     "icon": "icon.png",
+    "native": ["media"],
     "ios": { "bundleId": "com.example.todo" }
   },
   "vectors": [
     { "set": {}, "valid": true },
-    { "set": { "ios.health": true }, "valid": true },
     {
       "set": { "android": { "applicationId": "com.example.todo" } },
       "valid": true

@@ -2,11 +2,13 @@
  * Deploy checks of `native` (NSH) App frontends, one fixture per rule, built
  * with the real pinned `nsh` (CI installs it from the Dockerfile pin).
  */
+import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import http from 'node:http';
 import type net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppBuildError, buildApp } from '../build';
 import { NATIVE_GENERATED_ENTRY } from '../../../../packages/hatch-manifest/src/app-schema';
@@ -599,6 +601,109 @@ describe.skipIf(!nshAvailable())(
       for (const file of Object.values(config.app.assets)) {
         await fs.access(path.join(outputDir, 'app', file));
       }
+    });
+
+    it("checks an App that plays sound and video against NSH's own types", async () => {
+      const main = (await fixtureFile('app/main.tsx'))
+        .replace(
+          'function App() {',
+          "import { Player } from './player.tsx';\nfunction App() {",
+        )
+        .replace('    </Page>', '      <Player />\n    </Page>');
+      const { sourceDir, outputDir } = await nativeSource({
+        'app/main.tsx': main,
+        'app/assets/ding.mp3': 'ding',
+        'app/player.tsx': [
+          "import { ClipPlayer, ClipVideo, media, MediaView, Sound, useMedia } from '@hatch/app/native/media';",
+          "import ding from './assets/ding.mp3';",
+          "import { Button } from './custom/ui.tsx';",
+          'const clips = async () => {',
+          '  if (!(await media.supportsClips())) return;',
+          '  (await Sound.load(ding)).play({ volume: 0.5 });',
+          '  await new ClipPlayer(ding, { loop: true }).play();',
+          '  // @ts-expect-error: NSH types it, not the stand-in of the SDK build.',
+          "  new ClipPlayer(ding, { loop: 'yes' });",
+          '};',
+          'export function Player() {',
+          '  const player = useMedia();',
+          '  const play = () =>',
+          '    media.play({',
+          "      items: [{ id: '41', path: '/41.m4a', title: 'Episode 41' }],",
+          '    });',
+          '  return (',
+          '    <>',
+          '      <Button',
+          "        label={player()?.status ?? 'idle'}",
+          '        onPress={() => void (player() ? media.resume() : play())}',
+          '      />',
+          '      <Button label="Clip" onPress={() => void clips()} />',
+          '      <MediaView class="w-full aspect-video" />',
+          '      <ClipVideo src={ding} paused />',
+          '    </>',
+          '  );',
+          '}',
+          '',
+        ].join('\n'),
+      });
+      await expect(
+        buildApp('demo', { sourceDir, outputDir, deploymentId: 'd-4' }),
+      ).resolves.toBeDefined();
+    });
+
+    it('keeps useMedia listening after the component that called it first', async () => {
+      // Only a real engine shows it: NSH ends a `host.on` with the component
+      // that called it.
+      const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'hatch-use-media-'));
+      tempDirs.push(dir);
+      await fs.cp('sdk-internal/app/dist', path.join(dir, 'sdk'), {
+        recursive: true,
+      });
+      await fs.writeFile(
+        path.join(dir, 'nsh.json'),
+        JSON.stringify({
+          name: 'probe',
+          id: 'com.example.probe',
+          version: '1.0.0',
+          capabilities: { host: ['hatch.*'] },
+        }),
+      );
+      await fs.writeFile(
+        path.join(dir, 'App.tsx'),
+        `import { mount, signal, Text, View } from 'nsh';
+         import { useMedia } from './sdk/native-media.js';
+         const first = signal(true);
+         function Shown(props: { name: string }) {
+           const player = useMedia();
+           return <Text>{props.name + ':' + (player()?.status ?? 'none')}</Text>;
+         }
+         mount(() => (
+           <View>
+             <View onPress={() => first.set(false)}><Text>Swap</Text></View>
+             {first() ? <Shown name="one" /> : <Shown name="two" />}
+           </View>
+         ));`,
+      );
+      await fs.writeFile(
+        path.join(dir, 'App.test.tsx'),
+        `import { expect, open, test } from 'nsh/test';
+         const media = ['media'];
+         test('follows', async () => {
+           const app = await open('./App.tsx', { host: { handlers: {
+             'hatch.native.supports': { ok: true, capabilities: media, offered: media, granted: media },
+             'hatch.native.media.status': { ok: true, playback: { status: 'playing' }, last: null },
+           } } });
+           expect(app.texts()).toContain('one:playing');
+           await app.press('Swap');
+           await app.host.send('hatch.native.media.changed', { state: { status: 'paused' } });
+           expect(app.texts()).toContain('two:paused');
+         });`,
+      );
+      const { stdout, stderr } = await promisify(execFile)(
+        nshBinary(),
+        ['--offline', 'test'],
+        { cwd: dir },
+      );
+      expect(stdout + stderr).toContain('1 passed, 0 failed');
     });
 
     it('fails on a type error with its file and line', async () => {

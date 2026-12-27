@@ -86,6 +86,8 @@ const settle = () => new Promise((done) => setTimeout(done, 0));
 function screen(listed: () => AppSummary[] = () => [SEEDS]) {
   const opens: string[] = [];
   const closes: string[] = [];
+  /** Of `closes`, those the user asked for (`byUser`). */
+  const userCloses: string[] = [];
   const openAnswers: Promise<AppsOpenResponse>[] = [];
   const closeAnswers: Promise<void>[] = [];
   /** Apps read with `GetApp`. */
@@ -107,8 +109,9 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
     },
     openPage: null,
     attach: null,
-    close(sessionId) {
+    close(sessionId, byUser) {
       closes.push(sessionId);
+      if (byUser) userCloses.push(sessionId);
       return closeAnswers.shift() ?? Promise.resolve();
     },
     onClosed(listener) {
@@ -143,6 +146,7 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
     state,
     opens,
     closes,
+    userCloses,
     reads,
     readAnswers,
     openAnswers,
@@ -273,8 +277,74 @@ describe('the Apps screen and its host', () => {
     expect(opens).toEqual(['a1', 'a1']);
   });
 
+  it('closes for the user what an opening they closed still starts', async () => {
+    const { state, closes, userCloses, openAnswers } = opened();
+    const byUser = held<AppsOpenResponse>();
+    openAnswers.push(byUser.promise);
+    state.open(SEEDS);
+    await settle();
+    await state.close(SEEDS);
+    byUser.resolve({ sessionId: 's8', presentation: 'external' });
+    await settle();
+    expect(userCloses).toEqual(['s8']);
+
+    // Closed to start again, not by the user: what plays goes on.
+    const toRestart = held<AppsOpenResponse>();
+    openAnswers.push(toRestart.promise);
+    state.open(SEEDS);
+    await settle();
+    await state.close(SEEDS, false);
+    toRestart.resolve({ sessionId: 's9', presentation: 'external' });
+    await settle();
+    expect(closes).toEqual(['s8', 's9']);
+    expect(userCloses).toEqual(['s8']);
+  });
+
+  it('closes for the user an App whose restart they cancel', async () => {
+    const { state, opens, userCloses, closeAnswers } = opened();
+    state.open(SEEDS);
+    await settle();
+    // Reload: the close leaves what plays, and the open waits for a read.
+    const close = held<void>();
+    closeAnswers.push(close.promise);
+    const closing = state.close(SEEDS, false);
+    const latest = held<{ app: AppSummary; route: string }>();
+    state.open(SEEDS, '', () => latest.promise);
+    await state.close(SEEDS);
+    expect(userCloses).toEqual([]);
+    close.resolve();
+    await closing;
+    await settle();
+    expect(userCloses).toEqual(['s1']);
+    latest.resolve({ app: SEEDS, route: '' });
+    await settle();
+    expect(opens).toEqual(['a1']);
+
+    // One that runs again is closed as itself.
+    state.open(SEEDS);
+    await settle();
+    await state.close(SEEDS, false);
+    state.open(SEEDS);
+    await settle();
+    await state.close(SEEDS);
+    expect(userCloses).toEqual(['s1', 's3']);
+  });
+
+  it('closes for the user what they closed before the screen went', async () => {
+    const { state, userCloses, openAnswers } = opened();
+    const answer = held<AppsOpenResponse>();
+    openAnswers.push(answer.promise);
+    state.open(SEEDS);
+    await settle();
+    await state.close(SEEDS);
+    state.dispose();
+    answer.resolve({ sessionId: 's8', presentation: 'external' });
+    await settle();
+    expect(userCloses).toEqual(['s8']);
+  });
+
   it('closes a Show again answer once the user closed the App, even if that close failed', async () => {
-    const { state, closes, openAnswers, closeAnswers } = opened();
+    const { state, closes, userCloses, openAnswers, closeAnswers } = opened();
     state.open(SEEDS);
     await settle();
 
@@ -292,6 +362,7 @@ describe('the Apps screen and its host', () => {
     await settle();
     expect(state.sessions().a1).toMatchObject({ sessionId: 's1' });
     expect(closes).toEqual(['s1', 's9']);
+    expect(userCloses).toEqual(['s1', 's9']);
   });
 
   it('does not take a Show again answer after a failed close when the host ends the session', async () => {

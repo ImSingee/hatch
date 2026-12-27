@@ -90,6 +90,8 @@ export const APP_SDK: SdkDefinition = {
     './native/alarm': { source: 'native-alarm.ts', runtime: 'native' },
     // Health data of who holds the phone.
     './native/health': { source: 'native-health.ts', runtime: 'native' },
+    // Sound and video, played by the device or from the App's own files.
+    './native/media': { source: 'native-media.ts', runtime: 'native' },
     // The whole screen for the App.
     './native/fullscreen': {
       source: 'native-fullscreen.ts',

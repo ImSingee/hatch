@@ -198,7 +198,8 @@ device has not been tried, nor how it sounds:
 
 - One rings on after the client's process ended, and until it is stopped: one
   rang for 19 minutes. Open starts the client, but ends nothing by itself:
-  the client has to (`OpenAlarmApp`).
+  the client has to (`OpenAlarmApp`). It finds the App as Open App of
+  `docs/app-actions.md` does, whose address may be another App's by now.
 - On a phone in use it is a banner with Open and Stop, over a locked one the
   whole screen, with about 45 characters of the title. The side button stops
   it there, and only locks a phone in use.

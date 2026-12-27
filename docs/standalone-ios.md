@@ -30,14 +30,22 @@ hoc. The platform holds no signing certificate and signs for nobody.
 - Files the App lets the user download are saved as in Hatch, and its
   [background tasks](background-tasks.md) run here too. With Hatch on the same
   phone both apps run them, each once the App was opened in it.
+- What the App plays is to go on off screen, with its title in the lock
+  screen's controls, as in Hatch ([Sound and video](media.md)). No iPhone has
+  shown it yet. Only an App that declares `media` when `hatch-app.json` is
+  written gets the `audio` background mode. One that declares it later needs
+  the file and the app made again; until then its sound stops off screen.
 - [Alarms](alarms.md) the App sets here ring by this app's name. The App needs
   your consent here, and iOS asks for this app too: what you allowed Hatch does
   not count, and each of the two rings what was set in it.
 - [Health data](health.md) works the same way: the App needs your consent here,
   and iOS asks for this app too.
+- [Actions](app-actions.md#the-ios-client) of the App are in the Shortcuts app
+  under this app's name, and Siri takes "Log water in Todo". Hatch on the same
+  phone offers them too, under its own.
 - A build for another App under the same bundle id takes the place of the one
   before. What that one's App left on the phone does nothing any more: its
-  background tasks and the taps on its widgets do not run, and its alarms and
+  background tasks, the taps on its widgets and the shortcuts with its actions do not run, and its alarms and
   what you allowed it go when the new app starts.
 - To sign in, the browser asks to approve "Hatch Mobile", not this app's name.
 - It always runs the platform UI it was built with, not the instance's newer one.
@@ -62,15 +70,16 @@ It writes `hatch-app.json` and `icon.png` and changes nothing on the platform:
   },
   "name": "Todo",
   "icon": "icon.png",
+  "native": ["media"],
   "ios": { "bundleId": "com.example.todo" }
 }
 ```
 
-`app` names the App on its instance; `name` is the name on the Home Screen. With
-`--android-app-id` as well the folder also has the Android app's id. When the
-App declares the `health` capability, `ios` also has `"health": true`: the app
-then has the HealthKit entitlement. The folder holds no secret, so it can be
-kept in a repository. Everything else follows from the bundle id:
+`app` names the App on its instance; `name` is the name on the Home Screen;
+`native` lists the native capabilities the App declares now: the app has the
+HealthKit entitlement only with `health` among them. With `--android-app-id` as
+well the folder also has the Android app's id. The folder holds no secret, so it
+can be kept in a repository. Everything else follows from the bundle id:
 
 | What                    | From `com.example.todo`                |
 | ----------------------- | -------------------------------------- |
@@ -107,8 +116,8 @@ number (the time, in UTC), as TestFlight wants for each upload. Without
 
 The account needs an App ID for each of the three bundle ids: the app with Push
 Notifications and Time Sensitive Notifications, the notification extension with
-Push Notifications, and the widgets. With `"health": true` the app's also needs
-HealthKit. Xcode's automatic signing is expected to create them; this has not
+Push Notifications, and the widgets. With `health` in `native` the app's also
+needs HealthKit. Xcode's automatic signing is expected to create them; this has not
 been tried with a real account.
 
 Then archive (Product → Archive) and distribute:
@@ -153,15 +162,17 @@ follows no list of notifications, and pressing it still shows the App.
 ## When to build again
 
 - The name, icon, bundle id or the instance's address change.
-- The App began to use health data: make the folder again first.
 - The instance or the App needs a newer iOS client than the one built in.
+- The App declares `media` or `health` and did not when `hatch-app.json` was
+  written: write the file again too.
 
 A new version of the App needs no build.
 
 ## How the build reads it
 
 `clients/ios/scripts/prepare-app.ts` writes `clients/ios/build/app/`: an XcodeGen
-spec that includes `project.yml` and overrides what names the app, the icon set
+spec that includes `project.yml` and overrides what names the app, its
+`Info.plist` (without the background mode the App does not use), the icon set
 and the checked `hatch-app.json`, which the app has in its bundle.
 
 `packages/hatch-platform-api/standalone-app.ts` holds the file's rules for the

@@ -259,7 +259,7 @@ public final class PlatformEngineHost {
             let viewId = try text(input, "viewId")
             return ["attached": await apps?.attach(sessionId: sessionId, viewId: viewId) ?? false]
         case .appsClose:
-            apps?.close(sessionId: try text(input, "sessionId"))
+            apps?.close(sessionId: try text(input, "sessionId"), byUser: input["byUser"] as? Bool == true)
             return nil
         case .widgetsUnits:
             let sessionId = try text(input, "sessionId", max: 200)
