@@ -90,6 +90,19 @@ class EngineThemesTest {
         assertEquals(listOf("", "a1"), reads.sorted())
     }
 
+    /** The theme an App and its widgets are started with is the one `hatch.theme.get` answers there, once it is read. */
+    @Test
+    fun anAppStartsInItsOwnThemeOrTheUsersUntilThatIsRead() = runTest {
+        served["a1"] = "#101418"
+        val engine = engine()
+        runCurrent()
+        assertEquals("#edebe6", engine.themes?.starting("a1")?.key)
+        engine.themes?.startsApp("a1")
+        val answered = engine.themes?.theme("a1")
+        assertEquals("#101418", answered?.key)
+        assertEquals(answered, engine.themes?.starting("a1"))
+    }
+
     @Test
     fun anAppWhoseThemeDoesNotReadGetsTheUsers() = runTest {
         val engine = engine()

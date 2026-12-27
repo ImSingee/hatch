@@ -162,7 +162,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 22** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 23** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -221,7 +221,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 22 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 23 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -1782,7 +1782,7 @@ Without the capability, Me shows the
 theme's name and says to change it on the web: the UI cannot draw a theme the
 host does not apply.
 
-`hatch.host.theme.shown` (post, capability `appThemes`, since 1.22). Payload
+`hatch.host.theme.shown` (post, capability `appThemes`, since 1.23). Payload
 `{ appId: string | null }`: an App with a theme of its own has the top of the
 surface and both its sides, its title bar included, whether it runs, opens or
 could not open. The host draws what lies on it in that App's theme until the

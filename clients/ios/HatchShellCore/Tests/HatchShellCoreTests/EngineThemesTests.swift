@@ -127,6 +127,19 @@ final class EngineThemesTests: XCTestCase {
         XCTAssertEqual(served.reads.sorted(), ["", "a1"])
     }
 
+    /// The theme an App and its widgets are started with is the one
+    /// `hatch.theme.get` answers there, once it is read.
+    func testAnAppStartsInItsOwnThemeOrTheUsersUntilThatIsRead() async throws {
+        served["a1"] = "#101418"
+        let engine = engine()
+        _ = await engine.themes?.ownTheme()
+        XCTAssertEqual(engine.themes?.starting("a1")?.key, "#edebe6")
+        engine.themes?.startsApp("a1")
+        let answered = await engine.themes?.theme(of: "a1")
+        XCTAssertEqual(answered?.key, "#101418")
+        XCTAssertEqual(engine.themes?.starting("a1"), answered)
+    }
+
     func testAnAppWhoseThemeDoesNotReadGetsTheUsers() async throws {
         let engine = engine()
         engine.themes?.startsApp("a1")

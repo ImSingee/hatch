@@ -17,7 +17,7 @@ import {
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 22;
+export const HOST_CONTRACT_MINOR = 23;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -198,7 +198,7 @@ export type HostCapability =
   /** The host applies the user's theme to every engine and reads it
    * again on `theme.changed`. */
   | 'theme'
-  /** 1.22: the host draws each App, and what lies around it, in the theme
+  /** 1.23: the host draws each App, and what lies around it, in the theme
    * the user gave that App (`/api/theme/native?app=<id>`), and takes
    * `theme.shown`. */
   | 'appThemes'
