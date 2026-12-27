@@ -112,7 +112,7 @@ export function replyRows(
     // A reply goes on after a steered message: the work before it is done.
     const phase = steer ? 'completed' : reply.phase;
     const answer =
-      phase === 'running' ? -1 : rows.findLastIndex((r) => r.kind === 'agent');
+      phase === 'running' ? -1 : rows.map((row) => row.kind).lastIndexOf('agent');
     const inWork = (row: ChatItem, at: number) =>
       isWork(row) && (answer === -1 || at < answer);
     const some = rows.some(inWork);
