@@ -153,6 +153,22 @@ final class ConsentQuestionsTests: XCTestCase {
         XCTAssertEqual(answer, .unanswered)
     }
 
+    /// The grant ended while it was open: there is nothing left to allow.
+    func testTheQuestionGoesWithWhatItAsksFor() async throws {
+        var stands = true
+        run.stands = { stands }
+        try await ask("device-http", ["access": ["link", "open"]])
+        let everyone = alert?.title
+        XCTAssertEqual(everyone?.contains("Notes"), true)
+        stands = false
+        try await waitUntil { answer != nil && alert == nil }
+        guard case .unanswered? = answer else { return XCTFail("\(String(describing: answer))") }
+        answer = nil
+        stands = true
+        try await ask("device-http", ["access": ["link"]])
+        XCTAssertNotEqual(alert?.title, everyone)
+    }
+
     /// Before what the account's Apps saved goes: a yes would be kept for an
     /// account that is gone.
     func testASignOutEndsItsOwnInstancesQuestion() async throws {

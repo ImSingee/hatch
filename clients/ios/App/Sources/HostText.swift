@@ -11,7 +11,8 @@ enum HostText: String, CaseIterable {
     case downloading, couldNotDownload, couldNotDownloadNamed, downloadRefused, downloadsFull
     case answerNotNeeded, answerNotSent, answerInApp
     case noticesTitle
-    case consentAlarmTitle, consentAlarm, consentInstance, consentYes, consentNo
+    case consentAlarmTitle, consentAlarm, consentInstance, consentThisApp, consentYes, consentNo
+    case consentServerTitle, consentServer, consentServerOpenTitle, consentServerOpen
     case alarmStop
     /// The quick actions of the app made for one App.
     case reload, settings

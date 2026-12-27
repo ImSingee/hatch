@@ -35,6 +35,9 @@ final class AppLauncher: AppSessionLauncher {
     private let consents: NativeConsentStore
     /// The Apps' alarms, where the system has them.
     private let alarms: AlarmHost?
+    /// The Apps' servers on this device; nil under a platform UI that does
+    /// not show them.
+    private let servers: () -> DeviceHttpHost?
     private let account: DeviceAccount
     /// The App as the instance described it, as it opens.
     private let described: (AppDescription) async -> Void
@@ -58,7 +61,7 @@ final class AppLauncher: AppSessionLauncher {
         glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, media: AppMedia,
         taps: GlanceTaps,
         questions: ConsentQuestions, consents: NativeConsentStore, alarms: AlarmHost?,
-        described: @escaping (AppDescription) async -> Void
+        servers: @escaping () -> DeviceHttpHost?, described: @escaping (AppDescription) async -> Void
     ) {
         self.downloads = downloads
         self.taps = taps
@@ -67,6 +70,7 @@ final class AppLauncher: AppSessionLauncher {
         self.questions = questions
         self.consents = consents
         self.alarms = alarms
+        self.servers = servers
         account = apps.account
         self.described = described
         self.offered = offered
@@ -175,13 +179,18 @@ final class AppLauncher: AppSessionLauncher {
         let alarms = alarms.map {
             AlarmCalls(host: $0, account: account, slug: opened.app.slug) { questions?.onScreen() ?? false }
         }
+        let servers = widget == nil ? servers() : nil
         do {
             return try NativeAppRunner(
                 package: package, running: opened.running, app: opened.app, route: route, widget: widget, instance: origin,
                 origin: url, token: token, transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot,
                 offered: offered(), consents: consents, shell: shell, report: events.widget,
                 acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil,
-                questions: questions, alarms: alarms, media: media, inFront: events.inFront)
+                questions: questions, alarms: alarms, media: media,
+                servers: servers.map { [account] servers in
+                    { servers.run(account, $0, session: events.session, onScreen: $1, send: $2) }
+                },
+                inFront: events.inFront)
         } catch let failure as AppOpenFailure {
             throw failure
         } catch {

@@ -93,7 +93,7 @@ public final class DeviceHttpHost {
         let its = self.account(account)
         let run = DeviceHttpRun(
             host: self, account: its, app: app, access: access, session: session, onScreen: onScreen, send: send)
-        its.runs.append(run)
+        its.opened.append(.init(run: run))
         return run
     }
 
@@ -127,8 +127,6 @@ public final class DeviceHttpHost {
         listening = now
         shell.listens(now)
     }
-
-    func ended(_ run: DeviceHttpRun, of account: DeviceHttpAccount) { account.runs.removeAll { $0 === run } }
 
     func networkChanged() {
         for run in accounts.values.flatMap(\.runs) { run.networkChanged() }
@@ -167,13 +165,14 @@ public final class DeviceHttpHost {
         its.narrow(app.appId, to: access)
     }
 
-    /// The account's session ends: what a sign-out moves away is not written
-    /// again.
-    public func end(_ account: DeviceAccount) {
-        guard let its = accounts.removeValue(forKey: account) else { return }
-        its.servers.keys.end()
-        for run in its.runs { run.end() }
-        listens(its)
+    /// The session on `origin` ends: what a sign-out moves away is not
+    /// written again.
+    public func end(_ origin: String) {
+        for (account, its) in accounts where account.origin == origin {
+            its.servers.keys.end()
+            for run in its.runs { run.end() }
+            accounts[account] = nil
+        }
     }
 }
 
@@ -183,7 +182,10 @@ final class DeviceHttpAccount {
     let account: DeviceAccount
     let servers: DeviceHttpServers
     let store: NativeConsentStore
-    fileprivate(set) var runs: [DeviceHttpRun] = []
+    /// A run belongs to its App's engine.
+    struct Opened { weak var run: DeviceHttpRun? }
+    fileprivate var opened: [Opened] = []
+    var runs: [DeviceHttpRun] { opened.compactMap(\.run).filter { !$0.ended } }
     /// What the consents on disk count for at most, where the disk refused
     /// to end them.
     private var owed: [String: DeviceHttp.Access?] = [:]
@@ -295,7 +297,7 @@ public final class DeviceHttpRun: NativeCapabilityHandler {
     private var isAsking = false
     /// The user saw the App in this run.
     private var wasShown = false
-    private var ended = false
+    fileprivate private(set) var ended = false
     private var watching: Task<Void, Never>?
     /// Since when its grant could not be read, and how long until the next
     /// try.
@@ -341,7 +343,7 @@ public final class DeviceHttpRun: NativeCapabilityHandler {
         asked?.end(Self.over)
         watching?.cancel()
         server?.end()
-        host?.ended(self, of: account)
+        account.opened.removeAll { $0.run == nil || $0.run === self }
     }
 
     // MARK: - What the App asks for

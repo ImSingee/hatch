@@ -58,7 +58,7 @@ final class DeviceHttpHostTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        host.end(avery)
+        host.end(avery.origin)
         try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
         try? FileManager.default.removeItem(at: directory)
     }
@@ -349,12 +349,18 @@ final class DeviceHttpHostTests: XCTestCase {
 
         // The app stopped before the key was deleted.
         try store.revoke(appId: "garden", capability: DeviceHttp.capability)
-        host.end(avery)
+        host.end(avery.origin)
         try launch(granted: [])
         user.always = .yes
         let third = await start()
         XCTAssertEqual(third["running"] as? Bool, true)
         XCTAssertNotEqual(third["link"] as? String, second["link"] as? String)
+    }
+
+    func testTheQuestionNamesTheAppInOnePlainLine() {
+        XCTAssertEqual(AppName.plain("  Garden\n\u{202E}desk\u{7} "), "Garden desk")
+        XCTAssertEqual(AppName.plain("\u{200F}\u{2066}"), "")
+        XCTAssertEqual(AppName.plain(String(repeating: "花", count: 41)), String(repeating: "花", count: 40) + "…")
     }
 
     func testAServerEndsWithItsSession() async throws {
@@ -370,7 +376,7 @@ final class DeviceHttpHostTests: XCTestCase {
         XCTAssertEqual(host.apps(avery), ["garden"])
         // Signed out: nothing is written where the account's data was.
         try FileManager.default.removeItem(at: directory)
-        host.end(avery)
+        host.end(avery.origin)
         XCTAssertEqual(listens.last, false)
         let over = await start()
         XCTAssertEqual(over["code"] as? String, "unavailable")

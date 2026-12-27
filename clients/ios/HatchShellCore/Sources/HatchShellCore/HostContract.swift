@@ -109,6 +109,8 @@ public enum HostContract {
         case windowChanged = "hatch.host.window.changed"
         /// The central server's announcements (`announcements`).
         case announcementsChanged = "hatch.host.announcements.changed"
+        /// The App sessions other devices can reach now (`servers`).
+        case serversChanged = "hatch.host.servers.changed"
         /// A quick action of the app made for one App (`commands`).
         case command = "hatch.host.command"
         /// `@hatch/ui`'s theme event, as every App gets it.
@@ -138,7 +140,8 @@ public enum HostContract {
         /// What the device's user allowed the Apps, where the host offers
         /// them a capability that needs it.
         case consents
-        /// The Apps' HTTP servers on the device. This host has none yet.
+        /// The Apps' HTTP servers on the device (`docs/device-http.md`),
+        /// under a UI that knows them.
         case servers
         case instances
         case instancesChoose = "instances.choose"
