@@ -1,5 +1,7 @@
 {
   "app": {
+    "today": "Today",
+    "yesterday": "Yesterday",
     "connecting": "Connecting",
     "incompatibleTitle": "Update the app",
     "incompatibleDescription": "This version of the app cannot show this screen. Update the app, then open it again.",
@@ -10,6 +12,11 @@
     "signedOutTitle": "Signed out",
     "signedOutDescription": "Sign in to your Hatch instance in the app to see your chats.",
     "retry": "Try again",
+    "updatedTitle": "Hatch was updated",
+    "updatedDescription": "This page is from the version before. Reload it to go on. Apps open in this tab close.",
+    "reload": "Reload",
+    "loadFailedTitle": "This screen did not load",
+    "loadFailedDescription": "Check the connection, then try again.",
     "name": "Hatch"
   },
   "announcements": {
@@ -101,8 +108,8 @@
     "deleteFailed": "Could not delete the dashboard"
   },
   "dashboardEditor": {
-    "hint": "Move, resize or remove a widget from its menu.",
-    "hintKeys": "Move, resize or remove a widget from its menu. With the menu's button focused, the arrow keys move the widget.",
+    "hint": "Drag a card by its handle to move it, and by its corner to resize it. Its menu does both, and removes it.",
+    "hintKeys": "Drag a card to move it, and its corner to resize it. Its menu does both, and removes it; with the menu's button focused, the arrow keys move the card.",
     "add": "Add widgets",
     "addOne": "Add",
     "added": "Added",
@@ -154,6 +161,10 @@
     "untitled": "Untitled chat",
     "emptyTitle": "No chats yet",
     "emptyDescription": "Start a chat to have the Agent build or change an App.",
+    "search": "Search chats",
+    "noMatchTitle": "No chat by that name",
+    "noMatchDescription": "Try a shorter or different name.",
+    "searchIncomplete": "Older chats could not be searched",
     "working": "Working",
     "needsInput": "Needs your answer",
     "failed": "Failed",
@@ -830,6 +841,16 @@
       "deployed": "Deployed",
       "failed": "Deploy failed",
       "archived": "Archived"
+    },
+    "theme": {
+      "title": "Appearance",
+      "follow": "Same as Hatch",
+      "sheet": "Theme of %{name}",
+      "description": "How this App, its window and its widgets look for you. Other people keep their own choice.",
+      "invalid": "“%{name}” needs fixing on the web. Until then the App looks the same as Hatch.",
+      "accentDescription": "Used for buttons, links and selection in this App, over the theme above.",
+      "accentNotDrawn": "%{accent} is too faint to read on “%{theme}”, so the App shows that theme’s own colour.",
+      "reset": "Look the same as Hatch"
     }
   },
   "application": {

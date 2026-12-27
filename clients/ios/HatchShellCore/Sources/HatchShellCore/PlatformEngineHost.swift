@@ -25,8 +25,9 @@ public protocol ShellServices: AnyObject {
     func languageChanged(_ language: String?)
     /// The language `languageChanged` gave last, for `hello`.
     var language: String? { get }
-    /// The running engine's theme was read: whether it is a dark one.
-    func themeRead(isDark: Bool)
+    /// What the status bar lies on, and what shows until the engine draws:
+    /// the theme of the App that has the whole screen, else the platform UI's.
+    func groundRead(_ ground: ThemeGround)
     /// The account signed out of `origin` and its App sessions ended: what
     /// its Apps saved on this device goes.
     func appsSignedOut(_ origin: String) async
@@ -42,6 +43,8 @@ public protocol ShellServices: AnyObject {
     /// Takes one back, with what the App kept by it; false when that could
     /// not be written.
     func withdraw(_ account: DeviceAccount, appId: String, capability: String) async -> Bool
+    /// The user ends the server of the account's App in `session`.
+    func stopServer(_ account: DeviceAccount, session: String)
     /// `origin` no longer has these notifications: their pushes leave
     /// Notification Center.
     func notificationsDeleted(_ ids: Set<String>, from origin: String)
@@ -62,10 +65,11 @@ public final class PlatformEngineHost {
 
     /// The optional capabilities this host implements in every build;
     /// `announcements` only in one with a central server, `consents` only
-    /// where it offers Apps a capability that needs one.
+    /// where it offers Apps a capability that needs one, `servers` only to a
+    /// UI that shows them.
     public static let implemented: Set<HostContract.Capability> = [
-        .urlOpen, .appsOpen, .appsAttach, .appsClose, .widgets, .push, .notificationsDeleted, .sessionSignOut, .theme, .language, .licenses,
-        .instances, .instancesChoose, .links, .window, .downloads, .pages,
+        .urlOpen, .appsOpen, .appsAttach, .appsClose, .widgets, .push, .notificationsDeleted, .sessionSignOut, .theme, .appThemes, .language, .licenses,
+        .instances, .instancesChoose, .links, .window, .downloads, .pages, .servers,
     ]
 
     /// How many notifications one `notifications.deleted` names at most.
@@ -73,7 +77,7 @@ public final class PlatformEngineHost {
     /// Calls this host does not serve yet: no engine gets them, whatever
     /// its role, and `hello` lists no capability for them.
     public static let notServed: Set<HostContract.Call> = [
-        .cameraCapture, .serversStop, .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove,
+        .cameraCapture, .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove,
         .menuBarGet, .menuBarSet, .menuBarOpenAtLogin, .actionsList, .actionsPin,
     ]
 
@@ -90,23 +94,26 @@ public final class PlatformEngineHost {
     private let standalone: StandaloneLinks?
     /// The contract minor the UI said in `hello`, nil before it and for one
     /// that said none: what a UI older than this host does not know is held
-    /// back by it ("Contract version"). Nothing is yet.
+    /// back by it ("Contract version").
     public private(set) var uiMinor: Int?
+    /// The first minor whose UI shows which Apps have a server, and can end
+    /// one: under an older one no App may have any.
+    static let serversMinor = 23
+    public var offersServers: Bool { uiMinor.map { $0 >= Self.serversMinor } ?? false }
     /// False once the engine stopped: its late calls change nothing.
     public private(set) var running = true
-    /// The theme sent last, which read it came from, and the newest read.
-    private var theme: [String: Any]?
-    private var themeKept = 0
-    private var themeRead: Task<Void, Never>?
-    private var themeReads = 0
+    /// The themes of a signed-in engine and its Apps.
+    public let themes: EngineThemes?
     /// The App sessions of a signed-in engine, which it opens with
     /// `apps.open`; every one ends when the engine stops.
-    public weak var apps: AppSessions?
+    public weak var apps: AppSessions? {
+        didSet { apps?.themes = themes }
+    }
 
     public init(
         role: HostContract.Role, instances: InstanceHost, client: InstanceClient, events: EngineEvents,
         services: ShellServices, hostVersion: String, announcements: Bool = false, consents: Bool = false,
-        standalone: StandaloneLinks? = nil
+        standalone: StandaloneLinks? = nil, accountDirectory: URL? = nil
     ) {
         self.standalone = standalone
         self.role = role
@@ -117,6 +124,19 @@ public final class PlatformEngineHost {
         self.hostVersion = hostVersion
         let hatch = Self.implemented.union(announcements ? [.announcements] : []).union(consents ? [.consents] : [])
         implemented = standalone == nil ? hatch : StandaloneApp.capabilities(of: hatch)
+        guard case .signedIn(let origin) = role else {
+            themes = nil
+            return
+        }
+        let themes = EngineThemes(
+            origin: origin, own: standalone?.app.id, client: client, directory: accountDirectory,
+            token: { [weak instances] in instances?.session(for: origin)?.token })
+        self.themes = themes
+        themes.ownRead = { [weak self] theme in
+            self?.events?.send(HostContract.Event.theme.rawValue, ["theme": theme.nsh])
+        }
+        themes.appChanged = { [weak self] appId, theme in self?.apps?.themeChanged(appId, theme) }
+        themes.groundRead = { [weak self] ground in self?.services?.groundRead(ground) }
     }
 
     /// The calls the engine may make: the app registers handlers for these
@@ -144,14 +164,16 @@ public final class PlatformEngineHost {
     /// Ends the engine's part: nothing it asked for afterwards runs.
     public func stop() {
         running = false
-        themeRead?.cancel()
+        themes?.stop()
         apps?.endAll(reason: AppSessions.Reason.signedOut)
         if role == .picker { instances.cancelSignIn() }
     }
 
     /// Starts reading the instance's theme, before the engine asks for it.
     public func start() {
-        refreshTheme()
+        // An app made for one App starts on the one it had last.
+        themes?.tellGround()
+        refreshThemes()
     }
 
     // MARK: - Calls
@@ -183,7 +205,8 @@ public final class PlatformEngineHost {
             uiMinor = (contract?["minor"] as? NSNumber)?.intValue
             events?.helloReceived(contractMajor: (contract?["major"] as? NSNumber)?.intValue)
             var hello = HostContract.hello(
-                role: role, implemented: implemented, hostName: "Hatch", hostVersion: hostVersion, language: services?.language)
+                role: role, implemented: offersServers ? implemented : implemented.subtracting([.servers]),
+                hostName: "Hatch", hostVersion: hostVersion, language: services?.language)
             if let app = standalone?.app { hello["app"] = app.json }
             return hello
         case .sessionGet:
@@ -196,7 +219,10 @@ public final class PlatformEngineHost {
         case .urlOpen:
             return ["opened": try await open(input)]
         case .themeChanged:
-            refreshTheme()
+            themes?.refresh(apps?.nativeApps ?? [], always: true)
+            return nil
+        case .themeShown:
+            themes?.shows((input["appId"] as? String).flatMap { AppScope.isAppId($0) ? $0 : nil })
             return nil
         case .languageChanged:
             services?.languageChanged(input["language"] as? String)
@@ -220,8 +246,7 @@ public final class PlatformEngineHost {
             instances.cancelSignIn(try text(input, "attemptId"))
             return nil
         case .themeGet:
-            await themeRead?.value
-            return ["ok": true, "theme": theme ?? NSNull()] as [String: Any]
+            return ["ok": true, "theme": await themes?.ownTheme()?.nsh ?? NSNull()] as [String: Any]
         case .navSetTitle, .navSetRoute:
             // The platform UI draws its own title and keeps its own route.
             return ["ok": true]
@@ -305,15 +330,28 @@ public final class PlatformEngineHost {
             let capability = try text(input, "capability")
             guard let account, let services else { throw Refusal(message: "No session.") }
             return ["withdrawn": await services.withdraw(account, appId: appId, capability: capability)]
+        case .serversStop:
+            let session = try text(input, "sessionId", max: 200)
+            guard let account, let services else { throw Refusal(message: "No session.") }
+            services.stopServer(account, session: session)
+            return nil
         case .notificationsDeleted:
             let ids = (input["notificationIds"] as? [Any])?.compactMap { $0 as? String }
                 .prefix(Self.mostDeleted) ?? []
             if let origin, !ids.isEmpty { services?.notificationsDeleted(Set(ids), from: origin) }
             return nil
-        case .cameraCapture, .serversStop, .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove,
+        case .cameraCapture, .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove,
             .menuBarGet, .menuBarSet, .menuBarOpenAtLogin, .actionsList, .actionsPin:
             throw Refusal(message: "\(call.rawValue) is not handled here.")
         }
+    }
+
+    /// Tells the UI which App sessions other devices can reach now.
+    public func serversChanged(_ sessions: [String]) {
+        guard running, offersServers, handled.contains(.serversStop) else { return }
+        events?.send(
+            HostContract.Event.serversChanged.rawValue,
+            ["servers": sessions.map { ["sessionId": $0, "reachable": true, "reason": NSNull()] as [String: Any] }])
     }
 
     private func text(_ input: [String: Any], _ key: String, max: Int = 2048) throws -> String {
@@ -374,28 +412,14 @@ public final class PlatformEngineHost {
         return await services?.open(url, inApp: inApp) ?? false
     }
 
-    // MARK: - Theme
+    // MARK: - Themes
 
-    /// Reads the user's theme again, and keeps and sends it unless a read
-    /// begun after it was kept. A read that brings none ends with the ones
-    /// before it: who waits for the newest gets what they bring.
-    public func refreshTheme() {
-        guard running, let origin, let token = instances.session(for: origin)?.token else { return }
-        themeReads += 1
-        let read = themeReads
-        let previous = themeRead
-        themeRead = Task { [weak self, client] in
-            guard let fetched = await client.theme(origin, token: token) else {
-                await previous?.value
-                return
-            }
-            guard let self, self.running, read > self.themeKept else { return }
-            self.themeKept = read
-            self.theme = fetched.nsh
-            self.events?.send(HostContract.Event.theme.rawValue, ["theme": fetched.nsh])
-            self.apps?.setTheme(fetched.nsh)
-            self.services?.themeRead(isDark: fetched.isDark)
-        }
+    /// Reads the user's theme and that of each App that runs again: this
+    /// device hears of no change made elsewhere. What changed is sent to
+    /// what is drawn in it.
+    public func refreshThemes() {
+        guard running else { return }
+        themes?.refresh(apps?.nativeApps ?? [], always: false)
     }
 
     // MARK: - From the host

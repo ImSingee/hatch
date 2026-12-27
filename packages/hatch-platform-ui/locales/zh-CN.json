@@ -1,5 +1,7 @@
 {
   "app": {
+    "today": "今天",
+    "yesterday": "昨天",
     "connecting": "正在连接",
     "incompatibleTitle": "请更新应用",
     "incompatibleDescription": "当前版本的应用无法显示此页面。请更新应用后重新打开。",
@@ -10,6 +12,11 @@
     "signedOutTitle": "已退出登录",
     "signedOutDescription": "在应用中登录你的 Hatch 实例后即可查看对话。",
     "retry": "重试",
+    "updatedTitle": "Hatch 已更新",
+    "updatedDescription": "这个页面还是更新前的版本，重新加载后即可继续。此标签页中打开的 App 会关闭。",
+    "reload": "重新加载",
+    "loadFailedTitle": "此页面没有加载成功",
+    "loadFailedDescription": "请检查网络后重试。",
     "name": "Hatch"
   },
   "announcements": {
@@ -101,8 +108,8 @@
     "deleteFailed": "无法删除仪表盘"
   },
   "dashboardEditor": {
-    "hint": "在小组件的菜单里移动、调整大小或移除。",
-    "hintKeys": "在小组件的菜单里移动、调整大小或移除。焦点在菜单按钮上时，也可以用方向键移动。",
+    "hint": "拖动卡片上的手柄可以移动，拖动右下角可以调整大小。菜单里也能移动、调整大小，还能移除。",
+    "hintKeys": "拖动卡片可以移动，拖动右下角可以调整大小。菜单里也能移动、调整大小，还能移除；焦点在菜单按钮上时，可以用方向键移动。",
     "add": "添加小组件",
     "addOne": "添加",
     "added": "已添加",
@@ -154,6 +161,10 @@
     "untitled": "未命名对话",
     "emptyTitle": "还没有对话",
     "emptyDescription": "开始一个对话，让 Agent 创建或修改 App。",
+    "search": "搜索对话",
+    "noMatchTitle": "没有这个名字的对话",
+    "noMatchDescription": "换个更短或不同的名字试试。",
+    "searchIncomplete": "没能搜索更早的对话",
     "working": "运行中",
     "needsInput": "等待你回答",
     "failed": "失败",
@@ -830,6 +841,16 @@
       "deployed": "已部署",
       "failed": "部署失败",
       "archived": "已归档"
+    },
+    "theme": {
+      "title": "外观",
+      "follow": "与 Hatch 相同",
+      "sheet": "%{name}的主题",
+      "description": "这个 App 及其窗口和小组件在你这里的外观。其他人保留各自的选择。",
+      "invalid": "“%{name}”需要在网页上修复。在此之前，这个 App 的外观与 Hatch 相同。",
+      "accentDescription": "用于这个 App 的按钮、链接和选中状态，叠加在上面的主题之上。",
+      "accentNotDrawn": "%{accent}在“%{theme}”上过淡，无法看清，因此 App 显示该主题自己的颜色。",
+      "reset": "恢复为与 Hatch 相同"
     }
   },
   "application": {

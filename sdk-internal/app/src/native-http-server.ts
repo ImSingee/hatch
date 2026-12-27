@@ -27,8 +27,9 @@ export type DeviceServerOptions = {
   access?: DeviceServerAccess;
   /**
    * Goes on while the App is off screen, where the device can do that (a Mac
-   * as long as Hatch runs, not an iPhone): see `inBackground`. Without it the
-   * server pauses there, and comes back with the App.
+   * as long as Hatch runs, not an iPhone): see `inBackground`. As Hatch starts
+   * again it starts the App too, without a window, for `resume`. Without it
+   * the server pauses there, and comes back with the App.
    */
   background?: boolean;
   /**
@@ -397,8 +398,8 @@ async function begin(
 }
 
 /**
- * Check `native.supports('device-http')` first; no phone and no Windows
- * computer offers it yet.
+ * Check `native.supports('device-http')` first: a Mac, an iPhone and an iPad
+ * offer it, Android and Windows not yet.
  */
 export const deviceServer = {
   /**
@@ -422,6 +423,24 @@ export const deviceServer = {
     const started = turn.then(() => begin(next, options));
     turn = started.catch(() => undefined);
     return started;
+  },
+
+  /**
+   * Starts the server again that went on in the background as Hatch quit,
+   * with the access it had. `null` when there is none: the user, or the App,
+   * ended it, or this device has no servers. Call it as the App starts,
+   * outside any component: Hatch starts the App again for it alone, without a
+   * window, and ends it after half a minute without its server. Nobody is
+   * asked. Fails as `start` does.
+   */
+  async resume(next: DeviceRequestHandler): Promise<DeviceServer | null> {
+    if (!(await native.supports(DEVICE_HTTP))) return null;
+    const { restarts } = await native.call<{ restarts?: unknown }>(
+      DEVICE_HTTP,
+      'status',
+    );
+    if (restarts !== 'link' && restarts !== 'open') return null;
+    return deviceServer.start(next, { access: restarts, background: true });
   },
 };
 

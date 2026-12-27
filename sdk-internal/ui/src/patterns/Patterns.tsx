@@ -3,6 +3,7 @@ import type { JSX } from 'nsh';
 import { Each, If } from '../core/control';
 import {
   PaneContext,
+  SectionsContext,
   WIDE_MIN,
   byLook,
   currentPane,
@@ -13,6 +14,7 @@ import {
 import { splitAtFold } from '../core/fold';
 import { ListTopContext } from '../core/list-top';
 import { SurfaceContext } from '../core/surface';
+import { DetailThemeContext, ThemeScopeContext } from '../core/theme-scope';
 import { ShellScopeContext, claimTitle } from '../core/shell';
 import type { ShellScope } from '../core/shell';
 import type { Action } from '../core/types';
@@ -73,6 +75,9 @@ export type ListDetailPageProps<T> = {
   items: readonly T[];
   /** A stable id of an item. */
   getKey: (item: T) => string;
+  /** The heading an item goes under in the list, such as its day (see
+   * `List`'s `group`). */
+  group?: (item: T) => string;
   /** How an item reads in the list. */
   renderItem: (item: T) => Omit<ListItemProps, 'onPress' | 'selected'>;
   /** The title of the detail of an item. */
@@ -86,7 +91,8 @@ export type ListDetailPageProps<T> = {
   onSelect?: (key: string | null) => void;
   /** A search field above the list. `label` names it for screen readers
    * and is its placeholder unless `placeholder` is given (default "Search
-   * <title>", from the `search` label). Filtering is the App's. */
+   * <title>", from the `search` label). Filtering is the App's: `items` that
+   * match, or all of them with `matches`. */
   search?: {
     value: string;
     onChange: (value: string) => void;
@@ -94,6 +100,10 @@ export type ListDetailPageProps<T> = {
      * `placeholder` is given; default "Search <title>". */
     label?: string;
     placeholder?: string;
+    /** Whether the list shows an item for `value`. The detail of an open
+     * item stays when its row goes, which it does not when `items` leaves
+     * the item out. */
+    matches?: (item: T) => boolean;
   };
   /** What shows when there are no items. */
   empty?: EmptyStateProps;
@@ -139,6 +149,11 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
   };
   const selected = () =>
     props.items.find((item) => props.getKey(item) === selectedKey()) ?? null;
+  /** The items the list shows. */
+  const rows = computed(() => {
+    const matches = props.search?.matches;
+    return matches ? props.items.filter(matches) : props.items;
+  });
   const pane = currentPane();
   const insets = pageInsets(pane);
   // Over a fold the list and the detail take a side each, however wide the
@@ -236,13 +251,14 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
         when={
           !props.loading &&
           props.loadingMore !== true &&
-          props.items.length === 0 &&
+          rows().length === 0 &&
           props.empty !== undefined
         }
         else={
           <List
-            items={props.items}
+            items={rows()}
             getKey={props.getKey}
+            group={props.group}
             loading={props.loading}
             onEndReached={props.onEndReached}
             loadingMore={props.loadingMore}
@@ -291,6 +307,10 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     </>
   );
 
+  const themeOf = DetailThemeContext();
+  const ownTheme = ThemeScopeContext();
+  const sections = SectionsContext();
+  const alone = () => !wide() && sections() !== 'beside';
   // The selected item's page, built again only when the selection moves to
   // another item, not on every change the selection reads.
   const detail = () => (
@@ -299,12 +319,18 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
       key={(item) => props.getKey(item)}
     >
       {(item) => (
-        <Page
-          title={props.detailTitle(item())}
-          scroll={props.detailScroll ?? true}
+        <ThemeScopeContext.Provider
+          value={() =>
+            themeOf && alone() ? themeOf(props.getKey(item())) : ownTheme()
+          }
         >
-          {untracked(() => props.renderDetail(item))}
-        </Page>
+          <Page
+            title={props.detailTitle(item())}
+            scroll={props.detailScroll ?? true}
+          >
+            {untracked(() => props.renderDetail(item))}
+          </Page>
+        </ThemeScopeContext.Provider>
       )}
     </Each>
   );

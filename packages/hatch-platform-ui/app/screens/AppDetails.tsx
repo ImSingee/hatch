@@ -39,9 +39,10 @@ import type { AppSummary } from '../core/apps';
 import { newestAnswers, oneAtATime } from '../core/promises';
 import type { HostAppAction } from '../host/contract';
 import { ApplicationSection } from './Application';
+import { AppThemeSection } from './AppTheme';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
-import { RetryNote } from './notification-parts';
+import { RetryNote } from './RetryNote';
 
 /** An App's status in words. */
 export function appStatusText(status: string): string {
@@ -343,6 +344,9 @@ export function AppDetails(props: {
                 />
               </Section>
             </If>
+            {ctx.host.themeChanged && current().runtime === 'native' ? (
+              <AppThemeSection ctx={ctx} app={current()} />
+            ) : null}
             <Section title={t('appDetails.manage')}>
               <List>
                 <ListItem

@@ -12,7 +12,11 @@ const page: Page = {
   location: {
     href: address,
     assign: (url) => host.post('hatch.host.url.open', { url }),
+    reload: () => undefined,
   },
+  document: { getElementById: () => null },
+  fetch: () => Promise.reject(new Error('No network of its own.')),
+  AbortController,
   localStorage: { getItem: () => null, setItem: () => undefined },
 };
 // Around the frame the UI's code runs in.

@@ -15,6 +15,7 @@ import {
   platform,
   untracked,
 } from 'nsh';
+import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Button,
@@ -38,20 +39,32 @@ import {
   Row,
   Toast,
   createNavStack,
+  onScreen,
   signal,
 } from '@hatch/ui';
+import {
+  DetailThemeContext,
+  SectionsContext,
+  ThemeScope,
+  ThemeScopeContext,
+  currentPane,
+  usePaint,
+} from '@hatch/ui/surfaces';
 import type { BadgeProps, ListItemProps } from '@hatch/ui';
 import { UiError } from '../core/errors';
 import { sessionOf } from '../core/app-sessions';
 import type { AppSession } from '../core/app-sessions';
-import { appPageUrl, appPath, shownApps, targetApp } from '../core/apps';
+import { appPath, shownApps, targetApp } from '../core/apps';
 import type { AppSummary, AppTarget } from '../core/apps';
 import { AppDetails } from './AppDetails';
 import type { DetailsTarget } from './AppDetails';
 import { AttachedSurface } from './surface';
+import { openErrorText } from './app-actions';
+import type { AppActions, BesideControl } from './app-actions';
+import type { AppThemes } from './app-themes-state';
 import type { AppsState } from './apps-state';
 import type { Ctx } from './context';
-import { errorText, isCancelled } from './context';
+import { errorText } from './context';
 
 function stateBadge(app: AppSummary): BadgeProps | undefined {
   if (app.live) return undefined;
@@ -64,55 +77,6 @@ function stateBadge(app: AppSummary): BadgeProps | undefined {
       return { label: t('apps.notDeployed'), tone: 'neutral' };
   }
 }
-
-/** Why the host could not open an App, by its code. */
-function openErrorText(code: string, hostApps: AppsState['hostApps']): string {
-  switch (code) {
-    case 'not_found':
-      return t('apps.error.notFound');
-    case 'not_deployed':
-      return t('apps.error.notDeployed');
-    case 'unsupported_runtime':
-      // A host that opens pages of the instance shows the web: then the App
-      // has a frontend that no WebView2 brings.
-      return platform.os === 'windows' && !hostApps?.openPage
-        ? t('apps.error.noWebView')
-        : t('apps.error.unsupportedRuntime');
-    case 'package_unavailable':
-      return t('apps.error.packageUnavailable');
-    case 'page_refused':
-      return t('apps.error.pageRefused');
-    case 'untrusted_package':
-      return t('apps.error.untrustedPackage');
-    case 'incompatible_package':
-      return t('apps.error.incompatiblePackage');
-    case 'too_many':
-      return t('apps.error.tooMany');
-    case 'instance_outdated':
-      return t('apps.error.instanceOutdated');
-    case 'no_frontend':
-      return t('apps.error.noFrontend');
-    default:
-      return t('apps.error.generic');
-  }
-}
-
-/** What the screen does with an App, beside its state. */
-export type AppActions = {
-  state: AppsState;
-  open: (app: AppSummary) => void;
-  /** Resolves whether the App closed: when the host could not close it,
-   * it runs as before, and the user was told. Not `byUser`: it is about to
-   * start again. */
-  close: (app: AppSummary, byUser?: boolean) => Promise<boolean>;
-  /** Starts the App afresh at `route` (`''` its home), as its live build:
-   * closed, then opened. One the host could not close runs as before. */
-  reload: (app: AppSummary, route?: string) => Promise<void>;
-  /** Brings the App to the front, and to `route` (`''` its home) where the
-   * host can. */
-  showAgain: (app: AppSummary, route?: string) => void;
-  inBrowser: (app: Pick<AppSummary, 'slug'>) => void;
-};
 
 /** What there is to show of an App, as `<kind>:<what it is about>`: the App
  * itself (`embedded`), or why it does not show here. */
@@ -140,6 +104,8 @@ export function Detail(props: {
   actions: AppActions;
   bare?: boolean;
   centered?: boolean;
+  /** The App's own theme, which all of this is drawn in, its ground too. */
+  theme?: () => string | null;
 }) {
   const { app } = props;
   const { state, open, close, showAgain, inBrowser } = props.actions;
@@ -291,80 +257,57 @@ export function Detail(props: {
     }
   };
   return (
-    <View
-      class={`flex-1 self-stretch ${props.centered && !view().startsWith('embedded:') ? 'justify-center' : ''}`}
-    >
-      <Each of={[view()]}>{(key) => untracked(() => build(key()))}</Each>
+    <ThemeScope theme={() => props.theme?.() ?? null}>
+      <Ground themed={() => (props.theme?.() ?? null) !== null}>
+        <View
+          class={`flex-1 self-stretch ${props.centered && !view().startsWith('embedded:') ? 'justify-center' : ''}`}
+        >
+          <Each of={[view()]}>{(key) => untracked(() => build(key()))}</Each>
+        </View>
+      </Ground>
+    </ThemeScope>
+  );
+}
+
+/** The ground of an App in a theme of its own, as a page's: what shows
+ * until the App draws, and behind what the UI says in its place. */
+function Ground(props: { themed: () => boolean; children?: JSX.Element }) {
+  const paint = usePaint();
+  const ground = platform.desktop ? 'bg-surface-window' : 'bg-background';
+  return (
+    <View class={`flex-1 self-stretch ${props.themed() ? paint(ground) : ''}`}>
+      {props.children}
     </View>
   );
 }
 
-/** What the screens do with an App, on `state`: Apps, and the App beside
- * the sections. */
-export function appActions(
-  ctx: Pick<Ctx, 'host' | 'instance'>,
-  state: AppsState,
-): AppActions {
-  const close = (app: AppSummary, byUser?: boolean) =>
-    state.close(app, byUser).then(
-      () => true,
-      (error) => {
-        if (!isCancelled(error))
-          Toast.error(t('apps.closeFailed'), errorText(error));
-        return false;
-      },
-    );
-  return {
-    state,
-    open: (app) => state.open(app),
-    close,
-    reload: async (app, route = '') => {
-      const closed = close(app, false);
-      // At once, so the App shows as opening. It waits for the close, and
-      // gives way when the host could not close the App.
-      state.open(app, route, async () => {
-        await state.refresh();
-        const live = untracked(state.apps).find((one) => one.id === app.id);
-        return { app: live ?? app, route };
-      });
-      await closed;
-    },
-    showAgain: (app, route) => {
-      state
-        .showAgain(app, route)
-        .then((answer) => {
-          if (answer && 'error' in answer)
-            Toast.error(
-              t('apps.openFailedTitle', { name: app.name }),
-              openErrorText(answer.error.code, state.hostApps),
-            );
-        })
-        .catch((error) =>
-          Toast.error(
-            t('apps.openFailedTitle', { name: app.name }),
-            errorText(error),
-          ),
-        );
-    },
-    inBrowser: (app) => {
-      ctx.host
-        .openUrl(appPageUrl(ctx.instance.origin, app))
-        .catch((error) => Toast.error(t('apps.openFailed'), errorText(error)));
-    },
-  };
+/** An App in the Apps list: its page is in the App's theme where nothing of
+ * Hatch is beside it (`DetailThemeContext`). The host then draws the window's
+ * own bars in that theme too, as long as they lie on the page: not on the
+ * sections' tabs above it, nor on an announcement. */
+function ListedApp(props: {
+  app: () => AppSummary;
+  actions: AppActions;
+  themes: AppThemes;
+}) {
+  const page = ThemeScopeContext();
+  const seen = onScreen();
+  const pane = currentPane();
+  const sections = SectionsContext();
+  const top = () => sections() !== 'above' && !pane.belowTop();
+  cleanup(
+    props.themes.fills(() =>
+      seen() && page() !== null && top() ? props.app().id : null,
+    ),
+  );
+  return (
+    <Detail
+      app={props.app}
+      actions={props.actions}
+      theme={() => props.themes.of(props.app().id)}
+    />
+  );
 }
-
-/** The App beside the sections (`BesideLayout`), as Apps uses it. */
-export type BesideControl = {
-  /** The App shown beside, by id. */
-  appId: () => string | null;
-  /** Puts `app` beside the sections, in place of any App there. */
-  open: (app: AppSummary) => void;
-  /** No App beside: the one there keeps running. */
-  clear: () => void;
-  /** Whether the window has room for an App beside the sections now. */
-  room: () => boolean;
-};
 
 type Route = { name: 'apps' } | ({ name: 'app' } & DetailsTarget);
 
@@ -618,6 +561,9 @@ function AppList(props: {
     });
   });
 
+  effect(() => {
+    state.adopt(props.ctx.host.servers?.running() ?? []);
+  });
   /** The server the App has on this device. */
   const serverOf = (session: AppSession | null) =>
     session?.kind === 'running'
@@ -765,90 +711,98 @@ function AppList(props: {
     return { path: appPath(app.slug, route), of: `app:${app.id}` };
   });
 
+  const { appThemes } = props.ctx;
   return (
-    <ListDetailPage
-      title={t('apps.title')}
-      actions={
-        <Row gap="xs">
-          <IconButton
-            icon={IconRefresh}
-            label={t('apps.refresh')}
-            onPress={() => void refresh()}
-          />
-          <IconButton
-            icon={IconPlus}
-            label={t('apps.newApp')}
-            onPress={props.newApp}
-          />
-        </Row>
-      }
-      search={{
-        value: query(),
-        onChange: (value) => query.set(value),
-        label: t('apps.search'),
-      }}
-      items={shown()}
-      getKey={(app) => app.id}
-      loading={loading()}
-      notice={
-        // Whenever rows show: an App kept while it runs is one too.
-        loadFailed() && (apps().length > 0 || shown().length > 0)
-          ? {
-              title: t('apps.refreshFailed'),
-              description: errorText(loadFailed()),
-              action: {
-                label: t('app.retry'),
-                onPress: () => void refresh(),
-              },
-            }
-          : undefined
-      }
-      selectedKey={selected()}
-      onSelect={select}
-      empty={
-        loadFailed() && apps().length === 0
-          ? {
-              icon: IconAlertTriangle,
-              title: t('apps.loadFailed'),
-              description: errorText(loadFailed()),
-              action: {
-                label: t('app.retry'),
-                onPress: () => void refresh(),
-              },
-            }
-          : query().trim()
+    <DetailThemeContext.Provider
+      // With an App beside the sections, no App has the whole window.
+      value={(id) => (beside.shown() ? null : appThemes.of(id))}
+    >
+      <ListDetailPage
+        title={t('apps.title')}
+        actions={
+          <Row gap="xs">
+            <IconButton
+              icon={IconRefresh}
+              label={t('apps.refresh')}
+              onPress={() => void refresh()}
+            />
+            <IconButton
+              icon={IconPlus}
+              label={t('apps.newApp')}
+              onPress={props.newApp}
+            />
+          </Row>
+        }
+        search={{
+          value: query(),
+          onChange: (value) => query.set(value),
+          label: t('apps.search'),
+        }}
+        items={shown()}
+        getKey={(app) => app.id}
+        loading={loading()}
+        notice={
+          // Whenever rows show: an App kept while it runs is one too.
+          loadFailed() && (apps().length > 0 || shown().length > 0)
             ? {
-                icon: IconApps,
-                title: t('apps.noMatchTitle'),
-                description: t('apps.noMatchDescription'),
-                compact: true,
+                title: t('apps.refreshFailed'),
+                description: errorText(loadFailed()),
+                action: {
+                  label: t('app.retry'),
+                  onPress: () => void refresh(),
+                },
               }
-            : {
-                icon: IconApps,
-                title: t('apps.emptyTitle'),
-                description: t('apps.emptyDescription'),
-                action: { label: t('apps.newApp'), onPress: props.newApp },
+            : undefined
+        }
+        selectedKey={selected()}
+        onSelect={select}
+        empty={
+          loadFailed() && apps().length === 0
+            ? {
+                icon: IconAlertTriangle,
+                title: t('apps.loadFailed'),
+                description: errorText(loadFailed()),
+                action: {
+                  label: t('app.retry'),
+                  onPress: () => void refresh(),
+                },
               }
-      }
-      renderItem={(app) => {
-        const session = sessionOf(sessions(), app.id);
-        return {
-          title: app.name,
-          description: serverText(session),
-          avatar: {
-            name: app.name,
-            src: (app.iconPath && icons()[app.iconPath]) || undefined,
-            shape: 'tile',
-            colorKey: app.id,
-          },
-          status: status(session),
-          badge: stateBadge(app),
-          ...rowActions(app, session),
-        };
-      }}
-      detailTitle={(app) => app.name}
-      detailScroll={false}
-      renderDetail={(app) => <Detail app={app} actions={actions} />}
-    />
+            : query().trim()
+              ? {
+                  icon: IconApps,
+                  title: t('apps.noMatchTitle'),
+                  description: t('apps.noMatchDescription'),
+                  compact: true,
+                }
+              : {
+                  icon: IconApps,
+                  title: t('apps.emptyTitle'),
+                  description: t('apps.emptyDescription'),
+                  action: { label: t('apps.newApp'), onPress: props.newApp },
+                }
+        }
+        renderItem={(app) => {
+          const session = sessionOf(sessions(), app.id);
+          return {
+            title: app.name,
+            description: serverText(session),
+            avatar: {
+              name: app.name,
+              src: (app.iconPath && icons()[app.iconPath]) || undefined,
+              shape: 'tile',
+              colorKey: app.id,
+            },
+            status: status(session),
+            badge: stateBadge(app),
+            ...rowActions(app, session),
+          };
+        }}
+        detailTitle={(app) => app.name}
+        detailScroll={false}
+        renderDetail={(app) => (
+          <ListedApp app={app} actions={actions} themes={appThemes} />
+        )}
+      />
+    </DetailThemeContext.Provider>
   );
 }

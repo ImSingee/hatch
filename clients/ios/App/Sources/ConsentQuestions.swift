@@ -1,4 +1,5 @@
 import HatchAppCore
+import HatchShellCore
 import UIKit
 
 /// Asks the device's user whether an App may use a sensitive capability
@@ -15,6 +16,8 @@ final class ConsentQuestions {
         let origin: String
         /// Whether the user looks at the App; set once it runs.
         var onScreen: () -> Bool = { false }
+        /// Whether the App may still have what the question asks for.
+        var stands: () -> Bool = { true }
         fileprivate var ended = false
 
         fileprivate init(_ questions: ConsentQuestions, origin: String) {
@@ -26,7 +29,7 @@ final class ConsentQuestions {
             appName: String, capability: String, scope: [String: [String]], keep: @escaping @Sendable () -> Void
         ) async -> NativeConsentAnswer {
             guard !ended, let questions else { return .unanswered }
-            return await questions.ask(self, appName: appName, capability: capability, keep: keep)
+            return await questions.ask(self, appName: appName, capability: capability, scope: scope, keep: keep)
         }
 
         /// The App ended: its question goes unanswered, before anything
@@ -75,13 +78,15 @@ final class ConsentQuestions {
         if let open, open.run.origin == origin { open.run.end() }
     }
 
-    private func ask(_ run: Run, appName: String, capability: String, keep: @escaping @Sendable () -> Void) async
-        -> NativeConsentAnswer
-    {
+    private func ask(
+        _ run: Run, appName: String, capability: String, scope: [String: [String]], keep: @escaping @Sendable () -> Void
+    ) async -> NativeConsentAnswer {
         guard open == nil, UIApplication.shared.applicationState == .active, run.onScreen(),
-            let words = Self.words[capability]
+            let words = words(capability, scope)
         else { return .unanswered }
-        var message = words.message.text(self.appName)
+        let plain = AppName.plain(appName)
+        let appName = plain.isEmpty ? HostText.consentThisApp.text() : plain
+        var message = words.message
         if instances() > 1 {
             message += "\n\n" + HostText.consentInstance.text(appName, ShellController.name(run.origin))
         }
@@ -108,15 +113,22 @@ final class ConsentQuestions {
         }
     }
 
-    private static let words: [String: (title: HostText, message: HostText)] = [
-        Alarm.capability: (.consentAlarmTitle, .consentAlarm)
-    ]
+    private func words(_ capability: String, _ scope: [String: [String]]) -> (title: HostText, message: String)? {
+        switch capability {
+        case Alarm.capability: return (.consentAlarmTitle, HostText.consentAlarm.text(appName))
+        case DeviceHttp.capability:
+            return scope["access"]?.contains(DeviceHttp.Access.open.rawValue) == true
+                ? (.consentServerOpenTitle, HostText.consentServerOpen.text())
+                : (.consentServerTitle, HostText.consentServer.text())
+        default: return nil
+        }
+    }
 
     private func look() {
         guard let open else { return }
         let alert = open.alert
-        // The user left the App.
-        guard open.run.onScreen(), UIApplication.shared.applicationState != .background else { return close(open.run) }
+        // The user left the App, or its grant ended.
+        guard open.run.onScreen(), open.run.stands(), UIApplication.shared.applicationState != .background else { return close(open.run) }
         // UIKit says which button was pressed once the dialog went away. Where
         // none was, something else took it.
         guard !alert.isBeingDismissed else { return }

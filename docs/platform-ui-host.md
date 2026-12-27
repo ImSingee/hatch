@@ -24,6 +24,7 @@ validators are in `app/host/contract.ts`; keep the two in step.
 | Path                        | What it is                                                                                                                                                                      |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `app/main.tsx`              | The built-in bundle: connects to the native host over `hatch.host.*` (`app/host/bridge.ts`).                                                                                    |
+| `app/web.tsx`               | The same in a page of the instance, with each screen loaded when it is first shown (`docs/web-ui.md`).                                                                          |
 | `app/dev.tsx`               | The dev harness: the same screens with a mock host (`app/dev/`) that keeps instances and signs in to them as a host does.                                                       |
 | `app/host/`                 | The contract, the `HostApi` the screens use, the bridge and the attachment picker.                                                                                              |
 | `app/core/`                 | Instance access (Connect JSON, run routes, the event stream), chat state, the transcript, Apps and App sessions.                                                                |
@@ -193,8 +194,9 @@ either side may be the older one:
   `language` and shows its general failure for `page_refused`. Minor 15 needs
   none: only the application of one App is sent `settings`, and that always runs
   its built-in UI. Minor 19 needs none: from an older UI a close is never the
-  user's, so what the App plays goes on. Minor 26 needs none: an
-  older UI makes neither of its calls.
+  user's, so what the App plays goes on. Minor 25 needs none: a UI older than it
+  never says which App is shown, so the bars around an App keep the user's
+  theme. Minor 27 needs none: an older UI makes neither of its calls.
 
 The first minor after a release adds its own gate in the same change: the
 host sends the new event only to a UI whose minor knows it (an older UI
@@ -1796,22 +1798,39 @@ The host then stops the engine and starts the picker once
 it answered; the instance stays saved, signed out.
 
 `hatch.host.theme.changed` (post, capability `theme`). Payload `null`. The
-user picked another theme or accent in Me (`ThemeService.SetTheme`). The host
-reads `/api/theme/native` again with the token and sends `hatch.theme` to this
-engine and to every App session it runs, as when the theme changes elsewhere
+user picked another theme or accent in Me (`ThemeService.SetTheme`), or for one
+App on its page (`SetAppTheme`, `ResetAppTheme`). The host
+reads `/api/theme/native` again with the token, and that of every App it runs
+(`docs/app-native-runtime.md`, "Themes in the native hosts"). It sends
+`hatch.theme` to this engine, and to each App session whose theme is another
+one, as when a theme changes elsewhere
 (the desktop host reads it again when the instance's platform events say so,
 `theme.updated` for this user or `themes.updated`, and each time the app comes
 back to the foreground, and sends one that changed). The phone hosts and the
 page host follow no events of their own, so there the UI also posts it when the
 events it follows (`/api/events`) say so, and each time it connects to them: a theme picked on
 another device, or on a page over the sections, reaches the status bar and the
-Apps while they are on screen. The answer's `appearance` (`light` or
+Apps while they are on screen. The UI of one App (`hello`'s `app`) follows them
+there for this alone. The answer's `appearance` (`light` or
 `dark`) says how the system draws over the UI: iOS and Android give the status
 bar (Android the navigation bar too) light text on a dark theme, on every
 screen, an App's and a page's too, whatever the device's own appearance.
 Without the capability, Me shows the
 theme's name and says to change it on the web: the UI cannot draw a theme the
 host does not apply.
+
+`hatch.host.theme.shown` (post, capability `appThemes`, since 1.25). Payload
+`{ appId: string | null }`: an App with a theme of its own has the top of the
+surface and both its sides, its title bar included, whether it runs, opens or
+could not open. The host draws what lies on it in that App's theme until the
+next post: the status bar, a desktop window's title bar and ground. `null`: in
+the user's again. The UI posts `null` too while something of its own is beside
+the App (its sidebar, its list, another App) or above it (its row of tabs, an
+announcement). What it may still have is its bottom bar, on Android under the
+system's navigation bar, which therefore stays in the user's theme. Without the capability every App is drawn in the
+user's theme, so the UI draws the title bar, the messages and the widget cards
+of every App in it too. The application of one App has no such capability: its
+host draws all of it in that App's theme.
 
 `hatch.host.language.changed` (post, capability `language`). Payload
 `{ language: string | null }`: the user's language as the instance stores
@@ -1842,13 +1861,14 @@ notices could not open. The host shows the open source notices of
 what it bundles: the engine, the platform UI and their dependencies. Me
 offers the row only with the capability.
 
-The mock host (`app/dev/mock-host.tsx`) plays all four. Its sign-out
+The mock host (`app/dev/mock-host.tsx`) plays all of them. Its sign-out
 follows the order above: it ends its App and widget sessions with
 `signed_out`, turns push off (it has no device registration of its own),
 revokes the dev token on the instance, sends `session.changed` with `null`
 and then starts the picker. It draws the user's
 theme from `/api/theme/native` at start and after `theme.changed`, and
-logs the language and the licenses it would show.
+logs the App whose theme it would draw around the UI, the language and the
+licenses it would show.
 
 #### What Apps may use on this device: `hatch.host.consents.list`, `consents.withdraw`
 
@@ -1858,9 +1878,9 @@ the host asks for and keeps on the device
 ([app-native-runtime.md](app-native-runtime.md), "Device consent"). Me then
 has "App permissions", the list where the user takes one back; without the
 capability it has no such row. A host lists it once it offers Apps a
-sensitive capability: the Android host does, the iOS host on iOS 26 and
-later, and the desktop host on macOS, to a UI of minor 23 or later and not in
-the application of one App.
+sensitive capability: the Android host and the iOS host do, and the desktop
+host on macOS, to a UI of minor 23 or later and not in the application of one
+App.
 
 `consents.list` (request `null`) answers what the signed-in user of this
 engine's instance allowed on this device, and nothing of another account or
@@ -1888,8 +1908,10 @@ the key to it), and answers.
 Withdrawing one that is gone answers `true`. `false`: the host could not write
 it, so the App may still use the capability, though what it kept is cleared;
 the UI says it failed and shows the list again. On a Mac the App may not use it
-again until Hatch restarts, unless the user allows it anew. The App may ask
-again the next time it needs it, also in the run that is open.
+again until Hatch restarts, unless the user allows it anew. For a server whose
+key could not be deleted a new yes does not count either, until the key is gone
+or Hatch restarts ([device-http.md](device-http.md)). The App may ask again the
+next time it needs it, also in the run that is open.
 
 There is no event: the UI reads the list each time its page comes on screen.
 
@@ -1929,6 +1951,7 @@ and be able to end it, so the UI marks them in the list of Apps and offers
 {
   servers: Array<{
     sessionId: string;
+    appId: string; // since 1.24
     reachable: boolean;
     reason: string | null; // why not, as in device-http.md
   }>;
@@ -1945,13 +1968,25 @@ and be able to end it, so the UI marks them in the list of Apps and offers
   the UI asks the user to open the App; `unconfirmed`, or a later one, for
   which it only says that the server is paused. One that only pauses while its App is off screen is not in it. The
   host sends it on every change; a new engine starts with none.
+- Since 1.24 an App may be in it that the UI did not open: the host started it
+  again with itself, for the server that was on
+  ([device-http.md](device-http.md#starting-again-with-hatch)). The UI takes
+  the session as the App's own, with `presentation` `embedded`: it shows it,
+  closes it (`apps.close`) and hears `apps.closed` as of any other. `apps.open`
+  of that App answers the same session. The host starts none for a UI older
+  than minor 24.
 - `servers.stop` answers `null`, also when that session has no server any more.
   The App hears that its server ended, and may start it again only while it is
   on screen. The consent stays: that is taken back in "App permissions".
 - **A UI older than minor 23** shows neither, so with it the host offers Apps
-  no server and lists neither `servers` nor `consents`.
-- The application of one App has no list of Apps, and on a Mac no way to "App
-  permissions" yet: the host offers no server there and refuses the calls.
+  no server and does not list `servers`. The desktop host does not list
+  `consents` either; the iOS host does, also before iOS 26, where there is
+  nothing to allow then.
+- The application of one App has no list of Apps, so its host does not list
+  `servers` and refuses the call. On a Mac, where it has no way to "App
+  permissions" yet, it offers the App no server either; on iOS it does.
+- The iOS host has no server that goes on off screen, so its event only ever
+  lists the App on screen.
 
 #### The instance picker
 
@@ -2180,7 +2215,7 @@ per-instance storage to clear on a removal.
 | `hatch.host.command`               | `{ command: string }`: the user chose this in the app's menu, about the page on screen (see "The app's menu").                                                                                                 |
 | `hatch.host.menuBar.changed`       | None: what `menuBar.get` answers may have changed (see "The menu bar").                                                                                                                                        |
 | `hatch.host.covered`               | `{ covered: boolean }`: an App fills the screen over the UI, or no longer does (see "An App over the UI").                                                                                                     |
-| `hatch.host.servers.changed`       | `{ servers: { sessionId: string; reachable: boolean }[] }`: the Apps that have a server on this device (see "The Apps' servers").                                                                              |
+| `hatch.host.servers.changed`       | `{ servers: { sessionId: string; appId: string; reachable: boolean }[] }`: the Apps that have a server on this device (see "The Apps' servers").                                                               |
 | `hatch.host.signIn.ended`          | `{ attemptId: string; outcome: string }`: a sign-in the picker started ended (see "The instance picker").                                                                                                      |
 
 ### Library calls
@@ -2230,7 +2265,10 @@ known only at run time; the host may narrow it to the signed-in origin.
   `/api/users/<id>/avatar?size=128` (404 while there is none). These are
   the RPCs `hatch preferences` and `hatch theme` use.
 - For an App's details: `AppService.GetApp`, `PinService.ListPins` (to
-  mark it pinned) and its icon at 128 pixels.
+  mark it pinned) and its icon at 128 pixels; for a native App's theme
+  `ThemeService.GetAppTheme`, `SetAppTheme` and `ResetAppTheme`.
+- For what is around Apps with a theme of their own: `ThemeService.
+  ListAppThemes`, and `/api/theme/native?app=<id>` for each.
 - Notifications, as the Mobile app reads them: `NotificationService.
   ListNotifications` (`order: activity`, paged by cursor; a reload reads
   every page loaded again), `GetNotification`, `ListNotificationRevisions`,
@@ -2435,12 +2473,13 @@ details or unpins them; Apps can be added (the Apps offered to pin show once bot
 read, as only then is it known which are pinned). The Dashboards page (from the
 switcher's Manage dashboards) makes, renames, describes, pins, orders and
 deletes dashboards on the Desk's own state, so that the Desk already shows
-a change on the way back; the order is changed with Move up and Move down. The
-description of the dashboard on show is above its widgets. Edit widgets, in the
-same menu, reads the dashboard and opens its editor: widgets are added,
-removed, moved and sized on the desktop, tablet or mobile layout from each
-card's menu (or with the arrow keys), and Done saves it all as one change. The
-draft outlives the editor's page, not the app. When the dashboard changed
+a change on the way back; the order is changed with Move up and Move down, or by
+dragging a row with the mouse. The description of the dashboard on show is above
+its widgets. Edit widgets, in the same menu, reads the dashboard and opens its
+editor: widgets are added, removed, moved and sized on the desktop, tablet or
+mobile layout from each card's menu, with the arrow keys or by dragging (a card
+with the mouse, its handle on a touch screen, its corner to size it), and Done
+saves it all as one change. The draft outlives the editor's page, not the app. When the dashboard changed
 elsewhere it cannot be saved; when an App no longer offers one of its widgets,
 the editor marks the widget, and the rest can be saved once it is removed.
 
@@ -3012,8 +3051,6 @@ the running App (`apps.route`), as the Expo app did.
 
 Not in this slice:
 
-- dragging a dashboard's widgets to their place and size, and dragging
-  dashboards into order;
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
 - the whole contract in every host: the dev harness's mock host plays
@@ -3021,7 +3058,7 @@ Not in this slice:
   capture, the Android host (`clients/android`) all but camera capture
   and push so far (neither has `chat.text`, which only a browser page's host needs, nor lists `commands`, but for the phone app of one
   App, nor makes applications of one App, `standalone`, nor has a menu bar, `menuBar`,
-  nor lets Apps have servers, `servers`; the iOS
+  and the Android host lets no App have a server, `servers`; the iOS
   host shows no App full screen yet, and has no `actions`, as Shortcuts has them), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
   widgets, links, downloads, notifications, pages of the instance,

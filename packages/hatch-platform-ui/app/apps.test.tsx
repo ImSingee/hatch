@@ -1531,6 +1531,103 @@ test('shows which Apps have a server on this device, and stops one', async () =>
   expect(app.shows('text:Stop server')).toBe(false);
 });
 
+test('shows an App that Hatch started again for its server', async () => {
+  let close: (() => void) | undefined;
+  const app = await openApps({
+    host: host(['apps.open', 'apps.attach', 'apps.close', 'servers'], {
+      'hatch.host.apps.open': { sessionId: 's2', presentation: 'embedded' },
+      'hatch.host.apps.attach': { attached: true },
+      'hatch.host.apps.close': () =>
+        new Promise((resolve) => {
+          close = () => resolve(null);
+        }),
+    }),
+  });
+  await app.waitFor('text:Seed swap');
+  const server = { sessionId: 's1', appId: 'a1', reachable: true };
+  const servers = (entries: unknown[]) =>
+    app.host.send('hatch.host.servers.changed', { servers: entries });
+  await servers([server]);
+  await app.waitFor('label:Seed swap, Running, Reachable on the network');
+
+  // It shows the session that runs, and opens no other.
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => attached(app, 's1').length === 1);
+  expect(calls(app, 'apps.open')).toEqual([]);
+
+  // Closed, it does not come back by what the host said before it heard.
+  await app.rightClick('label:Seed swap, Running, Reachable on the network');
+  await app.press('text:Close >> nth=1');
+  await app.waitUntil(() => close !== undefined);
+  expect(calls(app, 'apps.close')[0].data).toEqual({
+    sessionId: 's1',
+    byUser: true,
+  });
+  await servers([{ ...server, reachable: false }]);
+  close?.();
+  await servers([]);
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => attached(app, 's2').length === 1);
+  // Nor does another session take the place of the one that runs.
+  await servers([server]);
+  await app.waitFor('label:Seed swap, Running');
+  expect(attached(app, 's1').length).toBe(1);
+});
+
+test('shows an App that runs for its server though the user gave up opening it', async () => {
+  let answer: (() => void) | undefined;
+  const app = await openApps({
+    host: host(['apps.open', 'apps.attach', 'apps.close', 'servers'], {
+      'hatch.host.apps.open': () =>
+        new Promise((resolve) => {
+          answer = () => resolve({ sessionId: 's1', presentation: 'embedded' });
+        }),
+      'hatch.host.apps.attach': { attached: true },
+      'hatch.host.apps.close': null,
+    }),
+  });
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => answer !== undefined);
+  // Hatch started it again meanwhile.
+  await app.host.send('hatch.host.servers.changed', {
+    servers: [{ sessionId: 's1', appId: 'a1', reachable: true }],
+  });
+  await app.rightClick('label:Seed swap, Opening');
+  await app.press('text:Cancel >> nth=1');
+  await app.waitFor('label:Seed swap, Running, Reachable on the network');
+  // The open answers with the session that shows, which goes on.
+  answer?.();
+  await app.rightClick('label:Seed swap, Running, Reachable on the network');
+  await app.waitFor('text:Stop server');
+  expect(calls(app, 'apps.close')).toEqual([]);
+
+  // Closed by the user, it stays so while the host still names it.
+  await app.press('text:Close >> nth=1');
+  await app.waitUntil(() => calls(app, 'apps.close').length === 1);
+  await app.waitUntil(() => app.shows('label:Seed swap'));
+});
+
+test('shows an App that runs for its server though its open failed', async () => {
+  let fail: (() => void) | undefined;
+  const app = await openApps({
+    host: host(['apps.open', 'apps.attach', 'apps.close', 'servers'], {
+      'hatch.host.apps.open': () =>
+        new Promise((resolve) => {
+          fail = () => resolve({ error: { code: 'failed', message: 'No.' } });
+        }),
+      'hatch.host.apps.attach': { attached: true },
+      'hatch.host.apps.close': null,
+    }),
+  });
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => fail !== undefined);
+  await app.host.send('hatch.host.servers.changed', {
+    servers: [{ sessionId: 's1', appId: 'a1', reachable: true }],
+  });
+  fail?.();
+  await app.waitFor('label:Seed swap, Running, Reachable on the network');
+});
+
 test('keeps a running App as it is when a link names the page it was opened at', async () => {
   let sessions = 0;
   let listDelay = 0;
@@ -1684,4 +1781,243 @@ test('reads the details of an App again when they are pulled down on a phone', a
     await app.drag('text:Deployed', { y: 300 });
     await app.waitUntil(() => reads() > before);
   }
+});
+
+/** `/api/theme/native`'s answer, with the colours the tests look at. */
+const nativeTheme = (background: string, foreground: string) => ({
+  appearance: 'dark',
+  key: '0123456789abcdef',
+  theme: {
+    cssVars: {
+      light: { background, 'surface-window': background, foreground },
+    },
+  },
+});
+
+/** An instance whose user gave some Apps (`themed`, by id) a theme. */
+function themedNetwork(themed: () => Record<string, unknown>) {
+  const usual = network() as Record<
+    string,
+    (request: StubRequest) => StubResponse
+  >;
+  return {
+    [`GET ${ORIGIN}/api/theme/native*`]: (
+      request: StubRequest,
+    ): StubResponse => ({
+      body: themed()[
+        new URL(request.url).searchParams.get('app') ?? ''
+      ] as StubResponse['body'],
+    }),
+    ...usual,
+    [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse =>
+      request.url.endsWith('/hatch.platform.v1.ThemeService/ListAppThemes')
+        ? {
+            body: { themes: Object.keys(themed()).map((appId) => ({ appId })) },
+          }
+        : usual[`POST ${ORIGIN}/*`](request),
+  };
+}
+
+const RUNS = {
+  'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+  'hatch.host.apps.attach': { attached: true },
+  'hatch.host.apps.close': null,
+  'hatch.host.theme.changed': null,
+  'hatch.host.theme.shown': null,
+};
+const THEMED_HOST = [
+  'apps.open',
+  'apps.attach',
+  'apps.close',
+  'theme',
+  'appThemes',
+];
+const shownThemes = (app: App) =>
+  app.host
+    .posts()
+    .filter((post) => post.name === 'hatch.host.theme.shown')
+    .map((post) => (post.data as { appId: string | null }).appId);
+const ink = (app: App, text: string) =>
+  app.spanStyle(text).color.slice(0, 7).toUpperCase();
+
+test("draws a phone's App page in the App's own theme, and tells the host", async () => {
+  let theme = nativeTheme('#101820', '#F0E0D0');
+  let sent = '';
+  const app = await openApps({
+    platform: 'ios',
+    width: 390,
+    height: 844,
+    host: host(THEMED_HOST, RUNS),
+    network: {
+      [`GET ${ORIGIN}/api/events`]: (): StubResponse => {
+        const body = sent;
+        sent = '';
+        return { headers: { 'content-type': 'text/event-stream' }, body };
+      },
+      ...(themedNetwork(() => ({ a1: theme })) as object),
+    },
+  });
+  // The list is Hatch's, in the user's theme.
+  const own = ink(app, 'text:Seed swap');
+  expect(own).not.toBe('#F0E0D0');
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => ink(app, 'text:Seed swap') === '#F0E0D0');
+  expect(shownThemes(app)).toEqual(['a1']);
+  // Another theme for it while it is open.
+  theme = nativeTheme('#203040', '#A0F0B0');
+  sent = `event: platform\ndata: ${JSON.stringify({ type: 'theme.updated', appId: 'a1' })}\n\n`;
+  await app.waitUntil(() => ink(app, 'text:Seed swap') === '#A0F0B0');
+  await app.press('label:Back');
+  await app.waitFor('text:Harvest log');
+  expect(shownThemes(app)).toEqual(['a1', null]);
+  expect(ink(app, 'text:Seed swap')).toBe(own);
+  // One without a theme of its own is Hatch's all over.
+  await app.press('text:Harvest log');
+  await app.waitFor('label:Back');
+  expect(ink(app, 'text:Harvest log')).toBe(own);
+  expect(shownThemes(app)).toEqual(['a1', null]);
+});
+
+test("keeps the title of an App beside the list in Hatch's theme", async () => {
+  const app = await openApps({
+    host: host(THEMED_HOST, {
+      ...RUNS,
+      'hatch.host.apps.open': {
+        error: { code: 'not_deployed', message: 'Gone.' },
+      },
+    }),
+    network: themedNetwork(() => ({ a1: nativeTheme('#101820', '#F0E0D0') })),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Could not open Seed swap');
+  // What the UI says in the App's place is in the App's.
+  expect(ink(app, 'text:Could not open Seed swap')).toBe('#F0E0D0');
+  expect(shownThemes(app)).toEqual([]);
+});
+
+test("leaves the bars in Hatch's theme while its sections are beside or above the App", async () => {
+  const network = themedNetwork(() => ({
+    a1: nativeTheme('#101820', '#F0E0D0'),
+  }));
+  const own = '#F0E0D0';
+  // A tablet upright: the page has the width beside the sidebar.
+  const tablet = await openApps({
+    platform: 'ios',
+    width: 820,
+    height: 1180,
+    host: host(THEMED_HOST, RUNS),
+    network,
+  });
+  await tablet.press('text:Seed swap');
+  await tablet.waitFor('label:Back');
+  expect(ink(tablet, 'text:Seed swap')).not.toBe(own);
+  expect(shownThemes(tablet)).toEqual([]);
+  await tablet.setViewport(390, 844);
+  await tablet.waitUntil(() => ink(tablet, 'text:Seed swap') === own);
+  expect(shownThemes(tablet)).toEqual(['a1']);
+  await tablet.setViewport(820, 1180);
+  await tablet.waitUntil(() => ink(tablet, 'text:Seed swap') !== own);
+  expect(shownThemes(tablet)).toEqual(['a1', null]);
+
+  // A desktop window may do without its sidebar.
+  const desktop = await openApps({
+    width: 820,
+    host: host(THEMED_HOST, RUNS),
+    network,
+  });
+  await desktop.press('text:Seed swap');
+  await desktop.waitFor('label:Back');
+  expect(shownThemes(desktop)).toEqual([]);
+  await desktop.press('label:Hide sidebar');
+  await desktop.waitUntil(() => shownThemes(desktop).length === 1);
+  expect(ink(desktop, 'text:Seed swap')).toBe(own);
+  await desktop.press('label:Show sidebar');
+  await desktop.waitUntil(() => shownThemes(desktop).length === 2);
+  // A narrow one has them in tabs under its title bar.
+  await desktop.setViewport(600, 760);
+  await desktop.waitUntil(() => ink(desktop, 'text:Seed swap') === own);
+  expect(shownThemes(desktop)).toEqual(['a1', null]);
+});
+
+test("draws the bars in the App's theme while the one beside it has no room", async () => {
+  let sessions = 0;
+  const app = await openApps({
+    platform: 'ios',
+    width: 1180,
+    height: 820,
+    host: host(THEMED_HOST, {
+      ...RUNS,
+      'hatch.host.apps.open': () => ({
+        sessionId: `s${++sessions}`,
+        presentation: 'embedded',
+      }),
+    }),
+    network: themedNetwork(() => ({ a1: nativeTheme('#101820', '#F0E0D0') })),
+  });
+  await app.longPress('text:Harvest log');
+  await app.press('label:Open beside');
+  await app.waitUntil(() => attached(app, 's1').length === 1);
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => attached(app, 's2').length === 1);
+  expect(shownThemes(app)).toEqual([]);
+  await app.setViewport(390, 844);
+  await app.waitUntil(() => shownThemes(app).length === 1);
+  expect(shownThemes(app)).toEqual(['a1']);
+  expect(ink(app, 'text:Seed swap')).toBe('#F0E0D0');
+});
+
+test("draws an App beside the sections in the App's theme", async () => {
+  const app = await openApps({
+    platform: 'ios',
+    width: 1180,
+    height: 820,
+    host: host(THEMED_HOST, {
+      ...RUNS,
+      'hatch.host.apps.open': {
+        error: { code: 'not_deployed', message: 'Gone.' },
+      },
+    }),
+    network: themedNetwork(() => ({ a1: nativeTheme('#101820', '#F0E0D0') })),
+  });
+  await app.longPress('text:Seed swap');
+  await app.press('label:Open beside');
+  await app.waitFor('text:Could not open Seed swap');
+  expect(ink(app, 'text:Could not open Seed swap')).toBe('#F0E0D0');
+});
+
+test("leaves the bars in Hatch's theme while an announcement is under them", async () => {
+  let opened: unknown = {
+    error: { code: 'not_deployed', message: 'Gone.' },
+  };
+  const app = await openApps({
+    platform: 'ios',
+    width: 390,
+    height: 844,
+    host: host([...THEMED_HOST, 'announcements'], {
+      ...RUNS,
+      'hatch.host.apps.open': () => opened,
+    }),
+    network: themedNetwork(() => ({ a1: nativeTheme('#101820', '#F0E0D0') })),
+  });
+  await announce(app);
+  await app.waitFor(STRIP);
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Could not open Seed swap');
+  expect(app.shows(STRIP)).toBe(true);
+  expect(ink(app, 'text:Could not open Seed swap')).toBe('#F0E0D0');
+  expect(shownThemes(app)).toEqual([]);
+  opened = RUNS['hatch.host.apps.open'];
+  await app.press('text:Try again');
+  await app.waitUntil(() => !app.shows(STRIP));
+  expect(shownThemes(app)).toEqual(['a1']);
+});
+
+test('asks for no themes of Apps where the host draws none', async () => {
+  const app = await openApps({
+    host: host(['apps.open', 'theme'], RUNS),
+    network: themedNetwork(() => ({ a1: nativeTheme('#101820', '#F0E0D0') })),
+  });
+  expect(
+    app.requests().filter((request) => request.url.endsWith('ListAppThemes')),
+  ).toEqual([]);
 });
