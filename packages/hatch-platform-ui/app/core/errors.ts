@@ -52,10 +52,11 @@ export class UiError extends Error {
  * a session whose refusal was not the instance's own (a reverse proxy's). */
 export const REFUSED_RETRY_MS = 30_000;
 
-/** The instance refused `token`, the one the request carried: a caller
+/** The instance refused `token`, the one the request carried (`null`: the
+ * browser's cookie, which may be another one the next time): a caller
  * that sees a newer token can try again at once. */
 export class UnauthenticatedError extends UiError {
-  constructor(readonly token: string) {
+  constructor(readonly token: string | null) {
     super('unauthenticated', 'Sign in again.', 401);
   }
 }

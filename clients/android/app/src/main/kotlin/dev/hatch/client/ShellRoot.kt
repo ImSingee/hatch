@@ -16,11 +16,65 @@ import androidx.annotation.RequiresApi
  * The screen's root, which orders who takes the system's back: an App on
  * screen before the platform UI around it, and an App out of sight never.
  * Each engine asks for back by itself, so without this the one that asked
- * last would take it, on screen or not.
+ * last would take it, on screen or not. It also shows one App in full
+ * screen above all of them, which back always ends, before the App is asked.
  */
 class ShellRoot(context: Context) : FrameLayout(context) {
     /** A `BackOrder`, from Android 13. */
     private var order: Any? = null
+
+    private var fullscreen: FullscreenLayer? = null
+
+    /** Hears that an App covers everything else here, and that it no longer does. */
+    var onCovered: (covered: Boolean) -> Unit = {}
+
+    /** Whether an App in full screen hides [child]. */
+    fun covers(child: View): Boolean = fullscreen.let { it != null && it !== child }
+
+    fun isFullscreen(runner: ShownRunner): Boolean = fullscreen?.runner === runner
+
+    /**
+     * Shows [runner], on screen in a surface now, in full screen; [changed]
+     * hears that it began and that it ended. False when the user does not
+     * look at it, or something with a window of its own is over it: then the
+     * note that says how to leave would not be seen.
+     */
+    fun enterFullscreen(runner: ShownRunner, name: String, changed: (active: Boolean) -> Unit): Boolean {
+        if (isFullscreen(runner)) return true
+        val origin = runner.view.parent as? AppSurfaceView ?: return false
+        if (!hasWindowFocus() || !runner.view.isOnScreen) return false
+        val layer = FullscreenLayer(this, runner, origin, name, changed)
+        fullscreen = layer
+        addView(layer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        layer.begin()
+        onCovered(true)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) backOrder()?.alone { exitFullscreen() }
+        return true
+    }
+
+    /** Back to where the App was; false when none is in full screen. */
+    fun exitFullscreen(): Boolean {
+        val layer = fullscreen ?: return false
+        fullscreen = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) (order as? BackOrder)?.together()
+        release(layer)
+        layer.end()
+        onCovered(false)
+        surfacesChanged()
+        return true
+    }
+
+    /**
+     * The platform UI is about to show [runner] in [surface]: an App in full
+     * screen goes back first when it is that App, or its place. Anything else
+     * shows below it, such as a widget that finishes opening.
+     */
+    fun attaching(runner: ShownRunner, surface: AppSurfaceView) {
+        if (fullscreen?.let { it.runner === runner || it.origin === surface } == true) exitFullscreen()
+    }
+
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    private fun backOrder(): BackOrder? = order as? BackOrder ?: findOnBackInvokedDispatcher()?.let { BackOrder(it).also { made -> order = made } }
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     override fun findOnBackInvokedDispatcherForChild(child: View, requester: View): OnBackInvokedDispatcher? {
@@ -32,11 +86,17 @@ class ShellRoot(context: Context) : FrameLayout(context) {
     /** What an App's surface shows may have appeared or gone. */
     fun surfacesChanged() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) (order as? BackOrder)?.refresh()
+        // On a later turn: views on their way out still say they are there, and none may move then.
+        if (fullscreen != null) post { if (fullscreen?.hasOrigin == false) exitFullscreen() }
     }
 
     /** Before Android 13 back is a key, which the platform UI's view would see first. */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU && event.keyCode == KeyEvent.KEYCODE_BACK) {
+            if (fullscreen != null) {
+                if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) exitFullscreen()
+                return true
+            }
             if (appsOnScreen(this).any { it.dispatchKeyEvent(event) }) return true
         }
         return super.dispatchKeyEvent(event)
@@ -74,6 +134,22 @@ private class BackOrder(private val window: OnBackInvokedDispatcher) {
     /** The platform UI asked for back anew, so it is before the Apps. */
     private var outOfOrder = false
 
+    /** Takes back before every engine, and instead of the Apps. */
+    private var alone: OnBackInvokedCallback? = null
+
+    fun alone(leave: () -> Unit) {
+        together()
+        alone = OnBackInvokedCallback { leave() }
+        refresh()
+    }
+
+    fun together() {
+        val was = alone ?: return
+        alone = null
+        leave(was)
+        refresh()
+    }
+
     val platform =
         object : OnBackInvokedDispatcher {
             override fun registerOnBackInvokedCallback(priority: Int, callback: OnBackInvokedCallback) {
@@ -90,6 +166,13 @@ private class BackOrder(private val window: OnBackInvokedDispatcher) {
     /** The Apps on screen, and only they, go before the platform UI. */
     fun refresh() {
         if (going != null) return
+        alone?.let { callback ->
+            apps.forEach(App::withdraw)
+            // The newest again, if the platform UI asked since.
+            if (outOfOrder || callback !in entered) enter(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+            outOfOrder = false
+            return
+        }
         if (outOfOrder) apps.forEach(App::withdraw)
         outOfOrder = false
         apps.forEach(App::refresh)

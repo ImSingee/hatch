@@ -60,6 +60,8 @@
 		<true/>
 	</dict>
 #endif
+	<key>NSAlarmKitUsageDescription</key>
+	<string>To ring the alarms you allow an App to set.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>To take a photo or video that you upload.</string>
 	<key>NSLocalNetworkUsageDescription</key>

@@ -12,7 +12,8 @@ public struct EngineSetup: Equatable {
     /// The capabilities document for `grantCapabilities`: never nil.
     public let grant: String
     /// `host.params`: the platform (`@hatch/ui` takes its look), the route
-    /// the App opens at and the package's build number.
+    /// the App opens at, the package's build number and the theme its first
+    /// frame draws in.
     public let params: [String: AnyHashable]
     /// Where the App keeps `Storage` (per instance, account and App: a glance
     /// tap's engine shares it with the App on screen) and NSH its caches.
@@ -22,11 +23,14 @@ public struct EngineSetup: Equatable {
     /// `device` is for the App's own session (`HostCalls.deviceNames`).
     public init(
         platform: String, route: String, packageBuild: Int, appId: String, accountDirectory: URL,
-        cacheRoot: URL, grants: NativeGrants = .none, widget: WidgetSurface? = nil, device: Bool = false
+        cacheRoot: URL, grants: NativeGrants = .none, widget: WidgetSurface? = nil, themeJSON: String? = nil,
+        device: Bool = false
     ) {
         heapMegabytes = widget == nil ? Self.heapMegabytes : Self.widgetHeapMegabytes
         grant = HostCalls.grant(grants, widget: widget != nil, device: device)
         var params: [String: AnyHashable] = ["platform": platform, "route": route, "packageBuild": packageBuild]
+        // An App that asks for it (`hatch.theme.get`) has drawn before it hears.
+        if let theme = HostBridge.theme(themeJSON) { params["theme"] = theme }
         if let widget {
             params["surface"] = "widget:\(widget.widgetId)"
             params["units"] = ["w": widget.width, "h": widget.height] as [String: Int]

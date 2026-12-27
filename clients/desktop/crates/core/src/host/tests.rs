@@ -13,6 +13,7 @@ use std::sync::mpsc;
 mod announcements;
 mod fullscreen;
 mod menu_bar;
+mod serving;
 mod updates;
 
 /// What says whether a session lives.
@@ -40,6 +41,9 @@ struct Recorded {
     came_forward: bool,
     /// Dialogs the host asked for, with the answers they wait for.
     asked: Vec<(Question, Option<Agreed>)>,
+    /// And those whether an App may do something.
+    consents: Vec<(ConsentQuestion, Answered)>,
+    languages: Vec<String>,
 }
 
 #[derive(Clone, Default)]
@@ -68,6 +72,12 @@ impl Shell for FakeShell {
     }
     fn ask(&self, question: Question, answer: Agreed) {
         self.0.lock().unwrap().asked.push((question, Some(answer)));
+    }
+    fn languages(&self) -> Vec<String> {
+        self.0.lock().unwrap().languages.clone()
+    }
+    fn ask_consent(&self, _: u64, question: ConsentQuestion, answer: Answered) {
+        self.0.lock().unwrap().consents.push((question, answer));
     }
     fn forget_instance(&self, storage: &str) {
         self.0.lock().unwrap().forgotten.push(storage.to_owned());
@@ -1948,10 +1958,12 @@ mod packages {
 mod apps {
     use super::*;
     use crate::apps::bridge::Bridge;
+    use crate::apps::device_http::net::{Place, Places};
     use crate::apps::sessions::{NativeStart, Started, WebStart};
     use crate::apps::{Runtime, data as app_data};
     use crate::ui_packages::tests::packages;
     use std::collections::HashMap;
+    use std::net::Ipv4Addr;
 
     /// Runs every App at once, and records what the host asks of it.
     #[derive(Default)]
@@ -1971,9 +1983,16 @@ mod apps {
         pub(super) params: Mutex<HashMap<String, serde_json::Map<String, Value>>>,
         /// Which App was to leave full screen.
         pub(super) left: Mutex<Vec<String>>,
+        /// Whether Apps may have a server: on 127.0.0.1.
+        pub(super) serves: std::sync::atomic::AtomicBool,
     }
 
     impl Runner for FakeRunner {
+        fn networks(&self) -> Option<Places> {
+            let here = Place::new(Ipv4Addr::LOCALHOST, Ipv4Addr::BROADCAST);
+            let serves = self.serves.load(std::sync::atomic::Ordering::SeqCst);
+            serves.then(|| -> Places { Box::new(move || vec![here]) })
+        }
         fn runtimes(&self) -> &[Runtime] {
             let web = !self.no_web.load(std::sync::atomic::Ordering::SeqCst);
             &[Runtime::Native, Runtime::Web][..if web { 2 } else { 1 }]
@@ -2109,7 +2128,7 @@ mod apps {
         saved: InstanceStore,
         root: &std::path::Path,
     ) -> (Fixture, Arc<FakeRunner>) {
-        launch_with(app, saved, root, |_| {})
+        launch_with(app, saved, root, |_, _| {})
     }
 
     /// The same once `prepare` gave the host what it runs with.
@@ -2117,7 +2136,7 @@ mod apps {
         app: Option<StandaloneApp>,
         saved: InstanceStore,
         root: &std::path::Path,
-        prepare: impl FnOnce(&Host<FakeShell>),
+        prepare: impl FnOnce(&Host<FakeShell>, &FakeRunner),
     ) -> (Fixture, Arc<FakeRunner>) {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -2149,7 +2168,7 @@ mod apps {
             data: root.join("apps/data"),
             packages: root.join("apps/packages"),
         });
-        prepare(&host);
+        prepare(&host, &runner);
         host.launch();
         let fixture = Fixture {
             host,
@@ -2204,7 +2223,7 @@ mod apps {
         // Without web views the UI opens pages in the browser at once.
         let no_web = &w.runner.no_web;
         no_web.store(true, std::sync::atomic::Ordering::SeqCst);
-        let hello = f.host.hello(&Role::SignedIn { origin: A.into() });
+        let hello = f.host.hello(&Role::SignedIn { origin: A.into() }, None);
         let caps = hello["capabilities"].as_array().unwrap();
         assert!(caps.contains(&json!("apps.open")) && caps.contains(&json!("widgets")));
         assert!(!caps.contains(&json!("pages")));
@@ -2307,7 +2326,7 @@ mod apps {
                 slug: made.into(),
                 name: "Notes".into(),
             };
-            let (f, _) = launch_with(Some(app), saved, dir.path(), |host| {
+            let (f, _) = launch_with(Some(app), saved, dir.path(), |host, _| {
                 host.keep_to_the_app(dir.path().join("app.json"));
             });
             f.hello();
@@ -2867,6 +2886,36 @@ mod apps {
         });
     }
 
+    /// `@hatch/ui` draws its first frame before `hatch.theme.get` answers:
+    /// an App starts with the theme the UI is drawn in. One the instance has
+    /// not answered holds up no App.
+    #[test]
+    fn an_app_starts_with_the_theme_that_was_read() {
+        let stub = instance();
+        crate::trust::tests::Keys::new().serve_app(&stub, "notes", 4);
+        stub.route("GET /api/theme/native", Answer::json(200, theme("#445566")));
+        let w = with_apps(stub, Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        let engine = f.engine();
+        let params = |session: &Value| {
+            let session = session["sessionId"].as_str().expect("the App opens");
+            w.runner.params.lock().unwrap()[session].clone()
+        };
+        let widget = |placement: &str| {
+            let input = json!({
+                "appId": "notes", "slug": "notes", "runtime": "native",
+                "surface": "widget:todo", "route": "",
+                "widget": { "instanceId": placement, "units": { "w": 4, "h": 2 } },
+            });
+            params(&f.call(engine, APPS_OPEN, input).unwrap())
+        };
+        assert!(!widget("p1").contains_key("theme"));
+        f.call(engine, THEME_GET, Value::Null).unwrap();
+        for started in [widget("p2"), params(&open(f, engine))] {
+            assert_eq!(started["theme"], theme("#445566")["theme"]);
+        }
+    }
+
     /// A Desk widget's posts, reports and navigation pass between the UI and
     /// its engine while its session runs, and only then.
     #[test]
@@ -3166,14 +3215,16 @@ impl Fixture {
 #[test]
 fn a_link_reaches_the_shown_instance_once_its_engine_listens() {
     let fixture = fixture_with(two_instances);
-    let hello = fixture.host.hello(&Role::SignedIn { origin: A.into() });
+    let hello = fixture
+        .host
+        .hello(&Role::SignedIn { origin: A.into() }, None);
     assert!(
         hello["capabilities"]
             .as_array()
             .unwrap()
             .contains(&json!("links"))
     );
-    let picker = fixture.host.hello(&Role::Picker);
+    let picker = fixture.host.hello(&Role::Picker, None);
     assert!(
         !picker["capabilities"]
             .as_array()
@@ -3351,12 +3402,12 @@ fn the_menu_shows_the_sections_of_the_instance_shown() {
 #[test]
 fn the_menu_asks_the_ui_about_the_page_on_screen() {
     let f = fixture_with(signed_in(A, "t1"));
-    let hello = f.host.hello(&Role::SignedIn { origin: A.into() });
+    let hello = f.host.hello(&Role::SignedIn { origin: A.into() }, None);
     let lists = |hello: &Value| {
         let listed = hello["capabilities"].as_array().unwrap();
         listed.contains(&json!("commands"))
     };
-    assert!(lists(&hello) && !lists(&f.host.hello(&Role::Picker)));
+    assert!(lists(&hello) && !lists(&f.host.hello(&Role::Picker, None)));
     let ours = [
         MenuCommand::Back,
         MenuCommand::OpenInBrowser,
@@ -3592,6 +3643,27 @@ fn failures_wait_for_the_window_and_are_told_together() {
         f.asked()[2].title,
         "Could not download \u{201c}e.zip\u{201d}"
     );
+}
+
+#[test]
+fn a_stopped_save_leaves_nothing_and_its_app_hears_so() {
+    let stub = StubInstance::start();
+    let (f, root) = with_downloads(&stub);
+    let begin = || f.host.begin_download(&stub.origin(), Box::new(|| {}));
+    let (first, second) = (begin().unwrap(), begin().unwrap());
+    std::fs::write(&first.staged, "first").unwrap();
+    std::fs::write(&second.staged, "second").unwrap();
+    f.host.stop_download(first.id);
+    let end = |download| {
+        let (tx, heard) = mpsc::channel();
+        let hears = Box::new(move |placed| tx.send(placed).unwrap());
+        let name = Some("a.txt".into());
+        f.host.end_download_for(download, name, Ok(()), Some(hears));
+        heard.recv_timeout(Duration::from_secs(20)).unwrap()
+    };
+    assert!(end(first).is_err());
+    assert_eq!(end(second), Ok(()));
+    assert_eq!(files_in(&root, "Downloads"), ["a.txt"]);
 }
 
 #[test]

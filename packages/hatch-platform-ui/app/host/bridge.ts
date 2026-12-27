@@ -17,6 +17,7 @@ import {
   readAppsClosed,
   readAppsNavigate,
   readAppsOpen,
+  readAppsRoute,
   readCameraCapture,
   readConsentsList,
   readConsentsWithdraw,
@@ -28,6 +29,7 @@ import {
   readLicensesShow,
   readCommand,
   readCovered,
+  readServersChanged,
   readLinkOpen,
   readMenuBar,
   readMenuBarOpenAtLogin,
@@ -56,6 +58,7 @@ import type {
   AppsCloseRequest,
   ConsentsWithdrawRequest,
   HelloRequest,
+  HostServer,
   InstanceRequest,
   InstancesAddRequest,
   LanguageChangedPost,
@@ -63,6 +66,7 @@ import type {
   MenuBarSetRequest,
   NotificationsDeletedPost,
   PushSetRequest,
+  ServersStopRequest,
   SessionExpired,
   SignInBeginRequest,
   SignInCancelPost,
@@ -73,7 +77,7 @@ import type {
 } from './contract';
 import { base64Bytes, streamOf } from '../core/bytes';
 import { pickFiles, pickPhotos } from './picker';
-import { NativeSurface } from './surface';
+import { NativeChatText, NativeSurface } from './surface';
 
 /** The UI bundle's version, sent with `hello`. */
 export const UI_VERSION = '0.1.0';
@@ -175,6 +179,10 @@ export async function connectHost(): Promise<HostApi> {
             listen(HOST_EVENTS.appsClosed, readAppsClosed, listener),
           onNavigate: (listener) =>
             listen(HOST_EVENTS.appsNavigate, readAppsNavigate, listener),
+          onRoute: can('apps.route')
+            ? (listener) =>
+                listen(HOST_EVENTS.appsRoute, readAppsRoute, listener)
+            : null,
           Surface: NativeSurface,
         }
       : null;
@@ -182,6 +190,7 @@ export async function connectHost(): Promise<HostApi> {
   const widgets: HostApi['widgets'] =
     apps?.attach && can('widgets')
       ? {
+          web: can('widgets.web'),
           units(sessionId, units) {
             host.post(HOST_CALLS.widgetsUnits, {
               sessionId,
@@ -430,10 +439,27 @@ export async function connectHost(): Promise<HostApi> {
   listen(HOST_EVENTS.covered, readCovered, (event) =>
     covered.set(event.covered),
   );
+  const running = signal<readonly HostServer[]>([]);
+  listen(HOST_EVENTS.serversChanged, readServersChanged, (event) =>
+    running.set(event.servers),
+  );
+  const servers: HostApi['servers'] = can('servers')
+    ? {
+        running,
+        async stop(sessionId) {
+          await host.call(
+            HOST_CALLS.serversStop,
+            { sessionId } satisfies ServersStopRequest,
+            { timeout: CALL_TIMEOUT_MS },
+          );
+        },
+      }
+    : null;
   return {
     hello,
     covered,
     apps,
+    servers,
     standalone,
     menuBar,
     widgets,
@@ -459,6 +485,7 @@ export async function connectHost(): Promise<HostApi> {
             }),
           )
       : null,
+    ChatText: can('chat.text') ? NativeChatText : null,
     themeChanged: can('theme')
       ? () => host.post(HOST_CALLS.themeChanged, null)
       : null,

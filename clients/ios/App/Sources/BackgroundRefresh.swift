@@ -4,7 +4,8 @@ import OSLog
 import UIKit
 
 /// The one background refresh iOS gives the app: up to 30 seconds, at a
-/// time iOS picks, for the Apps' background tasks (`BackgroundTaskCenter`).
+/// time iOS picks, for the Apps' background tasks (`BackgroundTaskCenter`)
+/// and to ask whether Apps with alarms still may have them.
 @MainActor
 final class BackgroundRefresh: BackgroundTaskSystem {
     nonisolated private static let log = Logger(subsystem: "app.hatch.mobile", category: "background-tasks")
@@ -12,6 +13,9 @@ final class BackgroundRefresh: BackgroundTaskSystem {
     private static let identifier = "\(Bundle.main.bundleIdentifier ?? "").background-tasks"
     /// iOS gives 30 seconds and ends an app that takes more.
     private static let window: TimeInterval = 27
+
+    /// When the refresh is needed, given when the tasks need it.
+    var wanted: (_ tasks: Date?) -> Date? = { $0 }
 
     /// Must run before the app's launch ends: iOS launches the app for the
     /// refresh, with no scene.
@@ -30,6 +34,7 @@ final class BackgroundRefresh: BackgroundTaskSystem {
             submit(at: Date().addingTimeInterval(15 * 60))
             return task.setTaskCompleted(success: false)
         }
+        var check: Task<Void, Never>?
         var completed = false
         func complete(_ success: Bool) {
             guard !completed else { return }
@@ -42,12 +47,16 @@ final class BackgroundRefresh: BackgroundTaskSystem {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     host.tasks.expire()
+                    check?.cancel()
                     complete(false)
                 }
             }
         }
+        let checking = Task { await host.checkStandingIfDue() }
+        check = checking
         Task {
             await host.tasks.runDue(until: end)
+            await checking.value
             complete(true)
         }
     }
@@ -55,7 +64,7 @@ final class BackgroundRefresh: BackgroundTaskSystem {
     // MARK: - BackgroundTaskSystem
 
     func wake(at date: Date?) {
-        guard let date else {
+        guard let date = wanted(date) else {
             return BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: Self.identifier)
         }
         Self.submit(at: date)

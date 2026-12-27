@@ -48,6 +48,50 @@ const REVOKE_MS = 60_000;
 /** A browser that will not show its share sheet says so sooner. */
 const SHARE_SHOWS_MS = 1000;
 
+/** The type Chromium shares each ending with, in its own words. */
+const SHARED_TYPES = new Map(
+  Object.entries({
+    'application/pdf': 'pdf',
+    'audio/flac': 'flac',
+    'audio/mpeg': 'mp3',
+    'audio/ogg': 'oga ogg opus',
+    'audio/wav': 'wav',
+    'audio/webm': 'weba',
+    'audio/x-m4a': 'm4a',
+    'image/avif': 'avif',
+    'image/bmp': 'bmp',
+    'image/gif': 'gif',
+    'image/jpeg': 'jpeg jpg',
+    'image/png': 'png',
+    'image/svg+xml': 'svg',
+    'image/tiff': 'tif tiff',
+    'image/webp': 'webp',
+    'image/x-icon': 'ico',
+    'text/css': 'css',
+    'text/csv': 'csv',
+    'text/html': 'htm html',
+    'text/plain': 'text txt',
+    'video/mp4': 'm4v mp4',
+    'video/mpeg': 'mpeg mpg',
+    'video/ogg': 'ogv',
+    'video/webm': 'webm',
+  }).flatMap(([type, endings]) =>
+    endings.split(' ').map((ending) => [ending, type] as const),
+  ),
+);
+
+/** `file` with a type a browser knows it by: Chromium compares the whole of
+ * it, and refuses one with parameters or none. */
+function shareable(file: File): File {
+  const bare = file.type.split(';')[0].trim();
+  const ending = /\.([^.]+)$/.exec(file.name)?.[1].toLowerCase() ?? '';
+  const type =
+    bare && bare !== 'application/octet-stream'
+      ? bare
+      : (SHARED_TYPES.get(ending) ?? bare);
+  return new File([file], file.name, { type });
+}
+
 /** `text/csv`, `image/*` or `.csv`. */
 const FILE_TYPE =
   /^(?:\.[\w+-][\w.+-]{0,30}|[\w.+-]{1,60}\/(?:\*|[\w.+-]{1,80}))$/;
@@ -379,7 +423,9 @@ export function createPlayerDevice(options: {
           });
           request.addEventListener('load', () => {
             try {
-              // The browser follows redirects by itself.
+              // The platform drops the `Location` of every answer, so a
+              // redirect of the App's ends as its 3xx (`answered`). A browser
+              // follows one of something before the platform.
               if (request.responseURL !== url) throw redirected();
               resolve(
                 answered(
@@ -425,19 +471,27 @@ export function createPlayerDevice(options: {
       signal: abort.signal,
     });
     if (response.type === 'opaqueredirect') throw redirected();
+    let left = response.ok ? Infinity : MAX_ANSWER_BYTES;
     const watched = new Response(
       response.body?.pipeThrough(
         new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
           transform(chunk, controller) {
             moved();
+            left -= chunk.byteLength;
+            if (left < 0) throw tooLong();
             controller.enqueue(chunk);
           },
         }),
       ),
     );
     const type = response.headers.get('content-type') ?? '';
-    if (!response.ok)
-      return answered(response.status, type, await watched.arrayBuffer());
+    if (!response.ok) {
+      const body = await watched.arrayBuffer().catch((error: unknown) => {
+        // A body that fails says so in the browser's words, not in ours.
+        throw left < 0 ? tooLong() : error;
+      });
+      return answered(response.status, type, body);
+    }
     const whole = await watched.blob();
     return {
       blob: whole.slice(0, whole.size, type),
@@ -544,7 +598,7 @@ export function createPlayerDevice(options: {
         if (navigator.userActivation?.isActive === false)
           throw new Refusal('needs_touch', SHARED_TOO_LATE);
       }
-      return sheet({ files: [file!] });
+      return sheet({ files: [shareable(file!)] });
     });
   }
 
@@ -552,11 +606,13 @@ export function createPlayerDevice(options: {
   async function sheet(data: ShareData): Promise<Answer> {
     shown();
     pressed();
-    if (data.files && !navigator.canShare?.(data))
-      throw new Refusal(
+    const unshared = () =>
+      new Refusal(
         'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM',
-        `This browser does not share ${data.files[0].name}. saveFile() gives it to the user.`,
+        `This browser does not share ${data.files![0].name}. saveFile() gives it to the user.`,
       );
+    if (data.files && !navigator.canShare?.(data)) throw unshared();
+    const touched = navigator.userActivation?.isActive === true;
     let failure: unknown;
     await Promise.race([
       navigator.share(data).catch((error: unknown) => {
@@ -569,13 +625,16 @@ export function createPlayerDevice(options: {
       // The user closed it.
       case 'AbortError':
         return { ok: true };
+      // Too long after the press, or a kind of file Chromium does not share:
+      // it says so only here, in the same words.
       case 'NotAllowedError':
-        throw new Refusal('needs_touch', NEEDS_TOUCH);
+        if (!touched) throw new Refusal('needs_touch', NEEDS_TOUCH);
+        if (data.files) throw unshared();
+        break;
       case 'InvalidStateError':
         throw new Refusal('busy', 'A share sheet is open already.');
-      default:
-        throw new Refusal('failed', 'The browser did not show a share sheet.');
     }
+    throw new Refusal('failed', 'The browser did not show a share sheet.');
   }
 
   function open(url: unknown): Answer {

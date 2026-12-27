@@ -174,6 +174,10 @@ async function addPhotos() {
   Android's picker gives a number (`21.png`).
 - `pickPhotos` answers once the files are on the device. A long video can take
   a minute on a phone, so show that the App waits.
+- Chrome and Edge share images, audio, video, PDF, CSV, plain text, HTML and CSS
+  files, by the ending of the name. For any other kind (`.zip`, `.docx`,
+  `.xlsx`, `.json`) `shareFile` fails there with
+  `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`: offer `saveFile` instead.
 - On the web `saveFile({ path })` needs an instance served over https, or
   `localhost`. Elsewhere it fails with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`;
   show the message. Saving needs no press of its own there, so it may follow a

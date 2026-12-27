@@ -533,8 +533,10 @@ test('shows what Apps were allowed here, and takes it back', async () => {
   expect(older.shows('text:App permissions')).toBe(false);
 
   let readable = true;
+  const at = '2026-12-20T09:00:00.000Z';
   let consents = [
-    { appId: 'a2', capability: 'alarm', at: '2026-12-20T09:00:00.000Z' },
+    { appId: 'a2', capability: 'alarm', at },
+    { appId: 'a1', capability: 'device-http', at },
     // An App the instance no longer lists, and what a newer host may ask.
     { appId: 'gone', capability: 'telepathy', at: null },
   ];
@@ -576,6 +578,16 @@ test('shows what Apps were allowed here, and takes it back', async () => {
     appId: 'a2',
     capability: 'alarm',
   });
+
+  await app.press('label:Withdraw >> nth=0');
+  await app.waitFor(
+    'text:Withdraw “Answering other devices on the network” from Garden desk?',
+  );
+  await app.waitFor(
+    'text:Its server stops now, and the links it gave away no longer work. It can ask you again.',
+  );
+  await app.press('label:Withdraw >> nth=0');
+  await app.waitUntil(() => !app.shows('text:Garden desk'));
 
   await app.press('label:Withdraw');
   await app.waitFor('text:Withdraw “telepathy” from Unknown App?');
@@ -1514,6 +1526,53 @@ test("does what the app's menu asks about the page on screen", async () => {
   expect(app.shows('label:Desk')).toBe(false);
   await choose('toggleSidebar');
   await app.waitFor('label:Hide sidebar');
+});
+
+test('opens an App in the browser from the menu, also one that failed or is looked for', async () => {
+  const { network } = instance();
+  let looking = false;
+  const usual = network as Record<
+    string,
+    (request: StubRequest) => StubResponse
+  >;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    network: {
+      ...usual,
+      [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => ({
+        ...usual[`POST ${ORIGIN}/*`](request),
+        ...(looking && request.url.endsWith('/ListApps') && { delay: 5000 }),
+      }),
+    },
+    host: pagesHost(
+      {
+        'hatch.host.apps.open': {
+          error: { code: 'package_unavailable', message: '' },
+        },
+      },
+      ['links', 'commands'],
+    ),
+  });
+  const opened = () =>
+    calls(app, 'url.open').map((call) => (call.data as { url: string }).url);
+  const browser = async () => {
+    const before = opened().length;
+    await app.host.send('hatch.host.command', { command: 'openInBrowser' });
+    await app.waitUntil(() => opened().length > before);
+    return opened().at(-1)?.slice(ORIGIN.length);
+  };
+  await app.waitFor('label:Garden beds');
+  await app.host.send('hatch.host.link.open', {
+    path: '/app/seed-swap#beds/3',
+  });
+  await app.waitFor('text:Could not open Seed swap');
+  expect(await browser()).toBe('/app/seed-swap#beds/3');
+  looking = true;
+  await app.host.send('hatch.host.link.open', { path: '/app/new-app#/3' });
+  expect(await browser()).toBe('/app/new-app#/3');
+  expect(app.shows('text:Could not open new-app')).toBe(false);
 });
 
 test('goes back from the page that covers a screen, not from the screen', async () => {

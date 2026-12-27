@@ -80,7 +80,7 @@ final class HeadlessApps: HeadlessEngineLauncher {
             guard
                 let scope = AppScope(
                     appId: appId, deploymentId: app.deploymentId ?? "", rpcMethods: app.rpcMethods,
-                    hasData: app.hasData, nativeGrants: app.nativeGrants)
+                    hasData: app.hasData, nativeGrants: app.nativeGrants, appName: app.name)
             else { throw AppOpenFailure(AppOpenFailure.notFound, "Not an App id.") }
             // Emptied when the engine ends, so a late call sends nothing.
             let token = TokenBox(apps.token)
@@ -99,7 +99,9 @@ final class HeadlessApps: HeadlessEngineLauncher {
                 shell: HeadlessShell(
                     host: host, origin: origin, token: token,
                     endsSession: !isTask),
-                offered: (isTask ? [] : host.glance.offered).union(own.keys), capabilityHandlers: own)
+                offered: (isTask ? [] : host.glance.offered).union(own.keys), capabilityHandlers: own,
+                consent: NativeConsentGate(
+                    store: host.consents(apps.account), prompt: NeverAsks()))
             let setup = EngineSetup(
                 platform: "ios", route: "", packageBuild: Int(package.info.build), appId: appId,
                 accountDirectory: apps.accountDirectory, cacheRoot: apps.cacheRoot, grants: app.nativeGrants)

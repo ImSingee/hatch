@@ -19,6 +19,7 @@ import dev.hatch.app.core.AppStorage
 import dev.hatch.app.core.PlatformUiGrant
 import dev.hatch.app.core.StrictJson
 import dev.hatch.app.core.UrlConnectionTransport
+import dev.hatch.shell.AppEngine
 import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.WaitingAlert
 import dev.hatch.shell.WidgetWebDataOwner
@@ -49,7 +50,6 @@ import dev.hatch.shell.Role
 import dev.hatch.shell.RunningPackage
 import dev.hatch.shell.ShellServices
 import dev.hatch.shell.SystemClock
-import dev.hatch.shell.TaskEngine
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -405,6 +405,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     /** The user chose a shortcut of the icon ([StandaloneShell]). An engine about to be replaced does not get it. */
     fun shortcut(command: String?) {
+        screen?.exitFullscreen()
         standalone?.perform(command, engine?.takeIf { it.listening && pending == null })
     }
 
@@ -417,12 +418,19 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         val open = opens.take(origin) ?: return
         // An engine not given the capability does not listen for the event.
         if (open.capability !in engine.host.implemented) return
+        // What it opens may show beside an App, or under it.
+        screen?.exitFullscreen()
         engine.send(open.event.wire, open.data)
+    }
+
+    /** An App lies over the platform UI in full screen, or no longer does. */
+    fun covered(covered: Boolean) {
+        engine?.host?.covered(covered)
     }
 
     /** Shows a dialog on the screen, or on the next one when none is there. */
     private fun alert(build: (ShellActivity) -> AlertDialog.Builder) {
-        main.post { waitingAlert.show(screen?.takeUnless { it.isFinishing }) { build(it).show() } }
+        main.post { waitingAlert.show(screen?.takeUnless { it.isFinishing }) { it.exitFullscreen(); build(it).show() } }
     }
 
     /** The system's back that no engine took by itself (see `ShellRoot`): the platform UI's own, else false and the app goes to the background. */
@@ -444,9 +452,15 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
             }
         }
 
-    /** Where a background task of the App runs now. */
-    fun taskEngine(origin: String, appId: String): TaskEngine =
-        engine?.takeIf { (it.role as? Role.SignedIn)?.origin == origin }?.taskEngine(appId) ?: TaskEngine.Own
+    /** What runs the App now. */
+    fun appEngine(origin: String, appId: String): AppEngine = engineOf(origin)?.appEngine(appId) ?: AppEngine.None
+
+    /** Returns once the App that starts now runs or failed to. */
+    suspend fun appStarted(origin: String, appId: String) {
+        engineOf(origin)?.appStarted(appId)
+    }
+
+    private fun engineOf(origin: String) = engine?.takeIf { (it.role as? Role.SignedIn)?.origin == origin }
 
     /**
      * An App's call or open, or a download, was refused the session's [token]

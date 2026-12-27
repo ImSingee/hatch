@@ -8,6 +8,9 @@ package dev.hatch.shell
 object HostContract {
     const val MAJOR = 1
 
+    /** The first minor whose UI knows that an App may cover it (`hatch.host.covered`). */
+    const val COVERED_MINOR = 20
+
     /** The longest route `apps.navigate` carries: the platform UI drops the event with a longer one. */
     const val APPS_NAVIGATE_MAX_ROUTE = 2048
 
@@ -59,6 +62,8 @@ object HostContract {
             Capability.AppsAttach,
             Capability.AppsClose,
             Capability.Widgets,
+            Capability.WidgetsWeb,
+            Capability.AppsRoute,
             Capability.Push,
             Capability.NotificationsDeleted,
             Capability.Theme,
@@ -66,8 +71,10 @@ object HostContract {
             Capability.Links,
             Capability.Downloads,
             Capability.Pages,
+            Capability.Servers,
             Capability.Standalone,
             Capability.MenuBar,
+            Capability.ChatText,
         )
 }
 
@@ -86,6 +93,10 @@ enum class Capability(val wire: String) {
     AppsAttach("apps.attach"),
     AppsClose("apps.close"),
     Widgets("widgets"),
+    /** 1.21: `widgets` includes those of the `web` runtime. The UI shows them in web views here. */
+    WidgetsWeb("widgets.web"),
+    /** 1.21: the host says where in an App a session is. This one does not. */
+    AppsRoute("apps.route"),
     CameraCapture("camera.capture"),
     Push("push"),
     /** 1.14: the host takes the pushes of deleted notifications off the screen. This one shows none yet. */
@@ -96,6 +107,8 @@ enum class Capability(val wire: String) {
     Licenses("licenses"),
     /** 1.17: what the device's user allowed the Apps ([NativeStanding]). */
     Consents("consents"),
+    /** The Apps' HTTP servers on the device. This host has none yet. */
+    Servers("servers"),
     Instances("instances"),
     InstancesChoose("instances.choose"),
     /** The host sends `hatch.host.link.open` for a `hatch:` link. */
@@ -114,6 +127,8 @@ enum class Capability(val wire: String) {
     Standalone("standalone"),
     /** The host shows Apps' items in the menu bar. A phone has none. */
     MenuBar("menuBar"),
+    /** 1.22: a browser's host takes what an open chat says. An app's screen needs none. */
+    ChatText("chat.text"),
 }
 
 /**
@@ -142,6 +157,8 @@ enum class HostCall(val wire: String, val capability: Capability?) {
     LicensesShow("hatch.host.licenses.show", Capability.Licenses),
     ConsentsList("hatch.host.consents.list", Capability.Consents),
     ConsentsWithdraw("hatch.host.consents.withdraw", Capability.Consents),
+    // An App's HTTP server on the device: the macOS app's alone yet.
+    ServersStop("hatch.host.servers.stop", Capability.Servers),
     InstancesChoose("hatch.host.instances.choose", Capability.InstancesChoose),
     InstancesList("hatch.host.instances.list", Capability.Instances),
     InstancesAdd("hatch.host.instances.add", Capability.Instances),
@@ -186,6 +203,8 @@ enum class HostEvent(val wire: String) {
     AnnouncementsChanged("hatch.host.announcements.changed"),
     /** What the user chose outside the engine ([Capability.Commands]). */
     Command("hatch.host.command"),
+    /** An App fills the screen over the UI, or no longer does. */
+    Covered("hatch.host.covered"),
     /** `@hatch/ui`'s theme event, as every App gets it. */
     Theme("hatch.theme"),
 }

@@ -12,13 +12,9 @@ use serde_json::json;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
 
 /// Hears how a download an App asked for ended, in place of the user.
 pub type Heard = Box<dyn FnOnce(Result<(), String>) + Send>;
-
-/// How long a file stays for those the user shares it with.
-const SHARED: Duration = Duration::from_secs(60 * 60);
 
 struct Failed {
     /// The instance it was of.
@@ -113,8 +109,8 @@ impl<S: Shell> Host<S> {
     }
 
     /// A new directory for a file of an App from `origin` that the user
-    /// shares; `None` as for [`Self::begin_download`]. Who the file goes to
-    /// reads it when it likes and tells nobody, so it stays for a while.
+    /// shares; `None` as for [`Self::begin_download`]. Who asks for it
+    /// deletes it.
     pub(super) fn begin_share(&self, origin: &str) -> Option<PathBuf> {
         let folders = self.downloads.get()?;
         if !signed_in(&self.state(), origin) {
@@ -125,12 +121,6 @@ impl<S: Shell> Host<S> {
             log::warn!("hatch: a file to share has no directory: {e}");
             return None;
         }
-        let shared = folder.clone();
-        self.runtime.spawn(async move {
-            tokio::time::sleep(SHARED).await;
-            let removed = tokio::task::spawn_blocking(|| std::fs::remove_dir_all(shared));
-            let _ = removed.await;
-        });
         Some(folder)
     }
 
@@ -237,6 +227,15 @@ impl<S: Shell> Host<S> {
             host.tell_failed();
         });
         self.shell.ask(question, heard);
+    }
+
+    /// Stops download `id`, also one on its way into the folder; one that is
+    /// there stays.
+    pub(super) fn stop_download(&self, id: u64) {
+        let stopped = self.state().files.running.remove(&id);
+        if let Some((_, stop)) = stopped {
+            stop();
+        }
     }
 
     /// Stops the downloads from `origin`: the user leaves it.

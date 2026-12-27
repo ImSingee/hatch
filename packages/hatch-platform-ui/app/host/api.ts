@@ -10,9 +10,12 @@ import type {
   AppsNavigateEvent,
   AppsOpenRequest,
   AppsOpenResponse,
+  AppsRouteEvent,
+  ChatText,
   ConsentsWithdrawRequest,
   HelloResponse,
   HostConsent,
+  HostServer,
   HostSession,
   InstancesAddResponse,
   InstancesListResponse,
@@ -88,6 +91,9 @@ export interface HostApps {
   onClosed(listener: (event: AppsClosedEvent) => void): () => void;
   /** An App session asked to open an App (1.2; a host may never send it). */
   onNavigate(listener: (event: AppsNavigateEvent) => void): () => void;
+  /** An App session is at another route, and `open` takes one that runs to
+   * the route it names; `null` where the host does neither (`apps.route`). */
+  onRoute: ((listener: (event: AppsRouteEvent) => void) => () => void) | null;
   /** The view a session attaches to (`apps.attach`): the host's
    * `HatchAppSurface` component, or the dev harness's stand-in. */
   Surface: (props: { viewId: string; onLayout: () => void }) => JSX.Element;
@@ -95,6 +101,8 @@ export interface HostApps {
 
 /** Desk widgets the host runs as App sessions (capability `widgets`). */
 export interface HostWidgets {
+  /** Also those of the `web` runtime (capability `widgets.web`). */
+  readonly web: boolean;
   /** The card now spans `units`. */
   units(sessionId: string, units: WidgetUnits): void;
   /** Asks the widget to refresh; `refreshed` answers `requestId`. */
@@ -124,6 +132,14 @@ export interface HostConsents {
   /** Takes it back, with what the App kept on the device by it; whether the
    * App no longer has it. */
   withdraw(consent: ConsentsWithdrawRequest): Promise<boolean>;
+}
+
+/** The servers Apps have on this device (capability `servers`). */
+export interface HostServers {
+  /** The App sessions that have one now. */
+  running(): readonly HostServer[];
+  /** Ends one; the App may start it again. */
+  stop(sessionId: string): Promise<void>;
 }
 
 /** `hatch:` links (capability `links`). */
@@ -240,6 +256,11 @@ export interface HostApi {
   /** The Apps' items in the menu bar; `null` where the host shows none (no
    * `menuBar`). */
   readonly menuBar: HostMenuBar | null;
+  /** Takes what an open chat says, and shows nothing (`ChatText` in
+   * `contract.ts`); `null` where the host needs none (no `chat.text`). */
+  readonly ChatText:
+    | ((props: ChatText & { onReveal: (key: string) => void }) => JSX.Element)
+    | null;
   /** The display's folds; `null` where the host reports none (no
    * `window`): the UI then lays out as on a display that does not fold. */
   readonly window: HostWindow | null;
@@ -269,6 +290,9 @@ export interface HostApi {
   /** What the device's user allowed the Apps here; `null` without
    * `consents`. */
   readonly consents: HostConsents | null;
+  /** The Apps' servers on this device; `null` where they can have none (no
+   * `servers`). */
+  readonly servers: HostServers | null;
   /** The instance picker; `null` in any engine the host did not
    * start for it (no `instances`). */
   readonly instances: HostInstances | null;

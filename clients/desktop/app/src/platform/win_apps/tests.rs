@@ -2,7 +2,9 @@ use super::*;
 use crate::platform::win_bench::{
     self as bench, Desk, Said, key, mouse, on_ui, pump, settle, until,
 };
-use hatch_desktop_core::apps::bridge::{AppScope, Bridge, BridgeShell, Navigated, WidgetReport};
+use hatch_desktop_core::apps::bridge::{
+    AppScope, Bridge, BridgeShell, Navigated, ServerCall, WidgetReport,
+};
 use hatch_desktop_core::apps::catalog::{self, NativeGrants};
 use hatch_desktop_core::apps::fullscreen::Entered;
 use hatch_desktop_core::downloads::{Download, Stop};
@@ -546,7 +548,7 @@ impl BridgeShell for Asked {
     fn copy(&self, _: &str) -> bool {
         false
     }
-    fn share(&self, _: Share, _: Box<dyn FnOnce(Result<(), Unpicked>) + Send>) {}
+    fn share(&self, _: Share, _: Wanted, _: Box<dyn FnOnce(Result<(), Unpicked>) + Send>) {}
     fn begin_share(&self) -> Option<PathBuf> {
         None
     }
@@ -561,6 +563,8 @@ impl BridgeShell for Asked {
         _: Box<dyn FnOnce(Result<(), String>) + Send>,
     ) {
     }
+    fn stop_save(&self, _: u64) {}
+    fn server(&self, _: ServerCall, _: Box<dyn FnOnce(Value) + Send>) {}
 }
 
 /// A signed package of the test's App, which opens another App per click.

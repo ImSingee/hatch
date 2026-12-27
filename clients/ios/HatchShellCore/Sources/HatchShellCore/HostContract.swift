@@ -30,6 +30,8 @@ public enum HostContract {
         case licensesShow = "hatch.host.licenses.show"
         case consentsList = "hatch.host.consents.list"
         case consentsWithdraw = "hatch.host.consents.withdraw"
+        // An App's HTTP server on the device: the macOS app's alone yet.
+        case serversStop = "hatch.host.servers.stop"
         case instancesChoose = "hatch.host.instances.choose"
         case instancesList = "hatch.host.instances.list"
         case instancesAdd = "hatch.host.instances.add"
@@ -81,6 +83,7 @@ public enum HostContract {
             case .languageChanged: return .language
             case .licensesShow: return .licenses
             case .consentsList, .consentsWithdraw: return .consents
+            case .serversStop: return .servers
             case .instancesChoose: return .instancesChoose
             case .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove: return .standalone
             case .menuBarGet, .menuBarSet, .menuBarOpenAtLogin: return .menuBar
@@ -118,6 +121,11 @@ public enum HostContract {
         case appsAttach = "apps.attach"
         case appsClose = "apps.close"
         case widgets
+        /// `widgets` includes those of the `web` runtime. The UI shows them
+        /// in web views here.
+        case widgetsWeb = "widgets.web"
+        /// The host says where in an App a session is. This one does not.
+        case appsRoute = "apps.route"
         case cameraCapture = "camera.capture"
         case push
         /// The host takes the pushes of deleted notifications off the
@@ -127,9 +135,11 @@ public enum HostContract {
         case theme
         case language
         case licenses
-        /// What the device's user allowed the Apps. This host asks for nothing
-        /// yet.
+        /// What the device's user allowed the Apps, where the host offers
+        /// them a capability that needs it.
         case consents
+        /// The Apps' HTTP servers on the device. This host has none yet.
+        case servers
         case instances
         case instancesChoose = "instances.choose"
         /// The host sends `hatch.host.link.open` for a `hatch:` link.
@@ -152,6 +162,9 @@ public enum HostContract {
         case standalone
         /// The host shows Apps' items in the menu bar. A phone has none.
         case menuBar
+        /// A browser's host takes what an open chat says. An app's screen
+        /// needs none.
+        case chatText = "chat.text"
     }
 
     /// What started an engine. Only the host's own record of it decides
@@ -175,10 +188,10 @@ public enum HostContract {
             // An engine without a session has nothing to sign out of, run
             // or receive.
             case (.sessionSignOut, .picker), (.appsOpen, .picker), (.appsAttach, .picker),
-                (.appsClose, .picker), (.widgets, .picker), (.push, .picker), (.notificationsDeleted, .picker),
+                (.appsClose, .picker), (.widgets, .picker), (.widgetsWeb, .picker), (.appsRoute, .picker), (.push, .picker), (.notificationsDeleted, .picker),
                 (.theme, .picker),
                 (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker), (.pages, .picker),
-                (.consents, .picker), (.standalone, .picker), (.menuBar, .picker):
+                (.consents, .picker), (.servers, .picker), (.standalone, .picker), (.menuBar, .picker), (.chatText, .picker):
                 return false
             default: return true
             }

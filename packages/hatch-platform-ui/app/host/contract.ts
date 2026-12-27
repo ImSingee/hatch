@@ -8,13 +8,16 @@
  */
 
 import { isWebLink } from '../core/announcements';
-import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
+import {
+  MAX_DEEP_LINK_FRAGMENT,
+  MAX_DEEP_LINK_LENGTH,
+} from '../core/shared/deep-link.gen';
 
 /** The contract's major version: a host that serves no range including it
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 20;
+export const HOST_CONTRACT_MINOR = 23;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -62,6 +65,8 @@ export const HOST_CALLS = {
   consentsList: 'hatch.host.consents.list',
   /** Takes back one of those. */
   consentsWithdraw: 'hatch.host.consents.withdraw',
+  /** Ends the server an App has on this device. */
+  serversStop: 'hatch.host.servers.stop',
   /** In a signed-in engine: leave for the instance picker. */
   instancesChoose: 'hatch.host.instances.choose',
   /** In the picker only: the saved instances. */
@@ -101,6 +106,8 @@ export const HOST_EVENTS = {
   appsClosed: 'hatch.host.apps.closed',
   /** An App session asked to open an App (`hatch.nav.open`). */
   appsNavigate: 'hatch.host.apps.navigate',
+  /** An App session is at another route of the App's own. */
+  appsRoute: 'hatch.host.apps.route',
   /** A widget session's entry module ran. */
   widgetsStarted: 'hatch.host.widgets.started',
   /** A widget session says whether it refreshes. */
@@ -131,6 +138,8 @@ export const HOST_EVENTS = {
   menuBarChanged: 'hatch.host.menuBar.changed',
   /** An App fills the screen over the UI, or no longer does. */
   covered: 'hatch.host.covered',
+  /** The Apps that have a server on this device, whenever they change. */
+  serversChanged: 'hatch.host.servers.changed',
 } as const;
 
 /** Calls `@hatch/ui` makes on its own (`docs/app-native-runtime.md`): the
@@ -170,6 +179,12 @@ export type HostCapability =
    * `widgets.refresh`, and sends the `widgets.*` events. The UI uses it
    * only with `apps.open`, `apps.attach` and `apps.close`. */
   | 'widgets'
+  /** 1.21: `widgets` includes those of the `web` runtime. Without it the UI
+   * shows their page in a web view of its own. */
+  | 'widgets.web'
+  /** 1.21: the host says where in the App a session is (`apps.route`), and
+   * `apps.open` takes a session that runs to the route it names. */
+  | 'apps.route'
   | 'camera.capture'
   /** The device takes push notifications. The host answers
    * `push.get`, `push.set` and `push.openSettings` and sends
@@ -191,6 +206,10 @@ export type HostCapability =
   /** 1.17: the host keeps what the device's user allowed each App
    * (`consents.list`), and takes it back (`consents.withdraw`). */
   | 'consents'
+  /** 1.23: Apps can have an HTTP server on this device
+   * (`docs/device-http.md`): the host says which do (`servers.changed`)
+   * and ends one (`servers.stop`). */
+  | 'servers'
   /** This engine is the instance picker: the host started the
    * built-in copy, signed out, to manage instances and sign in. It answers
    * `instances.list`, `add`, `remove`, `select` and `signIn.*` and sends
@@ -224,7 +243,10 @@ export type HostCapability =
   | 'standalone'
   /** The host shows Apps' items in the menu bar: it answers `menuBar.get`,
    * `set` and `openAtLogin`, and sends `menuBar.changed`. */
-  | 'menuBar';
+  | 'menuBar'
+  /** 1.22: the host registers `CHAT_TEXT_COMPONENT`, which takes what an
+   * open chat says: a browser finds and selects only what is in its page. */
+  | 'chat.text';
 
 const CAPABILITIES: readonly HostCapability[] = [
   'url.open',
@@ -232,6 +254,8 @@ const CAPABILITIES: readonly HostCapability[] = [
   'apps.attach',
   'apps.close',
   'widgets',
+  'widgets.web',
+  'apps.route',
   'camera.capture',
   'push',
   'notifications.deleted',
@@ -240,6 +264,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'language',
   'licenses',
   'consents',
+  'servers',
   'instances',
   'instances.choose',
   'links',
@@ -250,6 +275,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'commands',
   'standalone',
   'menuBar',
+  'chat.text',
 ];
 
 /** What the UI sends with `hello`. */
@@ -292,13 +318,15 @@ export type HostUser = { id: string; name: string; email: string | null };
 export type HostSession = {
   /** `https://host[:port]` (`http://` on loopback only), without a path. */
   origin: string;
-  /** Sent as `Authorization: Bearer`; never stored by the UI. */
-  token: string;
+  /** Sent as `Authorization: Bearer`; never stored by the UI. `null` (1.21):
+   * the UI runs in a page of the instance, and the browser sends the
+   * session's cookie itself. */
+  token: string | null;
   user: HostUser;
 } | null;
 
 /** `session.expired`'s payload: the origin and token that were refused. */
-export type SessionExpired = { origin: string; token: string };
+export type SessionExpired = { origin: string; token: string | null };
 
 /** `url.open`. `inApp`: the host's web view, where it has one; else the
  * browser. */
@@ -329,6 +357,8 @@ export type WidgetOpen = {
    * twice runs twice. */
   instanceId: string;
   units: WidgetUnits;
+  /** With a `web` widget: the dashboard of the placement. */
+  dashboardId?: string;
 };
 
 /** `apps.open`: runs an App, or finds the session that already runs it for
@@ -346,6 +376,9 @@ export type AppsOpenRequest = {
   surface: AppSurface;
   /** Where the App opens: its own route, `''` for its home. */
   route: string;
+  /** With the route `''`, on a host that lists `apps.route`: its home is
+   * meant, also for an App that runs, which else stays where it is. */
+  home?: true;
   /** With a `widget:<id>` surface only. */
   widget?: WidgetOpen;
 };
@@ -453,6 +486,25 @@ export type MenuBarOpenAtLoginResponse =
  * under it. `false` comes however that ends. */
 export type CoveredEvent = { covered: boolean };
 
+/** `servers.stop`: the App session whose server ends. */
+export type ServersStopRequest = { sessionId: string };
+
+/** An App session with a server on this device. */
+export type HostServer = {
+  sessionId: string;
+  /** Others can reach it now. */
+  reachable: boolean;
+  /**
+   * What it waits for otherwise: `no-network`, `network-changed` or
+   * `no-port`, both of which end once the user opens the App, or
+   * `unconfirmed` (whether it is still granted). More may come.
+   */
+  reason: string | null;
+};
+
+/** `servers.changed`: every App session that has one now. */
+export type ServersChangedEvent = { servers: HostServer[] };
+
 /** `apps.attach`: shows a running App session in the view the UI names:
  * the `viewId` of a `HatchAppSurface` native component the UI renders
  * (`APP_SURFACE_COMPONENT`). The host moves the session's view there and
@@ -515,11 +567,31 @@ export type AppsNavigateEvent = {
   route: string;
 };
 
+/** `hatch.host.apps.route` (1.21): where in its App the session now is; `''`
+ * the App's home, or a route too long to name. */
+export type AppsRouteEvent = { sessionId: string; route: string };
+
 /** The name of the native component a host registers for `apps.attach`:
  * a view that shows whichever App session the host attaches to its
  * `viewId`, and nothing before that. Where no host registered it (`nsh
  * run`), NSH renders an empty view. */
 export const APP_SURFACE_COMPONENT = 'HatchAppSurface';
+
+/** The native component of an open chat's text (capability `chat.text`),
+ * which shows nothing. Its event `reveal` asks for a message by its key. */
+export const CHAT_TEXT_COMPONENT = 'HatchChatText';
+
+export type ChatText = {
+  /** The row of the message `key` has the test id `<rows>/<key>`. */
+  rows: string;
+  /** Every message of the chat, oldest first. */
+  keys: readonly string[];
+  /** What the messages say, as plain text, by key. A long chat's come in
+   * parts, the newest messages' first. */
+  texts: Readonly<Record<string, string>>;
+  /** The same of those that still change. */
+  live: Readonly<Record<string, string>>;
+};
 
 /** `camera.capture`: one photo, or `null` when the user cancelled. */
 export type CameraCaptureResponse = {
@@ -872,8 +944,9 @@ export function readSession(value: unknown): HostSession {
   if (!record(value) || !record(value.user)) throw invalid('session');
   const origin = instanceOrigin(value.origin);
   if (!origin) throw invalid('instance origin');
-  if (!sessionToken(value.token)) throw invalid('session token');
-  return { origin, token: value.token, user: readUser(value.user) };
+  const { token } = value;
+  if (token !== null && !sessionToken(token)) throw invalid('session token');
+  return { origin, token, user: readUser(value.user) };
 }
 
 /** Reads `url.open`'s answer. */
@@ -1002,6 +1075,35 @@ export function readCovered(value: unknown): CoveredEvent | null {
   return { covered: value.covered };
 }
 
+/** The most servers the UI reads. */
+const MAX_SERVERS = 200;
+
+/** Reads `servers.changed`'s payload; `null` when it does not say. */
+export function readServersChanged(value: unknown): ServersChangedEvent | null {
+  if (
+    !record(value) ||
+    !Array.isArray(value.servers) ||
+    value.servers.length > MAX_SERVERS
+  )
+    return null;
+  const servers: HostServer[] = [];
+  for (const entry of value.servers) {
+    if (
+      !record(entry) ||
+      !text(entry.sessionId, 200) ||
+      typeof entry.reachable !== 'boolean'
+    )
+      return null;
+    const { sessionId, reachable, reason } = entry;
+    servers.push({
+      sessionId,
+      reachable,
+      reason: typeof reason === 'string' ? reason : null,
+    });
+  }
+  return { servers };
+}
+
 /** Reads `camera.capture`'s answer. */
 export function readCameraCapture(value: unknown): CameraCaptureResponse {
   if (value === null) return null;
@@ -1068,6 +1170,18 @@ export function readAppsNavigate(value: unknown): AppsNavigateEvent | null {
   const route = value.route ?? '';
   if (typeof route !== 'string' || route.length > 2048) return null;
   return { sessionId: value.sessionId, slug: value.slug, route };
+}
+
+/** Reads `apps.route`'s payload; `null` when it is not one. */
+export function readAppsRoute(value: unknown): AppsRouteEvent | null {
+  if (
+    !record(value) ||
+    !text(value.sessionId, 200) ||
+    typeof value.route !== 'string' ||
+    value.route.length > MAX_DEEP_LINK_FRAGMENT
+  )
+    return null;
+  return { sessionId: value.sessionId, route: value.route };
 }
 
 /** Reads `push.get`'s answer or `push.changed`'s payload. */

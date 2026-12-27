@@ -21,6 +21,8 @@ const SAME_EVERYWHERE = new Set([
   'chat.step.url',
   'notifications.destination.agent',
   'notifications.destination.app',
+  'notifications.fact.id',
+  'notifications.httpStatus',
 ]);
 
 type Tree = { [key: string]: string | Tree };

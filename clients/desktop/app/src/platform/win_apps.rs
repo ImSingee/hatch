@@ -21,7 +21,7 @@ use super::win_web::{self, WebApp};
 use super::{main_hwnd, on_main, win_dialog, win_menu, win_pick, win_share};
 use crate::shell::DesktopHost;
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
-use hatch_desktop_core::apps::device::{Pick, Picked, Share, Unpicked, needs_screen};
+use hatch_desktop_core::apps::device::{Pick, Picked, Share, Unpicked, Wanted};
 use hatch_desktop_core::apps::sessions::{Ended, NativeStart, Runner, Started, WebStart};
 use hatch_desktop_core::apps::web::Question;
 use hatch_desktop_core::apps::{OpenFailure, Runtime};
@@ -339,11 +339,13 @@ impl Runner for WinRunner {
         &self,
         session: &str,
         share: Share,
+        wanted: Wanted,
         reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>,
     ) {
         let session = session.to_owned();
         let show = move |ready: WinResult<_>| {
-            if !on_screen(&session) {
+            // Making it ready may have taken a while.
+            if !wanted() || !on_screen(&session) {
                 return Err(Unpicked::NotInFront);
             }
             if !win_dialog::free() {
@@ -400,16 +402,14 @@ fn native(start: NativeStart) -> Result<NativeApp, String> {
             let name = call.name().to_owned();
             let data = call.data().clone();
             let reply = Box::new(move |answer| call.resolve(answer));
-            if !needs_screen(&name) {
-                return bridge.call(&name, &data, reply);
-            }
-            // Whether the user sees the App now counts, not at the last
-            // check. The surfaces are the main thread's.
-            let bridge = bridge.clone();
-            on_main(Box::new(move || {
-                report_visible();
-                bridge.call(&name, &data, reply);
-            }));
+            bridge.call_from_app(&name, data, reply, |work| {
+                // Whether the user sees the App now counts, not at the last
+                // check. The surfaces are the main thread's.
+                on_main(Box::new(move || {
+                    report_visible();
+                    work();
+                }));
+            });
         });
     }
     let mut bundle = start

@@ -63,6 +63,12 @@ function opensLinks(): boolean {
   return opens();
 }
 
+/** Has the shell say now whether it opens links, for a text that asks only
+ * once a link in it is pressed. */
+export function askLinks(): void {
+  untracked(opensLinks);
+}
+
 /** How a press opens a web, mail or phone link outside the App
  * (`hatch.links.open`); null where the shell opens none. */
 export function openOutside(href: string): (() => void) | null {

@@ -5,11 +5,12 @@
 //! UI attaches it to; a component that goes away only takes the view out
 //! of the window, and the session keeps running.
 
-use super::{macos_downloads, macos_fullscreen};
+use super::{macos_downloads, macos_fullscreen, macos_serving};
 use crate::shell::DesktopHost;
 use block2::{Block, RcBlock};
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
-use hatch_desktop_core::apps::device::{Pick, Picked, Share, Unpicked, needs_screen};
+use hatch_desktop_core::apps::device::{Pick, Picked, Share, Unpicked, Wanted};
+use hatch_desktop_core::apps::device_http::net::{Places, places};
 use hatch_desktop_core::apps::fullscreen::{Entered, PLACE};
 use hatch_desktop_core::apps::sessions::{Ended, Leaves, NativeStart, Runner, Started, WebStart};
 use hatch_desktop_core::apps::web::{
@@ -269,10 +270,24 @@ impl Runner for MacRunner {
         &self,
         session: &str,
         share: Share,
+        wanted: Wanted,
         reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>,
     ) {
         let session = session.to_owned();
-        on_main(move |_| reply(show_share(&session, share)));
+        on_main(move |_| {
+            reply(match wanted() {
+                true => show_share(&session, share),
+                false => Err(Unpicked::NotInFront),
+            });
+        });
+    }
+
+    fn networks(&self) -> Option<Places> {
+        Some(Box::new(places))
+    }
+
+    fn serves(&self, serves: bool) {
+        macos_serving::serves(serves);
     }
 
     fn has_fullscreen(&self) -> bool {
@@ -328,15 +343,13 @@ fn native(mtm: MainThreadMarker, start: NativeStart) -> Result<Shown, String> {
             let name = call.name().to_owned();
             let data = call.data().clone();
             let reply = Box::new(move |answer| call.resolve(answer));
-            if !needs_screen(&name) {
-                return bridge.call(&name, &data, reply);
-            }
-            // Whether the user sees the App now counts, not at the last
-            // check. The surfaces are the main thread's.
-            let bridge = bridge.clone();
-            on_main(move |_| {
-                report_visible();
-                bridge.call(&name, &data, reply);
+            bridge.call_from_app(&name, data, reply, |work| {
+                // Whether the user sees the App now counts, not at the last
+                // check. The surfaces are the main thread's.
+                on_main(move |_| {
+                    report_visible();
+                    work();
+                });
             });
         });
     }
