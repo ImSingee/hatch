@@ -38,8 +38,7 @@ async function load(answers: Record<string, () => unknown> = {}) {
     await import('../../../../sdk-internal/app/src/native-http-server');
   const responses = () => calls.filter(({ name }) => name === 'respond');
   let sent = 0;
-  const request = async (fields: object = {}) => {
-    const requestId = `r${++sent}`;
+  const request = async (fields: object = {}, requestId = `r${++sent}`) => {
     listeners.get(`${CALL}request`)?.({
       requestId,
       method: 'GET',
@@ -60,7 +59,9 @@ async function load(answers: Record<string, () => unknown> = {}) {
     });
   };
   const change = (state: object) => listeners.get(`${CALL}changed`)?.(state);
-  return { ...sdk, calls, request, change };
+  const leave = (requestId: string) =>
+    listeners.get(`${CALL}left`)?.({ requestId });
+  return { ...sdk, calls, request, change, leave };
 }
 
 const link = 'http://192.168.1.7:8421/?key=abc';
@@ -134,6 +135,34 @@ describe('deviceServer', () => {
     ] as const)
       expect(await request(fields)).toMatchObject({ status, body: '' });
     expect(log).toHaveBeenCalledTimes(2);
+  });
+
+  it('tells the handler that nobody waits any more, and the shell when it is done', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { deviceServer, calls, request, leave } = await load({
+      start: started,
+      status: () => ({ running: true, ...started() }),
+      respond: () => ({ ok: false, code: 'not_found', message: 'No.' }),
+    });
+    const signals: AbortSignal[] = [];
+    await deviceServer.start(async ({ signal }) => {
+      signals.push(signal);
+      await new Promise((_, stop) =>
+        signal.addEventListener('abort', () => stop(signal.reason)),
+      );
+      return {};
+    });
+    const answers = ['a', 'b'].map((id) => request({}, id));
+    await vi.waitFor(() => expect(signals).toHaveLength(2));
+    leave('a');
+    // The shell learns that the App runs, and that it is done with this one.
+    await answers[0];
+    expect(calls.map(({ name }) => name)).toContain('status');
+    expect(signals.map((it) => it.aborted)).toEqual([true, false]);
+    leave('b');
+    await answers[1];
+    await new Promise((done) => setTimeout(done));
+    expect(log).not.toHaveBeenCalled();
   });
 
   it('reports an answer the shell refuses, not one whose sender left', async () => {

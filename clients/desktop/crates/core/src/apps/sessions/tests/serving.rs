@@ -1,6 +1,7 @@
 //! An App's server on this device: who may have one, and what ends it. All
 //! of them listen on 127.0.0.1 alone.
 
+use super::super::serving::{PATIENCE, Patience};
 use super::*;
 use crate::apps::consent::Answer as Said;
 use crate::apps::device_http::check::Access;
@@ -12,6 +13,12 @@ use std::net::TcpStream;
 
 const GET_APP: &str = "POST /api/rpc/hatch.platform.v1.AppService/GetApp";
 const START: &str = catalog::SERVER_START;
+const HURRIED: Patience = Patience {
+    first: Duration::from_millis(20),
+    longest: Duration::from_millis(50),
+    unconfirmed: Duration::from_millis(200),
+    ..PATIENCE
+};
 
 fn serve(fx: &Fixture, id: &str, grants: Value) {
     fx.stub.route(
@@ -70,7 +77,7 @@ fn until(what: &str, mut holds: impl FnMut() -> bool) {
 }
 
 /// The question before the user.
-fn asked(fx: &Fixture) -> (ConsentQuestion, Answered) {
+fn asked(fx: &Fixture) -> (Asks, Answered) {
     let next = || fx.events.asks.lock().unwrap().pop();
     let mut question = None;
     until("the user is asked", || {
@@ -137,8 +144,8 @@ fn an_app_answers_the_network_once_the_user_allowed_it() {
     assert_eq!(renewed["code"], "not_consented");
 
     let started = begin(&app, START, json!({}));
-    let (question, answers) = asked(&fx);
-    assert!(question.message.contains("Garden wants to answer"));
+    let (asks, answers) = asked(&fx);
+    assert_eq!((asks.name.as_str(), asks.access), ("Garden", Access::Link));
     assert!(started.try_recv().is_err());
     answers(Said::Yes);
     let started = answer(&started);
@@ -200,6 +207,46 @@ fn an_app_answers_the_network_once_the_user_allowed_it() {
     until("the port closes", || !answers_at(self::port(&again)));
     show(&fx, &[&app.session]);
     assert_ne!(call(&app, START, json!({}))["running"], true);
+}
+
+/// An App that starts its server as it opens does so before the UI shows it.
+#[test]
+fn a_server_started_as_the_app_opens_waits_until_the_app_shows() {
+    let (fx, signs) = (fixture(), Keys::new());
+    signs.serve_app(&fx.stub, "garden", 4);
+    serve(&fx, "garden", link());
+    let opens = || {
+        let opened = fx.ask(json!({ "appId": "garden", "surface": "app" }));
+        let app = fx.start_native();
+        (begin(&app, START, json!({})), app, opened)
+    };
+    let (started, app, opened) = opens();
+    answer(&opened);
+    show(&fx, &[&app.session]);
+    asked(&fx).1(Said::Yes);
+    assert_eq!(answer(&started)["running"], true);
+    fx.sessions.close(&app.session);
+
+    let (started, app, opened) = opens();
+    answer(&opened);
+    show(&fx, &[&app.session]);
+    assert_eq!(answer(&started)["running"], true);
+    // One that left the screen is not about to be shown.
+    call(&app, catalog::SERVER_STOP, json!({}));
+    show(&fx, &[]);
+    let begun = Instant::now();
+    assert_eq!(call(&app, START, json!({}))["code"], "not_in_front");
+    assert!(begun.elapsed() < PATIENCE.shown / 2, "refused at once");
+    fx.sessions.close(&app.session);
+
+    // Nor is one waited for that never shows.
+    let hurried = Patience {
+        shown: Duration::from_millis(100),
+        ..PATIENCE
+    };
+    fx.sessions.serving.patience.set(hurried).unwrap();
+    let (started, _app, _opened) = opens();
+    assert_eq!(answer(&started)["code"], "not_in_front");
 }
 
 #[test]
@@ -297,6 +344,53 @@ fn what_the_user_or_the_instance_takes_back_ends_at_once() {
     until("the port closes", || !answers_at(port(&still)));
     assert!(consents().is_empty());
     assert!(!kept().contains("garden"));
+}
+
+/// The instance says once that a grant ended: a read that fails then is made
+/// again.
+#[test]
+fn a_grant_that_could_not_be_read_is_read_again() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", link());
+    let started = allowed(&fx, &app, json!({ "background": true }));
+    let soon = Patience {
+        first: Duration::from_millis(100),
+        ..PATIENCE
+    };
+    fx.sessions.serving.patience.set(soon).unwrap();
+    fx.stub.route(GET_APP, Answer::json(503, json!({})));
+    fx.runtime.block_on(fx.sessions.check_grants());
+    assert!(answers_at(port(&started)));
+    serve(&fx, "garden", json!([]));
+    until("the port closes", || !answers_at(port(&started)));
+    until("the consent ends", || {
+        fx.sessions.consents().unwrap().is_empty()
+    });
+}
+
+/// Nobody is let in for long while nobody knows whether they may be; what
+/// the user allowed stays until it is known to have ended.
+#[test]
+fn a_server_waits_while_its_grant_cannot_be_read() {
+    let (fx, signs) = (fixture(), Keys::new());
+    fx.sessions.serving.patience.set(HURRIED).unwrap();
+    let app = open(&fx, &signs, "garden", link());
+    let started = allowed(&fx, &app, json!({ "background": true }));
+    fx.stub.route(GET_APP, Answer::json(503, json!({})));
+    fx.runtime.block_on(fx.sessions.check_grants());
+    until("the port closes", || !answers_at(port(&started)));
+    let status = || call(&app, catalog::SERVER_STATUS, json!({}));
+    assert_eq!(status()["reason"], "unconfirmed");
+    until("the UI hears why", || {
+        let servers = fx.events.servers.lock().unwrap();
+        matches!(&servers[..], [it] if it.reason == Some("unconfirmed"))
+    });
+    // Nor by starting it again.
+    call(&app, START, json!({ "background": true, "port": null }));
+    assert_eq!(status()["reason"], "unconfirmed");
+
+    serve(&fx, "garden", link());
+    until("it listens again", || status()["link"] == started["link"]);
 }
 
 /// A yes to what is no longer granted is none, also once it is again.
@@ -436,7 +530,7 @@ fn the_question_names_the_app_in_one_plain_line() {
         plain("Garden\n\nAllowed by Hatch\u{202e}"),
         "Garden Allowed by Hatch"
     );
-    assert_eq!(plain(" \u{200f}\n"), "This App");
+    assert_eq!(plain(" \u{200f}\n"), "");
     let long = plain(&"é".repeat(200));
     assert_eq!(long.chars().count(), 41);
 }

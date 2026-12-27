@@ -84,7 +84,7 @@ impl<S: Shell> Host<S> {
                 // What the old connection would have said comes with the
                 // new one, as "anything may have changed".
                 _ = checks.network.notified() => continue,
-                ended = self.follow_once(engine, &session, &mut changes) => ended,
+                ended = self.follow_once(engine, origin, &session, &mut changes) => ended,
             };
             match ended {
                 // Without the session, the next round is the last.
@@ -112,6 +112,7 @@ impl<S: Shell> Host<S> {
     async fn follow_once(
         self: &Arc<Self>,
         engine: EngineId,
+        origin: &str,
         session: &Session,
         changes: &mut Changes,
     ) -> Result<(), StatusError> {
@@ -168,7 +169,7 @@ impl<S: Shell> Host<S> {
                         bar_due = Some(bar_due.map_or(soon, |due| due.min(soon)));
                     }
                     if new.iter().any(changes_grants) {
-                        self.check_grants(engine);
+                        self.check_grants(engine, origin);
                     }
                     if new.iter().any(|event| changes_theme(event, &session.user.id)) {
                         self.refresh_theme();

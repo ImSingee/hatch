@@ -118,9 +118,9 @@ function Share() {
   `uqr` (`renderSVG(link, { border: 2 })`). It changes with the network, so
   always show the one `useDeviceServer()` has now, never a kept copy.
 - A server ends with the App. One the user wants on whenever the App is open,
-  start as it opens: once allowed, that asks nothing. `start` needs the App on
-  screen, or it fails with `not_in_front`; that also comes when the question
-  went away unanswered.
+  start as it opens: once allowed, that asks nothing, and it waits until the App
+  shows. An App that left the screen gets `not_in_front`; that also comes when
+  the question went away unanswered.
 - Call `resume` in every App that uses `background: true`, as the code starts
   and outside any component. When Hatch starts, it starts the App without a
   window if its server was on as Hatch quit, and ends it again after half a
@@ -134,7 +134,8 @@ function Share() {
   `start` fails with `too_many`.
 - When `running` is true and `link` is `null`, `reason` says why nobody
   reaches it: `no-network`, `off-screen`, `network-changed` (an `open` one
-  waits until the App is on screen again), or another. Show that instead of an
+  waits until the App is on screen again), `unconfirmed` (the instance does not
+  answer whether it is still granted), or another. Show that instead of an
   old link.
 - `renewLink()` makes a new key, for when a link went to the wrong person:
   every link given away before stops working.
@@ -149,8 +150,15 @@ function Share() {
 - Answer with one of `html`, `text`, `json` or `bytes`, and `status` and
   `headers` where needed. No streams, WebSockets or server-sent events.
 - A request has at most 1 MiB and an answer 4 MiB. The handler has 25 seconds,
-  and 8 requests run at once. One that throws answers 500 without the reason,
-  which goes to the App's log.
+  and 8 requests run at once, then others get 503. One that throws answers 500
+  without the reason, which goes to the App's log.
+- `request.signal` aborts once nobody waits any more: the sender hung up, or
+  the time is over. The request counts among the 8 until the handler returns,
+  so pass the signal to what takes long (`fetch(url, { signal })`) and check
+  it in loops.
+- Hatch lets no other site show the App's pages in a frame. A
+  `Content-Security-Policy` of your own keeps that unless it names
+  `frame-ancestors`.
 - Hatch keeps the key to itself and refuses pages of other sites (CORS headers
   the App sets are dropped), so a page's own scripts can `fetch('/…')` without
   one. A script elsewhere sends `Authorization: Bearer <key>`, the `key` of the

@@ -17,6 +17,7 @@ import {
   readAppsClosed,
   readAppsNavigate,
   readAppsOpen,
+  readAppsRoute,
   readConsentsList,
   readConsentsWithdraw,
   readHello,
@@ -200,7 +201,16 @@ describe('host contract', () => {
       token: 'abc.def',
       user: { id: 'u1', name: 'Avery', email: null },
     });
+    // In a page of the instance the browser holds the session.
+    expect(
+      readSession({
+        origin: 'https://example.test',
+        token: null,
+        user: { id: 'u1', name: 'Avery' },
+      })?.token,
+    ).toBeNull();
     for (const bad of [
+      { origin: 'https://example.test', user: { id: 'u1', name: '' } },
       {
         origin: 'https://example.test/x',
         token: 't',
@@ -379,6 +389,21 @@ describe('host contract', () => {
       expect(readAppsNavigate(bad)).toBeNull();
   });
 
+  it('reads where an App is, its home too', () => {
+    for (const route of ['', 'beds/3?a=b%20c'])
+      expect(readAppsRoute({ sessionId: 's1', route })).toEqual({
+        sessionId: 's1',
+        route,
+      });
+    for (const bad of [
+      null,
+      { sessionId: 's1' },
+      { route: 'beds/3' },
+      { sessionId: 's1', route: 'a'.repeat(2049) },
+    ])
+      expect(readAppsRoute(bad)).toBeNull();
+  });
+
   it('reads push answers, with codes and permissions to come', () => {
     expect(readHello(hello({ min: 1, max: 1 }, ['push'])).capabilities).toEqual(
       ['push'],
@@ -534,8 +559,8 @@ describe('host contract', () => {
 
   it('reads the servers whole, or not at all', () => {
     const servers = [
-      { sessionId: 's1', appId: 'a1', reachable: true },
-      { sessionId: 's2', appId: 'a2', reachable: false },
+      { sessionId: 's1', appId: 'a1', reachable: true, reason: null },
+      { sessionId: 's2', appId: 'a2', reachable: false, reason: 'no-network' },
     ];
     expect(
       readServersChanged({ servers: servers.map((s) => ({ ...s, later: 1 })) }),

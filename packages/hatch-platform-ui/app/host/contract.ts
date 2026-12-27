@@ -8,7 +8,10 @@
  */
 
 import { isWebLink } from '../core/announcements';
-import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
+import {
+  MAX_DEEP_LINK_FRAGMENT,
+  MAX_DEEP_LINK_LENGTH,
+} from '../core/shared/deep-link.gen';
 
 /** The contract's major version: a host that serves no range including it
  * cannot run this UI. A minor change (a new call or field) keeps the major;
@@ -103,6 +106,8 @@ export const HOST_EVENTS = {
   appsClosed: 'hatch.host.apps.closed',
   /** An App session asked to open an App (`hatch.nav.open`). */
   appsNavigate: 'hatch.host.apps.navigate',
+  /** An App session is at another route of the App's own. */
+  appsRoute: 'hatch.host.apps.route',
   /** A widget session's entry module ran. */
   widgetsStarted: 'hatch.host.widgets.started',
   /** A widget session says whether it refreshes. */
@@ -174,6 +179,12 @@ export type HostCapability =
    * `widgets.refresh`, and sends the `widgets.*` events. The UI uses it
    * only with `apps.open`, `apps.attach` and `apps.close`. */
   | 'widgets'
+  /** 1.21: `widgets` includes those of the `web` runtime. Without it the UI
+   * shows their page in a web view of its own. */
+  | 'widgets.web'
+  /** 1.21: the host says where in the App a session is (`apps.route`), and
+   * `apps.open` takes a session that runs to the route it names. */
+  | 'apps.route'
   | 'camera.capture'
   /** The device takes push notifications. The host answers
    * `push.get`, `push.set` and `push.openSettings` and sends
@@ -241,6 +252,8 @@ const CAPABILITIES: readonly HostCapability[] = [
   'apps.attach',
   'apps.close',
   'widgets',
+  'widgets.web',
+  'apps.route',
   'camera.capture',
   'push',
   'notifications.deleted',
@@ -302,13 +315,15 @@ export type HostUser = { id: string; name: string; email: string | null };
 export type HostSession = {
   /** `https://host[:port]` (`http://` on loopback only), without a path. */
   origin: string;
-  /** Sent as `Authorization: Bearer`; never stored by the UI. */
-  token: string;
+  /** Sent as `Authorization: Bearer`; never stored by the UI. `null` (1.21):
+   * the UI runs in a page of the instance, and the browser sends the
+   * session's cookie itself. */
+  token: string | null;
   user: HostUser;
 } | null;
 
 /** `session.expired`'s payload: the origin and token that were refused. */
-export type SessionExpired = { origin: string; token: string };
+export type SessionExpired = { origin: string; token: string | null };
 
 /** `url.open`. `inApp`: the host's web view, where it has one; else the
  * browser. */
@@ -339,6 +354,8 @@ export type WidgetOpen = {
    * twice runs twice. */
   instanceId: string;
   units: WidgetUnits;
+  /** With a `web` widget: the dashboard of the placement. */
+  dashboardId?: string;
 };
 
 /** `apps.open`: runs an App, or finds the session that already runs it for
@@ -356,6 +373,9 @@ export type AppsOpenRequest = {
   surface: AppSurface;
   /** Where the App opens: its own route, `''` for its home. */
   route: string;
+  /** With the route `''`, on a host that lists `apps.route`: its home is
+   * meant, also for an App that runs, which else stays where it is. */
+  home?: true;
   /** With a `widget:<id>` surface only. */
   widget?: WidgetOpen;
 };
@@ -471,8 +491,14 @@ export type HostServer = {
   sessionId: string;
   /** Whose session it is; `null` from a host older than 1.24. */
   appId: string | null;
-  /** Others can reach it now, rather than once there is a network again. */
+  /** Others can reach it now. */
   reachable: boolean;
+  /**
+   * What it waits for otherwise: `no-network`, `network-changed` or
+   * `no-port`, both of which end once the user opens the App, or
+   * `unconfirmed` (whether it is still granted). More may come.
+   */
+  reason: string | null;
 };
 
 /** `servers.changed`: every App session that has one now. */
@@ -534,6 +560,10 @@ export type AppsNavigateEvent = {
   slug: string;
   route: string;
 };
+
+/** `hatch.host.apps.route` (1.21): where in its App the session now is; `''`
+ * the App's home, or a route too long to name. */
+export type AppsRouteEvent = { sessionId: string; route: string };
 
 /** The name of the native component a host registers for `apps.attach`:
  * a view that shows whichever App session the host attaches to its
@@ -892,8 +922,9 @@ export function readSession(value: unknown): HostSession {
   if (!record(value) || !record(value.user)) throw invalid('session');
   const origin = instanceOrigin(value.origin);
   if (!origin) throw invalid('instance origin');
-  if (!sessionToken(value.token)) throw invalid('session token');
-  return { origin, token: value.token, user: readUser(value.user) };
+  const { token } = value;
+  if (token !== null && !sessionToken(token)) throw invalid('session token');
+  return { origin, token, user: readUser(value.user) };
 }
 
 /** Reads `url.open`'s answer. */
@@ -1041,10 +1072,12 @@ export function readServersChanged(value: unknown): ServersChangedEvent | null {
       typeof entry.reachable !== 'boolean'
     )
       return null;
+    const { sessionId, appId, reachable, reason } = entry;
     servers.push({
-      sessionId: entry.sessionId,
-      appId: text(entry.appId, 200) ? entry.appId : null,
-      reachable: entry.reachable,
+      sessionId,
+      appId: text(appId, 200) ? appId : null,
+      reachable,
+      reason: typeof reason === 'string' ? reason : null,
     });
   }
   return { servers };
@@ -1116,6 +1149,18 @@ export function readAppsNavigate(value: unknown): AppsNavigateEvent | null {
   const route = value.route ?? '';
   if (typeof route !== 'string' || route.length > 2048) return null;
   return { sessionId: value.sessionId, slug: value.slug, route };
+}
+
+/** Reads `apps.route`'s payload; `null` when it is not one. */
+export function readAppsRoute(value: unknown): AppsRouteEvent | null {
+  if (
+    !record(value) ||
+    !text(value.sessionId, 200) ||
+    typeof value.route !== 'string' ||
+    value.route.length > MAX_DEEP_LINK_FRAGMENT
+  )
+    return null;
+  return { sessionId: value.sessionId, route: value.route };
 }
 
 /** Reads `push.get`'s answer or `push.changed`'s payload. */

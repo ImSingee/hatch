@@ -1406,8 +1406,15 @@ test('shows which Apps have a server on this device, and stops one', async () =>
   await app.waitFor('label:Seed swap, Running, Reachable on the network');
   // In words, not only by the colour of a dot.
   expect(app.shows('text:Reachable on the network')).toBe(true);
-  await servers([{ sessionId: 's1', reachable: false }]);
-  await app.waitFor('label:Seed swap, Running, Server waits for a network');
+  // A reason of a later host is not made up into one the UI knows.
+  for (const [reason, words] of [
+    ['network-changed', 'Server paused. Open the App to go on'],
+    ['later', 'Server paused'],
+    ['no-network', 'Server waits for a network'],
+  ]) {
+    await servers([{ sessionId: 's1', reachable: false, reason }]);
+    await app.waitFor(`label:Seed swap, Running, ${words}`);
+  }
 
   await app.rightClick('label:Seed swap, Running, Server waits for a network');
   await app.press('text:Stop server');
@@ -1502,6 +1509,55 @@ test('keeps a running App as it is when a link names the page it was opened at',
   await app.wait(800);
   expect(calls(app, 'apps.open')).toHaveLength(2);
 });
+
+for (const down of ['the list', 'an App by its old name'])
+  test(`opens the App a link names once ${down} can be read again`, async () => {
+    let failing = true;
+    const usual = (
+      network(undefined, () =>
+        failing && down === 'the list' ? null : APPS,
+      ) as Record<string, (request: StubRequest) => StubResponse>
+    )[`POST ${ORIGIN}/*`];
+    const app = await open('./main.tsx', {
+      platform: 'macos',
+      width: 1100,
+      height: 760,
+      clock: {},
+      host: host(['apps.open', 'apps.attach', 'apps.close', 'links'], {
+        'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+        'hatch.host.apps.attach': { attached: true },
+      }),
+      network: {
+        ...(network() as object),
+        [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
+          if (!request.url.endsWith('/GetApp')) return usual(request);
+          if (failing) return { status: 503, body: { code: 'unavailable' } };
+          return usual(
+            (request.body ?? '').includes('seed-exchange')
+              ? { ...request, body: JSON.stringify({ id: 'a1' }) }
+              : request,
+          );
+        },
+      },
+    });
+    await app.waitFor('label:Apps');
+    const slug = down === 'the list' ? 'seed-swap' : 'seed-exchange';
+    await app.host.send('hatch.host.link.open', {
+      path: `/app/${slug}#beds/3`,
+    });
+    // That it was not reached does not say that there is none.
+    await app.waitFor(`text:Could not open ${slug}`);
+    expect(
+      app.shows('text:This App no longer exists, or you cannot open it.'),
+    ).toBe(false);
+    failing = false;
+    await app.clock?.runFor(31_000);
+    await app.waitUntil(() => calls(app, 'apps.open').length === 1);
+    expect(calls(app, 'apps.open')[0].data).toMatchObject({
+      appId: 'a1',
+      route: 'beds/3',
+    });
+  });
 
 test('opens an App that was deployed since the list was read', async () => {
   let listed: readonly unknown[] = [

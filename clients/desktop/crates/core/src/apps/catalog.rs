@@ -101,6 +101,7 @@ pub const SERVER_CALLS: [&str; 5] = [
     SERVER_RESPOND,
 ];
 pub const SERVER_REQUEST_EVENT: &str = "hatch.native.device-http.request";
+pub const SERVER_LEFT_EVENT: &str = "hatch.native.device-http.left";
 pub const SERVER_CHANGED_EVENT: &str = "hatch.native.device-http.changed";
 
 pub fn is_catalog_id(id: &str) -> bool {

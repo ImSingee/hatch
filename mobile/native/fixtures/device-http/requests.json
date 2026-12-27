@@ -120,6 +120,28 @@
       }
     },
     {
+      "name": "the key as a cookie, beside one that is not ASCII",
+      "head": [
+        "GET / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Cookie: name=José; hatch-8421=Zm9vYmFyMTIzNDU2Nzg5MA; theme=dark"
+      ],
+      "expect": {
+        "status": 200,
+        "heard": {
+          "method": "GET",
+          "path": "/",
+          "query": "",
+          "headers": {
+            "host": "192.168.1.7:8421",
+            "cookie": "name=José; theme=dark"
+          },
+          "body": "",
+          "encoding": "utf8"
+        }
+      }
+    },
+    {
       "name": "the cookie of another App's server",
       "head": [
         "GET / HTTP/1.1",

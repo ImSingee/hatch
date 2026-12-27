@@ -53,9 +53,11 @@ import {
   repo,
 } from './platform-ui-sources.ts';
 
+/** Writes both to `out` at once: a build that fails leaves the one before. */
 export async function buildPlatformUi(
   out: string,
-): Promise<PlatformUiDescription> {
+  options: { web: boolean } = { web: true },
+): Promise<PlatformUiDescription & { webFiles: number }> {
   // Taken once: `nsh.json` declares it and the package is checked against
   // it, so a grant added to `platformUiCapabilities` reaches the signed
   // package with no other edit.
@@ -196,9 +198,12 @@ export async function buildPlatformUi(
       path.join(staged, PLATFORM_UI_DESCRIPTION_FILE),
       `${JSON.stringify(description, null, 2)}\n`,
     );
+    const web = options.web
+      ? await buildPlatformUiWeb(path.join(staged, 'web'))
+      : { files: 0 };
     fs.rmSync(out, { recursive: true, force: true });
     fs.renameSync(staged, out);
-    return description;
+    return { ...description, webFiles: web.files };
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
     fs.rmSync(staged, { recursive: true, force: true });
@@ -211,9 +216,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   console.log(
     `platform UI ${description.version} (${description.bytecode ? 'with bytecode' : 'source only'}) -> ${path.relative(repo, out)}`,
   );
-  const web = path.join(out, 'web');
-  const { files } = await buildPlatformUiWeb(web);
   console.log(
-    `platform UI for browsers (${files} files) -> ${path.relative(repo, web)}`,
+    `platform UI for browsers (${description.webFiles} files) -> ${path.relative(repo, path.join(out, 'web'))}`,
   );
 }

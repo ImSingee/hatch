@@ -141,6 +141,44 @@
       }
     },
     {
+      "name": "a policy of the App's that does not say who may frame it",
+      "given": {
+        "status": 200,
+        "headers": {
+          "Content-Security-Policy": "default-src 'self'; report-uri /frame-ancestors"
+        },
+        "body": ""
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "content-security-policy": [
+            "default-src 'self'; report-uri /frame-ancestors"
+          ],
+          "x-frame-options": ["SAMEORIGIN"]
+        },
+        "body": ""
+      }
+    },
+    {
+      "name": "one of several policies says who may frame it",
+      "given": {
+        "status": 200,
+        "headers": {
+          "Content-Security-Policy": [
+            "default-src 'self'",
+            "img-src *, script-src 'self';Frame-Ancestors 'none'"
+          ]
+        },
+        "body": ""
+      },
+      "expect": {
+        "status": 200,
+        "without": ["x-frame-options"],
+        "body": ""
+      }
+    },
+    {
       "name": "a status that is none",
       "given": {
         "status": 99,

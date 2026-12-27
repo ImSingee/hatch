@@ -4,7 +4,9 @@
 
 use super::{Account, AppSessions, Ended, OpenFailure, OpenRequest, Places, Runner, Runs, State};
 use crate::apps::bridge::{Refusal, ServerCall, server_access};
-use crate::apps::catalog::{DEVICE_HTTP, SERVER_CHANGED_EVENT, SERVER_REQUEST_EVENT};
+use crate::apps::catalog::{
+    DEVICE_HTTP, SERVER_CHANGED_EVENT, SERVER_LEFT_EVENT, SERVER_REQUEST_EVENT,
+};
 use crate::apps::consent::{self, Answer, Consent, Consents, Decision, Gate};
 use crate::apps::device_http::check::Access;
 use crate::apps::device_http::keys::{self, Keys};
@@ -12,9 +14,9 @@ use crate::apps::device_http::restarts::{self, Restarts};
 use crate::apps::device_http::{NONE, Outside, Server, Servers, Wish};
 use crate::apps::packages::describe;
 use serde_json::{Value, json};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::{Notify, oneshot};
 
@@ -27,11 +29,13 @@ const RESTART_PATIENCE: Duration = Duration::from_secs(30);
 const RESTART_RETRY: Duration = Duration::from_secs(5);
 const LONGEST_RESTART_RETRY: Duration = Duration::from_secs(300);
 
-/// What the host asks before an App has a server.
+/// What the user is asked before an App has a server: whether it may answer
+/// those `access` lets in.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConsentQuestion {
-    pub title: String,
-    pub message: String,
+pub struct Asks {
+    /// In one plain line; empty when the App has no name one can read.
+    pub name: String,
+    pub access: Access,
 }
 
 /// An App with a server (`servers.changed`).
@@ -39,8 +43,39 @@ pub struct ConsentQuestion {
 pub struct Reachable {
     pub session: String,
     pub app: String,
-    /// It listens now, rather than waits for a network.
+    /// It listens now, rather than waits.
     pub reachable: bool,
+    /// What it waits for (`docs/device-http.md`, "Contract").
+    pub reason: Option<&'static str>,
+}
+
+/// How long something is waited for: shorter in tests.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Patience {
+    /// An App that starts its server as it opens, until the UI shows it.
+    pub shown: Duration,
+    /// Until a grant that could not be read is asked for again; then twice
+    /// as long each time, at most `longest`.
+    pub first: Duration,
+    pub longest: Duration,
+    /// How long a server goes on while nobody knows whether its grant
+    /// stands.
+    pub unconfirmed: Duration,
+}
+
+pub(super) const PATIENCE: Patience = Patience {
+    shown: Duration::from_secs(15),
+    first: Duration::from_secs(5),
+    longest: Duration::from_secs(60),
+    unconfirmed: Duration::from_secs(120),
+};
+
+/// The Apps some of whose grants could not be read, since when.
+#[derive(Default)]
+struct Unread {
+    since: HashMap<String, Instant>,
+    /// They are asked for again.
+    asks: bool,
 }
 
 /// What an open App's session needs for a server.
@@ -116,6 +151,8 @@ pub(super) struct Serving {
     retry: Notify,
     /// [`RESTART_PATIENCE`] and [`RESTART_RETRY`], shorter in tests.
     restart_times: Mutex<(Duration, Duration)>,
+    unread: Mutex<Unread>,
+    pub(super) patience: OnceLock<Patience>,
 }
 
 type Reply = Box<dyn FnOnce(Value) + Send>;
@@ -145,7 +182,19 @@ impl Serving {
             restarted: AtomicBool::default(),
             retry: Notify::new(),
             restart_times: Mutex::new((RESTART_PATIENCE, RESTART_RETRY)),
+            unread: Mutex::default(),
+            patience: OnceLock::new(),
         }
+    }
+
+    fn patience(&self) -> Patience {
+        self.patience.get().copied().unwrap_or(PATIENCE)
+    }
+
+    /// Whether nobody knows for too long whether App `app`'s grant stands.
+    fn is_unconfirmed(&self, app: &str) -> bool {
+        let since = lock(&self.unread).since.get(app).copied();
+        since.is_some_and(|since| since.elapsed() >= self.patience().unconfirmed)
     }
 
     pub fn changes(&self) -> u64 {
@@ -209,8 +258,23 @@ impl Outside for Tells {
             .send(&self.session, SERVER_REQUEST_EVENT, request);
     }
 
+    fn left(&self, id: &str) {
+        let left = json!({ "requestId": id });
+        self.runner.send(&self.session, SERVER_LEFT_EVENT, left);
+    }
+
+    fn silent(&self) {
+        let session = self.session.clone();
+        self.later(move |sessions| {
+            log::warn!("hatch: the App of session {session} does not run; its server ends");
+            sessions.stop_server(&session);
+        });
+    }
+
     fn changed(&self, state: Value) {
         self.runner.send(&self.session, SERVER_CHANGED_EVENT, state);
+        // What it waits for may be another thing.
+        self.later(|sessions| sessions.tell_servers());
     }
 
     fn listens(&self, listens: bool) {
@@ -225,10 +289,17 @@ impl Outside for Tells {
                 self.runner.serves(listens);
             }
         }
+        self.later(|sessions| sessions.tell_servers());
+    }
+}
+
+impl Tells {
+    /// Once the locks held now are free.
+    fn later(&self, tell: impl FnOnce(&AppSessions) + Send + 'static) {
         let sessions = self.sessions.clone();
         self.runtime.spawn(async move {
             if let Some(sessions) = sessions.upgrade() {
-                sessions.tell_servers();
+                tell(&sessions);
             }
         });
     }
@@ -266,7 +337,6 @@ pub(super) fn plain(name: &str) -> String {
     let plain = plain.split_whitespace().collect::<Vec<_>>().join(" ");
     match plain.char_indices().nth(MAX_NAME) {
         Some((end, _)) => format!("{}…", plain[..end].trim_end()),
-        None if plain.is_empty() => "This App".into(),
         None => plain,
     }
 }
@@ -274,28 +344,6 @@ pub(super) fn plain(name: &str) -> String {
 /// Marks that turn the direction of the text around, the question's too.
 fn is_direction(c: char) -> bool {
     matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-}
-
-fn question(name: &str, access: Access) -> ConsentQuestion {
-    let name = plain(name);
-    let (title, message) = match access {
-        Access::Link => (
-            format!("Let “{name}” answer devices that have its link?"),
-            format!(
-                "{name} wants to answer requests from devices that have its link, on the \
-                 networks this device is connected to. Others on the network may be able to \
-                 read what is sent."
-            ),
-        ),
-        Access::Open => (
-            format!("Let “{name}” answer everyone on the network?"),
-            format!(
-                "{name} wants to answer anyone on the networks this device is connected to, \
-                 without a key. Others on the network may be able to read what is sent."
-            ),
-        ),
-    };
-    ConsentQuestion { title, message }
 }
 
 impl AppSessions {
@@ -308,6 +356,9 @@ impl AppSessions {
         reply: Reply,
     ) {
         let server = self.server_of(session);
+        if let Some(server) = &server {
+            server.heard();
+        }
         let said = |said: Result<Value, Refusal>| {
             said.map_or_else(|why| why.envelope(), |state| envelope(&state))
         };
@@ -395,7 +446,8 @@ impl AppSessions {
                 "An App starts its server while the user looks at it.",
             )
         };
-        let (gate, name, asked) = {
+        // One that may not have it hears so at once.
+        let may = || {
             let state = self.state();
             let running = state.running.get(session).ok_or_else(over)?;
             // A widget, or an engine that acts for the App, has no window.
@@ -409,10 +461,6 @@ impl AppSessions {
             if Some(wish.access) > serves.access {
                 return Err(not_granted());
             }
-            // Also not again behind the user who just stopped it.
-            if !(state.visible.contains(session) || serves.restarts(&wish)) {
-                return Err(unseen());
-            }
             if wish.background && !state.ledger.may_hold(app_id) {
                 return Err(too_many());
             }
@@ -420,10 +468,17 @@ impl AppSessions {
                 access: wish.access,
                 ends: serves.ends[wish.access as usize],
             };
-            (serves.gate.clone(), serves.name.clone(), asked)
+            Ok((serves.gate.clone(), plain(&serves.name), asked))
         };
+        may()?;
+        // Also not again behind the user who just stopped it.
+        if !self.may_start_again(session, &wish) && !self.shows(session, app_id).await {
+            return Err(unseen());
+        }
+        let (gate, name, asked) = may()?;
+        let access = wish.access;
         let scope = wish.access.consent();
-        let ask = async || self.ask(session, asked, question(&name, wish.access)).await;
+        let ask = async || self.ask(session, asked, Asks { name, access }).await;
         let granted = || !self.is_over(session, asked);
         match gate.decide(DEVICE_HTTP, &scope, ask, granted).await {
             Decision::Allowed => {}
@@ -475,6 +530,7 @@ impl AppSessions {
             // Before it begins: a server that ends meanwhile is not kept.
             let restarts = wish.background.then_some(wish.access);
             self.serving.restarts.set(app_id, restarts);
+            server.set_confirmed(!self.serving.is_unconfirmed(app_id));
             server.begin(wish).map(|()| server)
         };
         let started = match server {
@@ -489,6 +545,32 @@ impl AppSessions {
         })
     }
 
+    /// Whether the user looks at the App in `session`: waits for one that was
+    /// just opened, which starts its server before the UI shows it. Nobody
+    /// comes to look at one that Hatch started again.
+    async fn shows(&self, session: &str, app_id: &str) -> bool {
+        let until = tokio::time::Instant::now() + self.serving.patience().shown;
+        loop {
+            let left = self.serving.left.notified();
+            tokio::pin!(left);
+            left.as_mut().enable();
+            {
+                let state = self.state();
+                if state.visible.contains(session) {
+                    return true;
+                }
+                let running = state.running.get(session);
+                let opens = running.is_some_and(|running| !running.shown);
+                if !opens || state.unasked.contains(app_id) {
+                    return false;
+                }
+            }
+            if self.is_ended() || tokio::time::timeout_at(until, left).await.is_err() {
+                return false;
+            }
+        }
+    }
+
     /// Whether the grant by which the App in `session` asks has ended.
     fn is_over(&self, session: &str, asked: Asked) -> bool {
         let state = self.state();
@@ -499,7 +581,7 @@ impl AppSessions {
     }
 
     /// Asks the user, as long as they look at the App and its grant stands.
-    async fn ask(&self, session: &str, asked: Asked, question: ConsentQuestion) -> Answer {
+    async fn ask(&self, session: &str, asked: Asked, asks: Asks) -> Answer {
         let (sender, mut answered) = oneshot::channel();
         let mut sender = Some(sender);
         loop {
@@ -519,7 +601,7 @@ impl AppSessions {
                 let answer = Box::new(move |answer| {
                     let _ = sender.send(answer);
                 });
-                self.events.ask(question.clone(), answer);
+                self.events.ask(asks.clone(), answer);
             }
             tokio::select! {
                 answer = &mut answered => return answer.unwrap_or(Answer::Unanswered),
@@ -574,6 +656,13 @@ impl AppSessions {
         if !apps.is_empty() {
             self.runtime.spawn(self.clone().restart(apps));
         }
+    }
+
+    /// Whether the App in `session` may start `wish` again with Hatch.
+    fn may_start_again(&self, session: &str, wish: &Wish) -> bool {
+        let state = self.state();
+        let serves = state.running.get(session).and_then(|r| r.serves.as_ref());
+        serves.is_some_and(|serves| serves.restarts(wish))
     }
 
     /// The access of the server the App in `session` may start again now.
@@ -705,6 +794,7 @@ impl AppSessions {
                 session,
                 app: server.app().to_owned(),
                 reachable: server.is_open(),
+                reason: server.reason(),
             })
             .collect();
         now.sort_by(|a, b| a.session.cmp(&b.session));
@@ -776,6 +866,7 @@ impl AppSessions {
                 serves.grant(access);
             }
         }
+        lock(&self.serving.unread).since.remove(app_id);
         // A question for more is none any longer.
         self.serving.left();
         let Some(access) = access else {
@@ -795,18 +886,31 @@ impl AppSessions {
             if wish.is_some_and(|wish| wish.access > access) {
                 self.stop_server(&session);
             }
+            if let Some(server) = self.server_of(&session) {
+                server.set_confirmed(true);
+            }
         }
     }
 
     /// Asks the instance what the Apps that have a server, or may have one
     /// by the user's consent, are granted now: some App changed there.
-    pub async fn check_grants(&self) {
+    pub async fn check_grants(self: &Arc<Self>) {
         self.serving.changes.fetch_add(1, Ordering::SeqCst);
         if self.serving.servers.is_none() || self.serving.check_waits.swap(true, Ordering::SeqCst) {
             return;
         }
         let _checks = self.serving.checks.lock().await;
         self.serving.check_waits.store(false, Ordering::SeqCst);
+        for app_id in self.may_serve() {
+            if self.is_ended() {
+                return;
+            }
+            self.ask_grant(&app_id).await;
+        }
+    }
+
+    /// The open Apps that may have a server, and those the user allowed one.
+    fn may_serve(&self) -> BTreeSet<String> {
         let mut apps: BTreeSet<String> = {
             let state = self.state();
             let serving = state.running.values().filter(|r| r.serves.is_some());
@@ -815,21 +919,17 @@ impl AppSessions {
         };
         let consents = self.consents().unwrap_or_default();
         apps.extend(consents.into_iter().map(|consent| consent.app_id));
-        for app_id in apps {
-            if self.is_ended() {
-                return;
-            }
-            self.ask_grant(&app_id).await;
-        }
+        apps
     }
 
-    /// Asks for one App; whether the instance said.
-    pub(super) async fn check_grant(&self, app_id: &str) -> bool {
+    /// Asks for one App, which opened while some App changed or is to start
+    /// again; whether the instance said.
+    pub(super) async fn check_grant(self: &Arc<Self>, app_id: &str) -> bool {
         let _checks = self.serving.checks.lock().await;
         self.ask_grant(app_id).await
     }
 
-    async fn ask_grant(&self, app_id: &str) -> bool {
+    async fn ask_grant(self: &Arc<Self>, app_id: &str) -> bool {
         let (origin, token) = (&self.account.origin, &self.account.token);
         match describe(&self.instances, origin, token, app_id).await {
             Ok(app) if app.app_id == app_id => {
@@ -838,10 +938,78 @@ impl AppSessions {
                 self.granted(app_id, access.flatten());
             }
             Err(why) if why.code == OpenFailure::NOT_FOUND => self.granted(app_id, None),
-            // Nothing is known: the next event, or the stream's next
-            // connection, asks again.
-            _ => return false,
+            _ => {
+                self.unread(app_id);
+                return false;
+            }
         }
         true
+    }
+
+    /// Nothing is known of App `app_id`'s grant, and the instance does not
+    /// say a second time that it changed: it is asked again until it
+    /// answers. A server goes on meanwhile, but not for long.
+    fn unread(self: &Arc<Self>, app_id: &str) {
+        let patience = self.serving.patience();
+        let mut unread = lock(&self.serving.unread);
+        if !unread.since.contains_key(app_id) {
+            unread.since.insert(app_id.to_owned(), Instant::now());
+            let (sessions, app_id) = (Arc::downgrade(self), app_id.to_owned());
+            self.runtime.spawn(async move {
+                tokio::time::sleep(patience.unconfirmed).await;
+                if let Some(sessions) = sessions.upgrade() {
+                    sessions.unconfirm(&app_id);
+                }
+            });
+        }
+        if !std::mem::replace(&mut unread.asks, true) {
+            let sessions = Arc::downgrade(self);
+            self.runtime.spawn(async move {
+                let mut wait = patience.first;
+                loop {
+                    tokio::time::sleep(wait).await;
+                    wait = (wait * 2).min(patience.longest);
+                    match sessions.upgrade() {
+                        Some(sessions) if sessions.read_again().await => {}
+                        _ => return,
+                    }
+                }
+            });
+        }
+    }
+
+    /// Asks for the grants that could not be read; whether some still have
+    /// to be.
+    async fn read_again(self: &Arc<Self>) -> bool {
+        if self.is_ended() {
+            return false;
+        }
+        let _checks = self.serving.checks.lock().await;
+        let may = self.may_serve();
+        let apps: Vec<String> = {
+            let mut unread = lock(&self.serving.unread);
+            unread.since.retain(|app_id, _| may.contains(app_id));
+            unread.since.keys().cloned().collect()
+        };
+        for app_id in apps {
+            self.ask_grant(&app_id).await;
+        }
+        let mut unread = lock(&self.serving.unread);
+        unread.asks = !unread.since.is_empty();
+        unread.asks
+    }
+
+    /// Closes the servers of App `app_id`, if nobody knows by now whether
+    /// its grant stands. Consent and key stay.
+    fn unconfirm(&self, app_id: &str) {
+        let _turn = lock(&self.serving.turn);
+        if !self.serving.is_unconfirmed(app_id) {
+            return;
+        }
+        for session in self.sessions_with_server(app_id) {
+            if let Some(server) = self.server_of(&session) {
+                server.set_confirmed(false);
+            }
+        }
     }
 }

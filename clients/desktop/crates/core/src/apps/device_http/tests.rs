@@ -21,6 +21,8 @@ enum Heard {
     Request(Value),
     Changed(Value),
     Listens(bool),
+    Left(String),
+    Silent,
 }
 
 struct Hears(mpsc::UnboundedSender<Heard>);
@@ -28,6 +30,12 @@ struct Hears(mpsc::UnboundedSender<Heard>);
 impl Outside for Hears {
     fn request(&self, request: Value) {
         let _ = self.0.send(Heard::Request(request));
+    }
+    fn left(&self, id: &str) {
+        let _ = self.0.send(Heard::Left(id.to_owned()));
+    }
+    fn silent(&self) {
+        let _ = self.0.send(Heard::Silent);
     }
     fn changed(&self, state: Value) {
         let _ = self.0.send(Heard::Changed(state));
@@ -490,6 +498,77 @@ async fn it_hands_the_app_only_so_many_requests_and_answers_those_left_as_it_end
     fx.server.stop();
     for request in waiting {
         assert_eq!(request.await.unwrap(), 503);
+    }
+}
+
+/// The App goes on with a request whose sender left: it still counts.
+#[tokio::test]
+async fn a_sender_who_left_makes_no_room_for_another_request() {
+    let mut fx = fixture();
+    fx.server.start(OPEN).await.unwrap();
+    tokio::time::pause();
+    let mut handed = Vec::new();
+    for _ in 0..MAX_WAITING {
+        let (mut client, at, _open) = pipe(&fx);
+        let request = format!("GET / HTTP/1.1\r\nHost: {at}\r\n\r\n");
+        client.write_all(request.as_bytes()).await.unwrap();
+        let id = fx.request().await["requestId"].clone();
+        drop(client);
+        // It hears that nobody waits.
+        assert_eq!(fx.next().await, Heard::Left(id.as_str().unwrap().into()));
+        handed.push(id);
+    }
+    let asks = async |fx: &Fixture| {
+        let (mut client, at, open) = pipe(fx);
+        let request = format!("GET / HTTP/1.1\r\nHost: {at}\r\n\r\n");
+        client.write_all(request.as_bytes()).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        (client, open)
+    };
+    let refused = async |fx: &Fixture| {
+        let (mut client, _open) = asks(fx).await;
+        let mut read = vec![0; 1024];
+        let read = tokio::time::timeout(Duration::from_secs(1), client.read(&mut read)).await;
+        read.is_ok()
+    };
+    assert!(refused(&fx).await);
+
+    // Not once the App is done with one, though nobody waits for that.
+    let done = answer(json!({ "status": 200 }));
+    assert!(!fx.server.respond(handed[0].as_str().unwrap(), done));
+    let _asking = asks(&fx).await;
+    fx.request().await;
+    assert!(refused(&fx).await);
+
+    // Nor for ever after an App that is never done.
+    tokio::time::sleep(Duration::from_secs(120)).await;
+    let _asking = asks(&fx).await;
+    fx.request().await;
+}
+
+/// A slow App says something once nobody waits; one whose engine stopped says
+/// nothing at all.
+#[tokio::test]
+async fn an_app_that_says_nothing_is_told_from_a_slow_one() {
+    for speaks in [true, false] {
+        let mut fx = fixture();
+        fx.server.start(OPEN).await.unwrap();
+        tokio::time::pause();
+        let (mut client, at, _open) = pipe(&fx);
+        let request = format!("GET / HTTP/1.1\r\nHost: {at}\r\n\r\n");
+        client.write_all(request.as_bytes()).await.unwrap();
+        // It waited as long as it does.
+        client.read_to_end(&mut Vec::new()).await.unwrap();
+        if speaks {
+            fx.server.heard();
+        }
+        tokio::time::sleep(Duration::from_secs(15)).await;
+        let mut silent = false;
+        while let Ok(heard) = fx.heard.try_recv() {
+            silent |= heard == Heard::Silent;
+        }
+        assert_eq!(silent, !speaks);
+        tokio::time::resume();
     }
 }
 

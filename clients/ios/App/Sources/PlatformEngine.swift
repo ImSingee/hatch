@@ -67,8 +67,6 @@ final class PlatformEngine: EngineEvents {
     private var watch: StartWatch?
 
     private let directories: InstanceDirectories
-    /// In the app made for one App.
-    private let standalone: Bool
     /// The App sessions of a signed-in engine; nil for the picker.
     private(set) var apps: AppSessions?
     private var observers: [NSObjectProtocol] = []
@@ -76,14 +74,14 @@ final class PlatformEngine: EngineEvents {
     /// `launcher` starts the App sessions of a signed-in engine.
     init(
         role: HostContract.Role, instances: InstanceHost, client: InstanceClient, services: ShellServices,
-        directories: InstanceDirectories, launcher: AppLauncher?, announcements: Bool, standalone: StandaloneLinks?
+        directories: InstanceDirectories, launcher: AppLauncher?, announcements: Bool, consents: Bool,
+        standalone: StandaloneLinks?
     ) {
         self.directories = directories
-        self.standalone = standalone != nil
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
         host = PlatformEngineHost(
             role: role, instances: instances, client: client, events: self, services: services, hostVersion: version,
-            announcements: announcements, standalone: standalone)
+            announcements: announcements, consents: consents, standalone: standalone)
         guard let launcher, case .signedIn = role else { return }
         let limit = UIDevice.current.userInterfaceIdiom == .pad ? RunLedger.tabletLimit : RunLedger.phoneLimit
         let apps = AppSessions(
@@ -142,7 +140,7 @@ final class PlatformEngine: EngineEvents {
         try FileManager.default.createDirectory(at: storage, withIntermediateDirectories: true)
         view.storageDirectory = storage
         view.cacheOptions = NshCacheOptions(location: .directory(directories.platformUiCache(host.role)))
-        try view.grantCapabilities(PlatformGrant.narrowed(grant, role: host.role, standalone: standalone))
+        try view.grantCapabilities(PlatformGrant.narrowed(grant, role: host.role, calls: host.handled))
         for call in host.handled {
             view.handle(call.rawValue) { [weak host] data, reply in
                 guard let host else { return reply.reject("The engine stopped.") }

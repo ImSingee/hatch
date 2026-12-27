@@ -49,6 +49,7 @@ import {
 import type { MenuEntry } from '@hatch/ui';
 import type { AppTarget } from '../core/apps';
 import { AppDetails } from './AppDetails';
+import type { DetailsTarget } from './AppDetails';
 import { COLUMNS, REFRESH_PRESETS, breakpointOf, placesAt } from '../core/desk';
 import type { DeskWidget, PinnedApp, TilePlace } from '../core/desk';
 import type { Ctx } from './context';
@@ -88,7 +89,7 @@ function intervalText(seconds: number): string {
   return t('desk.intervalSeconds', { count: count(seconds) });
 }
 
-/** Why a native widget is not showing, by the host's code. */
+/** Why a widget the host runs is not showing, by the host's code. */
 function widgetErrorText(code: string): string {
   switch (code) {
     case 'start_timeout':
@@ -110,9 +111,9 @@ function widgetErrorText(code: string): string {
   }
 }
 
-/** A native widget's content: the App's view once it runs, else what it
- * is doing. Each kind is built once, as the Apps screen's detail is. */
-function NativeWidget(props: { desk: DeskState; widget: DeskWidget }) {
+/** The content of a widget the host runs: the App's view once it runs, else
+ * what it is doing. Each kind is built once, as the Apps screen's detail is. */
+function HostedWidget(props: { desk: DeskState; widget: DeskWidget }) {
   const { widgets } = props.desk;
   const hostApps = props.desk.hostApps;
   const placement = props.widget.id;
@@ -208,15 +209,16 @@ function WidgetCard(props: {
   const widget = untracked(props.widget);
   const name = () => props.widget().name;
   const appName = () => props.widget().appName;
-  /** A web widget says whether it refreshes. */
+  const hosted = desk.widgets.runs(widget);
+  /** A widget in a web view says whether it refreshes. */
   const web = signal({ refreshable: false, refreshing: false });
   const webRefresh = signal(0);
   const refresh = () => {
-    if (widget.runtime === 'native') desk.widgets.refresh(widget.id);
+    if (hosted) desk.widgets.refresh(widget.id);
     else webRefresh.set(untracked(webRefresh) + 1);
   };
   const state = () =>
-    widget.runtime === 'native'
+    hosted
       ? desk.widgets.refreshState(widget.id)
       : { supported: web().refreshable, busy: web().refreshing };
   const open = () => {
@@ -251,8 +253,8 @@ function WidgetCard(props: {
         </Row>
       }
     >
-      {widget.runtime === 'native' ? (
-        <NativeWidget desk={desk} widget={widget} />
+      {hosted ? (
+        <HostedWidget desk={desk} widget={widget} />
       ) : widget.runtime === 'web' ? (
         <WebWidget
           ctx={props.ctx}
@@ -281,7 +283,7 @@ function WidgetCard(props: {
 function Pins(props: {
   desk: DeskState;
   openApp: (target: AppTarget) => void;
-  details: (appId: string) => void;
+  details: (app: DetailsTarget) => void;
 }) {
   const { desk } = props;
   const adding = signal(false);
@@ -372,7 +374,11 @@ function Pins(props: {
                     {
                       label: t('desk.pins.details'),
                       icon: IconInfoCircle,
-                      onSelect: () => props.details(entry().appId),
+                      onSelect: () =>
+                        props.details({
+                          appId: entry().appId,
+                          slug: entry().appSlug,
+                        }),
                     },
                     'separator',
                     {
@@ -432,7 +438,7 @@ function Pins(props: {
   );
 }
 
-type Route = { name: 'desk' } | { name: 'app'; appId: string };
+type Route = { name: 'desk' } | ({ name: 'app' } & DetailsTarget);
 
 export function Desk(props: {
   ctx: Ctx;
@@ -462,6 +468,7 @@ export function Desk(props: {
           <AppDetails
             ctx={props.ctx}
             appId={route.appId}
+            slug={route.slug}
             onOpen={(app) => {
               // The App opens in Apps; the Desk is the Desk again on the
               // way back.
@@ -473,7 +480,7 @@ export function Desk(props: {
           <DeskHome
             ctx={props.ctx}
             openApp={props.openApp}
-            details={(appId) => nav.push({ name: 'app', appId })}
+            details={(app) => nav.push({ name: 'app', ...app })}
             wanted={wanted}
             onWanted={() => wanted.set(null)}
           />
@@ -486,7 +493,7 @@ export function Desk(props: {
 function DeskHome(props: {
   ctx: Ctx;
   openApp: (target: AppTarget) => void;
-  details: (appId: string) => void;
+  details: (app: DetailsTarget) => void;
   /** A dashboard to show, from a link. */
   wanted: () => string | null;
   onWanted: () => void;
@@ -504,7 +511,12 @@ function DeskHome(props: {
   });
   ctx.showsAt(() => {
     const current = desk.current();
-    return current ? `/dashboard/${encodeURIComponent(current.id)}` : null;
+    if (current && props.wanted() === null)
+      return `/dashboard/${encodeURIComponent(current.id)}`;
+    // Which one shows is not known before the list is read.
+    return desk.loading() || desk.loadFailed() !== null || current
+      ? undefined
+      : null;
   });
   const seen = onScreen();
   /** On screen, with no App over it, and the app is not in the
@@ -555,14 +567,18 @@ function DeskHome(props: {
     if (currentId()) untracked(() => void desk.readDetail());
   });
 
-  // The native widgets of the dashboard on show run while the Desk is
-  // awake and laid out.
+  // The widgets the host runs of the dashboard on show run while the Desk
+  // is awake and laid out.
   effect(() => {
     const wanted = new Map<string, WantedWidget>();
     if (awake() && width() > 0)
       for (const { widget, place } of places())
-        if (widget.runtime === 'native')
-          wanted.set(widget.id, { widget, units: { w: place.w, h: place.h } });
+        if (desk.widgets.runs(widget))
+          wanted.set(widget.id, {
+            widget,
+            units: { w: place.w, h: place.h },
+            dashboardId: untracked(currentId) ?? '',
+          });
     untracked(() => desk.widgets.sync(wanted));
   });
 

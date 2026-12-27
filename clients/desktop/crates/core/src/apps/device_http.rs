@@ -23,12 +23,19 @@ use std::time::Duration;
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::sync::{Semaphore, oneshot, watch};
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
 /// What the names of Hatch's own cookies start with: no App hears of them,
 /// and none sets one.
 const COOKIES: &str = "hatch-";
-/// Requests an App answers at the same time.
+/// Requests an App works on at the same time.
 const MAX_WAITING: usize = 8;
+/// How long a request counts as worked on while the App does not say that it
+/// is done with it.
+const WORK: Duration = Duration::from_secs(120);
+/// An App that hears that nobody waits any more says something in this time,
+/// or its engine has stopped.
+const SILENT: Duration = Duration::from_secs(10);
 /// Connections of all servers together: a process may open only so many
 /// files.
 const MAX_CONNECTIONS: usize = 96;
@@ -51,6 +58,11 @@ pub static NONE: LazyLock<Value> = LazyLock::new(|| {
 pub trait Outside: Send + Sync {
     /// A request for the App, with the id it answers it by.
     fn request(&self, request: Value);
+    /// Nobody waits for the answer to request `id` any more. The App says
+    /// something then, whatever it is ([`Server::heard`]).
+    fn left(&self, id: &str);
+    /// The App said nothing: its engine has stopped, or hangs.
+    fn silent(&self);
     /// The state changed ([`Server::state`]).
     fn changed(&self, state: Value);
     /// It listens now, or no longer does.
@@ -101,6 +113,14 @@ impl Wish {
     }
 }
 
+/// A request the App was handed and is not done with.
+struct Handed {
+    /// Who waits for the answer. Without one it still counts: the App goes on
+    /// with what a sender left behind.
+    sender: Option<oneshot::Sender<DeviceAnswer>>,
+    at: Instant,
+}
+
 /// Whether a server listens, or why not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Standing {
@@ -132,7 +152,11 @@ struct State {
     /// No port could be had.
     failed: bool,
     ended: bool,
-    waiting: HashMap<String, oneshot::Sender<DeviceAnswer>>,
+    /// Whether the App's grant stands could not be learned for a while.
+    unconfirmed: bool,
+    handed: HashMap<String, Handed>,
+    /// How often the App said something.
+    heard: u64,
     /// What the App was told last.
     told: Value,
 }
@@ -142,7 +166,9 @@ impl State {
         let Some(wish) = self.wish else {
             return Standing::Ended;
         };
-        if self.places.is_empty() {
+        if self.unconfirmed {
+            Standing::Waits("unconfirmed")
+        } else if self.places.is_empty() {
             Standing::Waits("no-network")
         } else if self.on_screen {
             Standing::Listens
@@ -152,6 +178,15 @@ impl State {
             Standing::Waits("network-changed")
         } else {
             Standing::Listens
+        }
+    }
+
+    /// Why nobody can reach it, though it has not ended.
+    fn reason(&self) -> Option<&'static str> {
+        match self.standing() {
+            Standing::Waits(reason) => Some(reason),
+            Standing::Listens if self.failed => Some("no-port"),
+            Standing::Listens | Standing::Ended => None,
         }
     }
 
@@ -166,14 +201,6 @@ impl State {
             (Standing::Listens, None) => self.failed,
             (_, listening) => listening.is_none(),
         }
-    }
-
-    /// Nothing listens from now on, and no request waits.
-    fn close(&mut self) {
-        if let Some(listening) = self.listening.take() {
-            self.closing.extend(listening.accepts);
-        }
-        self.waiting.clear();
     }
 }
 
@@ -312,6 +339,27 @@ impl Server {
         self.state().listening.is_some()
     }
 
+    /// Why nobody can, though it has not ended.
+    pub fn reason(&self) -> Option<&'static str> {
+        self.state().reason()
+    }
+
+    /// Whether the App's grant is known to stand. Until it is, nobody is let
+    /// in, but nothing has ended.
+    pub fn set_confirmed(self: &Arc<Self>, confirmed: bool) {
+        let mut state = self.state();
+        if state.unconfirmed != confirmed {
+            return;
+        }
+        state.unconfirmed = !confirmed;
+        self.reconsider(state);
+    }
+
+    /// The App said something: its engine runs.
+    pub fn heard(&self) {
+        self.state().heard += 1;
+    }
+
     /// The options it runs with.
     pub fn wish(&self) -> Option<Wish> {
         self.state().wish
@@ -354,10 +402,40 @@ impl Server {
         self.reconsider(state);
     }
 
-    /// The App's answer to request `id`; whether it still waited.
+    /// The App's answer to request `id`, with which it is done; whether
+    /// somebody still waited for it.
     pub fn respond(&self, id: &str, answer: DeviceAnswer) -> bool {
-        let waiting = self.state().waiting.remove(id);
-        waiting.is_some_and(|waiting| waiting.send(answer).is_ok())
+        let handed = self.state().handed.remove(id);
+        let sender = handed.and_then(|handed| handed.sender);
+        sender.is_some_and(|sender| sender.send(answer).is_ok())
+    }
+
+    /// Nobody waits for the answer to request `id` any more, if anyone did:
+    /// the App hears it, and has to show that it runs.
+    fn leave(self: &Arc<Self>, id: &str) {
+        let before = {
+            let mut state = self.state();
+            let handed = state.handed.get_mut(id);
+            if handed.and_then(|handed| handed.sender.take()).is_none() {
+                return;
+            }
+            self.outside.left(id);
+            state.heard
+        };
+        let server = Arc::downgrade(self);
+        self.servers.runtime.spawn(async move {
+            tokio::time::sleep(SILENT).await;
+            let Some(server) = server.upgrade() else {
+                return;
+            };
+            let silent = {
+                let state = server.state();
+                state.wish.is_some() && state.heard == before
+            };
+            if silent {
+                server.outside.silent();
+            }
+        });
     }
 
     /// The App gave no answer that can be sent to request `id`.
@@ -376,12 +454,11 @@ impl Server {
     }
 
     fn tells(&self, state: &State) -> Value {
-        let (reason, listening) = match state.standing() {
-            Standing::Ended => return NONE.clone(),
-            Standing::Waits(reason) => (Some(reason), None),
-            Standing::Listens if state.failed => (Some("no-port"), None),
-            Standing::Listens => (None, state.listening.as_ref()),
-        };
+        if state.standing() == Standing::Ended {
+            return NONE.clone();
+        }
+        let reason = state.reason();
+        let listening = state.listening.as_ref().filter(|_| reason.is_none());
         let addresses: Vec<String> = listening
             .into_iter()
             .flat_map(|listening| {
@@ -408,10 +485,15 @@ impl Server {
         })
     }
 
+    /// Nothing listens from now on, and nobody waits for an answer.
     fn closed(&self, state: &mut State) {
-        let listened = state.listening.is_some();
-        state.close();
-        if listened {
+        for (id, handed) in &mut state.handed {
+            if handed.sender.take().is_some() {
+                self.outside.left(id);
+            }
+        }
+        if let Some(listening) = state.listening.take() {
+            state.closing.extend(listening.accepts);
             self.outside.listens(false);
         }
     }

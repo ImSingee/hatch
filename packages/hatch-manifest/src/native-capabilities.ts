@@ -33,6 +33,13 @@ export type NativeCapabilityDefinition = {
    * it sensitive (`media` capturing the camera or microphone).
    */
   sensitive: boolean | { param: string };
+  /**
+   * Without any of its param values the capability is a lesser access, not an
+   * empty one. A grant of values stays in effect without them when a
+   * deployment declares none of them any more; that of another capability
+   * lapses.
+   */
+  lessWithoutValues?: true;
 };
 
 /** Health data types (`health` `types`), catalog version 1. */
@@ -72,7 +79,11 @@ export const NATIVE_CAPABILITIES = {
    * HTTP requests other devices on the network make to this device: from
    * those that have the server's link, or with `access: open` from anyone.
    */
-  'device-http': { params: { access: ['open'] }, sensitive: true },
+  'device-http': {
+    params: { access: ['open'] },
+    sensitive: true,
+    lessWithoutValues: true,
+  },
   /** Actions in Siri, Shortcuts and behind the client's icon (`app.actions`). */
   actions: { params: {}, sensitive: false },
   /** Alarms that ring even when the device is silenced. */

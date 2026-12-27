@@ -12,7 +12,7 @@
 mod actions;
 mod serving;
 pub use actions::{ACTION_DEADLINE, ACTION_ENGINES, ACTION_EVENT, ACTION_YIELD};
-pub use serving::{ConsentQuestion, Reachable};
+pub use serving::{Asks, Reachable};
 
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
@@ -205,7 +205,7 @@ pub trait AccountEvents: Send + Sync + 'static {
     fn widget(&self, session: &str, report: WidgetReport);
     /// Asks the user of this device whether an App may do something; not
     /// while another question shows.
-    fn ask(&self, question: ConsentQuestion, answer: Answered);
+    fn ask(&self, asks: Asks, answer: Answered);
     /// The question goes away unanswered, if it still shows: the user left
     /// the App.
     fn unask(&self);
@@ -1562,7 +1562,7 @@ mod tests {
         closed: Mutex<Vec<(String, Ended)>>,
         unauthorized: AtomicBool,
         reports: Mutex<Vec<(String, WidgetReport)>>,
-        asks: Mutex<Vec<(ConsentQuestion, Answered)>>,
+        asks: Mutex<Vec<(Asks, Answered)>>,
         unasked: AtomicUsize,
         servers: Mutex<Vec<Reachable>>,
     }
@@ -1583,8 +1583,8 @@ mod tests {
             let mut reports = self.reports.lock().unwrap();
             reports.push((session.to_owned(), report));
         }
-        fn ask(&self, question: ConsentQuestion, answer: Answered) {
-            self.asks.lock().unwrap().push((question, answer));
+        fn ask(&self, asks: Asks, answer: Answered) {
+            self.asks.lock().unwrap().push((asks, answer));
         }
         fn unask(&self) {
             self.unasked.fetch_add(1, Ordering::SeqCst);
