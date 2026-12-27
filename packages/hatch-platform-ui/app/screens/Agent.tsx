@@ -177,7 +177,9 @@ export function Agent(props: {
         saveRead(withBaseline(read(), page.sessions));
         markOpenSeen();
         // A chat whose first message has not gone has nothing to read.
-        const waiting = page.sessions.find((row) => newChat.waitsIn(row.id));
+        const waiting = page.sessions.find(
+          (row) => row.messageCount === 0 && newChat.waitsIn(row.id),
+        );
         if (waiting) saveRead(markSeen(read(), waiting.id, waiting.updatedAt));
         loadFailed.set(null);
         olderFailed.set(null);

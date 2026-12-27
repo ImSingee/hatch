@@ -42,13 +42,17 @@ export function createSender(
   },
 ) {
   return {
-    /** Sends the draft with `start` and takes its files out of it. */
+    /** Sends the draft with `start` and takes its files out of it. `going`:
+     * the files it was sent with, when it waited before it came here. */
     async deliver<R>(
       message: string,
       mentioned: readonly ComposerMention[],
       start: (message: NewMessage) => Promise<R>,
+      going?: ReadonlySet<string>,
     ): Promise<R> {
-      const included = untracked(draft.uploads).filter(ready);
+      const included = untracked(draft.uploads).filter(
+        (upload) => ready(upload) && (going?.has(upload.id) ?? true),
+      );
       const key = JSON.stringify([
         message,
         mentioned.map(({ id, start: at }) => [id, at]),

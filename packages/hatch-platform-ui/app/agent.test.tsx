@@ -4309,6 +4309,58 @@ test('stores the files of a failed start again for the next chat', async () => {
   });
 });
 
+test('leaves a file picked while a new chat is made to the next one', async () => {
+  const server = makesChats([], {
+    'POST /api/rpc/hatch.platform.v1.AgentService/CreateSession': () => {
+      server.made.push('n1');
+      server.chats.unshift({ id: 'n1', title: '', updatedAt: at(9) });
+      return { body: { id: 'n1' }, delay: 1_000 };
+    },
+  });
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+    clock: {},
+  });
+  await app.waitFor('text:Seed swap');
+  app.clock?.pause();
+  await startChat(app);
+  await app.waitUntil(() => server.made.length === 1);
+  app.onPick(() => [
+    { name: 'beds.csv', type: 'text/csv', data: new Uint8Array([97, 44, 98]) },
+  ]);
+  await app.press('label:Attach');
+  await app.press('text:Files');
+  await app.waitFor('text:beds.csv');
+  await app.clock?.runFor(1_000);
+  await app.waitUntil(() => runStarts(app).length === 1);
+  expect(runStarts(app)[0].attachmentIds).toEqual([]);
+  await app.clock?.runFor(100);
+  await app.press('label:New chat');
+  await app.waitFor('text:beds.csv');
+});
+
+test('marks a first message that went after all as unread once it is answered', async () => {
+  const lost = { status: 503, body: { code: 'unavailable' } };
+  const server = makesChats([lost, lost]);
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+    clock: {},
+  });
+  await startChat(app);
+  await app.waitFor('text:Could not start a chat');
+  await app.clock?.runFor(10_000);
+  await app.waitFor('text:Untitled chat');
+  expect(unreadCount(app)).toBe(0);
+  server.chats[0].messages = quietChat().messages;
+  server.chats[0].updatedAt = at(12);
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(() => unreadCount(app) === 1);
+});
+
 test('goes on sending a new chat the user left, and does not call them back', async () => {
   const server = makesChats([{ ...started(), delay: 1_000 }]);
   const app = await open('./main.tsx', {

@@ -126,12 +126,17 @@ export function createNewChat(
       sending.set(true);
       options.onSending();
       problem.set(null);
+      // One picked while the chat is made is the next message's.
+      const going = new Set(untracked(uploads).map((upload) => upload.id));
       try {
         const model = await nextModel();
         const id = (made ??= await ctx.instance.createSession(model));
-        if (!(await files.storeHeld())) return false;
-        await sender.deliver(message, mentioned, (next) =>
-          ctx.instance.createRun(id, next),
+        if (!(await files.storeHeld(going))) return false;
+        await sender.deliver(
+          message,
+          mentioned,
+          (next) => ctx.instance.createRun(id, next),
+          going,
         );
         made = null;
         // What was typed or picked meanwhile is the next chat's.
