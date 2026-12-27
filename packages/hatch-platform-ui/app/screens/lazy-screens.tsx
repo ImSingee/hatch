@@ -149,6 +149,7 @@ export const lazyScreens = {
     () => import('./Me').then((file) => file.Me),
     () => t('me.title'),
   ),
+  NewChat: lazy(() => import('./NewChat').then((file) => file.NewChat)),
   Notifications: lazy(
     () => import('./Notifications').then((file) => file.Notifications),
     () => t('notifications.title'),
@@ -170,10 +171,10 @@ const settings: Record<SettingsPage, Lazy<never>> = {
 
 /** What a page opened at `target` shows first. */
 function firstOf(target: LinkTarget | null): Lazy<never>[] {
-  const { Agent, Apps, Chat, Desk, Me, Notifications } = lazyScreens;
+  const { Agent, Apps, Chat, Desk, Me, NewChat, Notifications } = lazyScreens;
   switch (target?.kind) {
     case 'agent':
-      return target.chatId ? [Agent, Chat] : [Agent];
+      return [Agent, target.chatId ? Chat : NewChat];
     case 'app':
     case 'appDetails':
     case 'apps':
@@ -195,7 +196,8 @@ function firstOf(target: LinkTarget | null): Lazy<never>[] {
  * open one.
  */
 export async function loadScreens(target: LinkTarget | null): Promise<void> {
-  const { Agent, Apps, BesideApp, Chat, Desk, Me, Notifications } = lazyScreens;
+  const { Agent, Apps, BesideApp, Chat, Desk, Me, NewChat, Notifications } =
+    lazyScreens;
   await Promise.all(firstOf(target).map(({ load }) => load()));
   // What the first screen asks the instance for goes first.
   await new Promise((resolve) => setTimeout(resolve, 1000));
@@ -205,6 +207,7 @@ export async function loadScreens(target: LinkTarget | null): Promise<void> {
     Desk,
     Me,
     BesideApp,
+    NewChat,
     Chat,
     Notifications,
   ])

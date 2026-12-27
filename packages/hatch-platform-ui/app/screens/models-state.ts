@@ -3,7 +3,7 @@
  * user last picked on this device, which new chats start with (as the Web
  * remembers it per browser; there is no account-wide choice).
  */
-import { Storage, signal, untracked } from 'nsh';
+import { Storage, computed, signal, untracked } from 'nsh';
 import type { Instance } from '../core/instance';
 import { sharedWhileRunning } from '../core/promises';
 import type {
@@ -123,6 +123,18 @@ export function createModels(instance: Instance, storage: PickedModel) {
     return next;
   });
 
+  /** What a new chat starts with: the pick remembered on this device while
+   * the instance still offers it, else the instance's default. `null` where
+   * the catalog is not read yet, or holds none. */
+  const ofNewChat = computed<ModelSelection | null>(() => {
+    const current = catalog();
+    const remembered = picked();
+    return remembered &&
+      current?.models.some((model) => sameModel(model, remembered))
+      ? offered(remembered, current.models)
+      : (current?.defaultModel ?? null);
+  });
+
   return {
     /** The catalog as last read; `null` before the first read answers. */
     catalog,
@@ -131,15 +143,11 @@ export function createModels(instance: Instance, storage: PickedModel) {
     async defaultModel(): Promise<ModelSelection | null> {
       return (await load()).defaultModel;
     },
-    /** What a new chat starts with: the pick remembered on this device
-     * while the instance still offers it, else the instance's default. */
+    ofNewChat,
+    /** The same, from the catalog read now. */
     async forNewChat(): Promise<ModelSelection | null> {
-      const [current] = await Promise.all([load(), read]);
-      const remembered = untracked(picked);
-      return remembered &&
-        current.models.some((model) => sameModel(model, remembered))
-        ? offered(remembered, current.models)
-        : current.defaultModel;
+      await Promise.all([load(), read]);
+      return untracked(ofNewChat);
     },
     /** The user picked a model: new chats start with it. */
     remember(model: ModelSelection) {

@@ -23,6 +23,7 @@ import type { EmptyStateProps, StatProps } from '../display/Display';
 import { List, ListItem, loadFirstPage } from '../display/List';
 import type { ListItemProps } from '../display/List';
 import { BODY, HeadingText, TITLE } from '../display/Text';
+import { Spinner } from '../display/Spinner';
 import { Glyph } from '../icons/Icon';
 import {
   IconAlertCircle,
@@ -122,6 +123,20 @@ export type ListDetailPageProps<T> = {
    * pane (`Page`'s `scroll`), for a detail that scrolls a part of its own,
    * such as a chat. Default `true`. */
   detailScroll?: boolean;
+  /** A page for what is not in the list yet, such as a new record's form.
+   * Beside the list it shows whenever nothing is selected; in one column it
+   * covers the list while `open`, and the back button calls `onClose`. What
+   * is typed in it must live outside `render`, which runs again when the
+   * pane goes between one column and two. */
+  start?: {
+    title: string;
+    open: boolean;
+    onClose: () => void;
+    render: () => JSX.Element;
+  };
+  /** The selected item is still looked for, as for one a link names: the
+   * detail pane waits, in place of `start` or "Nothing selected". */
+  detailLoading?: boolean;
 };
 
 /** A list page's two columns on a wide pane: on iOS and Android on the
@@ -197,9 +212,14 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
   claimTitle(column, () => props.title);
   // One column shows the item's page over the list: Android's back closes
   // it, as the arrow in its title row does.
+  const leaveDetail = () => {
+    if (untracked(selected) === null) props.start?.onClose();
+    else select(null);
+  };
+  const covered = () => selected() !== null || props.start?.open === true;
   const backScope = closeOnBack(
-    () => scope.active() && !wide() && selected() !== null,
-    () => select(null),
+    () => scope.active() && !wide() && covered(),
+    leaveDetail,
   );
   const searchLabel = () =>
     props.search?.label ?? `${label('search')} ${props.title.toLowerCase()}`;
@@ -336,6 +356,17 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     </Each>
   );
 
+  const start = () => (
+    <If when={selected() === null && props.start !== undefined}>
+      <Page
+        title={props.start?.title ?? ''}
+        scroll={props.detailScroll ?? true}
+      >
+        {untracked(() => props.start?.render())}
+      </Page>
+    </If>
+  );
+
   // Over a fold each side is a pane of its own, with no fold in it; side by
   // side without one, both follow the page's pane as before.
   const listPane = {
@@ -360,7 +391,7 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
         when={wide()}
         else={
           <If
-            when={selected() !== null}
+            when={covered()}
             else={
               <Page
                 title={props.title}
@@ -374,12 +405,13 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
             <PageNavContext.Provider
               value={{
                 canGoBack: () => true,
-                back: () => select(null),
+                back: leaveDetail,
                 backLabel: () => props.title,
               }}
             >
               <BackScopeContext.Provider value={backScope}>
                 {detail()}
+                {start()}
               </BackScopeContext.Provider>
             </PageNavContext.Provider>
           </If>
@@ -455,19 +487,27 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
               style={folded() ? { marginLeft: folded()?.gutter } : undefined}
             >
               <PaneContext.Provider value={detailPane}>
+                {detail()}
                 <If
-                  when={selected() !== null}
+                  when={selected() === null && props.detailLoading === true}
                   else={
-                    <View class="flex-1 items-center justify-center">
-                      <EmptyState
-                        title={label('nothingSelected')}
-                        description={label('nothingSelectedDescription')}
-                        compact
-                      />
-                    </View>
+                    <If
+                      when={selected() === null && props.start === undefined}
+                      else={start()}
+                    >
+                      <View class="flex-1 items-center justify-center">
+                        <EmptyState
+                          title={label('nothingSelected')}
+                          description={label('nothingSelectedDescription')}
+                          compact
+                        />
+                      </View>
+                    </If>
                   }
                 >
-                  {detail()}
+                  <View class="flex-1 items-center justify-center">
+                    <Spinner size="lg" color="muted-foreground" />
+                  </View>
                 </If>
               </PaneContext.Provider>
             </View>

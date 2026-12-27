@@ -53,7 +53,7 @@ import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
 import { linkTarget } from '../core/links';
 import type { SettingsPage } from '../core/links';
-import { hasMoved, screenPath } from '../core/pages';
+import { hasMoved, pagePlace, screenPath } from '../core/pages';
 import type { HostApi } from '../host/api';
 import { browser } from '../host/browser';
 import { HostContractError } from '../host/contract';
@@ -176,15 +176,28 @@ function Signed(props: {
   const address = createAddress();
   /** The page's own address, in a browser. */
   const page = pageAddress(session.origin);
+  /** Opens a web address: in an app, one this UI has a page for shows that,
+   * and a page of the settings in a browser too. An App's address opens
+   * outside: a screen that can run Apps asks for the App itself. */
+  const openUrl = (url: string): Promise<void> => {
+    if (
+      hasMoved(url, session.origin) ||
+      (!page && pagePlace(url, session.origin) === 'screen')
+    ) {
+      const path = screenPath(url);
+      const kind = linkTarget(path, session.origin)?.kind;
+      if (kind && kind !== 'app' && kind !== 'url') {
+        openLink(path);
+        return Promise.resolve();
+      }
+    }
+    return pages.openUrl(url);
+  };
   const ctx: Ctx = {
     host,
     instance,
     user: session.user,
-    // A link in a chat or a notification may name a page of the settings.
-    async openUrl(url) {
-      if (hasMoved(url, session.origin)) openLink(screenPath(url));
-      else await pages.openUrl(url);
-    },
+    openUrl,
     onPageLeft: pages.onLeft,
     showsAt: address.showsAt,
     token: props.token,
@@ -210,13 +223,14 @@ function Signed(props: {
   const language = createLanguage(ctx, props.showIn, props.kept);
   void language.load();
   cleanup(language.dispose);
-  // Settings on the web changes the first three, an App's Manage the Apps
+  // Settings on the web changes the first four, an App's Manage the Apps
   // and their themes.
   cleanup(
     pages.onLeft(() => {
       host.themeChanged?.();
       void ctx.appThemes.refresh();
       void language.load();
+      void ctx.models.load().catch(() => undefined);
       void apps.made()?.state.refresh();
     }),
   );
@@ -310,7 +324,13 @@ function Signed(props: {
         section.set('apps');
         return;
       case 'agent':
-        chatOpening.set({ chatId: target.chatId ?? null, at });
+        chatOpening.set({
+          chatId: target.chatId ?? null,
+          ...(target.prompt !== undefined || target.appId !== undefined
+            ? { create: { prompt: target.prompt, appId: target.appId } }
+            : {}),
+          at,
+        });
         section.set('agent');
         return;
       case 'notifications':
@@ -527,6 +547,7 @@ function Signed(props: {
                   <Agent
                     ctx={ctx}
                     Chat={props.screens.Chat}
+                    NewChat={props.screens.NewChat}
                     openApp={openApp}
                     opening={chatOpening}
                     onOpening={() => chatOpening.set(null)}
@@ -549,7 +570,7 @@ function Signed(props: {
                     newApp={() => {
                       chatOpening.set({
                         chatId: null,
-                        create: true,
+                        create: {},
                         at: ++asks.last,
                       });
                       section.set('agent');

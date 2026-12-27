@@ -191,6 +191,10 @@ describe('a page a hatch: link opens (link.open)', () => {
       ],
       ['/app/seeds/manage', { kind: 'appDetails', slug: 'seeds' }],
       ['/agent', { kind: 'agent' }],
+      [
+        '/agent?prompt=Water+the%20beds&appId=a1&x=1',
+        { kind: 'agent', prompt: 'Water the beds', appId: 'a1' },
+      ],
       ['/agent/c1', { kind: 'agent', chatId: 'c1' }],
       ['/more', { kind: 'me' }],
       ['/settings', { kind: 'me' }],

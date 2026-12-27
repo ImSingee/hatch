@@ -186,6 +186,21 @@
     "deleteUnsupported": "This instance can't delete chats. Update it, then try again.",
     "createFailed": "Could not start a chat"
   },
+  "newChat": {
+    "title": "What do you want to build?",
+    "lead": "Describe an App in plain language. The Agent writes the code, sets up its database and deploys it.",
+    "placeholder": "Describe the App you want to build…",
+    "noModelsTitle": "Connect an AI provider to start",
+    "noModelsDescription": "Add a provider and turn on a model in Settings, then come back to start building.",
+    "openSettings": "Open Settings",
+    "ideas": {
+      "title": "Try these",
+      "habits": "A daily habit tracker",
+      "bookmarks": "A personal bookmarks manager",
+      "workouts": "A workout log with charts",
+      "expenses": "A simple expense tracker"
+    }
+  },
   "chat": {
     "error": {
       "notFound": "This chat no longer exists.",
