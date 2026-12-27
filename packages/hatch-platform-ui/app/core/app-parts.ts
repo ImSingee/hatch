@@ -414,13 +414,6 @@ export function appPartRequests(
       );
       return readRun(record(answer) ? answer.run : null);
     },
-    /** A new secret; the one before stops at once. */
-    async newWebhookSecret(): Promise<string> {
-      const answer = await call('RotateAppWebhookSecret');
-      const secret = record(answer) ? text(answer.secret) : null;
-      if (secret === null) throw wrong('secret');
-      return secret;
-    },
     async keys(
       cursor: string | null,
       signal?: AbortSignal,

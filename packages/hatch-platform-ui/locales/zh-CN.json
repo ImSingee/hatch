@@ -1236,18 +1236,8 @@
     "title": "Webhook",
     "loadFailed": "无法读取 Webhook",
     "none": "这个 App 没有 Webhook",
-    "address": "地址",
-    "checked": "其他服务通过这个地址调用 App。Hatch 会先检查每次调用中的密钥，再交给 App。",
-    "unchecked": "其他服务通过这个地址调用 App。Hatch 会转交所有调用，因此 App 必须自己检查调用方。",
-    "copy": "复制地址",
-    "secret": "密钥",
-    "secretDescription": "密钥放在地址末尾，或放在 x-hatch-secret 请求头中。新密钥只在这里显示一次。",
-    "once": "带有新密钥的地址。请现在复制，之后不会再显示。",
-    "renew": "生成新密钥",
-    "renewTitle": "生成新密钥？",
-    "renewDescription": "带有旧密钥的地址会立即失效，Webhook 和从外部启动的任务都受影响。所有调用这个 App 的服务都要换成新地址。",
-    "renewed": "已生成新密钥",
-    "renewFailed": "无法生成新密钥"
+    "checked": "其他服务通过这个地址调用 App。每次调用都要带上 App 的 Webhook 密钥：写成 ?secret=，或放在 x-hatch-secret 请求头中。Hatch 会先检查密钥，再交给 App。",
+    "unchecked": "其他服务通过这个地址调用 App。Hatch 会转交所有调用，因此 App 必须自己检查调用方。"
   },
   "appKeys": {
     "title": "键值数据",
@@ -2120,5 +2110,19 @@
       "magicDnsDisabled": "请在 Tailscale DNS 设置中启用 MagicDNS。Hatch 检测到更改后会自动继续。",
       "httpsCertificatesDisabled": "请在 Tailscale DNS 设置中启用 HTTPS 证书。Hatch 检测到更改后会自动继续。"
     }
+  },
+  "webhook": {
+    "copy": "复制地址",
+    "copied": "已复制地址",
+    "copyFailed": "无法复制地址",
+    "newSecret": "更换密钥",
+    "newSecretTitle": "更换 Webhook 密钥？",
+    "newSecretDescription": "%{app} 的所有 Webhook 共用一个密钥：App 自己的和各个任务的。仍使用旧密钥的调用会立即被拒绝。",
+    "newSecretFailed": "无法更换密钥",
+    "secretTitle": "带密钥的 Webhook 地址",
+    "secretDescription": "它只在此刻显示。拿到它的人都能调用这个 Webhook。",
+    "unsureTitle": "密钥可能已经更换",
+    "unsure": "没有收到回应。如果已经更换，%{app} 的旧地址就不能再用了：请再次更换密钥，以查看新的地址。",
+    "done": "完成"
   }
 }

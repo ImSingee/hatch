@@ -99,6 +99,15 @@ export class UnauthenticatedError extends UiError {
   }
 }
 
+/** Whether the instance may have done what was asked although it failed: no
+ * answer, one that could not be read, or a failure on the way, a proxy's
+ * too. */
+export const mayBeDone = (error: unknown): boolean =>
+  !(error instanceof UiError) ||
+  error.code === 'network' ||
+  error.code === 'invalid_response' ||
+  error.code === 'server';
+
 /** The code of a Connect error (`{ code: "not_found" }`), a run route's
  * `Hatch-Error-Code`, or the HTTP status. */
 export function errorCodeOf(

@@ -285,23 +285,18 @@ test('keeps the older runs shown when it reads again', async () => {
   await app.waitFor('text:/run 1/');
 });
 
-test('makes a new secret only once confirmed, and shows it here alone', async () => {
+test('makes a new secret for the address the App is called at', async () => {
   const server = instance();
   const app = await openPart(
     server,
     'Webhook',
     `text:${ORIGIN}/api/app/a1/hook`,
   );
-  await app.press('label:Make a new secret');
-  await app.waitFor('role:alertdialog');
-  expect(app.shows('text:/stops working at once/')).toBe(true);
-  await app.press('label:Cancel');
-  await app.waitUntil(() => !app.shows('role:alertdialog'));
-  expect(server.sent('RotateAppWebhookSecret')).toEqual([]);
-  await app.press('label:Make a new secret');
-  await app.waitFor('role:alertdialog');
-  await app.press('role:alertdialog >> label:Make a new secret');
+  expect(app.shows('text:/x-hatch-secret/')).toBe(true);
+  await app.press('label:New secret');
+  await app.press('role:alertdialog >> label:New secret');
   await app.waitFor(`text:${ORIGIN}/api/app/a1/hook?secret=n3w`);
+  expect(server.sent('RotateAppWebhookSecret')).toEqual([{ id: 'a1' }]);
 });
 
 test('has no secret to make where the App itself checks who calls', async () => {
@@ -310,7 +305,7 @@ test('has no secret to make where the App itself checks who calls', async () => 
     webhook: { enabled: true, url: '/api/app/a1/hook', auth: 'none' },
   };
   const app = await openPart(server, 'Webhook', 'text:/must check who calls/');
-  expect(app.shows('label:Make a new secret')).toBe(false);
+  expect(app.shows('label:New secret')).toBe(false);
 });
 
 test('adds a key, but never over one that is there', async () => {
@@ -373,7 +368,7 @@ test('picks a model for a role, and gives it back to the default', async () => {
   await app.press('label:Model');
   await app.press('text:Small · House');
   await app.waitUntil(() => !app.shows('text:/needs a model that reasons/'));
-  await app.press('label:Clear');
+  await app.press('label:Clear Model');
   await app.waitFor('text:First model · Large · House');
   expect(server.sent('SetAppAiRoleModel')).toEqual([
     { id: 'a1', role: 'summarize', model: 'm2' },

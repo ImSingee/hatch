@@ -1236,18 +1236,8 @@
     "title": "Webhook",
     "loadFailed": "Could not load the webhook",
     "none": "This App has no webhook",
-    "address": "Address",
-    "checked": "Other services call the App here. Hatch checks the secret in each call before the App gets it.",
-    "unchecked": "Other services call the App here. Hatch passes every call on, so the App itself must check who calls.",
-    "copy": "Copy address",
-    "secret": "Secret",
-    "secretDescription": "It goes at the end of the address, or in the x-hatch-secret header. A new one is shown once, here.",
-    "once": "The address with its new secret. Copy it now: it is not shown again.",
-    "renew": "Make a new secret",
-    "renewTitle": "Make a new secret?",
-    "renewDescription": "The address with the old secret stops working at once, for the webhook and for tasks that are started from outside. Every service that calls the App needs the new one.",
-    "renewed": "New secret made",
-    "renewFailed": "Could not make a new secret"
+    "checked": "Other services call the App here. Each call needs the App's webhook secret, as ?secret= or in the x-hatch-secret header. Hatch checks it before the App gets the call.",
+    "unchecked": "Other services call the App here. Hatch passes every call on, so the App itself must check who calls."
   },
   "appKeys": {
     "title": "Keys and values",
@@ -2120,5 +2110,19 @@
       "magicDnsDisabled": "Turn on MagicDNS in your Tailscale DNS settings. Hatch notices and goes on by itself.",
       "httpsCertificatesDisabled": "Turn on HTTPS certificates in your Tailscale DNS settings. Hatch notices and goes on by itself."
     }
+  },
+  "webhook": {
+    "copy": "Copy address",
+    "copied": "Address copied",
+    "copyFailed": "Could not copy the address",
+    "newSecret": "New secret",
+    "newSecretTitle": "Replace the webhook secret?",
+    "newSecretDescription": "All webhooks of %{app} share one secret: the App's own and those of its tasks. Whoever calls them with the old one is refused at once.",
+    "newSecretFailed": "Could not replace the secret",
+    "secretTitle": "Webhook address with its secret",
+    "secretDescription": "It is shown only now. Whoever has it can call this webhook.",
+    "unsureTitle": "The secret may have been replaced",
+    "unsure": "No answer came. If it was, the old address of %{app} no longer works: make a new secret again to see the address.",
+    "done": "Done"
   }
 }

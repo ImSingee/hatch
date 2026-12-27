@@ -533,6 +533,17 @@ export class Instance {
     );
   }
 
+  /** Replaces the secret of every webhook of the App `id`, and answers the
+   * new one: nothing shows it again. */
+  async newWebhookSecret(id: string): Promise<string> {
+    const answer = await this.rpc('AppService', 'RotateAppWebhookSecret', {
+      id,
+    });
+    if (record(answer) && typeof answer.secret === 'string' && answer.secret)
+      return answer.secret;
+    throw new UiError('invalid_response', 'The instance sent no secret.');
+  }
+
   /** The user's dashboards in their order (`ListDashboards`, unpaged). */
   async listDashboards(signal?: AbortSignal): Promise<DashboardSummary[]> {
     return readDashboardList(
