@@ -110,6 +110,12 @@ extension HatchLinks {
         return segments[1]
     }
 
+    /// The page of the App `slug`. `id` is for the app made for one App, as
+    /// in `GlanceLink`: it takes the page whatever slug it knows.
+    public static func appPage(_ slug: String, id: String? = nil) -> String {
+        "/app/\(slug)" + (id.map { "?appId=\($0)" } ?? "")
+    }
+
     /// The App id the query of `path` names.
     static func appId(_ path: String) -> String? {
         URLComponents(string: path)?.queryItems?.first { $0.name == "appId" }?.value

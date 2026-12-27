@@ -459,6 +459,16 @@ export function createNotifications(
     refreshReads();
   };
 
+  /** Queues a failed delivery of the notification `id` again. */
+  const retry = async (id: string, deliveryId: string): Promise<void> => {
+    try {
+      await ctx.instance.retryDelivery(deliveryId);
+    } finally {
+      // Refused, it changed elsewhere: read again either way.
+      handle({ type: 'notification.delivery.updated', notificationId: id });
+    }
+  };
+
   const handle = (event: NotificationEvent) => {
     if (event.type === 'notification.deleted') forget([event.notificationId]);
     if (event.type !== 'notification.delivery.updated') {
@@ -505,6 +515,9 @@ export function createNotifications(
     markRead,
     respond,
     remove,
+    /** Whether it is known to be deleted, here or elsewhere. */
+    isDeleted: (id: string) => deleted().has(id),
+    retry,
     follow,
     onEvent(listener: (event: NotificationEvent) => void) {
       listeners.add(listener);

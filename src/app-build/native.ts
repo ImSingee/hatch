@@ -47,7 +47,11 @@ import {
 } from './format';
 import type { BuildNshHost } from './host';
 
-export { NATIVE_HOST_CALLS, nshAppId } from '../server/apps/native/nsh-config';
+export {
+  NATIVE_DEVICE_CALLS,
+  NATIVE_HOST_CALLS,
+  nshAppId,
+} from '../server/apps/native/nsh-config';
 
 /**
  * Remove a directory this build owns. A failure is logged, never thrown: it
@@ -136,7 +140,7 @@ export function createHost() {
         case "hatch.data.events": return new Promise(() => {});
         case "hatch.nav.setTitle":
         case "hatch.nav.setRoute": return { ok: true };
-        case "hatch.native.supports": return { ok: true, capabilities: [] };
+        case "hatch.native.supports": return { ok: true, capabilities: [], device: [] };
         case "hatch.widget.refreshable":
         case "hatch.widget.refreshed": return { ok: true };
         default:

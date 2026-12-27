@@ -90,6 +90,20 @@ export function notificationTime(iso: string): string {
   }).format(date);
 }
 
+/** A time to the second, with its year: for the facts of a notification. */
+export function exactTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat(locale(), {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
+  }).format(date);
+}
+
 /** A time of day, for a notification under its day's divider. */
 export function clockTime(iso: string): string {
   const date = new Date(iso);
@@ -249,6 +263,34 @@ export function contentKey(item: {
     item.respondedAt ?? '',
     item.recalledAt ?? '',
   ].join(' ');
+}
+
+/** What sent it; `''` for the platform itself, whose name says it. */
+export function sourceTypeLabel(type: string): string {
+  switch (type) {
+    case 'app':
+      return t('notifications.destination.app');
+    case 'channel':
+      return t('notifications.sourceType.channel');
+    case 'user':
+      return t('notifications.sourceType.user');
+    default:
+      return '';
+  }
+}
+
+/** A notification's kind: the sender's name for it, or Hatch's own for what
+ * people and the platform send. */
+export function kindName(item: {
+  sourceType: string;
+  kind: string;
+  kindName: string;
+}): string {
+  if (item.sourceType === 'user' || item.sourceType === 'platform') {
+    if (item.kind === 'message') return t('notifications.kind.message');
+    if (item.kind === 'test') return t('notifications.kind.test');
+  }
+  return item.kindName || item.kind;
 }
 
 /** Who sent it, said once when the kind is named like its source. */

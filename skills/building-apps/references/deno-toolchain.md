@@ -102,6 +102,8 @@ deno check --config=deno.json --no-remote --node-modules-dir=auto \
 ```
 
 Adjust the final entry list to the manifest and omit disabled or absent entries.
+Leave out a native frontend and its native widgets: `nsh check` checks those
+(see [Native frontend](frontend-native.md#checks-before-deploying)).
 Run relevant tests after the check. Do not use a different import map for local
 checks.
 

@@ -7,6 +7,7 @@ use crate::builtin;
 use crate::paths::Paths;
 use crate::shell::DesktopHost;
 use block2::RcBlock;
+use hatch_desktop_core::apps::device_http::net;
 use hatch_desktop_core::ground::Ground;
 use hatch_desktop_core::host::{Agreed, EngineStart, MenuCommand, Question, Role};
 use hatch_desktop_core::links;
@@ -25,8 +26,8 @@ use nsh_platform_macos::objc2_app_kit::{
     NSApplicationDelegate, NSApplicationDidBecomeActiveNotification,
     NSApplicationWillTerminateNotification, NSBackingStoreType, NSColor, NSControlStateValueOff,
     NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem,
-    NSModalResponse, NSView, NSWindow, NSWindowDelegate, NSWindowOcclusionState, NSWindowStyleMask,
-    NSWorkspace,
+    NSModalResponse, NSPasteboard, NSPasteboardTypeString, NSView, NSWindow, NSWindowDelegate,
+    NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSArray, NSBundle, NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint,
@@ -227,6 +228,15 @@ pub fn open_url(url: &str) -> bool {
     NSWorkspace::sharedWorkspace().openURL(&url)
 }
 
+/// Puts `text` on the clipboard; whether it is there now.
+pub fn copy(text: &str) -> bool {
+    let clipboard = NSPasteboard::generalPasteboard();
+    clipboard.clearContents();
+    // SAFETY: AppKit's constant.
+    let plain = unsafe { NSPasteboardTypeString };
+    clipboard.setString_forType(&NSString::from_str(text), plain)
+}
+
 /// A sheet on the window: one that shows already ends first.
 pub fn ask(question: Question, answer: Agreed) {
     on_main(Box::new(move || {
@@ -271,6 +281,16 @@ pub fn ask(question: Question, answer: Agreed) {
         ASKS.set(Some(alert.window()));
         alert.beginSheetModalForWindow_completionHandler(&window, Some(&ended));
     }));
+}
+
+/// Whether nothing is on `window`, and the user may see it.
+pub(super) fn is_free(window: &NSWindow) -> bool {
+    window.isVisible() && window.attachedSheet().is_none()
+}
+
+/// The host's question that shows now, for [`asks`].
+pub(super) fn asked(window: Option<Retained<NSWindow>>) {
+    ASKS.set(window);
 }
 
 /// Whether a question of the host is on the window.
@@ -920,8 +940,10 @@ pub fn run(
     ExitCode::from(EXIT_CODE.load(Ordering::SeqCst))
 }
 
-/// Nudges the package and trust checks when the network comes back
-/// (Network.framework's path monitor). The monitor lives as long as the app.
+/// Tells the host of every change of the network, and has it check the
+/// packages and the trust again when the network comes back
+/// (Network.framework's path monitor), and which networks macOS says it is
+/// in. Both are watched as long as the app runs.
 fn watch_network(host: Arc<DesktopHost>) {
     #[link(name = "Network", kind = "framework")]
     unsafe extern "C" {
@@ -937,11 +959,19 @@ fn watch_network(host: Arc<DesktopHost>) {
     const SATISFIED: i32 = 1;
     // 0: no path seen yet; 1: none; 2: one that reaches the network.
     let last = AtomicU8::new(0);
+    let watching = host.clone();
+    if let Err(error) = net::watch(move || watching.path_changed(false)) {
+        log::warn!("hatch: cannot watch which networks this device is in: {error}");
+    }
     let handler = RcBlock::new(move |path: *mut c_void| {
         // SAFETY: the path the monitor hands its handler.
         let up = unsafe { nw_path_get_status(path) } == SATISFIED;
         let before = last.swap(if up { 2 } else { 1 }, Ordering::Relaxed);
         // The first path is the one the app started on.
+        if before == 0 {
+            return;
+        }
+        host.path_changed(!up);
         if up && before == 1 {
             host.network_changed();
         }

@@ -308,7 +308,7 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         .flatten();
     let root = paths.root().to_owned();
     let (app_data, app_packages) = (paths.app_data_root(), paths.app_packages_root());
-    let staging = paths.downloads_root();
+    let (staging, shared) = (paths.downloads_root(), paths.shared_root());
     let updates_root = paths.updates_root();
     let announcements_file = paths.announcements_file();
     let host = Host::new(
@@ -328,7 +328,11 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         host.open_link(&links::from_system(&link));
     }
     if let Some(downloads) = platform::downloads_folder() {
-        host.serve_downloads(Folders { downloads, staging });
+        host.serve_downloads(Folders {
+            downloads,
+            staging,
+            shared,
+        });
     }
     if let Some(applications) = applications {
         host.serve_applications(applications);

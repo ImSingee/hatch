@@ -93,7 +93,7 @@ impl Themed {
             name: id.to_uppercase(),
         });
         let hidden = dir.path().join("menu-bar.json");
-        launch_with(app, saved, dir.path(), |host| {
+        launch_with(app, saved, dir.path(), |host, _| {
             // What has the host follow the instance's events here.
             host.serve_menu_bar(MenuBar {
                 hidden,

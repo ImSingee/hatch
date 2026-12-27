@@ -53,18 +53,22 @@ import {
   readCurrentDevice,
   readNotificationDetail,
   changesTheme,
+  filterSource,
   readNotificationEvent,
   saysAppsChanged,
   readNotificationPage,
   readReadState,
+  readSources,
   readVersionsPage,
 } from './notifications';
 import type {
   NotificationAnswer,
   NotificationDetail,
   NotificationEvent,
+  NotificationFilters,
   NotificationPage,
   NotificationReadState,
+  NotificationSources,
   NotificationVersionsPage,
   PushDevice,
   ReadFrom,
@@ -1145,6 +1149,57 @@ export class Instance {
         },
         signal,
       ),
+    );
+  }
+
+  /** The delivery log, last received first, a page at a time
+   * (`ListNotifications`, `order: created`). */
+  async notificationLog(
+    filters: NotificationFilters,
+    page: { limit: number; cursor: string | null },
+    signal?: AbortSignal,
+  ): Promise<NotificationPage> {
+    const source = filters.source ? filterSource(filters.source) : null;
+    return readNotificationPage(
+      await this.rpc(
+        'NotificationService',
+        'ListNotifications',
+        {
+          limit: page.limit,
+          order: 'created',
+          ...(page.cursor ? { cursor: page.cursor } : {}),
+          ...(source ? { sourceType: source.type } : {}),
+          ...(source?.id ? { sourceId: source.id } : {}),
+          ...(filters.kind ? { kind: filters.kind } : {}),
+          ...(filters.status ? { status: filters.status } : {}),
+          ...(filters.replyState ? { replyState: filters.replyState } : {}),
+        },
+        signal,
+      ),
+    );
+  }
+
+  /** Who sends notifications, and the kinds of each. */
+  async notificationSources(
+    signal?: AbortSignal,
+  ): Promise<NotificationSources> {
+    return readSources(
+      await this.rpc(
+        'NotificationService',
+        'ListNotificationSources',
+        {},
+        signal,
+      ),
+    );
+  }
+
+  /** Queues a failed delivery again, of a notification or of an answer. */
+  async retryDelivery(id: string, signal?: AbortSignal): Promise<void> {
+    await this.rpc(
+      'NotificationService',
+      'RetryDelivery',
+      { deliveryId: id },
+      signal,
     );
   }
 

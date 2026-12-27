@@ -91,6 +91,8 @@ export function appProject(config: AppConfig, build: string) {
           base: {
             ASSETCATALOG_COMPILER_APPICON_NAME: 'AppMade',
             INFOPLIST_FILE: INFO,
+            // The phrases for Siri are fixed as the app is built.
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS: '$(inherited) HATCH_ONE_APP',
           },
           configs: per((c) => named(c)),
         },

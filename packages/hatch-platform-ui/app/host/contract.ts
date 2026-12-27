@@ -17,7 +17,7 @@ import {
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 23;
+export const HOST_CONTRACT_MINOR = 25;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -68,6 +68,8 @@ export const HOST_CALLS = {
   consentsList: 'hatch.host.consents.list',
   /** Takes back one of those. */
   consentsWithdraw: 'hatch.host.consents.withdraw',
+  /** Ends the server an App has on this device. */
+  serversStop: 'hatch.host.servers.stop',
   /** In a signed-in engine: leave for the instance picker. */
   instancesChoose: 'hatch.host.instances.choose',
   /** In the picker only: the saved instances. */
@@ -139,6 +141,8 @@ export const HOST_EVENTS = {
   menuBarChanged: 'hatch.host.menuBar.changed',
   /** An App fills the screen over the UI, or no longer does. */
   covered: 'hatch.host.covered',
+  /** The Apps that have a server on this device, whenever they change. */
+  serversChanged: 'hatch.host.servers.changed',
 } as const;
 
 /** Calls `@hatch/ui` makes on its own (`docs/app-native-runtime.md`): the
@@ -198,7 +202,7 @@ export type HostCapability =
   /** The host applies the user's theme to every engine and reads it
    * again on `theme.changed`. */
   | 'theme'
-  /** 1.23: the host draws each App, and what lies around it, in the theme
+  /** 1.25: the host draws each App, and what lies around it, in the theme
    * the user gave that App (`/api/theme/native?app=<id>`), and takes
    * `theme.shown`. */
   | 'appThemes'
@@ -209,6 +213,10 @@ export type HostCapability =
   /** 1.17: the host keeps what the device's user allowed each App
    * (`consents.list`), and takes it back (`consents.withdraw`). */
   | 'consents'
+  /** 1.23: Apps can have an HTTP server on this device
+   * (`docs/device-http.md`): the host says which do (`servers.changed`)
+   * and ends one (`servers.stop`). */
+  | 'servers'
   /** This engine is the instance picker: the host started the
    * built-in copy, signed out, to manage instances and sign in. It answers
    * `instances.list`, `add`, `remove`, `select` and `signIn.*` and sends
@@ -264,6 +272,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'language',
   'licenses',
   'consents',
+  'servers',
   'instances',
   'instances.choose',
   'links',
@@ -484,6 +493,25 @@ export type MenuBarOpenAtLoginResponse =
 /** `covered`: an App fills the screen over the UI, which stays as it is
  * under it. `false` comes however that ends. */
 export type CoveredEvent = { covered: boolean };
+
+/** `servers.stop`: the App session whose server ends. */
+export type ServersStopRequest = { sessionId: string };
+
+/** An App session with a server on this device. */
+export type HostServer = {
+  sessionId: string;
+  /** Others can reach it now. */
+  reachable: boolean;
+  /**
+   * What it waits for otherwise: `no-network`, `network-changed` or
+   * `no-port`, both of which end once the user opens the App, or
+   * `unconfirmed` (whether it is still granted). More may come.
+   */
+  reason: string | null;
+};
+
+/** `servers.changed`: every App session that has one now. */
+export type ServersChangedEvent = { servers: HostServer[] };
 
 /** `apps.attach`: shows a running App session in the view the UI names:
  * the `viewId` of a `HatchAppSurface` native component the UI renders
@@ -1060,6 +1088,35 @@ export function readAppsClosed(value: unknown): AppsClosedEvent | null {
 export function readCovered(value: unknown): CoveredEvent | null {
   if (!record(value) || typeof value.covered !== 'boolean') return null;
   return { covered: value.covered };
+}
+
+/** The most servers the UI reads. */
+const MAX_SERVERS = 200;
+
+/** Reads `servers.changed`'s payload; `null` when it does not say. */
+export function readServersChanged(value: unknown): ServersChangedEvent | null {
+  if (
+    !record(value) ||
+    !Array.isArray(value.servers) ||
+    value.servers.length > MAX_SERVERS
+  )
+    return null;
+  const servers: HostServer[] = [];
+  for (const entry of value.servers) {
+    if (
+      !record(entry) ||
+      !text(entry.sessionId, 200) ||
+      typeof entry.reachable !== 'boolean'
+    )
+      return null;
+    const { sessionId, reachable, reason } = entry;
+    servers.push({
+      sessionId,
+      reachable,
+      reason: typeof reason === 'string' ? reason : null,
+    });
+  }
+  return { servers };
 }
 
 /** Reads `camera.capture`'s answer. */
