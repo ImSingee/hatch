@@ -223,10 +223,10 @@ test("has a button on each section's page in a phone's browser", async () => {
 test('finds the pages of the settings by their names', async () => {
   const ui = await start();
   await ui.keyboard.press('cmd+k');
-  await ui.type(FIELD, 'about');
+  await ui.type(FIELD, 'account');
   await ui.keyboard.press('enter');
   await ui.waitFor('label:Back');
-  await ui.waitFor('text:About');
+  await ui.waitFor('text:/^Manage your profile/');
 });
 
 test('closes with the same keys, and stays away from a dialog', async () => {

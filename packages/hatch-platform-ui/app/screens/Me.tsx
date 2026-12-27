@@ -43,14 +43,11 @@ import {
 } from '@hatch/ui';
 import type { SettingsPage } from '../core/links';
 import { oneAtATime } from '../core/promises';
-import type {
-  AccountUser,
-  MessageMode,
-  ThemeChoice,
-  ThemeSettings,
-} from '../core/account';
+import type { MessageMode, ThemeChoice, ThemeSettings } from '../core/account';
 import type { HostConsents } from '../host/api';
 import { browser } from '../host/browser';
+import { createAccount } from './account-state';
+import type { AccountState } from './account-state';
 import type { Ctx } from './context';
 import { titleSearch } from './Search';
 import { errorText, isCancelled } from './context';
@@ -160,7 +157,11 @@ export function Me(props: {
 }) {
   const nav = createNavStack<Route>([{ name: 'me' }]);
   const theme = createThemeStore(props.ctx);
-  cleanup(() => theme.dispose());
+  const account = createAccount(props.ctx);
+  cleanup(() => {
+    theme.dispose();
+    account.dispose();
+  });
   effect(() => {
     const request = props.opening();
     if (!request) return;
@@ -170,7 +171,7 @@ export function Me(props: {
       props.onOpening();
     });
   });
-  const { AboutHatch, AgentRunner, Backends, Builder } = props.screens;
+  const { AboutHatch, Account, AgentRunner, Backends, Builder } = props.screens;
   const settings = (page: SettingsPage) => {
     // Here, not in the page: its file may still be on its way, and a browser's
     // address changes with the step that leads to it.
@@ -178,6 +179,8 @@ export function Me(props: {
     switch (page) {
       case 'about':
         return <AboutHatch ctx={props.ctx} />;
+      case 'account':
+        return <Account ctx={props.ctx} account={account} />;
       case 'agent-runner':
         return (
           <AgentRunner
@@ -219,6 +222,7 @@ export function Me(props: {
                 ctx={props.ctx}
                 language={props.language}
                 theme={theme}
+                account={account}
                 open={(name) => nav.push({ name })}
                 openSettings={(page) => nav.push({ name: 'settings', page })}
               />
@@ -233,19 +237,17 @@ function Overview(props: {
   ctx: Ctx;
   language: LanguageState;
   theme: ThemeStore;
+  account: AccountState;
   open: (
     name: 'notifications' | 'menuBar' | 'appearance' | 'permissions',
   ) => void;
   openSettings: (page: SettingsPage) => void;
 }) {
-  const { ctx, language } = props;
+  const { ctx, language, account } = props;
   const { host, instance } = ctx;
   const controller = new AbortController();
   cleanup(() => controller.abort());
 
-  // What the host said at sign-in, until the instance answers.
-  const account = signal<AccountUser>({ ...ctx.user });
-  const avatar = signal<string | null>(null);
   const mode = signal<MessageMode | null>(null);
   const modeFailed = signal<unknown>(null);
   const picking = signal<'mode' | null>(null);
@@ -260,13 +262,6 @@ function Overview(props: {
       if (!isCancelled(error)) failed?.(error);
     });
 
-  // Each read one at a time, so the later answer is the one that stays.
-  const readAccount = oneAtATime(() =>
-    settle(instance.account(controller.signal), account.set),
-  );
-  const readAvatar = oneAtATime(() =>
-    settle(instance.userAvatar(ctx.user.id, controller.signal), avatar.set),
-  );
   /** Counts the user's own picks: a read is older than any since it began. */
   const modePicks = signal(0);
   const readMode = oneAtATime(() => {
@@ -285,8 +280,7 @@ function Overview(props: {
   const readTheme = () => props.theme.read();
   /** What Settings on the web changes too. */
   const readAll = () => {
-    void readAccount();
-    void readAvatar();
+    account.read();
     void readMode();
     props.theme.readAgain();
   };
@@ -353,17 +347,17 @@ function Overview(props: {
       <Stack gap="xl" align="stretch">
         <Row gap="md" align="center">
           <Avatar
-            name={account().name || account().email || '?'}
-            src={avatar() ?? undefined}
-            colorKey={account().id}
+            name={account.user().name || account.user().email || '?'}
+            src={account.picture() ?? undefined}
+            colorKey={account.user().id}
             size="xl"
             decorative
           />
           <Stack gap="xs" grow>
             <Text size="lg" weight="strong">
-              {account().name || t('me.unnamed')}
+              {account.user().name || t('me.unnamed')}
             </Text>
-            <If when={account().email}>
+            <If when={account.user().email}>
               {(email) => (
                 <Text size="sm" tone="muted" selectable>
                   {email()}
@@ -399,8 +393,7 @@ function Overview(props: {
               icon={IconUser}
               title={t('me.account')}
               description={t('me.accountDescription')}
-              value={onWeb()}
-              onPress={() => openWeb('/settings/account')}
+              onPress={() => props.openSettings('account')}
             />
             {languages.item()}
             <ListItem

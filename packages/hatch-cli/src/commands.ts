@@ -148,7 +148,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['account', 'password', 'set'],
     usage: 'account password set --file <path|-> --yes',
     description:
-      'Replace the caller\'s password. --file is a JSON object {"currentPassword", "newPassword"} (- reads stdin), so neither lands in the shell history; the new one has 8 to 128 characters. Signs every other browser, Hatch app and CLI of the caller out; the session this command signs in with stays, and API keys keep working. With an API key or a Run credential every session is signed out, also the browser the user is in. Prints {signedOutSessions}, never a password. A wrong current password is refused with PASSWORD_INCORRECT (exit 6).',
+      'Replace the caller\'s password. --file is a JSON object {"currentPassword", "newPassword"} (- reads stdin), so neither lands in the shell history; the new one has 8 to 128 characters. Signs every other browser, Hatch app and CLI of the caller out; the session this command signs in with stays with its token (sign out of it if that token may have leaked), and API keys keep working. With an API key or a Run credential every session is signed out, also the browser the user is in. Prints {signedOutSessions}, never a password. A wrong current password is refused with PASSWORD_INCORRECT (exit 6).',
   },
   {
     path: ['account', 'api-key', 'list'],

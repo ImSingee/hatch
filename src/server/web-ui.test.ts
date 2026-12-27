@@ -75,6 +75,7 @@ describe('which web UI answers a page', () => {
     '/settings/builder',
     '/settings/agent-runner',
     '/settings/about',
+    '/settings/account',
   ])('%s: the browser’s choice, else the instance’s', async (address) => {
     expect(await shown(address)).toBe('as before');
     expect(await shown(address, chose('nsh'))).toBe(NSH);
@@ -94,6 +95,7 @@ describe('which web UI answers a page', () => {
     '/login',
     '/login?redirect=%2F',
     '/cli/authorize?user_code=1',
+    '/passkeys/add',
     '/mobile/widget/a/b',
     '/s/notes',
     '/app/notes/embed',

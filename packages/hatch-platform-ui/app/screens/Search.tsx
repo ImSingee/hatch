@@ -120,6 +120,7 @@ const SETTINGS: Record<
   { title: () => string; icon: typeof IconBolt }
 > = {
   about: { title: () => t('about.title'), icon: IconInfoCircle },
+  account: { title: () => t('account.title'), icon: IconUser },
   'agent-runner': { title: () => t('runner.title'), icon: IconRobot },
   backends: { title: () => t('backends.title'), icon: IconBolt },
   builder: { title: () => t('builder.title'), icon: IconHammer },

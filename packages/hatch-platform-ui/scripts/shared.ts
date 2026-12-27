@@ -3,8 +3,8 @@
  * Mobile app, copied from `packages/hatch-platform-api`: the timeline's
  * rows, the version list, the content catalog's helpers (`cardHead`,
  * `answeredCardHead`, `notificationHeadline`), the reply form's answers and
- * the card markup a detail shows, the `hatch:` link grammar and the rules of a
- * dashboard's layout. The UI ships only `app/`, so the files
+ * the card markup a detail shows, the `hatch:` link grammar, the rules of a
+ * dashboard's layout and what a login session's `User-Agent` names. The UI ships only `app/`, so the files
  * are copied rather than imported, as `@hatch/ui` copies the compiler; the
  * sync test (`test/shared.test.ts`) fails when one was not copied again.
  *
@@ -31,6 +31,7 @@ export const SHARED_FILES: Readonly<Record<string, string>> = {
   'notification-reply': 'reply.gen',
   'notification-timeline': 'timeline.gen',
   'notification-versions': 'versions.gen',
+  'user-agent': 'user-agent.gen',
 };
 
 export function sharedFiles(): GeneratedFile[] {
