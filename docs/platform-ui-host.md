@@ -2461,8 +2461,13 @@ The appearance has one (`/settings/appearance`): the user's accent and theme,
 and the library of themes everyone on the instance shares, where a theme is
 made from a copy, edited and deleted. The instance checks a theme when it is
 saved, and what it finds shows at the fields.
-The AI providers, the users, the delivery of notifications and Tailscale open
-the Web's page. The Web's dock labels belong to the Web Desk and are left out.
+The AI providers have one (`/settings/providers`): each provider with its
+models, in the order the pickers show them, both switched on and off, moved
+and edited there; a provider added from the known ones or by its address;
+models found in the catalog, in the provider's own list or typed; the default
+models of Apps; and the model catalog with its updates. An API key goes to the
+instance and never comes back.
+The users, the delivery of notifications and Tailscale open the Web's page. The Web's dock labels belong to the Web Desk and are left out.
 
 The Desk follows the Web Desk and the Mobile home: a greeting and the
 date, the widgets of one dashboard at a time on the grid of the width on
