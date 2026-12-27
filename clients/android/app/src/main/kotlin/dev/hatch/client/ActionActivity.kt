@@ -45,7 +45,7 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
@@ -195,10 +195,12 @@ class ActionActivity : ComponentActivity() {
             if (android.os.Build.VERSION.SDK_INT < 29) shown
             else getSystemService(AccessibilityManager::class.java).getRecommendedTimeoutMillis(shown, AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS)
         closing = lifecycleScope.launch {
-            delay(recommended.toLong())
-            // Not from under what another run left ([ActionNotices.showKept]).
-            actions.ends.kept.first { it.isEmpty() }
-            finish()
+            // The time counts while nothing covers it: what another run left comes first ([ActionNotices.showKept]).
+            actions.ends.kept.collectLatest { kept ->
+                if (kept.isNotEmpty()) return@collectLatest
+                delay(recommended.toLong())
+                finish()
+            }
         }
     }
 
