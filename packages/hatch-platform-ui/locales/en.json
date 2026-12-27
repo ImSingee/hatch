@@ -103,8 +103,8 @@
     "deleteFailed": "Could not delete the dashboard"
   },
   "dashboardEditor": {
-    "hint": "Move, resize or remove a widget from its menu.",
-    "hintKeys": "Move, resize or remove a widget from its menu. With the menu's button focused, the arrow keys move the widget.",
+    "hint": "Drag a card by its handle to move it, and by its corner to resize it. Its menu does both, and removes it.",
+    "hintKeys": "Drag a card to move it, and its corner to resize it. Its menu does both, and removes it; with the menu's button focused, the arrow keys move the card.",
     "add": "Add widgets",
     "addOne": "Add",
     "added": "Added",
