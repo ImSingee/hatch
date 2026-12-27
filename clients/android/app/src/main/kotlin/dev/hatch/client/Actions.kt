@@ -111,7 +111,7 @@ class Actions(private val app: HatchApplication, private val shell: Shell) : App
                 val gone = pinned.filter { (id, info) -> info.isEnabled && shortcuts.isGone(id) }.map { (id) -> id.toString() }
                 val state = listOf(onIcon, kept, (onIcon + kept).map { it.image?.lastModified() }, HostText.languages.value ?: app.resources.configuration.locales, pinned.map { it.second.isEnabled })
                 if (state == published && gone.isEmpty()) return@withContext
-                val alike = (onIcon + kept).distinctBy { it.id }.groupingBy { it.title }.eachCount().filterValues { it > 1 }.keys
+                val alike = alike(onIcon + kept)
                 // The one place that sets the icon's: each call replaces them all.
                 if (gone.isNotEmpty()) ShortcutManagerCompat.disableShortcuts(app, gone, HostText.get(app, R.string.action_unavailable))
                 val back = kept.filter { one -> pinned.any { (id, info) -> id == one.id && !info.isEnabled } }
@@ -126,6 +126,9 @@ class Actions(private val app: HatchApplication, private val shell: Shell) : App
             }
         }
     }
+
+    /** The titles that several of them have. */
+    private fun alike(shown: List<ActionShortcut>): Set<String> = shown.distinctBy { it.id }.groupingBy { it.title }.eachCount().filterValues { it > 1 }.keys
 
     /** [alike]: titles that several of them have, which say their App also where a launcher shows only the short label. */
     private fun info(shortcut: ActionShortcut, alike: Set<String>, rank: Int = 0): ShortcutInfoCompat {
@@ -145,10 +148,11 @@ class Actions(private val app: HatchApplication, private val shell: Shell) : App
 
     /** Asks the launcher to put the action on the home screen; false when it does not take it, or the action is gone. */
     suspend fun pin(id: ActionId): Boolean {
-        val shortcut = center.shortcuts().find(id) ?: return false
+        val shortcuts = center.shortcuts()
+        val shortcut = shortcuts.find(id) ?: return false
         return withContext(Dispatchers.IO) {
             try {
-                val info = info(shortcut, emptySet())
+                val info = info(shortcut, alike(shortcuts.onIcon() + shortcut))
                 // One that is on the home screen already and was turned off cannot be asked for.
                 ShortcutManagerCompat.enableShortcuts(app, listOf(info))
                 ShortcutManagerCompat.requestPinShortcut(app, info, null)

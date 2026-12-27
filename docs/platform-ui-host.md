@@ -193,7 +193,8 @@ either side may be the older one:
   `language` and shows its general failure for `page_refused`. Minor 15 needs
   none: only the application of one App is sent `settings`, and that always runs
   its built-in UI. Minor 19 needs none: from an older UI a close is never the
-  user's, so what the App plays goes on.
+  user's, so what the App plays goes on. Minor 26 needs none: an
+  older UI makes neither of its calls.
 
 The first minor after a release adds its own gate in the same change: the
 host sends the new event only to a UI whose minor knows it (an older UI
