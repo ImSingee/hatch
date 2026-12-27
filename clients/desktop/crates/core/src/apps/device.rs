@@ -325,10 +325,13 @@ pub(super) fn plan(name: &str, input: &Map<String, Value>) -> Result<DeviceCall,
                 (true, false) if !has("path") && !has("content") => {
                     let words = |key: &str| match given(key) {
                         None => Ok(None),
-                        Some(Value::String(words)) if !words.is_empty() => Ok(Some(words.clone())),
+                        Some(Value::String(words)) => Ok(Some(words.clone())),
                         Some(_) => Err(invalid(name, shape)),
                     };
                     let (text, url) = (words("text")?, words("url")?);
+                    if text.as_deref() == Some("") {
+                        return Err(invalid(name, shape));
+                    }
                     if text.as_deref().is_some_and(is_long) {
                         return Err(Refusal::new(
                             "too_large",
