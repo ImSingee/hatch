@@ -400,7 +400,7 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
         name: 'Native demo',
       });
       const native = [
-        { id: 'health', params: { types: ['steps', 'sleep'] } },
+        { id: 'health', params: { read: ['steps', 'sleep'] } },
         'widget',
       ];
       const sourceDir = path.join(dataDir, 'src-native');
@@ -457,10 +457,10 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       await client.apps.native.grant({
         id: appId,
         capability: 'health',
-        params: { types: ['steps'] },
+        params: { read: ['steps'] },
       });
       expect(await shellGrants()).toEqual([
-        { capability: 'health', params: { types: ['steps'] } },
+        { capability: 'health', params: { read: ['steps'] } },
       ]);
       const listed = await client.apps.native.list({ id: appId });
       expect(listed.capabilities).toMatchObject([
@@ -468,7 +468,7 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
           capability: 'health',
           state: 'granted',
           sensitive: true,
-          declaredParams: { types: ['sleep', 'steps'] },
+          declaredParams: { read: ['sleep', 'steps'] },
           grant: { grantedBy: 'agent' },
         },
         { capability: 'widget', state: 'ungranted', sensitive: false },

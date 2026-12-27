@@ -1,4 +1,6 @@
 "NSAlarmKitUsageDescription" = "用于让你允许的 App 设置的闹钟响铃。";
 "NSCameraUsageDescription" = "用于拍摄要上传的照片或视频。";
+"NSHealthShareUsageDescription" = "用于读取你允许 App 使用的健康数据。";
+"NSHealthUpdateUsageDescription" = "用于将你在 App 中输入的内容添加到你的健康数据。";
 "NSLocalNetworkUsageDescription" = "用于连接本地网络中的 Hatch 实例。";
 "NSMicrophoneUsageDescription" = "用于为要上传的视频录制声音。";
