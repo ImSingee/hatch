@@ -14,6 +14,8 @@ import java.io.File
  * - an App off screen (its page closed, or the whole app in the
  *   background) starts its background time; when it has waited the user's
  *   background minutes it stops;
+ * - an App others on the network reach is held: it neither stops for being
+ *   off screen nor gives its place to another, and as few as [HELD_LIMIT] are;
  * - a stopped App's route is remembered, so it reopens there.
  *
  * Times are milliseconds on any clock that only moves forward.
@@ -23,6 +25,9 @@ class RunLedger(limit: Int, backgroundMinutes: Int = DEFAULT_BACKGROUND_MINUTES)
         const val PHONE_LIMIT = 3
         const val TABLET_LIMIT = 6
         const val DEFAULT_BACKGROUND_MINUTES = 5
+
+        /** Apps held at once: a phone's memory has room for few engines that nothing ends. */
+        const val HELD_LIMIT = 2
     }
 
     var limit = maxOf(1, limit)
@@ -45,6 +50,7 @@ class RunLedger(limit: Int, backgroundMinutes: Int = DEFAULT_BACKGROUND_MINUTES)
 
     private val shownAt = mutableMapOf<String, Long>()
     private val hiddenAt = mutableMapOf<String, Long>()
+    private val held = mutableSetOf<String>()
     private var visible = emptySet<String>()
     private val remembered = mutableMapOf<String, String>()
     private val routes = mutableMapOf<String, String>()
@@ -70,7 +76,7 @@ class RunLedger(limit: Int, backgroundMinutes: Int = DEFAULT_BACKGROUND_MINUTES)
         if (isRunning(app)) return emptyList()
         val victims = mutableListOf<String>()
         while (runningApps.size >= limit) {
-            val victim = runningApps.minByOrNull { rank(it) } ?: break
+            val victim = runningApps.filter { it !in held }.minByOrNull { rank(it) } ?: break
             victims.add(victim)
             stopped(victim)
         }
@@ -90,6 +96,17 @@ class RunLedger(limit: Int, backgroundMinutes: Int = DEFAULT_BACKGROUND_MINUTES)
         routes.remove(app)
         hiddenAt.remove(app)
         shownAt.remove(app)
+        held.remove(app)
+    }
+
+    /** Whether [app] may be held: it is, or there is room. */
+    fun mayHold(app: String) = app in held || held.size < HELD_LIMIT
+
+    /** Holds [app] from now on, or no longer: off screen, its time there begins then. False when as many as may be are held. */
+    fun hold(app: String, hold: Boolean, now: Long): Boolean {
+        if (hold) return mayHold(app).also { if (it) held += app }
+        if (held.remove(app)) hiddenAt.computeIfPresent(app) { _, _ -> now }
+        return true
     }
 
     /** Stops `app` (closed, failed, or signed out) and remembers its route. */
@@ -102,6 +119,7 @@ class RunLedger(limit: Int, backgroundMinutes: Int = DEFAULT_BACKGROUND_MINUTES)
         runningApps.clear()
         shownAt.clear()
         hiddenAt.clear()
+        held.clear()
         visible = emptySet()
         remembered.clear()
         routes.clear()
@@ -118,9 +136,10 @@ class RunLedger(limit: Int, backgroundMinutes: Int = DEFAULT_BACKGROUND_MINUTES)
 
     /** Stops every App that has waited off screen for the background time; returns them and when the next is due. */
     fun stopWaiting(now: Long): Pair<List<String>, Long?> {
-        val expired = runningApps.filter { app -> hiddenAt[app]?.let { it + backgroundTimeoutMillis <= now } == true }
+        fun due(app: String) = if (app in held) null else hiddenAt[app]?.let { it + backgroundTimeoutMillis }
+        val expired = runningApps.filter { app -> due(app)?.let { it <= now } == true }
         expired.forEach { stopped(it) }
-        val next = runningApps.mapNotNull { app -> hiddenAt[app]?.let { it + backgroundTimeoutMillis } }.minOrNull()
+        val next = runningApps.mapNotNull(::due).minOrNull()
         return expired to next
     }
 }

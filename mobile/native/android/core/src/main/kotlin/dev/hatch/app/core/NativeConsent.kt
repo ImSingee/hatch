@@ -1,11 +1,9 @@
 package dev.hatch.app.core
 
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
-import java.nio.file.StandardCopyOption
 import java.time.Instant
 import java.util.concurrent.CompletableFuture
 
@@ -95,28 +93,12 @@ class NativeConsentStore(directory: File, private val now: () -> Instant = Insta
         return out
     }
 
-    private fun write(document: Map<String, Map<String, Map<*, *>>>) {
-        val directory = file.parentFile
-        directory.mkdirs()
-        val temporary = File.createTempFile("native-consent", ".tmp", directory)
-        try {
-            FileOutputStream(temporary).use {
-                it.write(Json.stringify(document).toByteArray())
-                // The new name must not reach the disk before what is in it.
-                it.fd.sync()
-            }
-            Files.move(
-                temporary.toPath(),
-                file.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE,
-            )
-        } finally {
-            temporary.delete()
-        }
-    }
+    private fun write(document: Map<String, Map<String, Map<*, *>>>) = AppStorage.write(file, Json.stringify(document).toByteArray())
 
-    private fun known() = read() ?: throw IOException("The consents are damaged.")
+    /** What the file has says nothing, so it allows nothing: the next yes starts it anew. */
+    class Damaged : IOException("The consents are damaged.")
+
+    private fun known() = read() ?: throw Damaged()
 
     fun isConsented(appId: String, capability: String, scope: Map<String, List<String>>): Boolean = stands(appId, capability, scope) == true
 
@@ -146,6 +128,19 @@ class NativeConsentStore(directory: File, private val now: () -> Instant = Insta
             val capabilities = document[appId] ?: return
             if (capabilities.remove(capability) == null) return
             if (capabilities.isEmpty()) document.remove(appId)
+            write(document)
+        }
+    }
+
+    /** Keeps of the App's consent to `capability` no more than `scope`. Throws as [revoke] does. */
+    fun narrow(appId: String, capability: String, scope: Map<String, List<String>>) {
+        synchronized(lock) {
+            val document = known()
+            val entry = document[appId]?.get(capability) ?: return
+            val before = params(entry["params"])
+            val after = before.mapValues { (name, values) -> values.filter { it in scope[name].orEmpty() } }
+            if (after == before) return
+            document.getValue(appId)[capability] = entry + ("params" to after)
             write(document)
         }
     }
