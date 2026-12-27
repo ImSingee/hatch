@@ -138,7 +138,9 @@ function Share() {
   answer whether it is still granted), or another. Show that instead of an
   old link.
 - `renewLink()` makes a new key, for when a link went to the wrong person:
-  every link given away before stops working.
+  every link given away before stops working. A browser that opened a link also
+  sends its key to any other HTTP service on that Mac it visits (Hatch hides it
+  from Apps); a new link ends a key that got out that way too.
 - `port` is a wish (1024 to 65535) for devices with a fixed address in their
   settings. Without it the App keeps the port it had. Show the address it got.
 

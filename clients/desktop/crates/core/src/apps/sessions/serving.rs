@@ -857,24 +857,22 @@ impl AppSessions {
     /// in; whether both are kept.
     fn end_consent(&self, app_id: &str, capability: &str) -> bool {
         let consents = &self.serving.consents;
-        let mut forgotten = Ok(());
         if capability == DEVICE_HTTP {
             for session in self.sessions_with_server(app_id) {
                 self.stop_server(&session);
             }
             self.serving.over(app_id);
-            if let Some(servers) = &self.serving.servers {
-                forgotten = servers.forget(app_id);
+            if let Some(servers) = self.serving.servers.clone()
+                && let Err(why) = servers.forget(app_id)
+            {
+                log::warn!("hatch: could not delete the key of an App's server: {why}");
+                // The consent goes with the key, or nobody could try again.
+                let app = app_id.to_owned();
+                consents.suspend(app_id, capability, move || servers.forget(&app).is_ok());
+                return false;
             }
         }
-        let ended = match forgotten {
-            Ok(()) => consents.narrow(app_id, capability, None),
-            // The consent goes with the key, or nobody could try again.
-            Err(why) => {
-                consents.suspend(app_id, capability);
-                Err(why)
-            }
-        };
+        let ended = consents.narrow(app_id, capability, None);
         if let Err(why) = &ended {
             log::warn!("hatch: could not end a consent on the disk: {why}");
         }

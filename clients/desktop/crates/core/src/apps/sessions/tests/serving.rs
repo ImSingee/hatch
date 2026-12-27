@@ -518,6 +518,22 @@ fn what_is_taken_back_is_over_though_the_disk_refuses() {
     std::fs::remove_dir(&file).unwrap();
     assert!(withdraw());
     assert!(fx.sessions.consents().unwrap().is_empty());
+
+    // The list of consents can be written before the key's file can: the App
+    // stays in it until the key is gone too, else nobody could try again.
+    allowed(&fx, &app, json!({}));
+    refuse();
+    assert!(!withdraw());
+    fx.runtime.block_on(fx.sessions.check_grants());
+    assert_eq!(fx.sessions.consents().unwrap().len(), 1);
+    let once_more = begin(&app, START, json!({}));
+    asked(&fx).1(Said::Yes);
+    assert_eq!(answer(&once_more)["code"], "not_in_front");
+    std::fs::remove_dir(&file).unwrap();
+    fx.runtime.block_on(fx.sessions.check_grants());
+    assert!(fx.sessions.consents().unwrap().is_empty());
+    let key = std::fs::read_to_string(&file).unwrap();
+    assert!(!key.contains("garden"), "{key}");
 }
 
 #[test]

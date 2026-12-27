@@ -77,6 +77,15 @@ proves nothing. With `open`, a page of another site can make a browser on the
 network send a plain `GET` without an `Origin`; it cannot read the answer, and
 a `GET` must change nothing.
 
+A browser that opened a `link` server's link keeps the key as a cookie, and
+sends it to every port of that address. So an HTTP service on the same Mac that
+is not Hatch's, and is in somebody else's hands, reads the key once that browser
+visits it. With it they can send the App requests as whoever has the link can,
+from any device that reaches the Mac. Hatch's Apps never see it. Renewing the
+link ends a key that got out, and so does taking back the consent. The key is
+not tied to the visitor's address: a phone that changes networks would lose the
+page, and a visitor from the same address would still get in.
+
 Hatch adds `Referrer-Policy: same-origin` to every answer (with `no-referrer`
 a browser would send the App's own forms with `Origin: null`) and
 `X-Frame-Options: SAMEORIGIN` unless the App sets that or a
@@ -128,7 +137,9 @@ or `null`.
   waits for that, at most 15 seconds. One that left the screen is refused at
   once. The one exception is the server that `restarts` names.
 - `renewLink` makes another key. Every link and cookie given away before is
-  worth nothing from then on.
+  worth nothing from then on, also for a request whose body is still coming in;
+  one the App already has is still answered. When the disk refuses the new key
+  the call fails, and the link of before stays.
 - An answer the shell cannot send (a header that is none, a body over 4 MiB)
   fails `respond` with `invalid_argument`, and the sender gets 500. One whose
   sender left, or that came after the 25 seconds, fails it with `not_found`.
@@ -226,8 +237,10 @@ App starts again, rather than one that should not.
 
 When the disk refuses what ends a consent, the consent and the key are over
 until Hatch restarts, and gone for good with the next write that works. Until
-then the App stays in "App permissions", which says that it failed. Its server
-does not start again with Hatch either way.
+then the App stays in "App permissions", which says that it failed. The consent
+is not deleted before the key: each time Hatch writes the consents it tries the
+key again, and while that fails the App stays in the list and a new yes for its
+server does not count. Its server does not start again with Hatch either way.
 
 A question open as the grant ends goes away, and a yes to it is none, also when
 the grant is back by then. The same goes for one open as the user takes back
