@@ -511,6 +511,7 @@ class DeviceHttpRun internal constructor(
     private fun known() {
         unread = 0
         wait = 0
+        if (isOld) return
         slept = false
         unsure.toList().also { unsure.clear() }.forEach { it() }
     }
@@ -548,18 +549,24 @@ class DeviceHttpRun internal constructor(
         if (watching?.isActive == true && host.shell.now() - lookedAt > patience.again + patience.answer) slept = true
     }
 
+    /** The answer that comes now was asked for before the device slept. */
+    private val isOld: Boolean
+        get() = isReading && host.shell.now() - lookedAt > patience.answer
+
     /** Reads the grant once; how long until the next time, null for never. */
     private suspend fun readGrant(): Long? {
         lookedAt = host.shell.now()
         if (!needsGrant) return null
         isReading = true
+        var old = false
         val said =
             try {
-                withTimeoutOrNull(patience.answer) { host.shell.ask(account.account, app) } == true
+                (withTimeoutOrNull(patience.answer) { host.shell.ask(account.account, app) } == true).also { old = it && isOld }
             } finally {
                 isReading = false
             }
         if (ended) return null
+        if (old) return 0
         if (said) {
             server?.setConfirmed(true)
             known()

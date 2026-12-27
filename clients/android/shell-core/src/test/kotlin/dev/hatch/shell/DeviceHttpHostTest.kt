@@ -371,7 +371,8 @@ class DeviceHttpHostTest {
         thread.pass(2_000)
         assertEquals("unconfirmed", start()["reason"])
         assertEquals(emptyList(), reachable)
-        assertTrue(reads < 15, "$reads")
+        // One after the other, from 0 to 120 seconds: each has its 10 seconds.
+        assertEquals(13, reads)
     }
 
     /** Also one that comes right after the instance looked, and though every answer takes its time. */
@@ -420,6 +421,24 @@ class DeviceHttpHostTest {
         thread.settle()
         assertEquals(1, requests())
         assertTrue(late.closed)
+        assertEquals(emptyList(), host.served)
+    }
+
+    /** It says what the grant was before the device slept. */
+    @Test
+    fun `an answer from before the device slept lets nobody in`() {
+        allow()
+        val port = start(background = true)["port"] as Int
+        slow = 5_000
+        thread.pass(52_000)
+        asleep += 3_600_000
+        grants = Result.success(null)
+        val sender = assertNotNull(sockets.connect(port))
+        thread.pass(4_000)
+        sender.say("GET / HTTP/1.1\r\nHost: 192.168.1.7:$port\r\n\r\n")
+        assertNull(sender.answer)
+        thread.pass(5_000)
+        assertTrue(sender.closed)
         assertEquals(emptyList(), host.served)
     }
 

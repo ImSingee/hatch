@@ -40,6 +40,7 @@ class SystemSocketsTest {
         val sockets = SystemSockets(scope, open = { if (fails) throw IOException("too many open files") else ServerSocketChannel.open() })
         assertNull(onMain { sockets.listen(DeviceHttpIp.LOCALHOST, 0) })
         fails = false
+        assertNull(onMain { sockets.listen(DeviceHttpIp.LOCALHOST, 70_000) })
         val listener = assertNotNull(onMain { sockets.listen(DeviceHttpIp.LOCALHOST, 0) })
         onMain { listener.close().join() }
     }

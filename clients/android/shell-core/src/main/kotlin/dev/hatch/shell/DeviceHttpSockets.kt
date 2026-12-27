@@ -76,7 +76,8 @@ internal class SystemSockets(
                     channel.bind(InetSocketAddress(address.address, port), BACKLOG)
                     channel.configureBlocking(false)
                     Listener(channel)
-                } catch (error: IOException) {
+                } catch (error: Exception) {
+                    // Whatever it is: somebody waits for this.
                     log("no socket on port $port: ${error.message}")
                     runCatching { channel?.close() }
                     null
