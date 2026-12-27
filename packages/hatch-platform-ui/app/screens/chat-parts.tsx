@@ -547,7 +547,10 @@ const LEVEL_LABEL: Record<ThinkingLevel, () => string> = {
  * the chat's own until the user picks others, which new chats on this device
  * start with too.
  */
-export function ModelMenu(props: { ctx: Ctx; chat: ChatState }) {
+export function ModelMenu(props: {
+  ctx: Ctx;
+  chat: Pick<ChatState, 'model' | 'pick'>;
+}) {
   const { ctx, chat } = props;
   void ctx.models.load().catch(() => undefined);
   const current = computed(() => {
@@ -624,7 +627,7 @@ export function ModelMenu(props: { ctx: Ctx; chat: ChatState }) {
 
 /** The chat's latest failure, above the composer, until it is dismissed
  * or the next message goes. */
-export function ChatProblem(props: { chat: ChatState }) {
+export function ChatProblem(props: { chat: Pick<ChatState, 'problem'> }) {
   const { chat } = props;
   return (
     <If when={chat.problem()}>
