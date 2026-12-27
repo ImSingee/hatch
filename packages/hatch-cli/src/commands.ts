@@ -557,8 +557,9 @@ const definitions: readonly CliCommandDefinition[] = [
   },
   {
     path: ['app', 'data-table', 'inspect'],
-    usage: 'app data-table inspect <app-id> [--table <name>]',
-    description: 'Inspect App Data Table metadata.',
+    usage: 'app data-table inspect <app-id> [--table <name> | --names-only]',
+    description:
+      "Print the live schema of the App's Data Tables, its hash, and each table's estimated row count; --table limits it to one table. A schema longer than 60,000 characters comes without its tables and with truncated true: list them with --names-only, which leaves the fields out, then read them one by one with --table. data is null while no schema is deployed.",
   },
   {
     path: ['app', 'data-table', 'query'],
@@ -585,7 +586,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['app', 'data-table', 'migrations'],
     usage: 'app data-table migrations <app-id> [--limit <n>] [--cursor <c>]',
     description:
-      "List the applied changes of the Data Tables' schema, newest first, each with its deployment, schema hash, SQL, time, and destructive when it removed or converted data. 50 per page by default (1-200); a page ends earlier at about 60,000 characters. Pass the printed nextCursor as --cursor for the next page (null on the last).",
+      "List the applied changes of the Data Tables' schema, newest first, each with its deployment, schema hash, SQL, time, and destructive when it removed or converted data. 50 per page by default (1-200); a page ends earlier at about 60,000 characters, and one change longer than that comes whole, alone on its page. Pass the printed nextCursor as --cursor for the next page (null on the last).",
   },
   {
     path: ['app', 'data-table', 'sql'],

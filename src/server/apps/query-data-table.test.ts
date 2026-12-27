@@ -127,6 +127,20 @@ describe('queryAppDataTable', () => {
         truncated: true,
       },
     });
+
+    // The names lead on to each table, however many fields there are.
+    const names = await queryAppDataTable('app', {
+      action: 'inspect',
+      namesOnly: true,
+    });
+    expect(names).toMatchObject({
+      data: { schema: { tables: {} }, schemaHash: 'hash' },
+    });
+    expect(names).toHaveProperty(
+      'data.tables.length',
+      Object.keys(largeSchema.tables).length,
+    );
+    expect(names).not.toHaveProperty('data.truncated');
     expect(JSON.stringify(result, null, 2).length).toBeLessThan(60_000);
   });
 

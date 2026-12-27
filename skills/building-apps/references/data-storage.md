@@ -62,7 +62,8 @@ subcommand selects it.
 
 - `hatch app data-table inspect <id> [--table <name>] --json` reports the live
   schema, defaults, indexes, schema hash, and row estimates. Omit `--table` to
-  inspect the whole schema. Inspect before querying when the live schema is
+  inspect the whole schema, or list only the tables with `--names-only` when
+  the answer says `truncated`. Inspect before querying when the live schema is
   unknown.
 - `hatch app data-table query <id> --file <path|-> --json` supports up to 16
   AND-combined filters, ordering, and cursor pagination, returning at most 200

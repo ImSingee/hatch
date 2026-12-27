@@ -33,6 +33,12 @@ export async function queryAppDataTable(
       if (!inspected) return { action: 'inspect', data: null };
 
       const { schema, schemaHash, tables } = inspected;
+      if (input.namesOnly) {
+        return {
+          action: 'inspect',
+          data: { schema: { ...schema, tables: {} }, schemaHash, tables },
+        };
+      }
       if (!input.table) {
         const full = { schema, schemaHash, tables };
         if (

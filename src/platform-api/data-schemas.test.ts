@@ -241,6 +241,7 @@ describe('query app Data Table requests', () => {
     }));
     for (const input of [
       { action: 'inspect', limit: 1 },
+      { action: 'inspect', table: 'todos', namesOnly: true },
       { action: 'query' },
       { action: 'query', table: 'todos', limit: 0 },
       { action: 'query', table: 'todos', limit: 201 },

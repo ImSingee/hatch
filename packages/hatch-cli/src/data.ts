@@ -65,7 +65,11 @@ export async function runData(
       secret: { type: 'boolean' },
       'no-secret': { type: 'boolean' },
     });
-  if (action === 'inspect') options.table = { type: 'string' };
+  if (action === 'inspect')
+    Object.assign(options, {
+      table: { type: 'string' },
+      'names-only': { type: 'boolean' },
+    });
   if (surface === 'data-table') {
     if (action === 'query' || action === 'mutate')
       options['max-value-chars'] = { type: 'string' };
@@ -107,6 +111,11 @@ export async function runData(
     throw new CliError(
       'invalid_arguments',
       'Use only one of --secret and --no-secret.',
+    );
+  if (v.table && v['names-only'])
+    throw new CliError(
+      'invalid_arguments',
+      'Use only one of --table and --names-only.',
     );
   if (surface === 'data-table' && action === 'get') {
     if (!v.table || !v.id || v.field === '')
@@ -205,6 +214,7 @@ export async function runData(
       body = {
         action: 'inspect',
         ...(v.table === undefined ? {} : { table: String(v.table) }),
+        ...(v['names-only'] ? { namesOnly: true } : {}),
       };
     else if (action === 'get')
       body = {

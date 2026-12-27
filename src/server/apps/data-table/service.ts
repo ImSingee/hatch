@@ -761,7 +761,8 @@ export async function queryDataTable(
             throw new AppError(
               'A complete Data Table record and its pagination cursor exceed ' +
                 'the Agent output budget. Shorten long values with ' +
-                'maxValueChars, or use raw_sql to select narrower columns.',
+                'maxValueChars and order by a short field, or use raw_sql to ' +
+                'select narrower columns.',
               413,
             );
           }

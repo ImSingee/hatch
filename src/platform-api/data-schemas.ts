@@ -117,8 +117,14 @@ const queryAppDataTableInspectRequestSchema = z
   .object({
     action: z.literal('inspect'),
     table: z.string().optional(),
+    /** Only the tables' names and row estimates, whatever their fields take. */
+    namesOnly: z.boolean().optional(),
   })
   .strict()
+  .refine((input) => !(input.table && input.namesOnly), {
+    message: 'Name a table or ask for the names only, not both.',
+    path: ['namesOnly'],
+  })
   .transform(({ table, ...input }) => ({
     ...input,
     ...(table === undefined || table === '' ? {} : { table }),

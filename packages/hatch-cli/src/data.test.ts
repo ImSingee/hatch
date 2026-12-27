@@ -41,6 +41,7 @@ it.each([
     ['get', 'a1', '--table', 'notes', '--id', 'r1', '--field', 'body'],
     { action: 'get', table: 'notes', id: 'r1', field: 'body' },
   ],
+  [['inspect', 'a1', '--names-only'], { action: 'inspect', namesOnly: true }],
   [['migrations', 'a1'], { action: 'migrations' }],
   [
     ['migrations', 'a1', '--limit', '20', '--cursor', '7'],
@@ -68,6 +69,7 @@ it('adds --max-value-chars to the input file, which may set it instead', async (
 it.each([
   [['get', 'a1', '--id', 'r1'], '--table'],
   [['get', 'a1', '--table', 'notes'], '--id'],
+  [['inspect', 'a1', '--table', 'notes', '--names-only'], '--names-only'],
   [['migrations', 'a1', '--limit', '0'], '--limit'],
   [['query', 'a1', '--file', '-', '--max-value-chars', '5'], '--max-value'],
   [['inspect', 'a1', '--max-value-chars', '50'], '--max-value-chars'],

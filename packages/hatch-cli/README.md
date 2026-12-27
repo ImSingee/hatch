@@ -595,6 +595,10 @@ KV set reads raw UTF-8 (including empty strings and trailing whitespace), up to
 clears it and new keys default nonsecret. Secrets are masked unless requested.
 List retains `nextCursor`; no prefix filter exists. Limits remain 1–100.
 
+`inspect` leaves the tables out of a schema longer than 60,000 characters
+(`truncated: true`). `--names-only` lists every table with its row estimate,
+and `--table` then reads one.
+
 `query` and `mutate` answer whole values and refuse a row (`mutate`: a batch,
 which then changes nothing) longer than 60,000 characters. `--max-value-chars
 <16-10000>`, or `maxValueChars` in the input file but not both, cuts longer
