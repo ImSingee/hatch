@@ -33,8 +33,8 @@ const board = (
 function instance(boards: Board[]) {
   const state = {
     boards,
-    /** `ListDashboards` answers this late, with the list as it was asked. */
-    listDelay: 0,
+    /** How late a method answers, with what it was when asked. */
+    late: {} as Record<string, number>,
     /** These methods are refused. */
     refuse: new Set<string>(),
   };
@@ -78,6 +78,7 @@ function instance(boards: Board[]) {
         return { id: body.dashboardId, pinned: body.pinned };
       case 'ReorderDashboards': {
         const ids = body.dashboardIds as string[];
+        if (!ids.every(find)) return null;
         state.boards = ids.flatMap((id) => find(id) ?? []);
         return { dashboardIds: ids };
       }
@@ -96,15 +97,13 @@ function instance(boards: Board[]) {
   const network: OpenOptions['network'] = {
     [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
       const method = /\/(\w+)$/.exec(request.url)?.[1] ?? '';
+      const delay = state.late[method] ?? 0;
       if (state.refuse.has(method))
-        return { status: 503, body: { code: 'unavailable' } };
+        return { status: 503, body: { code: 'unavailable' }, delay };
       const answer = rpc(method, JSON.parse(request.body ?? '{}'));
       return answer
-        ? {
-            body: answer,
-            delay: method === 'ListDashboards' ? state.listDelay : 0,
-          }
-        : { status: 404, body: { code: 'not_found' } };
+        ? { body: answer, delay }
+        : { status: 404, body: { code: 'not_found' }, delay };
     },
     [`GET ${ORIGIN}/*`]: (): StubResponse => ({ status: 404, body: '' }),
   };
@@ -191,7 +190,7 @@ test('orders dashboards at once, and keeps the order when an older list answers 
   const names = ['Garden', 'Kitchen', 'Attic'];
   expect(listed(app, names)).toEqual(names);
   // The read after the first move answers once the second is on show.
-  state.listDelay = 300;
+  state.late.ListDashboards = 300;
   const reads = sent(app, 'ListDashboards').length;
   await choose(app, 'Garden', 'Move down');
   expect(listed(app, names)).toEqual(['Kitchen', 'Garden', 'Attic']);
@@ -231,6 +230,63 @@ test('takes a refused order and pin back, and says so', async () => {
   expect(app.shows('text:Pinned')).toBe(true);
 });
 
+test('takes back every one of several refused changes', async () => {
+  const { state, network } = instance([
+    board('d1', 'Garden'),
+    board('d2', 'Kitchen'),
+    board('d3', 'Attic'),
+  ]);
+  const app = await openDesk(network);
+  await manage(app, 'Garden');
+  const names = ['Garden', 'Kitchen', 'Attic'];
+  // As when the network goes: the list cannot be read either.
+  for (const method of [
+    'ReorderDashboards',
+    'SetDashboardPinned',
+    'ListDashboards',
+  ]) {
+    state.refuse.add(method);
+    state.late[method] = 600;
+  }
+  await choose(app, 'Garden', 'Pin');
+  await choose(app, 'Garden', 'Move down');
+  await choose(app, 'Garden', 'Move down');
+  // All three are under way, and show.
+  expect(app.shows('text:Pinned')).toBe(true);
+  expect(listed(app, names)).toEqual(['Kitchen', 'Attic', 'Garden']);
+  await app.waitUntil(() => sent(app, 'ReorderDashboards').length === 2);
+  await app.wait(700);
+  expect(listed(app, names)).toEqual(names);
+  expect(app.shows('text:Pinned')).toBe(false);
+});
+
+test('moves a dashboard while another is being deleted', async () => {
+  const { state, network } = instance([
+    board('d1', 'Garden'),
+    board('d2', 'Kitchen'),
+    board('d3', 'Attic'),
+  ]);
+  const app = await openDesk(network);
+  await manage(app, 'Garden');
+  state.late.DeleteDashboard = 800;
+  await choose(app, 'Kitchen', 'Delete');
+  await app.waitFor('text:Delete “Kitchen”?');
+  await app.waitUntil(() => !app.shows('text:Move up'));
+  await app.press('text:Delete');
+  await app.waitUntil(() => sent(app, 'DeleteDashboard').length === 1);
+  // Past the one that goes, then past the other.
+  await choose(app, 'Attic', 'Move up');
+  await choose(app, 'Attic', 'Move up');
+  await app.waitUntil(() => !app.shows('label:Options for Kitchen'));
+  await app.waitUntil(() => sent(app, 'ReorderDashboards').length > 0);
+  await app.wait(200);
+  expect(sent(app, 'ReorderDashboards')).toEqual([
+    { dashboardIds: ['d3', 'd1'] },
+  ]);
+  expect(app.shows('text:Could not move the dashboard')).toBe(false);
+  expect(listed(app, ['Garden', 'Attic'])).toEqual(['Attic', 'Garden']);
+});
+
 test('renames, describes, pins and deletes, and the Desk follows at once', async () => {
   const { state, network } = instance([
     board('d1', 'Garden', { pinned: true }),
@@ -239,7 +295,7 @@ test('renames, describes, pins and deletes, and the Desk follows at once', async
   const app = await openDesk(network);
   await manage(app, 'Garden');
   // What the page changes shows on the Desk without another read.
-  state.listDelay = 60_000;
+  state.late.ListDashboards = 60_000;
   await choose(app, 'Kitchen', 'Rename');
   await app.type('label:Name', ' stores');
   await app.press('text:Save');
