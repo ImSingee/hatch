@@ -1,9 +1,10 @@
 /**
- * The Agent's chats: a paged list (unread and status marks, rename and
- * delete from a swipe or the context menu) beside the open chat on wide
- * panes, before it on narrow ones (`ListDetailPage`).
+ * The Agent's chats: a paged list by days, with a search over all of them
+ * (unread and status marks, rename and delete from a swipe or the context
+ * menu), beside the open chat on wide panes, before it on narrow ones
+ * (`ListDetailPage`).
  */
-import { Storage, cleanup, computed, effect, untracked } from 'nsh';
+import { Storage, cleanup, computed, effect, locale, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
@@ -41,14 +42,23 @@ import {
 import type { AppTarget } from '../core/apps';
 import type { ReadState, SessionList } from '../core/sessions';
 import type { SessionSummary } from '../core/types';
-import { Chat } from './Chat';
 import { createChat, createDraft } from './chat-state';
 import type { ChatDraft, ChatState } from './chat-state';
+import type { Screens } from './screens';
 import type { Ctx } from './context';
-import { chatErrorText, errorText, isCancelled, shortTime } from './context';
+import {
+  chatErrorText,
+  clockTime,
+  dayTitle,
+  errorText,
+  isCancelled,
+} from './context';
 
 /** Chats per page. */
 const PAGE = 30;
+/** Chats per page while a search reads the rest: the most the instance
+ * gives. */
+const SEARCH_PAGE = 100;
 /** How often the first page is read again: the list follows runs and
  * other devices. */
 const REFRESH_MS = 10_000;
@@ -56,6 +66,10 @@ const REFRESH_MS = 10_000;
 const MAX_TITLE = 200;
 
 type Row = SessionSummary & { unread: boolean };
+
+const calendarDay = () => new Date().toDateString();
+
+const nameOf = (row: SessionSummary) => row.title || t('agent.untitled');
 
 function status(row: Row): ListItemProps['status'] {
   switch (row.activity) {
@@ -80,6 +94,7 @@ export type ChatRequest = {
 
 export function Agent(props: {
   ctx: Ctx;
+  Chat: Screens['Chat'];
   /** Opens an App a chat built. */
   openApp: (target: AppTarget) => void;
   /** A chat to open, from a link or New App: kept until the Agent takes it. */
@@ -91,6 +106,17 @@ export function Agent(props: {
   const loading = signal(true);
   const loadingMore = signal(false);
   const loadFailed = signal<unknown>(null);
+  /** Why the search does not go on through the older chats. */
+  const olderFailed = signal<unknown>(null);
+  const query = signal('');
+  const needle = computed(() => query().trim().toLocaleLowerCase(locale()));
+  /** Whether some chats are not there yet for the search. */
+  const searchingOn = computed(
+    () =>
+      needle() !== '' && list().nextCursor !== null && olderFailed() === null,
+  );
+  /** Follows the calendar: the headings name days from today. */
+  const today = signal(calendarDay());
   const read = signal<ReadState>(EMPTY_READ_STATE);
   const selected = signal<string | null>(null);
   const renaming = signal<Row | null>(null);
@@ -144,6 +170,7 @@ export function Agent(props: {
         saveRead(withBaseline(read(), page.sessions));
         markOpenSeen();
         loadFailed.set(null);
+        olderFailed.set(null);
         listReads.set(untracked(listReads) + 1);
       })
       .catch((error) => {
@@ -154,21 +181,27 @@ export function Agent(props: {
       }),
   );
 
-  /** `quiet`: nobody asked, so nobody is told that it failed. */
+  /** `quiet`: nobody asked, so nobody is told that it failed. A search says
+   * so itself. */
   const more = (quiet = false) => {
     const cursor = list().nextCursor;
     if (!cursor || loadingMore() || loading()) return;
     loadingMore.set(true);
     let stale = false;
     ctx.instance
-      .listSessions({ limit: PAGE, cursor })
+      .listSessions({
+        limit: untracked(needle) ? SEARCH_PAGE : PAGE,
+        cursor,
+      })
       .then((page) => {
         const next = appendPage(list(), page, cursor);
         if (next) list.set(next);
         else stale = true;
       })
       .catch((error) => {
-        if (!quiet && !isCancelled(error))
+        // A cancelled read too: the search would ask again at once.
+        olderFailed.set(error);
+        if (!quiet && !untracked(needle) && !isCancelled(error))
           Toast.error(t('agent.loadFailed'), errorText(error));
       })
       .finally(() => {
@@ -176,6 +209,16 @@ export function Agent(props: {
         // A refresh moved the list's end meanwhile: read on from there.
         if (stale) more(quiet);
       });
+  };
+
+  // The instance has no search: the list is read on until it has every chat.
+  effect(() => {
+    if (searchingOn() && !loading() && !loadingMore())
+      untracked(() => more(true));
+  });
+  const searchFor = (value: string) => {
+    olderFailed.set(null);
+    query.set(value);
   };
 
   Storage.getItem(storageKey)
@@ -188,7 +231,10 @@ export function Agent(props: {
       readLoaded = true;
       void refresh();
     });
-  const timer = setInterval(() => void refresh(), REFRESH_MS);
+  const timer = setInterval(() => {
+    today.set(calendarDay());
+    void refresh();
+  }, REFRESH_MS);
   cleanup(() => clearInterval(timer));
   // Back to the Agent: what the open chat shows now is seen.
   effect(() => {
@@ -320,9 +366,7 @@ export function Agent(props: {
 
   const remove = async (row: Row) => {
     const confirmed = await AlertDialog.confirm({
-      title: t('agent.deleteTitle', {
-        title: row.title || t('agent.untitled'),
-      }),
+      title: t('agent.deleteTitle', { title: nameOf(row) }),
       description: t('agent.deleteDescription'),
       confirmLabel: t('agent.delete'),
       cancelLabel: t('agent.cancel'),
@@ -370,6 +414,7 @@ export function Agent(props: {
       await refresh();
       // Listed even when that read failed, so the new chat opens.
       list.set(withCreated(list(), id, model));
+      query.set('');
       select(id);
     } catch (error) {
       Toast.error(t('agent.createFailed'), errorText(error));
@@ -440,9 +485,34 @@ export function Agent(props: {
         }
         items={rows()}
         getKey={(row) => row.id}
+        group={(row) => {
+          today();
+          return dayTitle(row.updatedAt);
+        }}
+        search={{
+          value: query(),
+          onChange: searchFor,
+          label: t('agent.search'),
+          matches: (row) =>
+            nameOf(row).toLocaleLowerCase(locale()).includes(needle()),
+        }}
+        notice={
+          needle() && olderFailed()
+            ? {
+                title: t('agent.searchIncomplete'),
+                description: errorText(olderFailed()),
+                action: {
+                  label: t('app.retry'),
+                  onPress: () => olderFailed.set(null),
+                },
+              }
+            : undefined
+        }
         loading={loading()}
-        loadingMore={loadingMore()}
-        onEndReached={() => more()}
+        loadingMore={loadingMore() || searchingOn()}
+        onEndReached={() => {
+          if (!needle()) more();
+        }}
         selectedKey={selected()}
         onSelect={select}
         empty={
@@ -456,19 +526,26 @@ export function Agent(props: {
                   onPress: () => void refresh(),
                 },
               }
-            : {
-                icon: IconMessages,
-                title: t('agent.emptyTitle'),
-                description: t('agent.emptyDescription'),
-                action: {
-                  label: t('agent.newChat'),
-                  onPress: () => void create(),
-                },
-              }
+            : needle() && list().sessions.length > 0
+              ? {
+                  icon: IconMessages,
+                  title: t('agent.noMatchTitle'),
+                  description: t('agent.noMatchDescription'),
+                  compact: true,
+                }
+              : {
+                  icon: IconMessages,
+                  title: t('agent.emptyTitle'),
+                  description: t('agent.emptyDescription'),
+                  action: {
+                    label: t('agent.newChat'),
+                    onPress: () => void create(),
+                  },
+                }
         }
         renderItem={(row) => ({
-          title: row.title || t('agent.untitled'),
-          value: shortTime(row.updatedAt),
+          title: nameOf(row),
+          value: clockTime(row.updatedAt),
           status: status(row),
           badge: row.unread
             ? { label: t('agent.unread'), tone: 'accent' }
@@ -501,11 +578,13 @@ export function Agent(props: {
             },
           ],
         })}
-        detailTitle={(row) => row.title || t('agent.untitled')}
+        detailTitle={nameOf}
         detailScroll={false}
         renderDetail={(row) => (
           <Each of={chatOf(row().id)}>
-            {(chat) => <Chat ctx={ctx} chat={chat()} openApp={props.openApp} />}
+            {(chat) => (
+              <props.Chat ctx={ctx} chat={chat()} openApp={props.openApp} />
+            )}
           </Each>
         )}
       />

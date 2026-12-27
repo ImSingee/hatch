@@ -149,15 +149,30 @@ impl EventLines {
     }
 }
 
-/// Whether `event` may change the theme `user` sees: they picked another,
-/// here or anywhere else, or someone edited a theme of the shared library.
-/// So may one with no `type`, the `resync` each connection begins with: what
-/// changed before it is not told again.
-pub fn changes_theme(event: &Value, user: &str) -> bool {
+/// Which of the themes a user sees may have changed.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ThemeChange {
+    /// Their own, which every App has that they gave no other, and with it
+    /// any App's.
+    All,
+    /// The one of the App with this id.
+    Of(String),
+}
+
+/// Which theme `user` sees `event` may change: they picked another, for
+/// Hatch or for an App, here or anywhere else, or someone edited a theme of
+/// the shared library. So may one with no `type`, the `resync` each
+/// connection begins with: what changed before it is not told again.
+pub fn changes_theme(event: &Value, user: &str) -> Option<ThemeChange> {
     match event["type"].as_str() {
-        Some("theme.updated") => event["userId"].as_str() == Some(user),
-        Some("themes.updated") | None => true,
-        Some(_) => false,
+        Some("theme.updated") if event["userId"].as_str() == Some(user) => {
+            Some(match event["appId"].as_str() {
+                Some(app) => ThemeChange::Of(app.to_owned()),
+                None => ThemeChange::All,
+            })
+        }
+        Some("themes.updated") | None => Some(ThemeChange::All),
+        Some(_) => None,
     }
 }
 

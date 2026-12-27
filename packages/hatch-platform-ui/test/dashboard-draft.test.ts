@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addWidget,
   draftOf,
+  dropWidget,
   layoutRequest,
   moveWidget,
   removeWidget,
@@ -80,6 +81,30 @@ describe('a dashboard draft', () => {
       expect(draft.layouts[breakpoint].map((entry) => entry.id).sort()).toEqual(
         ['p1', 'p2'],
       );
+  });
+
+  it('drops a widget where it is dragged, past the one below it', () => {
+    const column = [
+      { id: 'p1', x: 0, y: 0, w: 4, h: 2 },
+      { id: 'p2', x: 0, y: 2, w: 4, h: 4 },
+    ];
+    const draft = draftOf(
+      detail({ desktop: column, tablet: column, mobile: column }),
+    );
+    // Less than half of the one below is covered: nothing moves.
+    expect(dropWidget(draft, 'desktop', 'p1', { x: 0, y: 1 })).toBeNull();
+    const below = changed(dropWidget(draft, 'desktop', 'p1', { x: 0, y: 2 }));
+    expect(place(below, 'p1')).toEqual([0, 4, 4, 2]);
+    expect(place(below, 'p2')).toEqual([0, 0, 4, 4]);
+    expect(place(below, 'p1', 'tablet')).toEqual([0, 0, 4, 2]);
+    // Onto the one above: that one moves down.
+    const above = changed(dropWidget(draft, 'desktop', 'p2', { x: 0, y: 0 }));
+    expect(place(above, 'p1')).toEqual([0, 4, 4, 2]);
+    // Beyond the last column it stays inside; it rises to the top there.
+    const beside = changed(dropWidget(draft, 'desktop', 'p2', { x: 20, y: 9 }));
+    expect(place(beside, 'p2')).toEqual([8, 0, 4, 4]);
+    expect(dropWidget(draft, 'desktop', 'p1', { x: -3, y: -1 })).toBeNull();
+    expect(dropWidget(draft, 'desktop', 'gone', { x: 0, y: 0 })).toBeNull();
   });
 
   it('adds a widget below the others at its size, once', () => {

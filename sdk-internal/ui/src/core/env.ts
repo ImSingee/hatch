@@ -114,6 +114,15 @@ export const StackInsetsContext = context<StackInsets | null>(null);
 export const BottomCoveredContext = context<() => boolean>(() => false);
 
 /**
+ * Where `AppShell` lists its sections next to the page it shows: in a sidebar
+ * beside it, or in tabs above it. `null`: neither, the page has the window's
+ * top and both its sides, over a bottom bar if there is one.
+ */
+export const SectionsContext = context<() => 'beside' | 'above' | null>(
+  () => null,
+);
+
+/**
  * What keeps a part of the page clear of the window's insets, each a class
  * and a style to set together on one view (reactive).
  */

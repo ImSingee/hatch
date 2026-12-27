@@ -62,6 +62,15 @@ struct Turn {
     ended: bool,
     /// What ended though the file still has it: it goes with the next write.
     owed: Vec<Narrowed>,
+    /// What ended, and stays in the file until something else is gone too.
+    held: Vec<Held>,
+}
+
+struct Held {
+    app: String,
+    capability: String,
+    /// Tries once more to make the other thing go; whether it is gone.
+    gone: Box<dyn Fn() -> bool + Send>,
 }
 
 /// Of the consent of `app` only what `most` allows is left (`None`: nothing).
@@ -150,6 +159,9 @@ impl Consents {
     /// Whether the user allowed App `app` all of `scope`.
     pub fn allows(&self, app: &str, capability: &str, scope: &Params) -> bool {
         let turn = self.turn();
+        if turn.holds(app, capability) {
+            return false;
+        }
         let Ok(mut document) = self.read() else {
             return false;
         };
@@ -182,6 +194,10 @@ impl Consents {
         if !stands() {
             return Err("what the user was asked for ended".into());
         }
+        turn.let_go();
+        if turn.holds(app, capability) {
+            return Err("what they took back before is not all gone".into());
+        }
         let mut document = match self.read() {
             Ok(document) => document,
             Err(Unread::Damaged) => Document::new(),
@@ -212,6 +228,7 @@ impl Consents {
     pub fn narrow(&self, app: &str, capability: &str, most: Option<&Params>) -> Result<(), String> {
         let mut turn = self.turn();
         turn.owe(app, capability, most);
+        turn.let_go();
         let kept = self.known()?;
         let mut document = kept.clone();
         turn.owed
@@ -224,10 +241,18 @@ impl Consents {
         self.write(&mut turn, document)
     }
 
-    /// The consent of `app` is over, though it stays in the list: the user
-    /// has to take it back again.
-    pub fn suspend(&self, app: &str, capability: &str) {
-        self.turn().owe(app, capability, None);
+    /// The consent of `app` is over, though it stays in the list, where the
+    /// user can take it back again, until `gone` says that what has to go
+    /// with it did. Every later write asks.
+    pub fn suspend(&self, app: &str, capability: &str, gone: impl Fn() -> bool + Send + 'static) {
+        let mut turn = self.turn();
+        if !turn.holds(app, capability) {
+            turn.held.push(Held {
+                app: app.to_owned(),
+                capability: capability.to_owned(),
+                gone: Box::new(gone),
+            });
+        }
     }
 
     /// Every consent the file has, by App and capability; an error when it
@@ -251,6 +276,22 @@ impl Consents {
 }
 
 impl Turn {
+    fn holds(&self, app: &str, capability: &str) -> bool {
+        let mut held = self.held.iter();
+        held.any(|held| held.app == app && held.capability == capability)
+    }
+
+    /// What nothing holds any longer goes with the next write.
+    fn let_go(&mut self) {
+        for held in std::mem::take(&mut self.held) {
+            if (held.gone)() {
+                self.owe(&held.app, &held.capability, None);
+            } else {
+                self.held.push(held);
+            }
+        }
+    }
+
     fn owe(&mut self, app: &str, capability: &str, most: Option<&Params>) {
         let narrowed = Narrowed {
             app: app.to_owned(),

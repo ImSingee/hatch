@@ -1,0 +1,31 @@
+/**
+ * The screens that come with the entry: a native package holds them all
+ * (`all-screens.ts`), a page in a browser loads each when it is first shown
+ * (`lazy-screens.tsx`). What `Root` imports itself is in the first download
+ * of a browser, so it must not import these but for their types.
+ */
+import type { AnnouncementTexts } from './AnnouncementTexts';
+import type { Agent } from './Agent';
+import type { Apps } from './Apps';
+import type { BesideApp } from './BesideApp';
+import type { Chat } from './Chat';
+import type { Desk } from './Desk';
+import type { ChooseInstance, Instances } from './Instances';
+import type { Me } from './Me';
+import type { Notifications } from './Notifications';
+import type { Standalone, StandaloneSignIn } from './Standalone';
+
+export type Screens = {
+  Agent: typeof Agent;
+  AnnouncementTexts: typeof AnnouncementTexts;
+  Apps: typeof Apps;
+  BesideApp: typeof BesideApp;
+  Chat: typeof Chat;
+  ChooseInstance: typeof ChooseInstance;
+  Desk: typeof Desk;
+  Instances: typeof Instances;
+  Me: typeof Me;
+  Notifications: typeof Notifications;
+  Standalone: typeof Standalone;
+  StandaloneSignIn: typeof StandaloneSignIn;
+};

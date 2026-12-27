@@ -223,6 +223,10 @@ class StandaloneTest {
                 override suspend fun activities(appId: String) = emptyList<GlanceActivity>()
 
                 override suspend fun theme(): GlanceSurface? = null
+
+                override suspend fun themedApps() = emptySet<String>()
+
+                override suspend fun theme(appId: String): GlanceSurface? = null
             }
         assertEquals(listOf("a1"), StandaloneGlanceSource(source, links).apps().map { it.id })
         assertTrue(app.isOwn(origin, "a1"))

@@ -18,6 +18,7 @@ import dev.hatch.shell.AppSessions
 import dev.hatch.shell.EngineEvents
 import dev.hatch.shell.HostEvent
 import dev.hatch.shell.HostContract
+import dev.hatch.shell.HostUser
 import dev.hatch.shell.InstanceKeys
 import dev.hatch.shell.OpenedPackage
 import dev.hatch.shell.PackageStore
@@ -156,6 +157,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
             shell.scope,
             shell.announcements,
             shell.standalone?.links,
+            (role as? Role.SignedIn)?.let { (origin) -> shell.instances.session(origin)?.let { (_, user) -> accountDirectory(origin, user) } },
         )
 
     val role: Role
@@ -170,6 +172,10 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
 
     /** What the engine's App sessions run in: everything under way ends with the engine. */
     private val appScope = CoroutineScope(shell.scope.coroutineContext + SupervisorJob(shell.scope.coroutineContext[Job]))
+
+    /** Where [user]'s Apps on an instance keep what they save. */
+    private fun accountDirectory(origin: String, user: HostUser) =
+        AppStorage.accountDirectory(BuiltInPlatformUi.apps(activity, origin), AppStorage.accountKey(user.id))
 
     /** The App sessions of a signed-in engine (`apps.open`), and what starts them. */
     var apps: AppSessions? = null
@@ -232,7 +238,6 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
     private fun setUpApps() {
         val origin = (role as? Role.SignedIn)?.origin ?: return
         val (token, user) = shell.instances.session(origin) ?: return
-        val apps = BuiltInPlatformUi.apps(activity, origin)
         val account = DeviceAccount(origin, user.id)
         val launcher =
             AppLauncher(
@@ -242,7 +247,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                 shell.transport,
                 shell.network,
                 shell.appPackages(origin),
-                AppStorage.accountDirectory(apps, AppStorage.accountKey(user.id)),
+                accountDirectory(origin, user),
                 BuiltInPlatformUi.appsCache(activity, origin),
                 unauthorized = { shell.appsUnauthorized(origin, token) },
                 openLink = { shell.openUrl(it) },
@@ -280,7 +285,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                 stays = shell.standalone != null,
                 leaves = { slug, route -> shell.standalone?.links?.leaves(slug, route) == true },
             )
-        launcher.sessions = sessions
+        launcher.themes = host.themes
         sessions.setAppActive(shell.inForeground)
         view.registerComponent(AppSurfaceComponent.NAME) { context -> AppSurfaceComponent(context.context, sessions, activity::attaching) }
         host.apps = sessions

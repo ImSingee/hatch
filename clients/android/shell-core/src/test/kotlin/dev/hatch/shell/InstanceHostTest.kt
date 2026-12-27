@@ -57,7 +57,7 @@ class InstanceHostTest {
         client.poll(origin, "code")
         client.checkSession(origin, "token")
         client.platformUiMajor(origin, "token")
-        client.theme(origin, "token")
+        client.theme(origin, "token", null)
         client.revoke(origin, "token")
         assertEquals(7, http.requests.size)
         assertEquals(listOf(PlatformClient.MAX_SMALL_BODY), http.requests.map { it.maxBodyBytes }.distinct())

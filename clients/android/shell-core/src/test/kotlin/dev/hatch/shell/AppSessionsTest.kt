@@ -29,7 +29,7 @@ import kotlinx.coroutines.test.runTest
 class AppSessionsTest {
     class Runner(val appId: String) : AppSessionRunner {
         var stopped = false
-        val themes = mutableListOf<Any>()
+        val themes = mutableListOf<NativeTheme>()
         val visibility = mutableListOf<Boolean>()
         override var isOnScreen = false
         override var isPicking = false
@@ -43,7 +43,7 @@ class AppSessionsTest {
         var userClosed = false
         override val userCloses = { userClosed = true }
 
-        override fun theme(theme: Any) {
+        override fun theme(theme: NativeTheme) {
             themes += theme
         }
 
@@ -589,15 +589,6 @@ class AppSessionsTest {
         assertTrue(sessions.attach(a, "v2"))
         sessions.end(a, null)
         assertFalse(old.await())
-    }
-
-    @Test
-    fun everySessionGetsTheHostsTheme() = runTest {
-        val sessions = sessions()
-        sessions.setTheme("dark")
-        sessions.open(AppOpenRequest("a1"))
-        sessions.setTheme("light")
-        assertEquals(listOf<Any>("dark", "light"), launcher.runners[0].themes)
     }
 
     private fun widget(appId: String, placement: String, w: Int = 4, h: Int = 3) =

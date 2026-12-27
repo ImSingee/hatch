@@ -45,9 +45,8 @@ neither has a setting, a database field or a CLI command.
   Forward does not lead again to a page that was opened from a menu.
 - **Only the section on screen is made**, so a page opened at a chat starts no
   widgets.
-- **The theme** follows the user's, also when it is changed in another tab. One
-  limit: a theme or accent given to a single App reaches it when the App opens
-  next, not while it runs.
+- **The theme** follows the user's, and that of an App they gave one, also when
+  it is changed in another tab or while the App runs.
 - **The model picked last** in this browser is one entry of the local storage
   for both UIs (`hatch.agent.last-selected-model`).
 - **Answers** to notifications are recorded as given on the web.
@@ -83,6 +82,38 @@ or Safari 26.2; an older browser finds what is near the screen. Its limits:
   what is not in the page.
 - An App's own chat (`ChatThread` in a native App) has only what is near the
   screen.
+
+## What a page downloads
+
+The entry for browsers, `app/web.tsx`, has the frame of the UI and no screen;
+each screen is a file of its own (`app/screens/lazy-screens.tsx`), loaded with
+the parts of NSH's engine only it needs. A native package holds them all
+(`app/main.tsx`, `all-screens.ts`).
+
+| Opened at                     | First download (Brotli) |
+| ----------------------------- | ----------------------- |
+| the Desk, Apps, the chats, Me | about 1.8 MB            |
+| a chat, Notifications         | about 2.6 MB            |
+
+The first code block in a chat adds 0.8 MB of syntaxes.
+
+- **Markdown is the difference**: the engine's `TextView` with what it shares
+  with math is 0.73 MB, more than all its other parts together. The build
+  fails when the entry, or a screen without Markdown, comes to import it
+  (`checkPage` in `scripts/build-platform-ui-web.ts`). What `Root.tsx` imports
+  is in the first download, so it takes the screens as `Screens`.
+- **First what the address names, then the rest.** The page loads the screen
+  its address names while it still asks for the session, and the other sections
+  a second after that one is there, so they open without a wait.
+- **At sign-in.** While the choice is NSH, `/login` downloads what the page
+  after it loads first, at low priority: the server lists the files on React's
+  page (`<html data-nsh-files>`).
+- **After an update** a page from the build before may ask for a file that is
+  gone. In place of the screen it then says "Hatch was updated" with Reload;
+  when the instance cannot be reached, it offers to try again. The page tells
+  the two apart by asking for its files' headers (`isOutdated` in
+  `app/core/browser.ts`), for three seconds at most. Code colours and math load inside NSH, which leaves
+  them out without a word.
 
 ## Build and files
 

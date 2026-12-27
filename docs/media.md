@@ -202,9 +202,10 @@ that answer for the item it is at. The sound and the artwork load after it.
 An App's engine is not kept alive for its sound: one that starts anew reads
 `status`. To close an App is its Close in the platform UI, which tells the
 client (`apps.close` with `byUser`), also while the App is about to start
-again. Nothing else is a close: leaving its page, an engine that ends for the
-background minutes, for another App or because it failed, and an App that
-starts again, by Reload or on the page of a link.
+again, and also once it runs as a web App after a rollback. Nothing else is a
+close: leaving its page, an engine that ends for the background minutes, for
+another App or because it failed, and an App that starts again, by Reload or on
+the page of a link.
 
 An App whose engine has ended has no Close, and may still play. The user pauses
 it in the system's controls, or opens the App again and closes it, or stops it
@@ -255,7 +256,7 @@ there.
 - An App may have several `HatchMediaView`s, as one in each tab. The picture is
   in the one that came into view last; a hidden one has none.
 - Close also ends the sound of an App that runs as a web App by then, after a
-  rollback. iOS does not do that yet.
+  rollback, as on iOS.
 - The system's controls are those of a `MediaSession` over the queue: play,
   pause and the position, next and previous for a queue, 15 second skips for a
   single item. Pressing the notification opens Hatch as it was, and no App.

@@ -147,16 +147,16 @@ struct AppWidgetView: View {
         content.containerBackground(for: .widget) { GlanceSurface(theme: theme) }
     }
 
-    /// The user's theme on its own surface; without that, the built-in dark
+    /// The App's theme on its own surface; without that, the built-in dark
     /// colors, as in the Dynamic Island.
-    private func themes(_ instance: GlanceInstance) -> GlanceThemes {
+    private func themes(_ theme: GlanceUserTheme?) -> GlanceThemes {
         guard showsBackground else { return GlanceThemes(light: .builtIn(dark: true), dark: .builtIn(dark: true)) }
-        return instance.theme?.themes ?? .builtIn
+        return theme?.themes ?? .builtIn
     }
 
     private var theme: GlanceUserTheme? {
-        guard case .state(_, .document(_, let instance)) = entry.content else { return nil }
-        return instance.theme
+        guard case .state(let id, .document(_, let instance)) = entry.content else { return nil }
+        return instance.theme(of: id.appId)
     }
 
     private var accessory: GlanceAccessoryShape? {
@@ -199,7 +199,7 @@ struct AppWidgetView: View {
             } else {
                 GlanceView(
                     document: widget.document, family: family, appId: id.appId, source: .widget(id: id.widgetId),
-                    instance: id.origin, themes: themes(instance), routeURL: open
+                    instance: id.origin, themes: themes(theme), routeURL: open
                 )
                 .glancePrivate { WidgetNote(note: "noteHidden", accessory: nil) }
             }
