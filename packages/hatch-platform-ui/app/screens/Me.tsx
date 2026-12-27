@@ -49,6 +49,7 @@ import { browser } from '../host/browser';
 import { createAccount } from './account-state';
 import type { AccountState } from './account-state';
 import type { Ctx } from './context';
+import { titleSearch } from './Search';
 import { errorText, isCancelled } from './context';
 import type { LanguageState } from './language-state';
 import { MenuBarSettings } from './MenuBarSettings';
@@ -340,8 +341,9 @@ function Overview(props: {
     value === 'queue' ? t('me.messageModeQueue') : t('me.messageModeSteer');
   const { signOut } = host;
 
+  const findButton = titleSearch();
   return (
-    <Page title={t('me.title')} width="narrow">
+    <Page title={t('me.title')} width="narrow" actions={findButton()}>
       <Stack gap="xl" align="stretch">
         <Row gap="md" align="center">
           <Avatar
