@@ -39,7 +39,6 @@ import {
 } from '../core/tailscale';
 import type { TailscaleProblem, TailscaleStatus } from '../core/tailscale';
 import { UiError } from '../core/errors';
-import { browser } from '../host/browser';
 import { errorText, exactTime, isCancelled } from './context';
 import type { Ctx } from './context';
 import { createRead } from './read';
@@ -239,7 +238,7 @@ export function Tailscale(props: { ctx: Ctx }) {
     />
   );
   const copy = (address: string) =>
-    void browser?.copy(address).then(
+    void ctx.host.copy?.(address).then(
       () => Toast.success(t('tailscale.copied')),
       () => Toast.error(t('tailscale.copyFailed')),
     );
@@ -429,7 +428,7 @@ export function Tailscale(props: { ctx: Ctx }) {
                       </Text>
                     </Card>
                     <Row gap="sm" wrap>
-                      {browser ? (
+                      {ctx.host.copy ? (
                         <Button
                           label={t('tailscale.copy')}
                           icon={IconCopy}
