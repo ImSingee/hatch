@@ -10,9 +10,9 @@
 //! - `HATCH_DESKTOP_SMOKE=1`: keep nothing (a scratch directory and
 //!   credentials in memory), exit 0 once the platform UI started and its
 //!   first calls were answered, exit 1 after 60 seconds.
-//! - `HATCH_DESKTOP_QUIET=1`: on macOS, a profile starts as the system
-//!   starts Hatch for a shortcut: nothing shows until the app is opened, and
-//!   it ends by itself. Any other copy starts as ever.
+//! - `HATCH_DESKTOP_QUIET=1`: on macOS, a development build with a profile
+//!   starts as the system starts Hatch for a shortcut: nothing shows until
+//!   the app is opened, and it ends by itself. Any other copy starts as ever.
 //! - `HATCH_DESKTOP_LOG`: the log filter (`env_logger`), `info` by default.
 
 mod builtin;
