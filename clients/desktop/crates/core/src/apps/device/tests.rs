@@ -147,19 +147,24 @@ impl Fixture {
     }
 
     fn new() -> Self {
+        let stub = StubInstance::start();
+        let origin = stub.origin();
+        Self::at(stub, origin)
+    }
+
+    fn at(stub: StubInstance, origin: String) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let session = Arc::new(Session {
             staging: dir.path().to_owned(),
             ..Session::default()
         });
         let runtime = tokio::runtime::Runtime::new().unwrap();
-        let stub = StubInstance::start();
         let (alive, ends) = watch::channel(());
         let bridge = Bridge::new(
             AppScope::new("a1", "d1", NativeGrants::default())
                 .unwrap()
                 .for_app(true),
-            stub.origin(),
+            origin,
             "sample-token".into(),
             crate::instance::direct_client("HatchDesktopTest/0"),
             runtime.handle().clone(),
@@ -398,6 +403,43 @@ fn an_upload_streams_the_file_to_the_apps_webhook() {
         std::fs::remove_dir_all(folder.path()).unwrap();
     }
     assert_eq!(heard(fx.upload("t1", &id, "/rows"))["code"], "file_gone");
+}
+
+/// Whoever answers once the sockets are full, and takes no more: the App has
+/// the answer all the same.
+#[test]
+fn an_upload_may_be_refused_before_all_of_it_is_sent() {
+    let stands = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let origin = format!("http://{}", stands.local_addr().unwrap());
+    let fx = Fixture::at(StubInstance::start(), origin);
+    let answers = std::thread::spawn(move || {
+        let (mut socket, _) = stands.accept().unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        let answer = "HTTP/1.1 413 x\r\ncontent-length: 3\r\n\r\nwhy";
+        socket.write_all(answer.as_bytes()).unwrap();
+        socket
+    });
+    let id = fx.held("large", &vec![0; 60_000_000]);
+    let answer = heard(fx.upload("t1", &id, "/rows"));
+    assert_eq!(
+        (&answer["status"], &answer["body"]),
+        (&json!(413), &json!("why"))
+    );
+    drop(answers.join());
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_upload_waits_less_for_the_network_than_for_the_rest() {
+    for (reads, sent, seconds) in
+        [(false, false, 120), (true, false, 360), (false, true, 360)]
+    {
+        let (moved, moves) = watch::channel(());
+        let moved = (!sent).then_some(moved);
+        let begun = tokio::time::Instant::now();
+        silent(moves, &AtomicBool::new(reads)).await;
+        assert_eq!(begun.elapsed().as_secs(), seconds);
+        drop(moved);
+    }
 }
 
 #[test]

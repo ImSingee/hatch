@@ -49,7 +49,10 @@ final class DeviceHttpHostTests: XCTestCase {
     private var archived = false
     /// The instance takes the question and never answers.
     private var hangs = false
+    /// How long it takes to answer, in seconds.
+    private var slow = 0.0
     private var reads = 0
+    private var readAt: [ContinuousClock.Instant] = []
     private var onScreen = true
     private var events: [(name: String, data: [String: Any])] = []
     private var listens: [Bool] = []
@@ -85,6 +88,8 @@ final class DeviceHttpHostTests: XCTestCase {
                 session: { _ in ("token-1", HostUser(id: "u1", name: "Avery", email: nil)) },
                 describe: { [unowned self] _, _, _ in
                     reads += 1
+                    readAt.append(.now)
+                    if slow > 0 { try await Task.sleep(nanoseconds: UInt64(slow * 1_000_000_000)) }
                     while hangs { try await Task.sleep(nanoseconds: 10_000_000) }
                     return Self.app(try grants.get(), archived: archived)
                 },
@@ -309,7 +314,7 @@ final class DeviceHttpHostTests: XCTestCase {
 
     /// Whatever the App does meanwhile, and though the request goes on.
     func testAServerWaitsForAnInstanceThatHangs() async throws {
-        try launch(granted: [], patience: .init(again: 0.05, first: 0.02, unconfirmed: 0.3))
+        try launch(granted: [], patience: .init(again: 0.05, answer: 5, first: 0.02, unconfirmed: 0.3))
         try allow()
         hangs = true
         defer { hangs = false }
@@ -322,6 +327,56 @@ final class DeviceHttpHostTests: XCTestCase {
         }
         XCTAssertEqual(state["reason"] as? String, "unconfirmed")
         XCTAssertEqual(host.sessions(avery), [])
+    }
+
+    /// A revoke ends a server within a minute only if the time the instance
+    /// takes to answer is part of it.
+    func testAnInstanceThatIsSlowIsAskedNoLessOften() async throws {
+        try launch(granted: [], patience: .init(again: 1.5, answer: 60))
+        try allow()
+        slow = 1.2
+        _ = await start()
+        try await until("the third look") { self.readAt.count >= 3 }
+        XCTAssertLessThan(readAt[0].duration(to: readAt[2]), .seconds(4.5))
+
+        // One that never answers is asked again.
+        try launch(granted: [], patience: .init(answer: 0.1, first: 0.02))
+        hangs = true
+        defer { hangs = false }
+        reads = 0
+        _ = await start()
+        try await until("another look") { self.reads > 1 }
+    }
+
+    /// The App has the link at once, though the next look was not due yet.
+    func testAStartOnAnOldFailureReadsTheGrant() async throws {
+        try launch(granted: [], patience: .init(again: 60, first: 60, unconfirmed: 0.2))
+        try allow()
+        grants = .failure(URLError(.notConnectedToInternet))
+        _ = await start()
+        try await until("the wait") { self.events.last?.data["reason"] as? String == "unconfirmed" }
+        host.stop(avery, session: "s1")
+        let offline = await start()
+        XCTAssertEqual(offline["reason"] as? String, "unconfirmed")
+        grants = .success([])
+        let state = await start()
+        XCTAssertNotNil(state["link"] as? String)
+    }
+
+    func testANetworkThatIsBackHasTheGrantReadAtOnce() async throws {
+        try launch(granted: [], patience: .init(again: 60, first: 60, unconfirmed: 0.2))
+        try allow()
+        grants = .failure(URLError(.notConnectedToInternet))
+        _ = await start()
+        try await until("the wait") { self.events.last?.data["reason"] as? String == "unconfirmed" }
+        grants = .success([])
+        host.networkChanged()
+        try await until("the server") { self.host.sessions(self.avery) == ["s1"] }
+        // Where nothing failed, nothing is asked.
+        let before = reads
+        host.networkChanged()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(reads, before)
     }
 
     /// Only time in which the grant was asked for says that nobody knows it.
@@ -423,6 +478,34 @@ final class DeviceHttpHostTests: XCTestCase {
         let asked = user.asked.count
         _ = await start("open")
         XCTAssertEqual(user.asked.count, asked + 1)
+    }
+
+    /// The session expired, and the same user signs in again.
+    func testWhatTheDiskRefusedToEndStaysOverInTheNextSession() async throws {
+        user.always = .yes
+        let first = await start()
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+        await standing.withdraw(avery, appId: "garden", capability: DeviceHttp.capability)
+        host.end(avery.origin)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        XCTAssertTrue(allows())
+        open(granted: [])
+        let second = await start()
+        XCTAssertEqual(user.asked.count, 2)
+        XCTAssertNotNil(second["link"] as? String)
+        XCTAssertNotEqual(second["link"] as? String, first["link"] as? String)
+
+        // After a sign-out nothing is left of it.
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+        await standing.withdraw(avery, appId: "garden", capability: DeviceHttp.capability)
+        host.end(avery.origin)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        host.deleted(avery.origin)
+        try allow()
+        open(granted: [])
+        let third = await start()
+        XCTAssertEqual(third["running"] as? Bool, true)
+        XCTAssertEqual(user.asked.count, 2)
     }
 
     /// As the kernel describes them on a phone and in its Simulator.

@@ -18,19 +18,24 @@ final class DeviceHttpKeys {
 
     private let file: URL
     private let write: (Data, URL) throws -> Void
+    /// `DeviceHttpOwed.keys`: the file still has them.
+    private let owed: DeviceHttpOwed
     private lazy var kept: [String: Entry] = {
         // One that cannot be read only costs the links given away.
-        (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]
+        let all = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) }
+        return (all ?? [:]).filter { !owed.keys.contains($0.key) }
     }()
-    /// The file still has a key that is forgotten.
-    private var owes = false
     /// The account's sessions ended: a sign-out may be moving its directory
     /// away, and a file written now would be the next account's.
     private(set) var ended = false
 
     struct Ended: Error {}
 
-    init(directory: URL, write: @escaping (Data, URL) throws -> Void = AppStorage.writeForThisDevice) {
+    init(
+        directory: URL, owed: DeviceHttpOwed? = nil,
+        write: @escaping (Data, URL) throws -> Void = AppStorage.writeForThisDevice
+    ) {
+        self.owed = owed ?? DeviceHttpOwed()
         file = directory.appendingPathComponent(Self.file)
         self.write = write
     }
@@ -66,7 +71,7 @@ final class DeviceHttpKeys {
     /// `app` has no key from now on. After an error the file still has it,
     /// until the next write.
     func forget(_ app: String) throws {
-        if kept.removeValue(forKey: app) != nil { owes = true }
+        if kept.removeValue(forKey: app) != nil { owed.keys.insert(app) }
         try change(app, nil)
     }
 
@@ -75,9 +80,9 @@ final class DeviceHttpKeys {
         guard !ended else { throw Ended() }
         var next = kept
         next[app] = entry
-        guard owes || next != kept else { return }
+        guard !owed.keys.isEmpty || next != kept else { return }
         try write(JSONEncoder().encode(next), file)
         kept = next
-        owes = false
+        owed.keys = []
     }
 }
