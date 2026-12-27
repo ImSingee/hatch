@@ -68,7 +68,9 @@ fn a_quiet_hatch_ends_a_while_after_its_last_use() {
     drop(one);
     std::thread::sleep(4 * short);
     assert!(it.unused() == 0 && !host.may_end());
-    it.stays(Duration::from_secs(60));
+    // From the last use on, not from the one before.
+    it.stays(Duration::from_secs(20));
+    host.state().uses.age(Duration::from_secs(20));
     drop(other);
     assert!(it.unused() == 0 && !host.may_end(), "not at once");
     it.stays(short);

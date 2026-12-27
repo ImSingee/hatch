@@ -39,6 +39,15 @@ impl Uses {
     }
 }
 
+#[cfg(test)]
+impl Uses {
+    /// As if the last use was `by` longer ago.
+    pub fn age(&mut self, by: Duration) {
+        let quiet = self.quiet.as_mut().unwrap();
+        quiet.last = quiet.last.checked_sub(by).unwrap();
+    }
+}
+
 /// Someone uses the host for a shortcut: a run with its questions, a list, a
 /// search. A quiet Hatch does not end while there is one.
 pub struct Use<S: Shell>(Arc<Host<S>>);
