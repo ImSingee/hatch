@@ -93,6 +93,16 @@ final class GlanceCenterTests: XCTestCase {
         await center.sync(one)
         XCTAssertNil(store.instance(one)?.theme(of: "app2"))
         XCTAssertGreaterThan(device.reloads, drawn)
+
+        // One App read alone, as after its backend wrote a widget.
+        instance.apps["app2"]?.theme = theme("#eef4ff")
+        instance.userTheme = theme("#101418")
+        await center.syncApp(one, "app2")
+        XCTAssertEqual(store.instance(one)?.theme(of: "app2"), theme("#eef4ff"))
+        instance.apps["app2"]?.theme = nil
+        await center.syncApp(one, "app2")
+        XCTAssertNil(store.instance(one)?.apps.first { $0.id == "app2" }?.theme)
+        XCTAssertEqual(store.instance(one)?.theme, theme("#101418"))
     }
 
     /// Coming to the front asks nothing of Apps that declare no widget and

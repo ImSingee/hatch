@@ -344,9 +344,9 @@ public final class GlanceCenter {
     }
 
     /// Asks for one App: its grants, then what each one held has.
-    /// `themed` are the Apps with a theme of their own, nil when that was not
-    /// asked.
-    private func ask(_ appId: String, _ session: Session, themed: Set<String>? = nil) async -> Outcome {
+    /// `themed` are the Apps with a theme of their own, nil when the
+    /// instance did not say.
+    private func ask(_ appId: String, _ session: Session, themed: Set<String>?) async -> Outcome {
         let before = device.activities()
         var kept: [GlanceWidgetID: GlanceStoredWidget] = [:]
         for id in store.widgetIDs() where id.origin == session.origin && id.appId == appId {
@@ -644,10 +644,13 @@ public final class GlanceCenter {
     public func syncApp(_ origin: String, _ appId: String) async {
         await exclusive(origin) { [self] in
             guard let session = session(origin) else { return }
-            let outcome = await ask(appId, session)
+            // Its theme, and the user's, may have changed since the last sync.
+            let theme = try? await session.account.theme()
+            let themed = try? await session.account.themedApps()
+            let outcome = await ask(appId, session, themed: themed)
             if case .noAnswer(let error) = outcome { return refused(error, session) }
             guard current(session) else { return }
-            await apply([appId: outcome], theme: store.instance(origin)?.theme, session)
+            await apply([appId: outcome], theme: theme ?? store.instance(origin)?.theme, session)
         }
     }
 

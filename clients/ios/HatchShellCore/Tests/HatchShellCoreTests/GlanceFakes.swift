@@ -178,7 +178,8 @@ final class FakeGlanceInstance: GlanceAccount, @unchecked Sendable {
     }
     /// No theme of an App reads.
     var themesFail = false
-    func theme() async throws -> GlanceUserTheme? { nil }
+    var userTheme: GlanceUserTheme?
+    func theme() async throws -> GlanceUserTheme? { userTheme }
     func themedApps() async throws -> Set<String> { Set(apps.filter { $0.value.theme != nil }.keys) }
     func theme(of appId: String) async throws -> GlanceUserTheme? {
         try called("theme \(appId)")
