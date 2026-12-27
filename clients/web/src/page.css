@@ -38,3 +38,8 @@ body {
     visibility: visible;
   }
 }
+/* A phone's browser: what fits in a sheet has nothing to scroll, so a pull on
+   it is the sheet's, which closes. NSH leaves it to the browser. */
+.nsh-modal .nsh-scroll.nsh-fits {
+  touch-action: none;
+}

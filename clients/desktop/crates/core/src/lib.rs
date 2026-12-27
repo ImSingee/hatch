@@ -21,6 +21,7 @@ pub mod pages;
 pub mod standalone;
 pub mod store;
 pub mod strict_json;
+pub mod tongue;
 pub mod trust;
 pub mod ui_grant;
 pub mod ui_package;

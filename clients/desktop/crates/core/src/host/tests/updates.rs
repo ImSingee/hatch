@@ -615,6 +615,24 @@ fn an_app_that_cannot_be_replaced_says_where_to_move_it() {
     assert_eq!(released.installed(), "1.0.0");
 }
 
+/// Not before the user opens it: nobody would see the question.
+#[test]
+fn a_quiet_hatch_looks_for_no_update() {
+    let released = released();
+    let fixture = fixture_unlaunched(|_| {});
+    fixture.host.serve_updates(released.updates());
+    fixture.host.start_quietly();
+    drop(fixture.host.begin_use());
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(released.server.requests().is_empty());
+    let ending = fixture.host.finish_update();
+    assert!(!ending.restart && ending.updated.is_none());
+    fixture.host.appear();
+    fixture.host.launch();
+    fixture.hello();
+    assert_eq!(fixture.dialog(1).title, "Hatch 2.0.0 is available");
+}
+
 #[test]
 fn a_redirected_manifest_is_refused() {
     let released = released();

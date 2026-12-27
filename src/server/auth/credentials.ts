@@ -17,7 +17,8 @@ export class CredentialError extends Error {
 export type CredentialContext = {
   run: RunTokenContext | null;
   status?: AuthStatus;
-  session?: { id: string; expiresAt: Date };
+  /** `cookie`: a browser holds it, in the cookie the request came with. */
+  session?: { id: string; expiresAt: Date; cookie?: boolean };
 };
 
 export async function authenticateCredential(
@@ -73,16 +74,21 @@ export async function authenticateCredential(
   }
   const session = await auth.api.getSession({ headers });
   if (!session) throw new CredentialError();
-  return sessionContext(session);
+  return sessionContext(session, true);
 }
 
 function sessionContext(
   value: Awaited<ReturnType<typeof auth.api.getSession>>,
+  cookie = false,
 ): CredentialContext {
   if (!value) throw new CredentialError();
   return {
     run: null,
-    session: { id: value.session.id, expiresAt: value.session.expiresAt },
+    session: {
+      id: value.session.id,
+      expiresAt: value.session.expiresAt,
+      cookie,
+    },
     status: {
       authenticated: true,
       credentialType: 'session',

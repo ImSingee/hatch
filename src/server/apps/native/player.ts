@@ -53,6 +53,9 @@ html[data-hatch-surface="widget"] body { background: transparent; }
   font: 15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color: #1e2230; text-align: center; white-space: pre-wrap; }
 #status[hidden] { display: none; }
+/* A phone's browser: what fits in a sheet has nothing to scroll, so a pull on
+   it is the sheet's, which closes. NSH leaves it to the browser. */
+.nsh-modal .nsh-scroll.nsh-fits { touch-action: none; }
 `;
 
 /**

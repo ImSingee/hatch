@@ -303,6 +303,43 @@ describe('theme and pin RPCs', () => {
       status: 409,
       code: 'THEME_ACTIVE',
     });
+
+    await call('ThemeService/SetTheme', { theme: 'desk' });
+    await db.insert(schema.apps).values({
+      id: 'app-moss',
+      slug: 'moss',
+      name: 'Moss',
+      status: 'deployed',
+      capabilities: { ...APP_CAPABILITIES, frontend: true },
+      currentDeploymentId: 'moss-1',
+    });
+    await db.insert(schema.deployments).values({
+      id: 'moss-1',
+      appId: 'app-moss',
+      version: 1,
+      status: 'deployed',
+      manifestNormalized: {
+        app: { url: '/app/moss', routes: [], runtime: 'native' },
+        widgets: [],
+      },
+    });
+    await call('ThemeService/SetAppTheme', { app: 'moss', theme: id });
+    expect(await refusal('DeleteTheme', { id })).toEqual({
+      status: 409,
+      code: 'THEME_USED_BY_APP',
+    });
+
+    const [row] = await db.select().from(schema.themes);
+    await db.insert(schema.themes).values(
+      Array.from({ length: 99 }, (_, index) => ({
+        ...row,
+        id: `full-${index}`,
+        name: `Full ${index}`,
+      })),
+    );
+    expect(
+      await refusal('CreateTheme', { document: { ...document, name: 'More' } }),
+    ).toEqual({ status: 409, code: 'THEME_LIBRARY_FULL' });
   });
 
   it('give one App a theme of its own, for the caller only and with every credential', async () => {
