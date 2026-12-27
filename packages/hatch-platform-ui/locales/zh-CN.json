@@ -1173,6 +1173,7 @@
     "title": "账户",
     "description": "管理你的个人资料以及登录此空间的方式。",
     "profile": "个人资料",
+    "loadFailed": "无法加载你的个人资料",
     "email": "邮箱",
     "picture": {
       "upload": "上传图片",

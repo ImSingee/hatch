@@ -5,7 +5,9 @@
  * dropped.
  */
 import { signal, untracked } from 'nsh';
+import type { Signal } from 'nsh';
 import type { AccountUser } from '../core/account';
+import { isCancelled } from '../core/errors';
 import { oneAtATime } from '../core/promises';
 import type { Ctx } from './ctx';
 
@@ -15,6 +17,8 @@ export type AccountState = {
   picture: () => string | null;
   /** Reads both; what cannot be read stays as it was. */
   read: () => void;
+  /** Why one of them could not be read; `null` once both answer. */
+  failed: () => unknown;
   setName: (name: string) => Promise<void>;
   /** `null` removes it; else the image as `Instance.setAvatar` takes it. */
   setPicture: (base64: string | null) => Promise<void>;
@@ -27,30 +31,32 @@ export function createAccount(ctx: Pick<Ctx, 'instance' | 'user'>) {
   // What the host said at sign-in, until the instance answers.
   const user = signal<AccountUser>({ ...ctx.user });
   const picture = signal<string | null>(null);
+  const userFailed = signal<unknown>(null);
+  const pictureFailed = signal<unknown>(null);
+  const failedAs = (failed: Signal<unknown>) => (error: unknown) => {
+    if (!isCancelled(error)) failed.set(error);
+  };
   /** The changes so far, of each. */
   let names = 0;
   let pictures = 0;
   const readUser = oneAtATime(() => {
     const before = names;
-    return instance.account(controller.signal).then(
-      (answer) => {
-        if (names === before) user.set(answer);
-      },
-      () => undefined,
-    );
+    return instance.account(controller.signal).then((answer) => {
+      if (names === before) user.set(answer);
+      userFailed.set(null);
+    }, failedAs(userFailed));
   });
   const readPicture = oneAtATime(() => {
     const before = pictures;
-    return instance.avatar(controller.signal).then(
-      (answer) => {
-        if (pictures === before) picture.set(answer);
-      },
-      () => undefined,
-    );
+    return instance.avatar(controller.signal).then((answer) => {
+      if (pictures === before) picture.set(answer);
+      pictureFailed.set(null);
+    }, failedAs(pictureFailed));
   });
   const state: AccountState = {
     user,
     picture,
+    failed: () => userFailed() ?? pictureFailed(),
     read() {
       void readUser();
       void readPicture();
@@ -65,6 +71,7 @@ export function createAccount(ctx: Pick<Ctx, 'instance' | 'user'>) {
         await instance.clearAvatar();
         pictures++;
         picture.set(null);
+        pictureFailed.set(null);
         return;
       }
       await instance.setAvatar(base64);
