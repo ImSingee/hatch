@@ -2474,12 +2474,18 @@ whichever chat or section they go to; values asked for the environment are
 not kept. It shows the pictures the user sent, and ends with a card for each
 App built in it, which opens the App.
 
-An App's details, as the Mobile app's App page shows them, are pushed from
-a pinned App's menu on the Desk and from an App's row menu: its icon, name
-and description, a Pinned mark, Open, its status, when it was updated and
-created, Manage on the web (the App's management page of the instance:
-data, schedules, webhooks, API and deployments), its source and Git
-repository to download on a host with `downloads`, and its slug and id.
+An App's details are pushed from a pinned App's menu on the Desk and from an
+App's row menu: its icon, name and description, a Pinned mark, Open, its
+status and dates, its address, theme, backend, database and files, and
+renaming, pinning, archiving and deleting it. What else the App has is a page
+of its own from there, each named by its part of the Web's management page
+(`/app/<slug>/manage#schedules`): its data tables, scheduled jobs, webhook,
+keys and values, AI roles, notifications, device features and the Apps it
+works with. An App without one of them has no row for it. Manage on the web
+leads to the rest: the API, the documents and the deployments. Below are its
+source and Git repository to download on a host with `downloads`, and its
+slug and id. The webhook's secret is never shown again: New secret makes
+another one and shows the address with it once.
 Open from the details opens the App in the Apps section, even one with
 nothing deployed, where Apps says why it does not run; the Desk returns
 to its tiles. Refresh reads the App again, and a failed refresh keeps the
