@@ -67,9 +67,18 @@ describe('pages of the instance', () => {
     for (const path of [
       '/settings/users',
       '/settings/backends/x',
-      '/executions',
+      '/executions/x',
     ])
       expect(hasScreen(`${vectors.origin}${path}`, vectors.origin)).toBe(false);
+  });
+
+  it('has a screen for the runs of all Apps', () => {
+    const address = `${vectors.origin}/Executions/`;
+    expect(hasScreen(address, vectors.origin)).toBe(true);
+    expect(linkTarget(screenPath(address), vectors.origin)).toEqual({
+      kind: 'executions',
+    });
+    expect(pagePath(address, vectors.origin)).toBeNull();
   });
 
   it("has a screen for the pages about an App's tasks, and no deeper", () => {

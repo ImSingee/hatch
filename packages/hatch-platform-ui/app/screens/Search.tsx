@@ -146,7 +146,7 @@ export function Search(props: {
       { id: '/dashboard', label: t('desk.title'), icon: IconLayoutGrid },
       { id: '/agent', label: t('agent.title'), icon: IconMessages },
       { id: '/apps', label: t('apps.title'), icon: IconApps },
-      { id: '/executions', label: t('search.executions'), icon: IconActivity },
+      { id: '/executions', label: t('executions.title'), icon: IconActivity },
       { id: '/dashboards', label: t('dashboards.title'), icon: IconDashboard },
       {
         id: '/notifications',

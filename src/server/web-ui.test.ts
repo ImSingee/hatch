@@ -109,6 +109,7 @@ describe('which web UI answers a page', () => {
     '/settings/about',
     '/settings/account',
     '/settings/appearance',
+    '/executions',
   ])('%s: the browser’s choice, else the instance’s', async (address) => {
     expect(await shown(address)).toBe('as before');
     expect(await shown(address, chose('nsh'))).toBe(NSH);
@@ -122,7 +123,7 @@ describe('which web UI answers a page', () => {
     '/settings/users',
     '/app/notes/manage',
     '/app/notes/tasks/sync/x',
-    '/executions',
+    '/executions/x',
     '/no-such-page',
     '/login',
     '/login?redirect=%2F',
@@ -152,7 +153,11 @@ describe('which web UI answers a page', () => {
 
     account.userId = 'u1';
     // An App's page, and one that is React's.
-    for (const homepage of ['/dashboard', '/app/garden#/beds', '/executions']) {
+    for (const homepage of [
+      '/dashboard',
+      '/app/garden#/beds',
+      '/passkeys/add',
+    ]) {
       account.homepage = homepage;
       expect(await leads('/')).toBe(homepage);
     }

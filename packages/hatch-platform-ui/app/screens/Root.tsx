@@ -360,6 +360,8 @@ function Signed(props: {
     appId: string | null;
     /** A page about its tasks, not its details. */
     tasks?: TasksPage;
+    /** The runs of all Apps. */
+    executions?: true;
     at: number;
   } | null>(null);
   const settingsOpening = signal<{ page: SettingsPage | null } | null>(null);
@@ -400,6 +402,10 @@ function Signed(props: {
         appDetails.set({ appId: target.slug, tasks: target.page, at });
         section.set('apps');
         return;
+      case 'executions':
+        appDetails.set({ appId: null, executions: true, at });
+        section.set('apps');
+        return;
       case 'agent':
         chatOpening.set({
           chatId: target.chatId ?? null,
@@ -428,27 +434,12 @@ function Signed(props: {
         return;
     }
   };
-  /** Shows a page of the instance the user picked: a section, or one only the
-   * web has. */
+  /** Shows a page of the instance the user picked; Me as it was left. */
   const goTo = (path: string) => {
-    if (path === SECTION_PATHS.me) {
-      startup?.end();
-      pages.leave();
-      section.set('me');
-    } else if (linkTarget(path, session.origin)?.kind !== 'url') openLink(path);
-    else if (browser) {
-      // In a tab of its own: in this one it would end the Apps that run and
-      // what is written here.
-      if (!browser.openTab(session.origin + path))
-        Toast.error(t('webPage.browserFailed'));
-    } else {
-      // It may show here, where the homepage would take its place.
-      startup?.end();
-      ctx.openUrl(session.origin + path).catch((error: unknown) => {
-        if (!isCancelled(error))
-          Toast.error(t('webPage.browserFailed'), errorText(error));
-      });
-    }
+    if (path !== SECTION_PATHS.me) return openLink(path);
+    startup?.end();
+    pages.leave();
+    section.set('me');
   };
   /** Starts a chat with the Agent, with `seed` in the message. */
   const newChat = (seed: NewChatSeed) => {
@@ -677,9 +668,10 @@ function Signed(props: {
                         openApp={openApp}
                         askAgent={(prompt) => newChat({ prompt })}
                         browseApps={() => openLink(SECTION_PATHS.apps)}
-                        openTasks={(appId) =>
-                          openLink(tasksPath(appId, { name: 'tasks' }))
+                        openTasks={(app, page = { name: 'tasks' }) =>
+                          openLink(tasksPath(app, page))
                         }
+                        openExecutions={() => openLink('/executions')}
                         opening={dashboardOpening}
                         onOpening={() => dashboardOpening.set(null)}
                         onChanged={onDeskChanged}
@@ -713,6 +705,7 @@ function Signed(props: {
                         apps={appsOf}
                         beside={beside}
                         Tasks={props.screens.Tasks}
+                        Executions={props.screens.Executions}
                         onAppShown={(shown) => appShown.set(shown)}
                         request={request}
                         details={appDetails}

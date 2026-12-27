@@ -1304,13 +1304,13 @@ test('knows the Apps as a page left them: one renamed opens, one deleted goes', 
     app.host.send('hatch.host.link.open', { path });
   await link('/apps');
   await app.waitFor('text:Seed swap');
-  await link('/executions');
+  await link('/passkeys/add');
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   state.apps = APPS.filter((one) => one.id === 'a1');
   await app.press('label:Back');
   await app.waitUntil(() => !app.shows('text:Seed swap'));
   // The page's own Open App, at the address the App has now.
-  await link('/executions');
+  await link('/passkeys/add');
   await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
   state.apps = state.apps.map((one) => ({ ...one, slug: 'garden-beds' }));
   await link('/app/garden-beds');
@@ -1492,7 +1492,7 @@ test('a link to a screen takes the place of the page, and one to a page shows it
     path: '/settings/users',
   });
   // Another page replaces it: one session at a time.
-  await app.host.send('hatch.host.link.open', { path: '/executions' });
+  await app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 3);
   expect(calls(app, 'apps.close').map((call) => call.data)).toEqual([
     { sessionId: 's1' },
@@ -1547,9 +1547,9 @@ test("does what the app's menu asks about the page on screen", async () => {
   await app.waitFor('text:Avery Example');
   expect(await browser()).toBe('/settings');
   // A page of the instance, over Me: the browser gets it, not the app.
-  await link('/executions');
+  await link('/passkeys/add');
   await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
-  expect(await browser()).toBe('/executions');
+  expect(await browser()).toBe('/passkeys/add');
   await choose('back');
   await app.waitFor('text:Avery Example');
   expect(calls(app, 'apps.close').at(-1)?.data).toEqual({ sessionId: 's2' });
@@ -1634,7 +1634,7 @@ test('goes back from the page that covers a screen, not from the screen', async 
   await app.press('label:Me');
   await app.press('text:Appearance');
   await app.waitFor('text:Accent');
-  await app.host.send('hatch.host.link.open', { path: '/executions' });
+  await app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
   // Nor does it hide the sidebar the page covers.
   await app.host.send('hatch.host.command', { command: 'toggleSidebar' });
