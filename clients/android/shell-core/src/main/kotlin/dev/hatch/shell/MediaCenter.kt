@@ -264,6 +264,12 @@ class MediaCenter(
         return state(owner)
     }
 
+    /** Ends what the App plays, as its user closes it: for one whose engine has no [MediaCalls]. */
+    fun closes(origin: String, token: String, appId: String): () -> Unit {
+        val owner = owner(origin, token, appId) ?: return {}
+        return { stop(owner) }
+    }
+
     /** The App stopped it, or the user closed the App. */
     internal fun stop(owner: Owner) {
         if (queue?.owner != owner) return

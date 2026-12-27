@@ -442,6 +442,21 @@ class MediaCenterTest {
         assertEquals(List(3) { Media.ARTWORK_LIMIT }, world.http.requests.map { it.maxBodyBytes })
     }
 
+    /** One that played natively may run as a web App after a rollback, and its sound goes on. */
+    @Test
+    fun closingAnAppThatRunsWithoutAnEngineEndsItsSound() = media { world ->
+        val app = world.engine()
+        world.play(app)
+        app.calls.end()
+        world.center.closes(ONE, "ada@$ONE", "radio")()
+        world.center.closes(TWO, "ada@$TWO", "podcasts")()
+        world.center.closes(ONE, "of an ended session", "podcasts")()
+        assertNotNull(world.controls.shown, "none of them is the one that plays")
+        world.center.closes(ONE, "ada@$ONE", "podcasts")()
+        assertNull(world.controls.shown)
+        assertEquals("stop", world.device.calls.last())
+    }
+
     /** `ends` of the shared cases, but for what a file is answered with ([MediaFileTest]). */
     @Test
     fun whatEndsAQueue() = runTest {

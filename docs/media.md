@@ -248,6 +248,10 @@ there.
   paused.
 - The display stays on while a video plays and its picture is on screen, and at
   no other time.
+- An App may have several `HatchMediaView`s, as one in each tab. The picture is
+  in the one that came into view last; a hidden one has none.
+- Close also ends the sound of an App that runs as a web App by then, after a
+  rollback. iOS does not do that yet.
 - The system's controls are those of a `MediaSession` over the queue: play,
   pause and the position, next and previous for a queue, 15 second skips for a
   single item. Pressing the notification opens Hatch as it was, and no App.

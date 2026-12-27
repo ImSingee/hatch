@@ -13,7 +13,10 @@ import android.media.session.MediaController
 import android.media.session.PlaybackState
 import android.graphics.Color
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Base64
+import android.view.View
 import android.widget.FrameLayout
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -201,6 +204,41 @@ class MediaTest {
         eventually("nothing stays of it") { !component.texture.isAttachedToWindow }
     }
 
+    /** An App may keep one in each of its tabs. */
+    @Test
+    fun aHiddenPlaceLeavesThePictureToTheOneThatIsSeen() = ActivityScenario.launch(EngineTestActivity::class.java).use { scenario ->
+        lateinit var seen: MediaPictureComponent
+        lateinit var other: MediaPictureComponent
+        lateinit var tab: FrameLayout
+        scenario.onActivity { activity ->
+            fun component() = MediaPictureComponent(activity, device, app.shell.media.calls("https://hatch.example.test", "test", "none", MediaCalls.Surface.Widget, {}))
+            seen = component()
+            other = component()
+            tab = FrameLayout(activity).apply { addView(other.view(), FrameLayout.LayoutParams(300, 300)) }
+            activity.setContentView(
+                FrameLayout(activity).apply {
+                    addView(seen.view(), FrameLayout.LayoutParams(300, 300))
+                    addView(tab, FrameLayout.LayoutParams(300, 300))
+                }
+            )
+            tab.visibility = View.GONE
+            seen.show(true)
+            other.show(true)
+        }
+        fun isWatched(component: MediaPictureComponent) = component.view().keepScreenOn
+        load("red.mp4")
+        eventually("the one that is seen has it") { isWatched(seen) && !isWatched(other) }
+        onMain { tab.visibility = View.VISIBLE }
+        eventually("the one that came has it") { isWatched(other) && !isWatched(seen) }
+        // Each is told again whenever anything changes, and may not take it from the other then.
+        onMain {
+            seen.show(true)
+            assertTrue(isWatched(other) && !isWatched(seen), "it stays there")
+        }
+        onMain { tab.visibility = View.GONE }
+        eventually("it is back") { isWatched(seen) && !isWatched(other) }
+    }
+
     @Test
     fun theDisplayStaysOnWhileAVideoIsWatched() = ActivityScenario.launch(EngineTestActivity::class.java).use { scenario ->
         lateinit var component: MediaPictureComponent
@@ -339,6 +377,22 @@ class MediaTest {
         eventually("the service came for it") { controls.service != null }
         assertNull(pressed.poll(2, TimeUnit.SECONDS))
         eventually("it is not held for nothing") { flags() != null && !isInForeground() }
+    }
+
+    /** An App stops and plays at once: the service that ends still seems to be there. */
+    @Test
+    fun aQueueThatStartsAsTheServiceEndsGetsTheNextOne() = inFront {
+        if (Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        val shown = MediaShown("41", "Episode 41", "The show", null, null, false, MediaPlayback.Status.PLAYING, 12.0, 60.0, 1.0, queue = true, hasNext = true)
+        onMain { controls.show(shown) }
+        eventually("Media3 holds it") { controls.service?.isPlaybackOngoing == true }
+        val first = controls.service
+        onMain {
+            controls.show(null)
+            // After the end it posted, and before the service hears of it.
+            Handler(Looper.getMainLooper()).post { controls.show(shown.copy(itemId = "42")) }
+        }
+        eventually("the next service holds it") { controls.service.let { it != null && it !== first && it.isPlaybackOngoing } }
     }
 
     private companion object {
