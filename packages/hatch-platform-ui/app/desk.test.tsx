@@ -982,10 +982,14 @@ test('orders the pins from their menus and by dragging a tile', async () => {
   const across = (to?.x ?? 0) - (from?.x ?? 0);
   await app.drag('label:Garden beds', { x: across + 8 });
   expect(pinNames(app, names)).toEqual(['Tools', 'Swaps', 'Garden beds']);
-  await app.waitUntil(() => rpcs(app, 'ReorderAppPins').length === 2);
+  // On the near half of a tile: before it.
+  await app.drag('label:Garden beds', { x: -across - 8 });
+  expect(pinNames(app, names)).toEqual(['Garden beds', 'Tools', 'Swaps']);
+  await app.waitUntil(() => rpcs(app, 'ReorderAppPins').length === 3);
   expect(bodies(app, 'ReorderAppPins')).toEqual([
     { pinIds: ['n1', 'n3', 'n2'] },
     { pinIds: ['n3', 'n2', 'n1'] },
+    { pinIds: ['n1', 'n3', 'n2'] },
   ]);
 });
 
