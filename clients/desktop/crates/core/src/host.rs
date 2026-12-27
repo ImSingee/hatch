@@ -1197,6 +1197,10 @@ impl<S: Shell> Host<S> {
         self.refresh_themes(&ThemeChange::All, Tell::IfChanged);
         self.check_login_item();
         self.look_for_app_actions();
+        // The user may have changed them, here or elsewhere.
+        if let Some(sessions) = self.sessions_shown() {
+            sessions.read_preferences();
+        }
     }
 
     /// Asks the running engine's instance whether its session lives, at

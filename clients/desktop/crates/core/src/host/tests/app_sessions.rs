@@ -183,6 +183,9 @@ fn a_ui_that_starts_takes_over_what_runs() {
     assert!(action.goes_on() && !it.stopped(&action.session));
     // The user may have changed them since.
     it.f.wait_until("the preferences now", |_| it.home.queries(read).len() == 2);
+    it.f.host.foreground();
+    let front = "the preferences as Hatch comes to the front";
+    it.f.wait_until(front, |_| it.home.queries(read).len() == 3);
 
     let host = it.f.host.clone();
     let (tx, opened) = mpsc::channel();

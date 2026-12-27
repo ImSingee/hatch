@@ -1464,7 +1464,7 @@ impl AppSessions {
     }
 
     /// Reads what the user set for their Apps: as these are made, and again
-    /// as a platform UI takes them over.
+    /// as a platform UI takes them over and as Hatch comes to the front.
     pub fn read_preferences(self: &Arc<Self>) {
         let reads = Self::read_background_minutes(Arc::downgrade(self));
         self.runtime.spawn(reads);
