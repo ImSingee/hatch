@@ -34,7 +34,6 @@ import {
   RadioGroup,
   Row,
   Section,
-  Skeleton,
   Stack,
   Text,
   Toast,
@@ -43,7 +42,7 @@ import {
 } from '@hatch/ui';
 import type { SettingsPage } from '../core/links';
 import { oneAtATime } from '../core/promises';
-import type { MessageMode, ThemeChoice, ThemeSettings } from '../core/account';
+import type { MessageMode } from '../core/account';
 import type { HostConsents } from '../host/api';
 import { browser } from '../host/browser';
 import { createAccount } from './account-state';
@@ -63,87 +62,15 @@ import { NotificationSettings } from './NotificationSettings';
 import { RetryNote } from './RetryNote';
 import { Permissions } from './Permissions';
 import type { SettingsScreens } from './screens';
-import { SwatchList, accentOption, themeOption } from './theme-parts';
+import { createThemeState } from './theme-state';
+import type { ThemeState } from './theme-state';
 
 type Route =
   | { name: 'me' }
   | { name: 'notifications' }
   | { name: 'menuBar' }
-  | { name: 'appearance' }
   | { name: 'permissions' }
   | { name: 'settings'; page: SettingsPage };
-
-/** The user's theme, shared by the overview and the appearance page. Its
- * reads and saves belong to the section, not to a page: one the user left
- * still lands, so the overview and the host follow a save made just
- * before going back. A read that began before a save answers with the
- * theme as it was, so it is dropped. */
-type ThemeStore = {
-  value: () => ThemeSettings | null;
-  failed: () => unknown;
-  saving: () => boolean;
-  /** Reads the theme, unless a read is under way. */
-  read: () => void;
-  /** Reads it once more after a read under way: it may have changed since. */
-  readAgain: () => void;
-  /** Saves a change and has the host draw it; throws when the instance
-   * refused it. */
-  save: (change: { theme: string } | { accent: string }) => Promise<void>;
-  dispose: () => void;
-};
-
-function createThemeStore(ctx: Ctx): ThemeStore {
-  const controller = new AbortController();
-  const value = signal<ThemeSettings | null>(null);
-  const failed = signal<unknown>(null);
-  const saving = signal(false);
-  let saves = 0;
-  let reading = false;
-  const load = oneAtATime(() => {
-    reading = true;
-    const since = saves;
-    failed.set(null);
-    return ctx.instance
-      .themeSettings(controller.signal)
-      .then(
-        (settings) => {
-          if (since === saves) value.set(settings);
-        },
-        (error) => {
-          if (since === saves && !isCancelled(error)) failed.set(error);
-        },
-      )
-      .finally(() => {
-        reading = false;
-      });
-  });
-  return {
-    value,
-    failed,
-    saving,
-    read() {
-      if (!reading) void load();
-    },
-    readAgain: () => void load(),
-    async save(change) {
-      if (untracked(saving)) return;
-      saving.set(true);
-      try {
-        const settings = await ctx.instance.setTheme(change, controller.signal);
-        saves++;
-        failed.set(null);
-        value.set(settings);
-        // The host reads the theme again and draws it, here and in Apps.
-        ctx.host.themeChanged?.();
-      } finally {
-        saving.set(false);
-      }
-    },
-    dispose() {
-      controller.abort();
-    },
-  };
-}
 
 export function Me(props: {
   ctx: Ctx;
@@ -156,12 +83,9 @@ export function Me(props: {
   openLink: (path: string) => void;
 }) {
   const nav = createNavStack<Route>([{ name: 'me' }]);
-  const theme = createThemeStore(props.ctx);
+  const theme = createThemeState(props.ctx);
   const account = createAccount(props.ctx);
-  cleanup(() => {
-    theme.dispose();
-    account.dispose();
-  });
+  cleanup(account.dispose);
   effect(() => {
     const request = props.opening();
     if (!request) return;
@@ -171,7 +95,8 @@ export function Me(props: {
       props.onOpening();
     });
   });
-  const { AboutHatch, Account, AgentRunner, Backends, Builder } = props.screens;
+  const { AboutHatch, Account, AgentRunner, Appearance, Backends, Builder } =
+    props.screens;
   const settings = (page: SettingsPage) => {
     // Here, not in the page: its file may still be on its way, and a browser's
     // address changes with the step that leads to it.
@@ -190,6 +115,8 @@ export function Me(props: {
             }
           />
         );
+      case 'appearance':
+        return <Appearance ctx={props.ctx} theme={theme} />;
       case 'backends':
         return <Backends ctx={props.ctx} />;
       case 'builder':
@@ -204,8 +131,6 @@ export function Me(props: {
             return <NotificationSettings ctx={props.ctx} />;
           case 'menuBar':
             return <MenuBarSettings ctx={props.ctx} />;
-          case 'appearance':
-            return <Appearance ctx={props.ctx} theme={theme} />;
           case 'permissions':
             // Only opened where the host has them.
             return (
@@ -236,11 +161,9 @@ export function Me(props: {
 function Overview(props: {
   ctx: Ctx;
   language: LanguageState;
-  theme: ThemeStore;
+  theme: ThemeState;
   account: AccountState;
-  open: (
-    name: 'notifications' | 'menuBar' | 'appearance' | 'permissions',
-  ) => void;
+  open: (name: 'notifications' | 'menuBar' | 'permissions') => void;
   openSettings: (page: SettingsPage) => void;
 }) {
   const { ctx, language, account } = props;
@@ -277,12 +200,10 @@ function Overview(props: {
       },
     );
   });
-  const readTheme = () => props.theme.read();
   /** What Settings on the web changes too. */
   const readAll = () => {
     account.read();
     void readMode();
-    props.theme.readAgain();
   };
   readAll();
   cleanup(ctx.onPageLeft(readAll));
@@ -405,14 +326,9 @@ function Overview(props: {
             />
             <ListItem
               icon={IconPalette}
-              title={t('me.appearance.title')}
+              title={t('appearance.title')}
               value={props.theme.value()?.theme?.name ?? ''}
-              description={
-                host.themeChanged ? undefined : t('me.appearance.onWeb')
-              }
-              onPress={
-                host.themeChanged ? () => props.open('appearance') : undefined
-              }
+              onPress={() => props.openSettings('appearance')}
             />
             <ListItem
               icon={IconBell}
@@ -437,12 +353,12 @@ function Overview(props: {
               />
             )}
           </If>
-          <If when={props.theme.failed()}>
+          <If when={!props.theme.asked() && props.theme.failed()}>
             {(error) => (
               <RetryNote
-                title={t('me.appearance.readFailed')}
+                title={t('appearance.readFailed')}
                 description={errorText(error())}
-                onRetry={readTheme}
+                onRetry={() => void props.theme.refresh()}
               />
             )}
           </If>
@@ -541,103 +457,6 @@ function Overview(props: {
           onChange={(value) => void pickMode(value as MessageMode)}
         />
       </Dialog>
-    </Page>
-  );
-}
-
-/** The user's theme and accent, which every client draws (the host
- * applies them: `theme`). */
-function Appearance(props: { ctx: Ctx; theme: ThemeStore }) {
-  const { ctx } = props;
-  ctx.showsAt(() => '/settings/appearance');
-  const controller = new AbortController();
-  cleanup(() => controller.abort());
-  const themes = signal<ThemeChoice[] | null>(null);
-  const failed = signal<unknown>(null);
-  const saving = () => props.theme.saving();
-  const read = () => {
-    failed.set(null);
-    ctx.instance.themes(controller.signal).then(themes.set, (error) => {
-      if (!isCancelled(error)) failed.set(error);
-    });
-    if (!untracked(props.theme.value)) props.theme.read();
-  };
-  read();
-
-  // Outlives the page: a failure shows wherever the user went.
-  const save = (change: { theme: string } | { accent: string }) =>
-    props.theme.save(change).catch((error) => {
-      if (!isCancelled(error))
-        Toast.error(t('me.appearance.saveFailed'), errorText(error));
-    });
-
-  return (
-    <Page title={t('me.appearance.title')} width="narrow">
-      <Stack gap="xl" align="stretch">
-        <Section
-          title={t('me.appearance.accent')}
-          description={t('me.appearance.accentDescription')}
-        >
-          <If
-            when={props.theme.value()}
-            else={
-              props.theme.failed() ? (
-                <RetryNote
-                  title={t('me.appearance.readFailed')}
-                  description={errorText(props.theme.failed())}
-                  onRetry={() => props.theme.read()}
-                />
-              ) : (
-                <Skeleton />
-              )
-            }
-          >
-            {(settings) => (
-              <SwatchList
-                options={[
-                  ...settings().accents.map(accentOption),
-                  {
-                    value: '',
-                    title: t('me.appearance.themeColour'),
-                    color: settings().theme?.primary ?? '#000000',
-                  },
-                ]}
-                chosen={settings().accent}
-                disabled={saving()}
-                onPick={(accent) => void save({ accent })}
-              />
-            )}
-          </If>
-        </Section>
-        <Section
-          title={t('me.appearance.theme')}
-          description={t('me.appearance.themeDescription')}
-        >
-          <If
-            when={themes()}
-            else={
-              failed() ? (
-                <RetryNote
-                  title={t('me.appearance.themesFailed')}
-                  description={errorText(failed())}
-                  onRetry={read}
-                />
-              ) : (
-                <Skeleton />
-              )
-            }
-          >
-            {(list) => (
-              <SwatchList
-                options={list().map(themeOption)}
-                chosen={props.theme.value()?.theme?.id ?? null}
-                disabled={saving()}
-                onPick={(theme) => void save({ theme })}
-              />
-            )}
-          </If>
-        </Section>
-      </Stack>
     </Page>
   );
 }

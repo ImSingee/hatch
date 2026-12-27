@@ -280,6 +280,68 @@ describe('theme and pin RPCs', () => {
     expect(await active(CREDENTIALS.session)).toBe('desk-dark');
   });
 
+  it('say why a theme cannot be saved or deleted', async () => {
+    const document = { ...THEME_PRESETS.desk.document, name: 'Moss' };
+    const refusal = async (method: string, body: unknown) => {
+      const { status, data } = await call(`ThemeService/${method}`, body);
+      return { status, code: data.details?.[0]?.debug?.code };
+    };
+    const { id } = (await call('ThemeService/CreateTheme', { document })).data
+      .theme;
+    const taken = { status: 409, code: 'THEME_NAME_TAKEN' };
+    expect(
+      await refusal('CreateTheme', { document: { ...document, name: 'moss' } }),
+    ).toEqual(taken);
+    expect(
+      await refusal('UpdateTheme', {
+        id,
+        document: { ...document, name: 'Desk' },
+      }),
+    ).toEqual(taken);
+    await call('ThemeService/SetTheme', { theme: id });
+    expect(await refusal('DeleteTheme', { id })).toEqual({
+      status: 409,
+      code: 'THEME_ACTIVE',
+    });
+
+    await call('ThemeService/SetTheme', { theme: 'desk' });
+    await db.insert(schema.apps).values({
+      id: 'app-moss',
+      slug: 'moss',
+      name: 'Moss',
+      status: 'deployed',
+      capabilities: { ...APP_CAPABILITIES, frontend: true },
+      currentDeploymentId: 'moss-1',
+    });
+    await db.insert(schema.deployments).values({
+      id: 'moss-1',
+      appId: 'app-moss',
+      version: 1,
+      status: 'deployed',
+      manifestNormalized: {
+        app: { url: '/app/moss', routes: [], runtime: 'native' },
+        widgets: [],
+      },
+    });
+    await call('ThemeService/SetAppTheme', { app: 'moss', theme: id });
+    expect(await refusal('DeleteTheme', { id })).toEqual({
+      status: 409,
+      code: 'THEME_USED_BY_APP',
+    });
+
+    const [row] = await db.select().from(schema.themes);
+    await db.insert(schema.themes).values(
+      Array.from({ length: 99 }, (_, index) => ({
+        ...row,
+        id: `full-${index}`,
+        name: `Full ${index}`,
+      })),
+    );
+    expect(
+      await refusal('CreateTheme', { document: { ...document, name: 'More' } }),
+    ).toEqual({ status: 409, code: 'THEME_LIBRARY_FULL' });
+  });
+
   it('give one App a theme of its own, for the caller only and with every credential', async () => {
     const frontend = { ...APP_CAPABILITIES, frontend: true };
     await db.insert(schema.apps).values(

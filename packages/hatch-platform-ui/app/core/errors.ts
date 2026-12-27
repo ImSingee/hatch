@@ -36,6 +36,15 @@ export type UiErrorCode =
   | 'password_not_set'
   /** The page or App picked as the homepage is gone. */
   | 'homepage_unavailable'
+  /** Another theme of the library has the name. */
+  | 'theme_name_taken'
+  /** `ValidateTheme` says why. */
+  | 'theme_invalid'
+  | 'theme_library_full'
+  /** The theme to delete is the user's own. */
+  | 'theme_active'
+  /** The user gave the theme to delete to an App. */
+  | 'theme_used_by_app'
   /** No app on the device opened a link. */
   | 'link_not_opened'
   | 'download_not_started'
@@ -87,6 +96,16 @@ export function errorCodeOf(
       return 'password_not_set';
     case 'HOMEPAGE_UNAVAILABLE':
       return 'homepage_unavailable';
+    case 'THEME_NAME_TAKEN':
+      return 'theme_name_taken';
+    case 'THEME_INVALID':
+      return 'theme_invalid';
+    case 'THEME_LIBRARY_FULL':
+      return 'theme_library_full';
+    case 'THEME_ACTIVE':
+      return 'theme_active';
+    case 'THEME_USED_BY_APP':
+      return 'theme_used_by_app';
   }
   switch (connectCode) {
     case 'agent.modelUnavailable':

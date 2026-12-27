@@ -44,7 +44,7 @@ import { label } from '../core/labels';
 
 /** Every prop of a list page's row, which it passes one by one: a new
  * `ListItem` prop must be passed there too. */
-type RowProps = Omit<ListItemProps, 'onPress' | 'selected'>;
+type RowProps = Omit<ListItemProps, 'onPress' | 'selected' | 'chevron'>;
 const ROW_PROPS = [
   'title',
   'description',
@@ -81,7 +81,9 @@ export type ListDetailPageProps<T> = {
    * `List`'s `group`). */
   group?: (item: T) => string;
   /** How an item reads in the list. */
-  renderItem: (item: T) => Omit<ListItemProps, 'onPress' | 'selected'>;
+  renderItem: (
+    item: T,
+  ) => Omit<ListItemProps, 'onPress' | 'selected' | 'chevron'>;
   /** The title of the detail of an item. */
   detailTitle: (item: T) => string;
   /** The detail of the selected item: the content of its page. Called once

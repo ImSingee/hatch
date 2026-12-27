@@ -868,19 +868,19 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['theme', 'create'],
     usage: 'theme create --file <path|->',
     description:
-      'Save a new custom theme to the shared library from a theme document (JSON; see theme check) and print it with its id. Everyone can use, edit and delete it. It is not activated; use theme set --theme <id>. Names are unique ignoring case (preset names included): a taken name is CONFLICT. Rejected with THEME_INVALID, naming each problem, like theme check.',
+      'Save a new custom theme to the shared library from a theme document (JSON; see theme check) and print it with its id. Everyone can use, edit and delete it. It is not activated; use theme set --theme <id>. Names are unique ignoring case (preset names included): a taken name is THEME_NAME_TAKEN (exit 6), and a library with no room for another is THEME_LIBRARY_FULL (exit 6). Rejected with THEME_INVALID, naming each problem, like theme check.',
   },
   {
     path: ['theme', 'update'],
     usage: 'theme update <id> --file <path|->',
     description:
-      "Replace a custom theme's document whole, its name included (presets cannot be changed; create a copy instead). A name another theme has is CONFLICT. Every user who has it active restyles at once; when you have it active it is also checked with your accent (another user whose accent no longer reads on it sees the theme's own primary). Rejected with THEME_INVALID like theme check; an unknown id is NOT_FOUND.",
+      "Replace a custom theme's document whole, its name included (presets cannot be changed; create a copy instead). A name another theme has is THEME_NAME_TAKEN (exit 6). Every user who has it active restyles at once; when you have it active it is also checked with your accent (another user whose accent no longer reads on it sees the theme's own primary). Rejected with THEME_INVALID like theme check; an unknown id is NOT_FOUND.",
   },
   {
     path: ['theme', 'delete'],
     usage: 'theme delete <id> --yes',
     description:
-      'Delete a custom theme from the shared library permanently; cannot be undone, so --yes is required. Presets cannot be deleted, and neither can one you have active or gave to an App (CONFLICT; the message names the Apps): choose another theme there first. Other users who have it active fall back to desk, and Apps they gave it to follow their theme again.',
+      'Delete a custom theme from the shared library permanently; cannot be undone, so --yes is required. Presets cannot be deleted, and neither can one you have active (THEME_ACTIVE) or gave to an App (THEME_USED_BY_APP; the message names the Apps; both exit 6): choose another theme there first. Other users who have it active fall back to desk, and Apps they gave it to follow their theme again.',
   },
   {
     path: ['theme', 'check'],

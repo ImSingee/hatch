@@ -131,9 +131,11 @@ describe('the account on the instance', () => {
         appearance: 'light',
         primary: '#3355ff',
         valid: true,
+        document: null,
       },
       accent: 'teal',
       accents: [{ name: 'teal', color: '#0d9488' }],
+      accentOverridesPrimary: false,
     });
     expect(sent.map((request) => request.body)).toEqual([
       { clearAccent: true },
