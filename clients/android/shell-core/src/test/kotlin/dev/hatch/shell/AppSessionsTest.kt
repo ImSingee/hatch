@@ -40,6 +40,9 @@ class AppSessionsTest {
             stopped = true
         }
 
+        var userClosed = false
+        override val userCloses = { userClosed = true }
+
         override fun theme(theme: Any) {
             themes += theme
         }
@@ -162,6 +165,54 @@ class AppSessionsTest {
             assertEquals(if (refused) AppOpenFailure.PACKAGE_UNAVAILABLE else null, code(opening.await()))
             assertEquals(refused, launcher.runners.last().stopped)
         }
+    }
+
+    /** What an App may start only while the user sees it, by the same rule as to open another. */
+    @Test
+    fun anAppIsInFrontWhileTheUserSeesIt() = runTest {
+        val sessions = sessions()
+        sessions.open(AppOpenRequest("a1"))
+        sessions.open(widget("a1", "p1"))
+        val (app, placed) = launcher.events
+        assertTrue(app.inFront(), "they just opened it")
+        assertFalse(placed.inFront())
+        launcher.runners[0].isOnScreen = true
+        assertTrue(app.inFront())
+        sessions.setAppActive(false)
+        assertFalse(app.inFront())
+        // Past its background minutes it ends as it asks.
+        sessions.setBackgroundMinutes(1)
+        clock += 120_000
+        assertEquals(OpenAppResult.Unavailable, app.navigate("notes", ""))
+        assertTrue(launcher.runners[0].stopped)
+        assertFalse(app.inFront())
+    }
+
+    /** Only that ends what the App plays. */
+    @Test
+    fun onlyACloseByTheUserIsTheirs() = runTest {
+        val sessions = sessions(limit = 1)
+        sessions.open(AppOpenRequest("a1"))
+        sessions.close(id(sessions.open(AppOpenRequest("a2")))!!)
+        sessions.close(id(sessions.open(AppOpenRequest("a2")))!!, byUser = true)
+        assertEquals(listOf(true, true, true), launcher.runners.map { it.stopped })
+        assertEquals(listOf(false, false, true), launcher.runners.map { it.userClosed })
+    }
+
+    /** Closed to start again, an App plays on: until it runs again, the user may still close it. */
+    @Test
+    fun theUserClosesAnAppThatIsAboutToStartAgain() = runTest {
+        val sessions = sessions()
+        val first = id(sessions.open(AppOpenRequest("a1")))!!
+        sessions.close(first)
+        sessions.close(first, byUser = true)
+        assertEquals(listOf(true), launcher.runners.map { it.userClosed })
+
+        val second = id(sessions.open(AppOpenRequest("a1")))!!
+        sessions.close(second)
+        sessions.open(AppOpenRequest("a1"))
+        sessions.close(second, byUser = true)
+        assertEquals(listOf(true, false, false), launcher.runners.map { it.userClosed }, "it runs again")
     }
 
     /** An attach that is still waiting once everything else ran. */

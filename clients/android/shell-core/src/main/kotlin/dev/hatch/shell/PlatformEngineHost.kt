@@ -250,7 +250,7 @@ class PlatformEngineHost(
                 mapOf("attached" to (apps?.attach(sessionId, viewId) ?: false))
             }
             HostCall.AppsClose -> {
-                apps?.close(text(input, "sessionId"))
+                apps?.close(text(input, "sessionId"), byUser = input["byUser"] == true)
                 null
             }
             HostCall.WidgetsUnits -> {
