@@ -281,7 +281,7 @@ final class PlatformEngineHostTests: XCTestCase {
             [
                 "url.open", "apps.open", "apps.attach", "apps.close", "widgets", "push", "notifications.deleted",
                 "session.signOut", "theme", "appThemes", "language", "licenses", "clipboard.write", "instances.choose", "links",
-                "window",                "downloads", "pages",
+                "window", "downloads", "pages",
             ])
         // Push is the signed-in instance's, and the switch a boolean.
         _ = try await signedIn.answer(.pushGet, nil)
