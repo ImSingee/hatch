@@ -305,6 +305,8 @@ final class DeviceHttpHostTests: XCTestCase {
         let denied = await first
         XCTAssertEqual(denied["code"] as? String, "permission_denied")
         XCTAssertFalse(allows())
+        // Another capability's question in this run is none of its business.
+        XCTAssertTrue(run.questionStands)
 
         // The user took back what the question adds to.
         grants = .success(["open"])
