@@ -1,0 +1,286 @@
+/**
+ * The Dashboards page of the built-in bundle (`main.tsx`), and the Desk
+ * under it, on an instance stubbed here that keeps the dashboards: a change
+ * shows at once on both, a read from before it does not bring the old list
+ * back, and a refused change is taken back.
+ */
+import { expect, open, test } from 'nsh/test';
+import type { App, OpenOptions, StubRequest, StubResponse } from 'nsh/test';
+
+const ORIGIN = 'https://hatch.example.test';
+const USER = { id: 'u1', name: 'Avery Example', email: null };
+
+type Board = {
+  id: string;
+  name: string;
+  description?: string;
+  pinned: boolean;
+  autoRefreshSeconds: number;
+};
+
+const board = (
+  id: string,
+  name: string,
+  extra: Partial<Board> = {},
+): Board => ({
+  id,
+  name,
+  pinned: false,
+  autoRefreshSeconds: 0,
+  ...extra,
+});
+
+function instance(boards: Board[]) {
+  const state = {
+    boards,
+    /** `ListDashboards` answers this late, with the list as it was asked. */
+    listDelay: 0,
+    /** These methods are refused. */
+    refuse: new Set<string>(),
+  };
+  const find = (id: unknown) => state.boards.find((entry) => entry.id === id);
+  const rpc = (method: string, body: Record<string, unknown>): unknown => {
+    switch (method) {
+      case 'ListDashboards':
+        return { dashboards: state.boards.map((entry) => ({ ...entry })) };
+      case 'GetDashboard':
+        return find(body.id)
+          ? {
+              detail: {
+                dashboard: { ...find(body.id) },
+                widgets: [],
+                layouts: {},
+                revision: 0,
+              },
+            }
+          : null;
+      case 'CreateDashboard': {
+        const made = board('made', String(body.name), { pinned: true });
+        state.boards = [...state.boards, made];
+        return { dashboard: made };
+      }
+      case 'UpdateDashboard': {
+        const { id, ...changes } = body;
+        state.boards = state.boards.map((entry) =>
+          entry.id === id ? { ...entry, ...changes } : entry,
+        );
+        return { dashboard: find(id) };
+      }
+      case 'DeleteDashboard':
+        state.boards = state.boards.filter((entry) => entry.id !== body.id);
+        return { id: body.id };
+      case 'SetDashboardPinned':
+        state.boards = state.boards.map((entry) =>
+          entry.id === body.dashboardId
+            ? { ...entry, pinned: body.pinned === true }
+            : entry,
+        );
+        return { id: body.dashboardId, pinned: body.pinned };
+      case 'ReorderDashboards': {
+        const ids = body.dashboardIds as string[];
+        state.boards = ids.flatMap((id) => find(id) ?? []);
+        return { dashboardIds: ids };
+      }
+      case 'ListPins':
+        return { appPins: [] };
+      case 'ListApps':
+        return { resources: [] };
+      case 'ListSessions':
+        return { sessions: [] };
+      case 'GetModelCatalog':
+        return { providers: [] };
+      default:
+        return null;
+    }
+  };
+  const network: OpenOptions['network'] = {
+    [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
+      const method = /\/(\w+)$/.exec(request.url)?.[1] ?? '';
+      if (state.refuse.has(method))
+        return { status: 503, body: { code: 'unavailable' } };
+      const answer = rpc(method, JSON.parse(request.body ?? '{}'));
+      return answer
+        ? {
+            body: answer,
+            delay: method === 'ListDashboards' ? state.listDelay : 0,
+          }
+        : { status: 404, body: { code: 'not_found' } };
+    },
+    [`GET ${ORIGIN}/*`]: (): StubResponse => ({ status: 404, body: '' }),
+  };
+  return { state, network };
+}
+
+function openDesk(network: OpenOptions['network']): Promise<App> {
+  return open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    network,
+    host: {
+      handlers: {
+        'hatch.host.hello': {
+          contract: { min: 1, max: 1 },
+          host: { name: 'Test host', version: '1.2.0', platform: 'macos' },
+          capabilities: ['links'],
+        },
+        'hatch.host.session.get': {
+          origin: ORIGIN,
+          token: 't0k3n',
+          user: USER,
+        },
+        'hatch.host.session.expired': null,
+      },
+    },
+  });
+}
+
+const sent = (app: App, method: string) =>
+  app
+    .requests()
+    .filter((request) => request.url.endsWith(`/${method}`))
+    .map((request) => JSON.parse(request.body ?? '{}'));
+
+/** Opens the Dashboards page from the Desk's switcher, which names `shown`. */
+async function manage(app: App, shown: string) {
+  await app.waitFor(`label:${shown}`);
+  // The page dots name the dashboards too.
+  await app.press(`label:${shown} >> nth=0`);
+  await app.press('text:Manage dashboards');
+  await app.waitFor(`label:Options for ${shown}`);
+}
+
+/** The dashboards in the order the page lists them. */
+const listed = (app: App, names: string[]) =>
+  names
+    .map((name) => ({ name, y: app.layout(`label:Options for ${name}`)?.y }))
+    .filter((entry) => entry.y !== undefined)
+    .sort((a, b) => (a.y ?? 0) - (b.y ?? 0))
+    .map((entry) => entry.name);
+
+const choose = async (app: App, name: string, entry: string) => {
+  await app.press(`label:Options for ${name}`);
+  await app.press(`text:${entry}`);
+};
+
+test('makes a dashboard from the Desk, and shows it', async () => {
+  const { network } = instance([board('d1', 'Garden', { pinned: true })]);
+  const app = await openDesk(network);
+  await app.waitFor('label:Garden');
+  await app.press('label:Garden');
+  await app.press('text:New dashboard');
+  await app.type('label:Name', '  Kitchen ');
+  await app.press('text:Create');
+  await app.waitFor('label:Kitchen');
+  expect(sent(app, 'CreateDashboard')).toEqual([{ name: 'Kitchen' }]);
+  await app.waitUntil(() => sent(app, 'GetDashboard').at(-1)?.id === 'made');
+});
+
+test('orders dashboards at once, and keeps the order when an older list answers late', async () => {
+  const { state, network } = instance([
+    board('d1', 'Garden', { pinned: true }),
+    board('d2', 'Kitchen', { pinned: true }),
+    board('d3', 'Attic'),
+  ]);
+  const app = await openDesk(network);
+  await manage(app, 'Garden');
+  const names = ['Garden', 'Kitchen', 'Attic'];
+  expect(listed(app, names)).toEqual(names);
+  // The read after the first move answers once the second is on show.
+  state.listDelay = 300;
+  const reads = sent(app, 'ListDashboards').length;
+  await choose(app, 'Garden', 'Move down');
+  expect(listed(app, names)).toEqual(['Kitchen', 'Garden', 'Attic']);
+  await choose(app, 'Garden', 'Move down');
+  expect(listed(app, names)).toEqual(['Kitchen', 'Attic', 'Garden']);
+  await app.waitUntil(() => sent(app, 'ListDashboards').length > reads);
+  for (let waited = 0; waited < 700; waited += 50) {
+    await app.wait(50);
+    expect(listed(app, names)).toEqual(['Kitchen', 'Attic', 'Garden']);
+  }
+  expect(listed(app, names)).toEqual(['Kitchen', 'Attic', 'Garden']);
+  expect(sent(app, 'ReorderDashboards')).toEqual([
+    { dashboardIds: ['d2', 'd1', 'd3'] },
+    { dashboardIds: ['d2', 'd3', 'd1'] },
+  ]);
+});
+
+test('takes a refused order and pin back, and says so', async () => {
+  const { state, network } = instance([
+    board('d1', 'Garden', { pinned: true }),
+    board('d2', 'Kitchen'),
+  ]);
+  const app = await openDesk(network);
+  await manage(app, 'Garden');
+  // The instance cannot be read either: nothing else puts it right.
+  for (const method of [
+    'ReorderDashboards',
+    'SetDashboardPinned',
+    'ListDashboards',
+  ])
+    state.refuse.add(method);
+  await choose(app, 'Garden', 'Move down');
+  await app.waitFor('text:Could not move the dashboard');
+  expect(listed(app, ['Garden', 'Kitchen'])).toEqual(['Garden', 'Kitchen']);
+  await choose(app, 'Garden', 'Pin');
+  await app.waitFor('text:Could not change the pin');
+  expect(app.shows('text:Pinned')).toBe(true);
+});
+
+test('renames, describes, pins and deletes, and the Desk follows at once', async () => {
+  const { state, network } = instance([
+    board('d1', 'Garden', { pinned: true }),
+    board('d2', 'Kitchen', { description: 'Meals' }),
+  ]);
+  const app = await openDesk(network);
+  await manage(app, 'Garden');
+  // What the page changes shows on the Desk without another read.
+  state.listDelay = 60_000;
+  await choose(app, 'Kitchen', 'Rename');
+  await app.type('label:Name', ' stores');
+  await app.press('text:Save');
+  await app.waitFor('text:Kitchen stores');
+  await choose(app, 'Kitchen stores', 'Edit description');
+  await app.type('label:Description', ' and stock');
+  await app.press('text:Save');
+  await app.waitFor('text:Meals and stock');
+  await choose(app, 'Kitchen stores', 'Pin');
+  await app.waitUntil(() => sent(app, 'SetDashboardPinned').length === 1);
+  await choose(app, 'Garden', 'Delete');
+  await app.waitFor('text:Delete “Garden”?');
+  // The menu has closed: the dialog's Delete is the only one.
+  await app.waitUntil(() => !app.shows('text:Move up'));
+  await app.press('text:Delete');
+  await app.waitUntil(() => !app.shows('label:Options for Garden'));
+  expect(sent(app, 'UpdateDashboard')).toEqual([
+    { id: 'd2', name: 'Kitchen stores' },
+    { id: 'd2', description: 'Meals and stock' },
+  ]);
+  expect(sent(app, 'SetDashboardPinned')).toEqual([
+    { dashboardId: 'd2', pinned: true },
+  ]);
+  expect(sent(app, 'DeleteDashboard')).toEqual([{ id: 'd1' }]);
+  // The last one stays.
+  await app.press('label:Options for Kitchen stores');
+  expect(app.enabled('text:Delete')).toBe(false);
+  await app.keyboard.press('Escape');
+  await app.waitUntil(() => !app.shows('text:Delete'));
+  await app.press('label:Back');
+  await app.waitFor('text:Meals and stock');
+  expect(app.shows('label:Kitchen stores')).toBe(true);
+  expect(app.shows('label:Garden')).toBe(false);
+});
+
+test('opens the page from its link, and a dashboard from the page', async () => {
+  const { network } = instance([
+    board('d1', 'Garden', { pinned: true }),
+    board('d2', 'Kitchen', { description: 'Meals' }),
+  ]);
+  const app = await openDesk(network);
+  await app.waitFor('label:Garden');
+  await app.host.send('hatch.host.link.open', { path: '/dashboards' });
+  await app.waitFor('label:Options for Kitchen');
+  await app.press('label:Kitchen, Meals');
+  await app.waitUntil(() => !app.shows('label:Options for Kitchen'));
+  expect(app.shows('label:Kitchen')).toBe(true);
+});

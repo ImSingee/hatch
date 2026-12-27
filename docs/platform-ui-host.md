@@ -1211,7 +1211,8 @@ The UI shows these pages, as the app of 0.1.7 does:
 
 | Path                                                         | Shows                                                                                                                                                                                           |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/`, `/dashboard`, `/dashboards`                             | the Desk                                                                                                                                                                                        |
+| `/`, `/dashboard`                                            | the Desk                                                                                                                                                                                        |
+| `/dashboards`                                                | the Dashboards page, over the Desk                                                                                                                                                              |
 | `/dashboard/<id>`                                            | the Desk on that dashboard (the one it opens on when the instance has no such one)                                                                                                              |
 | `/mobile/dashboard/<id>`                                     | the Desk on that dashboard (the phone's dashboard canvas; its other `/mobile` pages open nothing)                                                                                               |
 | `/apps`, `/app`                                              | Apps                                                                                                                                                                                            |
@@ -2360,9 +2361,13 @@ lays out Apps), which open in the Apps section (at their route; one that
 runs already, as `apps.navigate` says), and whose menu (a right
 click, or a held finger on touch screens) opens them, shows their
 details or unpins them; Apps can be added (the Apps offered to pin show once both the Apps and the pins are
-read, as only then is it known which are pinned). Making dashboards, adding and removing widgets and
-moving them stay on the Web Desk (or `hatch dashboard`): the Desk here
-shows what they made.
+read, as only then is it known which are pinned). The Dashboards page (from the
+switcher's Manage dashboards) makes, renames, describes, pins, orders and
+deletes dashboards on the Desk's own state, so that the Desk already shows
+a change on the way back; the order is changed with Move up and Move down. The
+description of the dashboard on show is above its widgets. Adding and removing
+widgets and moving them stay on the Web Desk (or `hatch dashboard`): the Desk
+here shows what they made.
 
 Notifications follow the Mobile app's stream: oldest at the top, opening at
 the newest, with day dividers, the unread ones marked below a divider with
@@ -2932,7 +2937,8 @@ the running App (`apps.route`), as the Expo app did.
 
 Not in this slice:
 
-- editing dashboards and their layout (on the Web, or `hatch dashboard`);
+- the widgets of a dashboard and their layout (on the Web, or
+  `hatch dashboard`), and dragging dashboards into order;
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
 - the whole contract in every host: the dev harness's mock host plays

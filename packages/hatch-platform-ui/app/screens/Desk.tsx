@@ -4,8 +4,9 @@
  * refreshed now or every so often, and the pinned Apps. A native widget
  * runs as a session of its App on the host, shown in its
  * card; a web widget in a web view signed in to the instance. Widgets run
- * only while the Desk is on screen. Dashboards and their layouts are made
- * and edited on the Web.
+ * only while the Desk is on screen. The Dashboards page, pushed over it,
+ * makes, orders and deletes dashboards; their widgets are laid out on the
+ * Web.
  */
 import { View, cleanup, effect, lifecycle, locale, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
@@ -21,6 +22,7 @@ import {
   IconPlus,
   IconX,
   IconRefresh,
+  IconSettings,
   IconClock,
   IconButton,
   IconInfoCircle,
@@ -49,6 +51,8 @@ import {
 import type { MenuEntry } from '@hatch/ui';
 import type { AppTarget } from '../core/apps';
 import { AppDetails } from './AppDetails';
+import { Dashboards } from './Dashboards';
+import { createDashboardDialogs } from './dashboard-dialogs';
 import type { DetailsTarget } from './AppDetails';
 import { COLUMNS, REFRESH_PRESETS, breakpointOf, placesAt } from '../core/desk';
 import type { DeskWidget, PinnedApp, TilePlace } from '../core/desk';
@@ -438,17 +442,28 @@ function Pins(props: {
   );
 }
 
-type Route = { name: 'desk' } | ({ name: 'app' } & DetailsTarget);
+type Route =
+  | { name: 'desk' }
+  | { name: 'dashboards' }
+  | ({ name: 'app' } & DetailsTarget);
 
 export function Desk(props: {
   ctx: Ctx;
   openApp: (target: AppTarget) => void;
-  /** A dashboard to show, from a link: kept until the Desk takes it; `at`
-   * tells one request from the next. */
-  opening?: () => { dashboardId: string | null; at: number } | null;
+  /** A dashboard to show, or the page of all of them (`list`), from a
+   * link: kept until the Desk takes it; `at` tells one request from the
+   * next. */
+  opening?: () => {
+    dashboardId: string | null;
+    list: boolean;
+    at: number;
+  } | null;
   onOpening?: () => void;
 }) {
   const nav = createNavStack<Route>([{ name: 'desk' }]);
+  // The Desk and its Dashboards page show the same list.
+  const desk = createDesk(props.ctx);
+  cleanup(() => desk.dispose());
   /** The dashboard asked for, until the Desk's home shows it. One it does
    * not have shows the first, as an unknown pick does. */
   const wanted = signal<string | null>(null);
@@ -458,6 +473,7 @@ export function Desk(props: {
     untracked(() => {
       nav.popToRoot();
       if (request.dashboardId !== null) wanted.set(request.dashboardId);
+      if (request.list) nav.push({ name: 'dashboards' });
       props.onOpening?.();
     });
   });
@@ -476,11 +492,22 @@ export function Desk(props: {
               props.openApp({ appId: app.id, slug: app.slug, route: '' });
             }}
           />
+        ) : route.name === 'dashboards' ? (
+          <Dashboards
+            ctx={props.ctx}
+            desk={desk}
+            onOpen={(id) => {
+              desk.select(id);
+              nav.popToRoot();
+            }}
+          />
         ) : (
           <DeskHome
             ctx={props.ctx}
+            desk={desk}
             openApp={props.openApp}
             details={(app) => nav.push({ name: 'app', ...app })}
+            manage={() => nav.push({ name: 'dashboards' })}
             wanted={wanted}
             onWanted={() => wanted.set(null)}
           />
@@ -492,15 +519,18 @@ export function Desk(props: {
 
 function DeskHome(props: {
   ctx: Ctx;
+  desk: DeskState;
   openApp: (target: AppTarget) => void;
   details: (app: DetailsTarget) => void;
+  /** Opens the page of all dashboards. */
+  manage: () => void;
   /** A dashboard to show, from a link. */
   wanted: () => string | null;
   onWanted: () => void;
 }) {
-  const { ctx } = props;
-  const desk = createDesk(ctx);
-  cleanup(() => desk.dispose());
+  const { ctx, desk } = props;
+  const dialogs = createDashboardDialogs(desk);
+  const make = () => dialogs.create((made) => desk.select(made.id));
   effect(() => {
     const id = props.wanted();
     if (id === null) return;
@@ -669,16 +699,29 @@ function DeskHome(props: {
             icon={IconClock}
             items={desk.current() ? intervals() : []}
           />
-          {desk.dashboards().length > 1 ? (
+          {desk.dashboards().length > 0 ? (
             <Menu
               label={desk.current()?.name || t('desk.untitled')}
               trigger="button"
               icon={IconDashboard}
-              items={desk.dashboards().map((entry) => ({
-                label: entry.name || t('desk.untitled'),
-                checked: entry.id === desk.current()?.id,
-                onSelect: () => desk.select(entry.id),
-              }))}
+              items={[
+                ...desk.dashboards().map((entry) => ({
+                  label: entry.name || t('desk.untitled'),
+                  checked: entry.id === desk.current()?.id,
+                  onSelect: () => desk.select(entry.id),
+                })),
+                'separator' as const,
+                {
+                  label: t('dashboards.new'),
+                  icon: IconPlus,
+                  onSelect: make,
+                },
+                {
+                  label: t('dashboards.manage'),
+                  icon: IconSettings,
+                  onSelect: props.manage,
+                },
+              ]}
             />
           ) : null}
         </>
@@ -707,9 +750,13 @@ function DeskHome(props: {
             icon={IconDashboard}
             title={t('desk.emptyTitle')}
             description={t('desk.emptyDescription')}
+            action={{ label: t('dashboards.new'), onPress: make }}
           />
         ) : (
           <Stack gap="md">
+            {desk.current()?.description ? (
+              <Text tone="muted">{desk.current()?.description ?? ''}</Text>
+            ) : null}
             {desk.detailFailed()?.id === desk.current()?.id &&
             desk.detailFailed() ? (
               <EmptyState
@@ -784,6 +831,7 @@ function DeskHome(props: {
         )}
       </View>
       <Pins desk={desk} openApp={props.openApp} details={props.details} />
+      {dialogs.dialog()}
     </Page>
   );
 }

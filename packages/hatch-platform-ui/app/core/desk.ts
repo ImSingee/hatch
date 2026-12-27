@@ -11,6 +11,8 @@ import { record } from './types';
 export type DashboardSummary = {
   id: string;
   name: string;
+  /** `null` when it has none. */
+  description: string | null;
   pinned: boolean;
   /** Seconds between automatic refreshes; 0 is off. */
   autoRefreshSeconds: number;
@@ -102,6 +104,7 @@ function readDashboard(value: unknown): DashboardSummary | null {
   return {
     id,
     name: string(value.name) ?? '',
+    description: string(value.description)?.trim() || null,
     pinned: value.pinned === true,
     autoRefreshSeconds: count(value.autoRefreshSeconds, 3600),
   };
@@ -118,7 +121,7 @@ export function readDashboardList(value: unknown): DashboardSummary[] {
   });
 }
 
-/** Reads `UpdateDashboard`'s answer. */
+/** Reads the dashboard `CreateDashboard` and `UpdateDashboard` answer. */
 export function readDashboardUpdate(value: unknown): DashboardSummary {
   const dashboard = record(value) ? readDashboard(value.dashboard) : null;
   if (!dashboard)

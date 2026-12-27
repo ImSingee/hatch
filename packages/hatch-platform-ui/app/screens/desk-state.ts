@@ -46,19 +46,65 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
   const current = (): DashboardSummary | null =>
     shownDashboard(dashboards(), picked());
 
-  const readList = oneAtATime(() =>
-    instance
+  /** Counts the start and the end of every change made to the dashboards
+   * here: a read that overlaps one may hold the list from before it, and is
+   * left out. The change reads the list again once it is over. */
+  let changes = 0;
+  /** The last change, over or not: the next one waits for it, so the
+   * instance takes them in the order they were made. */
+  let changing: Promise<unknown> = Promise.resolve();
+  /** The changes not over yet. */
+  let pending = 0;
+
+  const readList = oneAtATime(() => {
+    const before = changes;
+    return instance
       .listDashboards()
       .then((list) => {
-        if (disposed) return;
+        if (disposed || before !== changes || pending > 0) return;
         dashboards.set(list);
         loadFailed.set(null);
       })
       .catch((error) => {
         if (!disposed && !isCancelled(error)) loadFailed.set(error);
       })
-      .finally(() => loading.set(false)),
-  );
+      .finally(() => loading.set(false));
+  });
+
+  /** Makes a change of the dashboards: `shown` is the list as it will be,
+   * shown at once; `run` asks the instance; `answered` puts in what it
+   * answered. A failed one is taken back. */
+  const change = <T>(
+    run: () => Promise<T>,
+    edit: {
+      shown?: (list: DashboardSummary[]) => DashboardSummary[];
+      answered?: (list: DashboardSummary[], value: T) => DashboardSummary[];
+    },
+  ): Promise<T> => {
+    const before = untracked(dashboards);
+    changes += 1;
+    pending += 1;
+    if (edit.shown) dashboards.set(edit.shown(before));
+    const work = changing.then(run).then(
+      (value) => {
+        if (!disposed && edit.answered)
+          dashboards.set(edit.answered(untracked(dashboards), value));
+        return value;
+      },
+      (error) => {
+        // With another change on show too, the read below sorts it out.
+        if (!disposed && edit.shown && pending === 1) dashboards.set(before);
+        throw error;
+      },
+    );
+    const over = () => {
+      changes += 1;
+      pending -= 1;
+      if (!disposed) void readList();
+    };
+    changing = work.then(over, over);
+    return work;
+  };
 
   const detailOf = newestAnswers(() => {
     const id = untracked(current)?.id ?? null;
@@ -68,6 +114,7 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
   });
   const readDetail = async () => {
     const id = untracked(current)?.id ?? null;
+    const before = changes;
     try {
       const answer = await detailOf();
       if (disposed || answer === null) {
@@ -78,6 +125,8 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
       // A late answer for another dashboard leaves this one's failure.
       if (untracked(detailFailed)?.id === answer.id) detailFailed.set(null);
       // Names and intervals changed elsewhere follow.
+      // A change made here meanwhile is newer than this answer.
+      if (before !== changes) return;
       const summary = answer.detail.dashboard;
       const list = untracked(dashboards);
       if (
@@ -85,6 +134,7 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
           (entry) =>
             entry.id === summary.id &&
             (entry.name !== summary.name ||
+              entry.description !== summary.description ||
               entry.pinned !== summary.pinned ||
               entry.autoRefreshSeconds !== summary.autoRefreshSeconds),
         )
@@ -166,6 +216,48 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
       if (untracked(detailFailed)?.id === id) detailFailed.set(null);
       picked.set(id);
     },
+
+    /** Makes a dashboard, the last in order. */
+    create: (name: string) =>
+      change(() => instance.createDashboard(name), {
+        answered: (list, made) => [
+          ...list.filter((entry) => entry.id !== made.id),
+          made,
+        ],
+      }),
+
+    /** Changes a dashboard's name or description. */
+    update: (id: string, values: { name?: string; description?: string }) =>
+      change(() => instance.updateDashboard(id, values), {
+        answered: (list, saved) =>
+          list.map((entry) => (entry.id === id ? saved : entry)),
+      }),
+
+    /** Pins or unpins a dashboard. */
+    setPinned: (id: string, pinned: boolean) =>
+      change(() => instance.setDashboardPinned(id, pinned), {
+        shown: (list) =>
+          list.map((entry) => (entry.id === id ? { ...entry, pinned } : entry)),
+      }),
+
+    /** Moves a dashboard one place up (-1) or down (1). */
+    move(id: string, by: -1 | 1): Promise<void> {
+      const list = [...untracked(dashboards)];
+      const from = list.findIndex((entry) => entry.id === id);
+      const to = from + by;
+      if (from < 0 || to < 0 || to >= list.length) return Promise.resolve();
+      [list[from], list[to]] = [list[to], list[from]];
+      return change(
+        () => instance.reorderDashboards(list.map((entry) => entry.id)),
+        { shown: () => list },
+      );
+    },
+
+    /** Deletes a dashboard. The Desk shows another if it was on show. */
+    remove: (id: string) =>
+      change(() => instance.deleteDashboard(id), {
+        answered: (list) => list.filter((entry) => entry.id !== id),
+      }),
 
     /** Sets how often the dashboard on show refreshes; 0 is off. */
     async setInterval(seconds: number) {

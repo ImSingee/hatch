@@ -33,7 +33,7 @@
     "loadFailed": "无法加载你的仪表盘",
     "dashboardFailed": "无法加载这个仪表盘",
     "emptyTitle": "还没有仪表盘",
-    "emptyDescription": "在网页端创建仪表盘，或让 Agent 帮你做一个。",
+    "emptyDescription": "新建一个，或让 Agent 制作。",
     "noWidgetsTitle": "这个仪表盘上没有小组件",
     "noWidgetsDescription": "在网页端桌面上为它添加小组件。",
     "widget": {
@@ -71,6 +71,34 @@
       "pinFailed": "无法固定这个 App",
       "details": "App 详情"
     }
+  },
+  "dashboards": {
+    "title": "仪表盘",
+    "new": "新建仪表盘",
+    "manage": "管理仪表盘",
+    "create": "创建",
+    "save": "保存",
+    "nameLabel": "名称",
+    "rename": "重命名",
+    "renameTitle": "重命名仪表盘",
+    "describe": "编辑说明",
+    "descriptionLabel": "说明",
+    "descriptionPlaceholder": "这个仪表盘的用途",
+    "pin": "固定",
+    "pinned": "已固定",
+    "moveUp": "上移",
+    "moveDown": "下移",
+    "delete": "删除",
+    "deleteTitle": "删除“%{name}”？",
+    "deleteConfirm": "此实例的所有用户都会失去它的小组件布局。App 和它们的小组件会保留。",
+    "options": "“%{name}”的选项",
+    "note": "桌面打开时显示第一个固定的仪表盘。固定和顺序只对你生效；名称、说明和小组件由此实例的所有用户共用。",
+    "createFailed": "无法创建仪表盘",
+    "renameFailed": "无法重命名仪表盘",
+    "describeFailed": "无法保存说明",
+    "pinFailed": "无法更改固定状态",
+    "moveFailed": "无法移动仪表盘",
+    "deleteFailed": "无法删除仪表盘"
   },
   "agent": {
     "title": "Agent",

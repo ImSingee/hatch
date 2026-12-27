@@ -33,7 +33,7 @@
     "loadFailed": "Could not load your dashboards",
     "dashboardFailed": "Could not load this dashboard",
     "emptyTitle": "No dashboards yet",
-    "emptyDescription": "Create a dashboard on the Web, or ask the Agent to make one.",
+    "emptyDescription": "Create one, or ask the Agent to make one.",
     "noWidgetsTitle": "No widgets on this dashboard",
     "noWidgetsDescription": "Add widgets to it on the Web Desk.",
     "widget": {
@@ -71,6 +71,34 @@
       "pinFailed": "Could not pin the App",
       "details": "App details"
     }
+  },
+  "dashboards": {
+    "title": "Dashboards",
+    "new": "New dashboard",
+    "manage": "Manage dashboards",
+    "create": "Create",
+    "save": "Save",
+    "nameLabel": "Name",
+    "rename": "Rename",
+    "renameTitle": "Rename dashboard",
+    "describe": "Edit description",
+    "descriptionLabel": "Description",
+    "descriptionPlaceholder": "What this dashboard is for",
+    "pin": "Pin",
+    "pinned": "Pinned",
+    "moveUp": "Move up",
+    "moveDown": "Move down",
+    "delete": "Delete",
+    "deleteTitle": "Delete “%{name}”?",
+    "deleteConfirm": "Its widget layout is removed for everyone on this instance. The Apps and their widgets stay.",
+    "options": "Options for %{name}",
+    "note": "The Desk opens on the first pinned dashboard. Pins and order are yours; names, descriptions and widgets are shared with everyone on this instance.",
+    "createFailed": "Could not create the dashboard",
+    "renameFailed": "Could not rename the dashboard",
+    "describeFailed": "Could not save the description",
+    "pinFailed": "Could not change the pin",
+    "moveFailed": "Could not move the dashboard",
+    "deleteFailed": "Could not delete the dashboard"
   },
   "agent": {
     "title": "Agent",

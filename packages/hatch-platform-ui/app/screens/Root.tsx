@@ -258,6 +258,8 @@ function Signed(props: {
   const chatOpening = signal<ChatRequest | null>(null);
   const dashboardOpening = signal<{
     dashboardId: string | null;
+    /** The page of all dashboards. */
+    list: boolean;
     at: number;
   } | null>(null);
   const appDetails = signal<{ appId: string | null; at: number } | null>(null);
@@ -275,6 +277,7 @@ function Signed(props: {
       case 'desk':
         dashboardOpening.set({
           dashboardId: target.dashboardId ?? null,
+          list: target.list === true,
           at,
         });
         section.set('desk');

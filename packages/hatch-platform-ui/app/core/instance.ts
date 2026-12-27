@@ -477,6 +477,63 @@ export class Instance {
     );
   }
 
+  /** Makes a dashboard without widgets, pinned and last in the user's
+   * order (`CreateDashboard`). */
+  async createDashboard(
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<DashboardSummary> {
+    return readDashboardUpdate(
+      await this.rpc('DashboardService', 'CreateDashboard', { name }, signal),
+    );
+  }
+
+  /** Changes a dashboard's name or description; an empty description
+   * clears it (`UpdateDashboard`). */
+  async updateDashboard(
+    id: string,
+    changes: { name?: string; description?: string },
+    signal?: AbortSignal,
+  ): Promise<DashboardSummary> {
+    return readDashboardUpdate(
+      await this.rpc(
+        'DashboardService',
+        'UpdateDashboard',
+        { id, ...changes },
+        signal,
+      ),
+    );
+  }
+
+  /** Deletes a dashboard with its layout; the last one stays
+   * (`DeleteDashboard`). */
+  async deleteDashboard(id: string, signal?: AbortSignal): Promise<void> {
+    await this.rpc('DashboardService', 'DeleteDashboard', { id }, signal);
+  }
+
+  /** Pins or unpins a dashboard for the user (`SetDashboardPinned`). */
+  async setDashboardPinned(
+    dashboardId: string,
+    pinned: boolean,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.rpc(
+      'PinService',
+      'SetDashboardPinned',
+      { dashboardId, pinned },
+      signal,
+    );
+  }
+
+  /** Puts the user's dashboards in this order; those left out follow in
+   * the order they had (`ReorderDashboards`). */
+  async reorderDashboards(
+    dashboardIds: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.rpc('PinService', 'ReorderDashboards', { dashboardIds }, signal);
+  }
+
   /** The pinned Apps in the user's order (`ListPins`, unpaged). */
   async listPins(signal?: AbortSignal): Promise<PinnedApp[]> {
     return readPins(await this.rpc('PinService', 'ListPins', {}, signal));
