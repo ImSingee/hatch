@@ -18,7 +18,9 @@ final class ConsentQuestions {
         var onScreen: () -> Bool = { false }
         /// Whether the App may still have what the question asks for.
         var stands: () -> Bool = { true }
-        fileprivate var ended = false
+        private(set) var ended = false
+        /// Whether a question may show now.
+        var mayAsk: Bool { onScreen() && UIApplication.shared.applicationState == .active }
 
         fileprivate init(_ questions: ConsentQuestions, origin: String) {
             self.questions = questions
@@ -81,8 +83,7 @@ final class ConsentQuestions {
     private func ask(
         _ run: Run, appName: String, capability: String, scope: [String: [String]], keep: @escaping @Sendable () -> Void
     ) async -> NativeConsentAnswer {
-        guard open == nil, UIApplication.shared.applicationState == .active, run.onScreen(),
-            let words = words(capability, scope)
+        guard open == nil, run.mayAsk, let words = words(capability, scope)
         else { return .unanswered }
         let plain = AppName.plain(appName)
         let appName = plain.isEmpty ? HostText.consentThisApp.text() : plain
@@ -116,6 +117,13 @@ final class ConsentQuestions {
     private func words(_ capability: String, _ scope: [String: [String]]) -> (title: HostText, message: String)? {
         switch capability {
         case Alarm.capability: return (.consentAlarmTitle, HostText.consentAlarm.text(appName))
+        case Health.capability:
+            let lines = [("read", HostText.consentHealthRead), ("write", .consentHealthWrite)].compactMap {
+                param, line -> String? in
+                let types = HealthType.named(scope[param] ?? [])
+                return types.isEmpty ? nil : line.text(HostText.list(types.map(HostText.name)))
+            }
+            return lines.isEmpty ? nil : (.consentHealthTitle, lines.joined(separator: "\n\n"))
         case DeviceHttp.capability:
             return scope["access"]?.contains(DeviceHttp.Access.open.rawValue) == true
                 ? (.consentServerOpenTitle, HostText.consentServerOpen.text())

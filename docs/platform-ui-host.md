@@ -1893,11 +1893,16 @@ instance:
 {
   consents: Array<{
     appId: string;
-    capability: string; // `alarm`, `device-http`
+    capability: string; // `alarm`, `health`, `device-http`
+    params?: Record<string, string[]>; // what of it, since minor 26
     at: string | null; // when last allowed, ISO 8601
   }>;
 }
 ```
+
+`params` are those the consent covers, such as `read` and `write` of `health`
+with their types. A value the UI does not know shows by its id; a param it has
+no words for is left out. Without `params` the UI names the capability alone.
 
 The instance names the Apps (`ListApps`): one it does not list shows as
 "Unknown App", and a capability the UI does not know by its id. Both can be

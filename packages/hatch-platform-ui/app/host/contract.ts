@@ -693,6 +693,9 @@ export type HostConsent = {
   /** The capability's id (`alarm`); a later host may name one this UI does
    * not know. */
   capability: string;
+  /** What of it they allowed: the capability's params and their values (the
+   * types of `health`, say). Absent: the host does not say. */
+  params?: Record<string, string[]>;
   /** When they last allowed it, ISO 8601; `null` when the host cannot
    * tell. */
   at: string | null;
@@ -1492,6 +1495,23 @@ export function readLicensesShow(value: unknown): LicensesShowResponse {
 /** The most consents the UI reads. */
 const MAX_CONSENTS = 2000;
 
+/** What a consent covers; anything malformed is not said. */
+function readConsentParams(
+  value: unknown,
+): Record<string, string[]> | undefined {
+  if (!record(value)) return undefined;
+  const entries = Object.entries(value);
+  return entries.length <= 16 &&
+    entries.every(
+      ([, values]) =>
+        Array.isArray(values) &&
+        values.length <= 200 &&
+        values.every((item) => text(item, 200)),
+    )
+    ? (Object.fromEntries(entries) as Record<string, string[]>)
+    : undefined;
+}
+
 /** Reads `consents.list`'s answer. */
 export function readConsentsList(value: unknown): HostConsent[] {
   if (
@@ -1508,9 +1528,11 @@ export function readConsentsList(value: unknown): HostConsent[] {
     )
       throw invalid('consents.list answer');
     const { appId, capability, at } = entry;
+    const params = readConsentParams(entry.params);
     return {
       appId,
       capability,
+      ...(params ? { params } : {}),
       at: text(at, 64) && !Number.isNaN(Date.parse(at)) ? at : null,
     };
   });
