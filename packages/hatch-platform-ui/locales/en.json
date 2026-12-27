@@ -19,7 +19,9 @@
     "loadFailedDescription": "Check the connection, then try again.",
     "name": "Hatch",
     "refresh": "Refresh",
-    "refreshFailed": "Could not refresh. This is what showed before."
+    "refreshFailed": "Could not refresh. This is what showed before.",
+    "copied": "Copied",
+    "copyFailed": "Could not copy"
   },
   "announcements": {
     "title": "Announcements",
@@ -927,6 +929,121 @@
       "accentDescription": "Used for buttons, links and selection in this App, over the theme above.",
       "accentNotDrawn": "%{accent} is too faint to read on “%{theme}”, so the App shows that theme’s own colour.",
       "reset": "Look the same as Hatch"
+    },
+    "more": "More actions",
+    "pin": "Pin",
+    "unpin": "Unpin",
+    "pinDone": "App pinned",
+    "unpinDone": "App unpinned",
+    "pinFailed": "Could not change the pin",
+    "archive": "Archive",
+    "restore": "Restore from the archive",
+    "archiveDone": "App archived",
+    "restoreDone": "App restored",
+    "archiveFailed": "Could not archive the App",
+    "restoreFailed": "Could not restore the App",
+    "delete": "Delete App",
+    "deleted": "%{name} deleted",
+    "deleteFailed": "Could not delete the App",
+    "deleteTitle": "Delete %{name}?",
+    "deleteDescription": "This deletes the App with its database, its stored files, all its deployments and its widgets on every dashboard. It cannot be undone.",
+    "editWithAgent": "Edit with the Agent",
+    "on": "On",
+    "off": "Off",
+    "typeName": "Type “%{name}” to confirm",
+    "id": "App ID",
+    "copyId": "Copy the App ID",
+    "address": {
+      "title": "Address",
+      "copy": "Copy the address",
+      "change": "Change the address",
+      "description": "The App itself, its data and its deployments stay as they are.",
+      "hint": "Lowercase letters, digits and hyphens. The old address leads here until another App takes it.",
+      "invalid": "Use lowercase letters, digits and hyphens, and start with a letter or a digit.",
+      "taken": "Another App has this address.",
+      "save": "Change",
+      "changed": "Address changed"
+    },
+    "icon": {
+      "title": "Icon",
+      "upload": "Upload a picture",
+      "replace": "Replace the icon",
+      "remove": "Remove the icon",
+      "hint": "PNG, JPEG or WebP up to 4 MB, cropped to a square. The Agent can design an icon too.",
+      "changed": "Icon changed",
+      "removed": "Icon removed",
+      "failed": "Could not change the icon"
+    },
+    "home": {
+      "title": "Home screen",
+      "description": "An icon on a phone’s home screen that opens this App in Hatch. The phone must reach this Hatch each time.",
+      "loadFailed": "Could not load the home-screen page",
+      "failed": "Could not change the home-screen page",
+      "on": "Page to add the icon from",
+      "address": "Address",
+      "addressHint": "Open the address in Safari or Chrome on the phone; the page shows how to add the icon. Whoever has the address sees the App’s name and picture, but cannot open the App without signing in.",
+      "copy": "Copy the page’s address",
+      "open": "Open the page",
+      "openFailed": "Could not open the page",
+      "rotate": "New address",
+      "rotateTitle": "Replace the address?",
+      "rotateDescription": "Icons already on a home screen stop working for good. Add them again from the new address.",
+      "rotated": "Address replaced",
+      "off": "Turn off",
+      "offTitle": "Turn off the home-screen page?",
+      "offDescription": "Icons already on a home screen stop working for good. Turned on again, the page has a new address.",
+      "picture": "Upload another picture",
+      "pictureRemove": "Use the App’s icon",
+      "pictureHint": "PNG, JPEG or WebP up to 4 MB, cropped to a square. Without one, the App’s own icon shows. Icons already added may keep their old picture.",
+      "pictureChanged": "Picture changed",
+      "pictureRemoved": "Picture removed",
+      "pictureFailed": "Could not change the picture"
+    },
+    "backend": {
+      "title": "Backend",
+      "loadFailed": "Could not load the backend",
+      "longRunning": "Kept running, and started again if it ends.",
+      "serverless": "Starts on a request and stops after a while without any.",
+      "notDeployed": "Not deployed"
+    },
+    "network": {
+      "title": "Network",
+      "blocked": "No addresses outside Hatch",
+      "restricted": "Only the addresses it declares",
+      "unrestricted": "Any address",
+      "undeclared": "Any address (it declares none)",
+      "coverage": "For HTTP, HTTPS, TCP, UDP and DNS, and for listening. The App’s own database, data tables and key-value store work in any case."
+    },
+    "permissions": {
+      "title": "Extra permissions",
+      "none": "None declared",
+      "host": "Access to the whole computer",
+      "hostDescription": "With these, the App can do what the platform’s own user can: read the platform’s credentials and the data of other Apps."
+    },
+    "database": {
+      "title": "Database",
+      "none": "No database yet",
+      "own": "A Postgres database of the App’s own.",
+      "comes": "The next deployment makes a Postgres database for the App.",
+      "kept": "The deployed version uses no database. This one was kept from an earlier version, and the backend cannot reach it.",
+      "delete": "Delete the database",
+      "deleteTitle": "Delete the database?",
+      "deleteDescription": "This deletes the database of %{name} with everything in it. It cannot be undone.",
+      "again": "A later version that uses a database gets a new, empty one.",
+      "deleted": "Database deleted"
+    },
+    "storage": {
+      "title": "Stored files",
+      "description": "A folder of the backend’s own (STORAGE_DIR). Its files stay through restarts, deployments and rollbacks, and are deleted with the App. A version without storage keeps the files but cannot reach them."
+    },
+    "compatibility": {
+      "agent": "Open the Agent",
+      "platformTitle": "Update Hatch",
+      "platform": "This App needs compatibility version %{version}; this Hatch knows versions up to %{latest}. The App does not run until Hatch is updated.",
+      "appTitle": "Update this App",
+      "app": "This App was built for compatibility version %{version}; the oldest this Hatch runs is %{minimum}. The Agent can update it and deploy it again.",
+      "availableTitle": "An update for this App",
+      "available": "This App was built for compatibility version %{version}; the latest is %{latest}. It still runs. The Agent can bring it up to date and deploy it again."
     }
   },
   "application": {

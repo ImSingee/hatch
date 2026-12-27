@@ -479,6 +479,7 @@ export function Desk(props: {
   // The Desk and its Dashboards page show the same list.
   const desk = createDesk(props.ctx);
   cleanup(() => desk.dispose());
+  cleanup(props.ctx.onAppChanged(() => void desk.refresh()));
   /** The dashboard asked for, until the Desk's home shows it. One it does
    * not have shows the first, as an unknown pick does. */
   const wanted = signal<string | null>(null);
@@ -500,6 +501,7 @@ export function Desk(props: {
             ctx={props.ctx}
             appId={route.appId}
             slug={route.slug}
+            onGone={() => nav.pop()}
             onOpen={(app) => {
               // The App opens in Apps; the Desk is the Desk again on the
               // way back.

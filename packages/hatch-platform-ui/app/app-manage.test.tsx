@@ -1,0 +1,370 @@
+/**
+ * An App's management page (`/app/<slug>/manage`) on an instance stubbed
+ * here: its address, icon, home-screen page, backend and database, and
+ * pinning, archiving and deleting it.
+ */
+import { expect, open, test } from 'nsh/test';
+import type { App, OpenOptions, StubRequest, StubResponse } from 'nsh/test';
+
+const ORIGIN = 'https://hatch.example.test';
+const PIXEL =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+const pixel = () => Uint8Array.from(atob(PIXEL), (one) => one.charCodeAt(0));
+const failure = (status: number, code: string): StubResponse => ({
+  status,
+  body: { code, message: 'No.' },
+});
+
+type Json = Record<string, unknown>;
+
+function instance() {
+  const calls: { method: string; body: Json }[] = [];
+  const state = {
+    fails: new Map<string, StubResponse>(),
+    gone: false,
+    pins: ['a1'],
+    backendStatus: 'running',
+    app: {
+      id: 'a1',
+      slug: 'garden',
+      name: 'Garden',
+      status: 'deployed',
+      updatedAt: '2026-12-07T09:00:00.000Z',
+      createdAt: '2026-11-03T09:00:00.000Z',
+    } as Json,
+    view: {
+      currentVersion: 3,
+      currentSourceCommit: 'c0ffee',
+      capabilities: ['frontend', 'backend', 'database'],
+      backendMode: 'serverless',
+      dbName: 'app_garden',
+      compatibility: {
+        version: 5,
+        latestVersion: 5,
+        minimumSupportedVersion: 3,
+        isSupported: true,
+        isLatest: true,
+      },
+      ops: {
+        backend: {
+          network: {
+            mode: 'restricted',
+            destinations: ['api.weather.example:443'],
+            legacy: false,
+          },
+          extraPermissions: { flags: [], hostAccess: false },
+        },
+      },
+    } as Json,
+    shortcut: {
+      enabled: true,
+      url: `${ORIGIN}/s/first`,
+      iconSource: 'app',
+      iconPath: '/s/first/icon.png?v=1',
+    } as Json,
+  };
+  const resource = () => ({ ...state.app, view: state.view });
+  const answer = (method: string, body: Json): Json | StubResponse => {
+    switch (method) {
+      case 'ListApps':
+        return { resources: state.gone ? [] : [resource()] };
+      case 'GetApp':
+        return state.gone
+          ? failure(404, 'not_found')
+          : { resource: resource() };
+      case 'ListPins':
+        return {
+          appPins: state.pins.map((appId) => ({
+            id: `p-${appId}`,
+            appId,
+            appStatus: state.app.status,
+          })),
+        };
+      case 'PinApp':
+        state.pins = ['a1'];
+        return {};
+      case 'UnpinApp':
+        state.pins = [];
+        return {};
+      case 'RenameApp':
+        state.app.slug = body.slug;
+        return {};
+      case 'SetAppIcon':
+        state.app.iconPath = '/api/app/a1/icon?v=k1';
+        return {};
+      case 'ClearAppIcon':
+        delete state.app.iconPath;
+        return {};
+      case 'ArchiveApp':
+        state.app.status = 'archived';
+        return {};
+      case 'UnarchiveApp':
+        state.app.status = 'deployed';
+        return {};
+      case 'DeleteApp':
+        state.gone = true;
+        return {};
+      case 'DeleteAppSqlDatabase':
+        state.view.dbName = null;
+        return {};
+      case 'DisableAppShortcut':
+        state.shortcut = { enabled: false };
+        return { shortcut: state.shortcut };
+      case 'EnableAppShortcut':
+      case 'RotateAppShortcut':
+        state.shortcut = {
+          enabled: true,
+          url: `${ORIGIN}/s/second`,
+          iconSource: 'app',
+          iconPath: '/s/second/icon.png?v=1',
+        };
+        return { shortcut: state.shortcut };
+      case 'SetAppShortcutIcon':
+        state.shortcut = { ...state.shortcut, iconSource: 'shortcut' };
+        return { shortcut: state.shortcut };
+      case 'GetAppShortcut':
+        return { shortcut: state.shortcut };
+      case 'ListAppBackends':
+        return {
+          backends: [
+            {
+              appId: 'a1',
+              slug: 'garden',
+              name: 'Garden',
+              status: state.backendStatus,
+              mode: 'serverless',
+            },
+          ],
+        };
+      default:
+        return {};
+    }
+  };
+  const network: OpenOptions['network'] = {
+    [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
+      const method = /\.v1\.\w+\/(\w+)$/.exec(request.url)?.[1] ?? '';
+      const body = JSON.parse(request.body ?? '{}') as Json;
+      calls.push({ method, body });
+      const failed = state.fails.get(method);
+      if (failed) return failed;
+      const said = answer(method, body);
+      return typeof (said as StubResponse).status === 'number' && 'body' in said
+        ? (said as StubResponse)
+        : { body: said as StubResponse['body'] };
+    },
+    [`GET ${ORIGIN}/*`]: () => ({
+      headers: { 'content-type': 'image/png' },
+      body: pixel(),
+    }),
+  };
+  const asked = (method: string) =>
+    calls.filter((call) => call.method === method).map((call) => call.body);
+  return { state, network, asked };
+}
+
+async function openManage(
+  server: ReturnType<typeof instance>,
+  platform: 'android' | 'macos' = 'android',
+): Promise<App> {
+  const app = await open('./main.tsx', {
+    platform,
+    width: platform === 'android' ? 412 : 1100,
+    height: 2600,
+    network: server.network,
+    host: {
+      handlers: {
+        'hatch.host.hello': {
+          contract: { min: 1, max: 1 },
+          host: { name: 'Hatch', version: '2.4.0', platform: 'android' },
+          capabilities: ['url.open', 'links'],
+        },
+        'hatch.host.session.get': {
+          origin: ORIGIN,
+          token: 't0k3n',
+          user: { id: 'u1', name: 'Avery', email: null },
+        },
+        'hatch.host.url.open': { opened: true },
+      },
+    },
+  });
+  await app.waitFor('label:Apps');
+  await app.host.send('hatch.host.link.open', { path: '/app/garden/manage' });
+  await app.waitFor('text:At a glance');
+  return app;
+}
+
+test('changes the address, and says when another App has it', async () => {
+  const server = instance();
+  const app = await openManage(server);
+  await app.press('label:Change the address');
+  await app.waitFor('label:Address');
+  await app.clear('label:Address');
+  await app.type('label:Address', 'Not One');
+  await app.waitFor('text:/start with a letter or a digit/');
+  expect(app.enabled('label:Change')).toBe(false);
+  server.state.fails.set('RenameApp', failure(409, 'already_exists'));
+  await app.clear('label:Address');
+  await app.type('label:Address', 'orchard');
+  await app.press('label:Change');
+  await app.waitFor('text:Another App has this address.');
+  server.state.fails.clear();
+  await app.press('label:Change');
+  await app.waitFor('text:/^.app.orchard$/');
+  expect(server.asked('RenameApp').at(-1)).toEqual({
+    id: 'a1',
+    slug: 'orchard',
+  });
+  // Read by its id: the address it was opened at may be another App's soon.
+  expect(server.asked('GetApp').at(-1)).toMatchObject({ id: 'a1' });
+});
+
+test('uploads an icon and removes it', async () => {
+  const server = instance();
+  const app = await openManage(server);
+  app.onPick(() => [{ name: 'i.png', type: 'image/png', data: pixel() }]);
+  await app.press('label:Upload a picture');
+  await app.waitFor('label:Replace the icon');
+  expect(server.asked('SetAppIcon')).toEqual([{ id: 'a1', image: PIXEL }]);
+  await app.press('label:Remove the icon');
+  await app.waitUntil(() => !app.shows('label:Remove the icon'));
+  expect(server.asked('ClearAppIcon')).toEqual([{ id: 'a1' }]);
+});
+
+test('turns the home-screen page off only once that is confirmed, and gives it a new address', async () => {
+  const server = instance();
+  const app = await openManage(server);
+  await app.waitFor(`text:${ORIGIN}/s/first`);
+  app.onDialog(() => 'Cancel');
+  await app.press('label:Page to add the icon from');
+  expect(app.dialogs()[0]).toMatchObject({
+    title: 'Turn off the home-screen page?',
+  });
+  expect(server.asked('DisableAppShortcut')).toEqual([]);
+  app.onDialog(() => 'New address');
+  await app.press('label:New address');
+  await app.waitFor(`text:${ORIGIN}/s/second`);
+  app.onDialog(() => 'Turn off');
+  await app.waitUntil(() => app.enabled('label:Page to add the icon from'));
+  await app.press('label:Page to add the icon from');
+  await app.waitUntil(() => !app.shows(`text:${ORIGIN}/s/second`));
+  expect(server.asked('DisableAppShortcut')).toEqual([{ id: 'a1' }]);
+});
+
+test('keeps the home-screen page of an App without a page while it is on', async () => {
+  const server = instance();
+  server.state.view.capabilities = ['backend'];
+  const app = await openManage(server);
+  await app.waitFor('text:Home screen');
+  app.onDialog(() => 'Turn off');
+  await app.press('label:Page to add the icon from');
+  await app.waitUntil(() => !app.shows('text:Home screen'));
+});
+
+test('says what the backend may reach, and that a permission reaches the whole computer', async () => {
+  const server = instance();
+  server.state.view.ops = {
+    backend: {
+      network: { mode: 'unrestricted', destinations: [], legacy: true },
+      extraPermissions: { flags: ['--allow-run'], hostAccess: true },
+    },
+  };
+  const app = await openManage(server);
+  await app.waitFor('text:Any address (it declares none)');
+  expect(app.shows('text:--allow-run')).toBe(true);
+  expect(app.shows('text:Access to the whole computer')).toBe(true);
+});
+
+test('deletes a database kept from before only after its name is typed', async () => {
+  const server = instance();
+  server.state.view.capabilities = ['frontend'];
+  const app = await openManage(server);
+  await app.press('label:Delete the database');
+  await app.waitFor('text:Delete the database?');
+  await app.clear('label:/^Type /');
+  await app.type('label:/^Type /', 'Gard');
+  // The dialog's, over the page's own.
+  expect(app.enabled('label:Delete the database >> nth=0')).toBe(false);
+  await app.clear('label:/^Type /');
+  await app.type('label:/^Type /', 'Garden');
+  await app.press('label:Delete the database >> nth=0');
+  await app.waitFor('text:Database deleted');
+  expect(server.asked('DeleteAppSqlDatabase')).toEqual([{ id: 'a1' }]);
+  await app.waitUntil(() => !app.shows('text:Database'));
+});
+
+test('offers no deletion of a database the App uses', async () => {
+  const app = await openManage(instance());
+  expect(app.shows('text:app_garden')).toBe(true);
+  expect(app.shows('label:Delete the database')).toBe(false);
+});
+
+test('unpins an archived App, whose pin no list shows', async () => {
+  const server = instance();
+  server.state.app.status = 'archived';
+  const app = await openManage(server);
+  await app.waitFor('text:Pinned');
+  await app.press('label:More actions');
+  await app.press('label:Unpin');
+  await app.waitUntil(() => !app.shows('text:Pinned'));
+});
+
+test('unpins, archives and restores the App', async () => {
+  const server = instance();
+  const app = await openManage(server);
+  await app.waitFor('text:Pinned');
+  await app.press('label:More actions');
+  await app.press('label:Unpin');
+  await app.waitUntil(() => !app.shows('text:Pinned'));
+  expect(server.asked('UnpinApp')).toEqual([{ app: 'a1' }]);
+  await app.press('label:More actions');
+  await app.press('label:Archive');
+  await app.waitFor('text:App archived');
+  await app.press('label:More actions');
+  await app.press('label:Restore from the archive');
+  await app.waitFor('text:App restored');
+  expect(server.asked('UnarchiveApp')).toEqual([{ id: 'a1' }]);
+});
+
+test('deletes the App once that is confirmed, and leaves its page', async () => {
+  const server = instance();
+  const app = await openManage(server);
+  app.onDialog(() => 'Cancel');
+  await app.press('label:More actions');
+  await app.press('label:Delete App');
+  await app.waitUntil(() => app.dialogs().length === 1);
+  expect(server.asked('DeleteApp')).toEqual([]);
+  app.onDialog(() => 'Delete App');
+  await app.press('label:More actions');
+  await app.press('label:Delete App');
+  await app.waitFor('text:Garden deleted');
+  expect(server.asked('DeleteApp')).toEqual([{ id: 'a1' }]);
+  // The list behind it lets go of it too.
+  await app.waitUntil(() => !app.shows('text:At a glance'));
+  await app.waitUntil(() => !app.shows('text:Garden'));
+});
+
+test('keeps the page when the App could not be deleted', async () => {
+  const server = instance();
+  server.state.fails.set('DeleteApp', failure(503, 'unavailable'));
+  const app = await openManage(server);
+  app.onDialog(() => 'Delete App');
+  await app.press('label:More actions');
+  await app.press('label:Delete App');
+  await app.waitFor('text:Could not delete the App');
+  expect(app.shows('text:At a glance')).toBe(true);
+});
+
+test('says why an App built for an older platform does not run', async () => {
+  const server = instance();
+  server.state.view.compatibility = {
+    version: 1,
+    latestVersion: 5,
+    minimumSupportedVersion: 3,
+    isSupported: false,
+    isLatest: false,
+  };
+  const app = await openManage(server);
+  await app.waitFor('text:Update this App');
+  await app.press('label:Open the Agent');
+  await app.waitUntil(() => !app.shows('text:At a glance'));
+});

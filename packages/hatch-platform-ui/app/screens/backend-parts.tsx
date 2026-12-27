@@ -221,7 +221,7 @@ export function BackendDialog(props: {
   );
 }
 
-function BackendButtons(props: {
+export function BackendButtons(props: {
   backend: () => AppBackend;
   actions: BackendActions;
 }) {
@@ -271,7 +271,7 @@ function BackendButtons(props: {
   );
 }
 
-function BackendFacts(props: { backend: () => AppBackend }) {
+export function BackendFacts(props: { backend: () => AppBackend }) {
   const { backend } = props;
   const time = (iso: string | null) => (iso ? exactTime(iso) : '—');
   return (

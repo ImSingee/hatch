@@ -730,7 +730,7 @@ export class Instance {
 
   /** A stored image as a `data:` URL; `null` when it is not a PNG, JPEG or
    * WebP image, or (with `missing`) when the instance has none. */
-  private async image(
+  async image(
     path: string,
     signal?: AbortSignal,
     options: { missing?: null } = {},

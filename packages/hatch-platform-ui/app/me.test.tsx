@@ -22,7 +22,7 @@ const APPS = [
     status: 'deployed',
     createdAt: '2026-11-02T09:00:00.000Z',
     updatedAt: '2026-12-07T09:00:00.000Z',
-    view: { currentVersion: 1 },
+    view: { currentVersion: 1, capabilities: ['frontend'] },
   },
   {
     id: 'a2',
@@ -32,7 +32,7 @@ const APPS = [
     iconPath: '/api/app/a2/icon?v=1',
     createdAt: '2026-11-03T09:00:00.000Z',
     updatedAt: '2026-12-07T08:00:00.000Z',
-    view: { currentVersion: 4 },
+    view: { currentVersion: 4, capabilities: ['frontend'] },
   },
   {
     id: 'a3',
@@ -411,13 +411,13 @@ test("shows the user's language, and makes another theirs everywhere", async () 
   await app.press('label:App');
   await app.rightClick('text:Seed swap');
   await app.press('label:App 详情');
-  await app.waitFor('text:seed-swap · a2');
+  await app.waitFor('text:a2');
   await app.press('label:我');
   await app.press('text:语言');
   await app.press('text:English');
   await app.waitFor('label:Me');
   await app.press('label:Apps');
-  await app.waitFor('text:seed-swap · a2');
+  await app.waitFor('text:a2');
   expect(state.language).toBe('en');
   expect(body(app, 'UpdateInterfacePreferences')).toEqual({ language: 'en' });
   expect(posts(app, 'language.changed').at(-1)?.data).toEqual({
@@ -763,7 +763,7 @@ test("shows a pinned App's details from the Desk, and opens it", async () => {
   await app.press('label:App details');
   await app.waitFor('text:Beds, sowing dates and what to water.');
   await app.waitFor('text:Pinned');
-  await app.waitFor('text:garden-desk · a1');
+  await app.waitFor('text:a1');
   // The pin's menu closes as the page shows.
   await app.waitUntil(() => !app.shows('text:Unpin'));
   await app.press('text:Manage on the web');
@@ -781,7 +781,7 @@ test("shows a pinned App's details from the Desk, and opens it", async () => {
   // Back on the Desk, the Desk shows, not the details.
   await app.press('label:Desk');
   await app.waitFor('label:Garden beds');
-  expect(app.shows('text:garden-desk · a1')).toBe(false);
+  expect(app.shows('text:a1')).toBe(false);
 });
 
 test("shows an App's details from the Apps list", async () => {
@@ -797,7 +797,7 @@ test("shows an App's details from the Apps list", async () => {
   await app.waitFor('text:Seed swap');
   await app.rightClick('text:Seed swap');
   await app.press('label:App details');
-  await app.waitFor('text:seed-swap · a2');
+  await app.waitFor('text:a2');
   // The row's menu closes as the page shows.
   await app.waitUntil(() => !app.shows('text:Open in browser'));
   await app.waitFor('text:An App on your Hatch instance.');
@@ -912,7 +912,7 @@ test('offers no application of an App that does not open', async () => {
   await app.press('label:Apps');
   await app.rightClick('text:Plot planner');
   await app.press('label:App details');
-  await app.waitFor('text:plot-planner · a3');
+  await app.waitFor('text:a3');
   await app.waitUntil(() => calls(app, 'standalone.get').length === 1);
   expect(app.shows('text:On this Mac')).toBe(false);
 });
@@ -1065,7 +1065,7 @@ test('opens an App with nothing deployed from its details, where Apps says why',
   await app.press('label:Apps');
   await app.rightClick('text:Plot planner');
   await app.press('label:App details');
-  await app.waitFor('text:plot-planner · a3');
+  await app.waitFor('text:a3');
   await app.press('label:Open');
   await app.waitFor('text:Plot planner is not deployed yet');
   expect(calls(app, 'apps.open')).toHaveLength(0);
@@ -1083,13 +1083,13 @@ test("refreshes an App's details, and keeps them when a refresh fails", async ()
   await app.press('label:Apps');
   await app.rightClick('text:Seed swap');
   await app.press('label:App details');
-  await app.waitFor('text:seed-swap · a2');
+  await app.waitFor('text:a2');
   state.appFails = true;
   await app.press('label:Refresh');
   await app.waitFor("text:Couldn't refresh this App");
-  expect(app.shows('text:seed-swap · a2')).toBe(true);
+  expect(app.shows('text:a2')).toBe(true);
   state.appFails = false;
-  await app.press('label:Try again');
+  await app.press('label:Try again >> nth=0');
   await app.waitUntil(() => !app.shows("text:Couldn't refresh this App"));
   expect(rpcs(app, 'GetApp')).toHaveLength(3);
 });
@@ -1111,7 +1111,7 @@ test("reads an App's icon again on Refresh when it could not", async () => {
   await app.press('label:Apps');
   await app.rightClick('text:Seed swap');
   await app.press('label:App details');
-  await app.waitFor('text:seed-swap · a2');
+  await app.waitFor('text:a2');
   await app.waitUntil(() => icons().length > 0);
   const before = icons().length;
   state.iconFails = false;
@@ -1144,7 +1144,7 @@ test("reads an App's icon once, and shows the newest one", async () => {
   await app.press('label:Apps');
   await app.rightClick('text:Seed swap');
   await app.press('label:App details');
-  await app.waitFor('text:seed-swap · a2');
+  await app.waitFor('text:a2');
   await app.waitUntil(() => icons(1).length === 1);
   // A refresh while the icon is still on its way does not ask again.
   await app.press('label:Refresh');
@@ -1340,7 +1340,7 @@ test('reads an App a link named by its slug again after a page renamed it', asyn
     one.id === 'a1' ? { ...one, slug: 'garden-beds' } : one,
   );
   await app.press('label:Back');
-  await app.waitFor('text:garden-beds · a1');
+  await app.waitFor('text:/^.app.garden-beds$/');
 });
 
 test('reads an App again after its page, though a refresh was still out', async () => {
@@ -1353,7 +1353,7 @@ test('reads an App again after its page, though a refresh was still out', async 
   await app.host.send('hatch.host.link.open', {
     path: '/app/garden-desk/manage',
   });
-  await app.waitFor('text:garden-desk · a1');
+  await app.waitFor('text:a1');
   state.appDelay = 3_000;
   await app.press('label:Refresh');
   state.appDelay = 0;
@@ -1382,7 +1382,7 @@ test("manages an App inside the app, back on the App's details after", async () 
     path: '/app/garden-desk/manage',
   });
   await app.press('label:Back');
-  await app.waitFor('text:garden-desk · a1');
+  await app.waitFor('text:a1');
 });
 
 test('says why a page did not open, tries again, and offers the browser', async () => {
@@ -1531,10 +1531,10 @@ test("does what the app's menu asks about the page on screen", async () => {
   expect(app.shows('label:Garden beds')).toBe(true);
   await app.rightClick('label:Garden beds');
   await app.press('label:App details');
-  await app.waitFor('text:garden-desk · a1');
+  await app.waitFor('text:a1');
   expect(await browser()).toBe('/app/garden-desk/manage');
   await choose('back');
-  await app.waitUntil(() => !app.shows('text:garden-desk · a1'));
+  await app.waitUntil(() => !app.shows('text:a1'));
   await link('/apps');
   await app.waitFor('text:Seed swap');
   expect(await browser()).toBe('/apps');
@@ -1627,9 +1627,9 @@ test('goes back from the page that covers a screen, not from the screen', async 
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   await back();
   await closed(1);
-  await app.waitFor('text:garden-desk · a1');
+  await app.waitFor('text:a1');
   await back();
-  await app.waitUntil(() => !app.shows('text:garden-desk · a1'));
+  await app.waitUntil(() => !app.shows('text:a1'));
 
   await app.press('label:Me');
   await app.press('text:Appearance');

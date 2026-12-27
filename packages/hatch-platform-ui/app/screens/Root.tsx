@@ -194,12 +194,24 @@ function Signed(props: {
     return pages.openUrl(url);
   };
   const messageMode = signal<MessageMode | null>(null);
+  const appListeners = new Set<() => void>();
   instance.onMessageMode = (mode) => messageMode.set(mode);
   const ctx: Ctx = {
     host,
     instance,
     user: session.user,
     openUrl,
+    openHere: (path) => openLink(path),
+    appChanged(app, gone = false) {
+      const state = apps.made()?.state;
+      if (gone) void state?.close(app);
+      void state?.refresh();
+      for (const listener of appListeners) listener();
+    },
+    onAppChanged(listener) {
+      appListeners.add(listener);
+      return () => appListeners.delete(listener);
+    },
     onPageLeft: pages.onLeft,
     showsAt: address.showsAt,
     token: props.token,

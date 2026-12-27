@@ -80,7 +80,7 @@ const APPS = [
     name: 'Garden desk',
     status: 'deployed',
     updatedAt: '2026-12-07T09:00:00.000Z',
-    view: { currentVersion: 1 },
+    view: { currentVersion: 1, capabilities: ['frontend'] },
   },
   {
     id: 'a2',
@@ -88,7 +88,7 @@ const APPS = [
     name: 'Seed swap',
     status: 'deployed',
     updatedAt: '2026-12-07T08:00:00.000Z',
-    view: { currentVersion: 4 },
+    view: { currentVersion: 4, capabilities: ['frontend'] },
   },
 ];
 
@@ -418,7 +418,7 @@ test("stops native widgets while an App's details cover the Desk, and runs them 
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   await app.rightClick('label:Garden beds');
   await app.press('label:App details');
-  await app.waitFor('text:garden-desk · a1');
+  await app.waitFor('text:a1');
   await app.clock?.runFor(1600);
   expect(calls(app, 'apps.close').map((call) => call.data)).toEqual([
     { sessionId: 'w1' },
@@ -916,9 +916,9 @@ test("takes the Desk back to its home for a link to it, from an App's details", 
   const app = await openDesk({ network, host: host([...ALL, 'links']) });
   await app.rightClick('label:Garden beds');
   await app.press('label:App details');
-  await app.waitFor('text:garden-desk · a1');
+  await app.waitFor('text:a1');
   await app.host.send('hatch.host.link.open', { path: '/' });
-  await app.waitUntil(() => !app.shows('text:garden-desk · a1'));
+  await app.waitUntil(() => !app.shows('text:a1'));
   expect(app.shows('text:Counter')).toBe(true);
 });
 

@@ -2,6 +2,7 @@
  * from `context.ts`, so state modules the unit tests load need no NSH
  * module but `nsh`'s signals. */
 import type { MessageMode } from '../core/account';
+import type { AppSummary } from '../core/apps';
 import type { Instance } from '../core/instance';
 import type { HostApi } from '../host/api';
 import type { HostUser } from '../host/contract';
@@ -26,6 +27,14 @@ export type Ctx = {
    * inside the app, where the host shows pages, and anything else
    * outside. Rejects when nothing opened. */
   openUrl: (url: string) => Promise<void>;
+  /** Shows the page of this UI at `path` (`linkTarget`), in a browser in this
+   * tab. */
+  openHere: (path: string) => void;
+  /** A screen changed an App: its name, address, icon, state or pins. `gone`:
+   * it was archived or deleted, and what runs of it ends. */
+  appChanged: (app: AppSummary, gone?: boolean) => void;
+  /** Calls `listener` after `appChanged`; answers how to stop. */
+  onAppChanged: (listener: () => void) => () => void;
   /** Calls `listener` when the user leaves a page of the instance that
    * showed inside the app, where they may have changed what a screen shows;
    * answers how to stop. */

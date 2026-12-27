@@ -14,6 +14,7 @@ const SAME_EVERYWHERE = new Set([
   'account.homepage.page.agent',
   'agent.title',
   'app.name',
+  'appDetails.id',
   'chat.modelChoice',
   'chat.modelWithLevel',
   'chat.size',

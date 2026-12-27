@@ -390,6 +390,7 @@ export function Apps(props: {
             ctx={props.ctx}
             appId={route.appId}
             slug={route.slug}
+            onGone={() => nav.pop()}
             onOpen={(app) => ask({ appId: app.id, slug: app.slug, route: '' })}
           />
         ) : (
