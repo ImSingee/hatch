@@ -90,8 +90,10 @@ function listHandle() {
   const place = () =>
     (list?.measureScrollPosition() ?? Promise.resolve(null)).catch(() => null);
   /** Makes a change with the messages staying where they are: the scroll
-   * goes out with the change, so no frame shows the end. */
-  const keepPlace = (change: () => void) => {
+   * goes out with the change, so no frame shows the end. `folded`: the
+   * index of a message the change folds. One that began above the thread
+   * shows its beginning then: the reader's place in it is gone. */
+  const keepPlace = (change: () => void, folded?: () => number) => {
     void place().then((at) => {
       batch(() => {
         // Blank space on screen is above the first message.
@@ -105,7 +107,10 @@ function listHandle() {
       if (at)
         list?.scrollToIndex({
           index: at.index,
-          viewOffset: -at.offset,
+          viewOffset:
+            at.offset > 0 && at.index === folded?.()
+              ? THREAD_SPACE
+              : -at.offset,
           animated: false,
         });
     });
@@ -150,10 +155,12 @@ function listHandle() {
 /** Makes a change that a press in a row asked for, such as opening it. A
  * thread at its end would stay there as the row grows, and take the pressed
  * line up, out of view: with this it keeps its place, and the row grows
- * down, in a thread shorter than its space too. */
-export const KeepPlaceContext = context<(change: () => void) => void>(
-  (change) => change(),
-);
+ * down, in a thread shorter than its space too. `folds`: the change folds
+ * the whole message from a button under it, so its beginning comes back into
+ * view where it was above. */
+export const KeepPlaceContext = context<
+  (change: () => void, folds?: boolean) => void
+>((change) => change());
 
 function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
   const older = heldLoad(
@@ -215,7 +222,20 @@ function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
         <View class="w-full max-w-3xl self-center px-4">
           <Each of={[item()]} key={props.getKey}>
             {(value) => (
-              <KeepPlaceContext.Provider value={list.keepPlace}>
+              <KeepPlaceContext.Provider
+                value={(change, folds) =>
+                  list.keepPlace(
+                    change,
+                    folds
+                      ? () =>
+                          props.items.findIndex(
+                            (other) =>
+                              props.getKey(other) === props.getKey(value()),
+                          )
+                      : undefined,
+                  )
+                }
+              >
                 {props.renderItem(value)}
               </KeepPlaceContext.Provider>
             )}
@@ -421,7 +441,7 @@ function Folded(props: {
             icon={fold().open ? IconChevronUp : IconChevronDown}
             kind="subtle"
             size="sm"
-            onPress={() => keepPlace(() => fold().onToggle())}
+            onPress={() => keepPlace(() => fold().onToggle(), fold().open)}
           />
         )}
       </If>

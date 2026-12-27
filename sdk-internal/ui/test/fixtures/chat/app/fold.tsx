@@ -1,5 +1,12 @@
 /** A long message of the user's, folded, among short ones. */
-import { ChatMessage, ChatThread, Page, mount, signal } from '@hatch/ui';
+import {
+  Button,
+  ChatMessage,
+  ChatThread,
+  Page,
+  mount,
+  signal,
+} from '@hatch/ui';
 
 const LINES = Array.from({ length: 30 }, (_, index) => `Line ${index}`);
 const MESSAGES = [
@@ -7,14 +14,23 @@ const MESSAGES = [
   { id: 'long', text: LINES.join('\n') },
   { id: 'last', text: 'And the pots.' },
 ];
+const LATER = Array.from({ length: 30 }, (_, index) => ({
+  id: `later-${index}`,
+  text: `Later ${index}`,
+}));
 
 function App() {
   const open = signal<readonly string[]>([]);
+  const later = signal(false);
   return (
-    <Page title="Thread" scroll={false}>
+    <Page
+      title="Thread"
+      scroll={false}
+      actions={<Button label="Go on" onPress={() => later.set(true)} />}
+    >
       <ChatThread
         label="Messages"
-        items={MESSAGES}
+        items={later() ? [...MESSAGES, ...LATER] : MESSAGES}
         getKey={(message) => message.id}
         renderItem={(message) => (
           <ChatMessage

@@ -3876,20 +3876,31 @@ for (const platform of ['web', 'macos', 'ios', 'android'] as const)
       activeRun: run,
       runs: [run],
     };
-    const call = { id: 't1', name: 'run_command' };
+    // More steps than the thread has room for.
+    const calls = Array.from({ length: 30 }, (_, index) => ({
+      id: `t${index}`,
+      name: 'run_command',
+    }));
+    const last = calls[calls.length - 1];
     const args = { purpose: 'Water the beds', command: 'water' };
+    const ended = calls.slice(0, -1).flatMap((call) => [
+      { type: 'tool_start', ...call, args },
+      { type: 'tool_end', ...call, isError: false },
+    ]);
+    const working = [
+      { type: 'assistant_start' },
+      { type: 'thinking', delta: 'Dry beds first.' },
+      ...ended,
+      { type: 'tool_start', ...last, args },
+    ].map((event, index) => ({ seq: index + 1, event }));
     let finish: () => void = () => undefined;
     const finished = new Promise<void>((resolve) => {
       finish = resolve;
     });
     const server = instance([chat], {
       r1: (after) =>
-        after < 3
-          ? sse([
-              { seq: 1, event: { type: 'assistant_start' } },
-              { seq: 2, event: { type: 'thinking', delta: 'Dry beds first.' } },
-              { seq: 3, event: { type: 'tool_start', ...call, args } },
-            ])
+        after < working.length
+          ? sse(working)
           : finished.then(() => {
               chat.activeRun = undefined;
               chat.activity = 'idle';
@@ -3906,28 +3917,34 @@ for (const platform of ['web', 'macos', 'ios', 'android'] as const)
                   role: 'assistant',
                   content: [
                     { type: 'thinking', thinking: 'Dry beds first.' },
-                    { type: 'toolCall', ...call, arguments: args },
+                    ...calls.map((call) => ({
+                      type: 'toolCall',
+                      ...call,
+                      arguments: args,
+                    })),
                   ],
                 },
-                {
+                ...calls.map((call) => ({
                   role: 'toolResult',
-                  toolCallId: 't1',
+                  toolCallId: call.id,
                   isError: false,
                   content: [{ type: 'text', text: 'every bed' }],
-                },
+                })),
                 {
                   role: 'assistant',
                   content: [{ type: 'text', text: 'All watered.' }],
                 },
               ];
-              return sse([
-                {
-                  seq: 4,
-                  event: { type: 'tool_end', ...call, isError: false },
-                },
-                { seq: 5, event: { type: 'text', delta: 'All watered.' } },
-                { seq: 6, event: { type: 'done' } },
-              ]);
+              return sse(
+                [
+                  { type: 'tool_end', ...last, isError: false },
+                  { type: 'text', delta: 'All watered.' },
+                  { type: 'done' },
+                ].map((event, index) => ({
+                  seq: working.length + index + 1,
+                  event,
+                })),
+              );
             }),
     });
     const app = await open('./main.tsx', {
@@ -3939,8 +3956,6 @@ for (const platform of ['web', 'macos', 'ios', 'android'] as const)
     await app.waitFor('text:Beds');
     await app.press('text:Beds');
     // Its name holds no time: it would be read out with each second.
-    const working = 'label:Working, Water the beds';
-    await app.waitFor(working);
     const seconds = () =>
       Number(
         app
@@ -3955,12 +3970,19 @@ for (const platform of ['web', 'macos', 'ios', 'android'] as const)
     expect(app.shows('label:Water the beds, water, running')).toBe(true);
 
     finish();
-    const worked = 'label:Worked for 1m 12s, 1 step';
+    const worked = 'label:Worked for 1m 12s, 30 steps';
     await app.waitUntil(() => app.shows(worked));
     await app.waitFor('text:All watered.');
     expect(app.shows('label:Water the beds, water')).toBe(false);
-    // The end of the thread stays in view, and the line in its place as it
-    // opens there.
+    // The end of the thread stays in view, for all that folded above it.
+    const inThread = (what: string) => {
+      const thread = app.layout('label:Conversation')!;
+      const { y, height } = app.layout(what)!;
+      return y >= thread.y && y + height <= thread.y + thread.height;
+    };
+    await app.waitUntil(() => inThread('text:All watered.'));
+    expect(inThread(worked)).toBe(true);
+    // The line keeps its place as it opens there.
     const place = app.layout(worked)!.y;
     await app.press(worked);
     await app.waitFor('label:Water the beds, water');
@@ -4005,10 +4027,82 @@ for (const platform of ['web', 'macos', 'ios', 'android'] as const)
     await app.waitFor('text:Two beds, both dry.');
   });
 
+for (const before of ['nothing', 'a command'] as const)
+  test(`a compaction after ${before} says so while it goes on`, async () => {
+    const run = { id: 'r1', status: 'running', startedAt: at(5), userTurn: 0 };
+    const chat: Chat = {
+      id: 'c1',
+      title: 'Seed swap',
+      updatedAt: at(5),
+      activity: 'working',
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: 'Water the beds.' }] },
+      ],
+      activeRun: run,
+      runs: [run],
+    };
+    const call = { id: 't1', name: 'run_command' };
+    const args = { purpose: 'Water the beds', command: 'water' };
+    const stages = [
+      before === 'nothing'
+        ? []
+        : [
+            { type: 'assistant_start' },
+            { type: 'tool_start', ...call, args },
+            { type: 'tool_end', ...call, isError: false },
+          ],
+      [{ type: 'compact', reason: 'threshold', phase: 'start', tokensBefore: 182_400 }],
+      [{ type: 'compact', reason: 'threshold', phase: 'done', tokensAfter: 41_000 }],
+    ];
+    const events = stages.flat().map((event, index) => ({
+      seq: index + 1,
+      event,
+    }));
+    /** How many events went out by the end of each stage. */
+    const ends = stages.map((_, index) => stages.slice(0, index + 1).flat());
+    const next: (() => void)[] = [];
+    const gates = stages.map((_, index) =>
+      index === 0
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            next[index] = resolve;
+          }),
+    );
+    let stage = 0;
+    const app = await open('./main.tsx', {
+      platform: 'web',
+      width: 1100,
+      height: 760,
+      network: instance([chat], {
+        r1: async (after) => {
+          const now = stage;
+          stage += 1;
+          await (gates[now] ?? new Promise(() => undefined));
+          return sse(
+            events.slice(0, ends[now].length).filter(({ seq }) => seq > after),
+          );
+        },
+      }).network,
+      host: host(),
+    });
+    await openChat(app);
+    // What it says until then, in the place the compaction takes.
+    await app.waitFor('text:Thinking');
+    next[1]();
+    await app.waitFor('text:~182K tokens');
+    expect(app.shows('text:Thinking')).toBe(false);
+    next[2]();
+    await app.waitFor('text:~182K → ~41K tokens');
+  });
+
 test('a long message of the user shows in part, and stays open once opened', async () => {
   const chat = quietChat();
   const long = Array.from({ length: 24 }, (_, bed) => `Bed ${bed}`).join('\n');
   chat.messages = [
+    ...Array.from({ length: 60 }, (_, index) => ({
+      role: 'user',
+      content: [{ type: 'text', text: `Note ${index}` }],
+    })),
     { role: 'user', content: [{ type: 'text', text: long }] },
     { role: 'assistant', content: [{ type: 'text', text: 'Swapped.' }] },
   ];
@@ -4022,11 +4116,13 @@ test('a long message of the user shows in part, and stays open once opened', asy
   await openChat(app);
   await app.press('label:Show all');
   await app.waitFor('label:Show less');
-  // The next message leaves it as it is.
-  await app.type('label:Message', 'And the pots.');
-  await app.press('label:Send');
-  await app.waitFor('text:And the pots.');
-  expect(app.shows('label:Show less')).toBe(true);
+  // Far away its row goes; made again, it is as the user left it.
+  await app.scroll('label:Conversation', -4000);
+  await app.waitFor('text:Note 0');
+  await app.waitUntil(() => app.layout('label:Show less') === null);
+  await app.scroll('label:Conversation', 4000);
+  await app.waitFor('text:Swapped.');
+  await app.waitFor('label:Show less');
   expect(app.shows('label:Show all')).toBe(false);
 });
 

@@ -560,3 +560,31 @@ for (const platform of ['web', 'macos', 'windows', 'ios', 'android'] as const)
     expect(app.layout(first)!.y).toBe(top);
     expect(room()).toBe(folded);
   });
+
+for (const platform of ['web', 'macos', 'windows', 'ios', 'android'] as const)
+  test(`${platform}: a message folded at its end shows its beginning`, async () => {
+    const app = await open('./fold.tsx', {
+      platform,
+      width: 600,
+      height: 420,
+    });
+    await app.press('label:Show all');
+    await app.waitFor('label:Show less');
+    await app.press('label:Go on');
+    await app.waitFor('text:Later 0');
+    const thread = () => app.layout('label:Messages')!;
+    const message = `text:${Array.from({ length: 30 }, (_, index) => `Line ${index}`).join('\n')}`;
+    // To its end, with its beginning far above the thread.
+    await app.scroll('label:Messages', -9000);
+    await app.waitFor(message);
+    const { y, height } = app.layout(message)!;
+    await app.scroll('label:Messages', y + height - thread().y - 200);
+    expect(app.layout(message)!.y).toBeLessThan(thread().y - 200);
+
+    await app.press('label:Show less');
+    await app.waitFor('label:Show all');
+    await app.wait(100);
+    const from = app.layout(message)!.y - thread().y;
+    expect(from).toBeGreaterThanOrEqual(0);
+    expect(from).toBeLessThan(60);
+  });
