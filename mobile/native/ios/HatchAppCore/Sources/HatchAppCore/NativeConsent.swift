@@ -7,13 +7,19 @@ import Foundation
 public enum NativeConsent {
     /// What consent covers for `capability` granted with `params`: nil when
     /// it needs none; for a capability sensitive as a whole, all its params;
-    /// for one sensitive through a param (`media` capturing), that param.
+    /// for one sensitive through a param (`media` capturing), that param. Of
+    /// health data, the types this client knows: the question names no other,
+    /// so that a yes covers none, and a newer client asks about it.
     public static func scope(_ capability: String, params: [String: [String]]) -> [String: [String]]? {
         guard NativeCapabilities.isSensitive(capability, params: params) else { return nil }
         if let param = NativeCapabilities.sensitiveParam[capability] {
             return [param: params[param] ?? []]
         }
-        return params
+        guard capability == Health.capability else { return params }
+        return Dictionary(
+            uniqueKeysWithValues: params.map { name, values in
+                (name, HealthType.named(values).filter { name != "write" || $0.isWritable }.map(\.rawValue))
+            })
     }
 
     /// Whether `consented` names every value `scope` does.

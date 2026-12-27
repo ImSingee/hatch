@@ -47,6 +47,7 @@ impl BridgeShell for Session {
         false
     }
     fn fullscreen(&self, _: bool, _: Box<dyn FnOnce(Entered) + Send>) {}
+    fn media(&self, _: &'static str, _: Value, _: Box<dyn FnOnce(Value) + Send>) {}
     fn on_screen(&self) -> bool {
         !self.hidden.load(Ordering::SeqCst)
     }
@@ -443,6 +444,17 @@ fn a_cancel_comes_after_the_call_it_ends() {
     ui.into_iter().for_each(|work| work());
     assert_eq!(heard(cancelled)["ok"], true);
     assert_eq!(heard(saved)["code"], "cancelled");
+}
+
+#[test]
+fn the_players_calls_keep_their_order() {
+    let fx = Fixture::new();
+    let mut waiting = 0;
+    for name in media::CALLS {
+        fx.bridge
+            .call_from_app(name, json!({}), Box::new(|_| {}), |_| waiting += 1);
+    }
+    assert_eq!(waiting, media::CALLS.len());
 }
 
 #[test]

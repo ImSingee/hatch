@@ -27,6 +27,10 @@ jobs:
     type: build
     # Xcode 27.2, as ios-client.yml: the NSH SDK needs its Swift compiler.
     image: macos-tahoe-26.6-xcode-27.2
+    env:
+      # The App IDs keep the capabilities the user switched on, as in
+      # scripts/eas-credentials.sh.
+      EXPO_NO_CAPABILITY_SYNC: '1'
     params:
       platform: ios
       builder: xcode

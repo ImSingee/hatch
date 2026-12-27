@@ -27,6 +27,7 @@ import dev.hatch.app.core.HeadlessEngineLauncher
 import dev.hatch.app.core.HeadlessEngineSpec
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.HostCalls
+import dev.hatch.app.core.Media
 import dev.hatch.app.core.NativeGrants
 import dev.hatch.app.core.OpenAppResult
 import dev.hatch.app.core.PlatformException
@@ -45,6 +46,7 @@ import dev.hatch.shell.HeadlessPackages
 import dev.hatch.shell.await
 import dev.hatch.shell.headless
 import dev.hatch.shell.InstanceAppSource
+import dev.hatch.shell.MediaCalls
 import dev.hatch.shell.RunningPackage
 import dev.hatch.shell.hostCallExecutor
 import java.util.concurrent.RejectedExecutionException
@@ -192,7 +194,8 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
                 origin,
                 account,
                 { token -> InstanceAppSource(origin, token, shell.transport, shell.network) },
-                Glances.offered(app),
+                Glances.offered(app) + Media.CAPABILITY,
+                mapOf(Media.CAPABILITY to media(origin, request.appId) { engine }),
                 endsSession = true,
                 started = { engine = it },
             )
@@ -217,8 +220,8 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
                 account.origin,
                 account.user,
                 { InstanceAppSource(account.origin, it, shell.transport, shell.network, answerMillis = BackgroundSchedule.ANSWER_LIMIT) },
-                setOf(BackgroundTasks.CAPABILITY),
-                mapOf(BackgroundTasks.CAPABILITY to shell.tasks.calls(account, token)),
+                setOf(BackgroundTasks.CAPABILITY, Media.CAPABILITY),
+                mapOf(BackgroundTasks.CAPABILITY to shell.tasks.calls(account, token), Media.CAPABILITY to media(account.origin, request.appId) { engine }),
                 endsSession = false,
                 refused = { refused = it },
                 started = { engine = it },
@@ -229,6 +232,10 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
             withContext(NonCancellable) { engine?.gone?.await() }
         }
     }
+
+    /** What the App plays, which an engine with no window may only read. */
+    private fun media(origin: String, appId: String, engine: () -> Engine?) =
+        shell.media.calls(origin, shell.instances.session(origin)?.first ?: "", appId, MediaCalls.Surface.Headless, { state -> engine()?.view?.send(Media.EVENT, state) })
 
     private fun launcher(purpose: Purpose) = HeadlessEngineLauncher { spec, runApp, failed -> start(purpose, spec, runApp, failed) }
 
