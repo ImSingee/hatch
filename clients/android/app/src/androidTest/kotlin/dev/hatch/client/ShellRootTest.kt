@@ -33,6 +33,7 @@ import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.NativeGrant
 import dev.hatch.app.core.NativeGrants
 import dev.hatch.app.core.UrlConnectionTransport
+import dev.hatch.shell.NativeTheme
 import java.util.concurrent.CompletableFuture
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -139,7 +140,7 @@ class ShellRootTest {
 
         override fun stop() {}
 
-        override fun theme(theme: Any) {}
+        override fun theme(theme: NativeTheme) {}
 
         override fun visibilityChanged(visible: Boolean) {}
 

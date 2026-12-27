@@ -22,7 +22,9 @@ service DashboardService {
   rpc RemoveDashboardWidget(RemoveDashboardWidgetRequest) returns (RemoveDashboardWidgetResponse);
   // Saves the widgets and every breakpoint's layout as one change, the way a
   // layout editor does. DASHBOARD_CHANGED (409) when the dashboard is no
-  // longer at the expected revision; nothing is saved then.
+  // longer at the expected revision, DASHBOARD_WIDGET_UNAVAILABLE (409) when
+  // it is but no App offers some of the widgets any more (a
+  // DashboardWidgetsUnavailable detail names them); nothing is saved then.
   rpc SaveDashboardLayout(SaveDashboardLayoutRequest) returns (SaveDashboardLayoutResponse);
 }
 
@@ -332,4 +334,10 @@ message SaveDashboardLayoutRequest {
 message SaveDashboardLayoutResponse {
   // The whole dashboard as saved, as GetDashboard returns it.
   DashboardDetail detail = 1;
+}
+
+// Attached to a DASHBOARD_WIDGET_UNAVAILABLE error, beside its PublicError.
+message DashboardWidgetsUnavailable {
+  // The widgets to leave out, by the ids the request gave them.
+  repeated string widget_ids = 1;
 }

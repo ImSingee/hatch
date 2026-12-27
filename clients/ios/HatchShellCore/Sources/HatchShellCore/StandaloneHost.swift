@@ -14,7 +14,7 @@ extension StandaloneApp {
     /// could name none that were deleted. It has no list of Apps to show
     /// their servers in: this App's is on the screen.
     static func capabilities(of implemented: Set<HostContract.Capability>) -> Set<HostContract.Capability> {
-        implemented.subtracting([.instancesChoose, .pages, .widgets, .notificationsDeleted, .servers]).union([.commands])
+        implemented.subtracting([.instancesChoose, .pages, .widgets, .notificationsDeleted, .appThemes, .servers]).union([.commands])
     }
 
     var json: [String: Any] { ["origin": origin, "id": id, "slug": slug, "name": name] }

@@ -18,7 +18,7 @@ final class AppLauncher: AppSessionLauncher {
     private let transport: HTTPTransport
     private let client: PlatformClient
     private let packages: AppPackages
-    private let accountDirectory: URL
+    let accountDirectory: URL
     private let cacheRoot: URL
     private let unauthorized: () -> Void
     /// Opens a `hatch:` link in the app; false for any other URL.
@@ -43,7 +43,7 @@ final class AppLauncher: AppSessionLauncher {
     private let described: (AppDescription) async -> Void
     /// The user opens the App; a Desk widget of it is none.
     private let opened: (_ appId: String) -> Void
-    weak var sessions: AppSessions?
+    weak var themes: EngineThemes?
 
     struct Source: AppPackageSource {
         let client: PlatformClient
@@ -165,6 +165,7 @@ final class AppLauncher: AppSessionLauncher {
     private func native(
         _ appId: String, _ app: AppDescription, route: String, widget: WidgetSurface? = nil, events: AppSessionEvents
     ) async throws -> AppSessionRunner {
+        themes?.startsApp(appId)
         let opened = try await packages.open(appId, app, source: Source(client: client))
         guard let package = opened.package.handle as? NshPackage else {
             throw AppOpenFailure(AppOpenFailure.untrustedPackage, "The package was not opened by NSH.")
@@ -174,7 +175,7 @@ final class AppLauncher: AppSessionLauncher {
         try Task.checkCancellation()
         let client = client
         let shell = NativeAppRunner.Shell(
-            themeJSON: { [weak self] in self?.themeJSON },
+            themeJSON: { [weak themes] in await themes?.theme(of: appId)?.json },
             unauthorized: { [weak self] in self?.unauthorized() },
             describe: { try? await client.describeApp(appId) },
             navigate: events.navigate)
@@ -189,7 +190,7 @@ final class AppLauncher: AppSessionLauncher {
             return try NativeAppRunner(
                 package: package, running: opened.running, app: opened.app, route: route, widget: widget, instance: origin,
                 origin: url, token: token, transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot,
-                offered: offered(), consents: consents, shell: shell, report: events.widget,
+                offered: offered(), theme: themes?.starting(appId), consents: consents, shell: shell, report: events.widget,
                 acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil,
                 questions: questions, alarms: alarms, media: media,
                 servers: servers.map { [account] servers in
@@ -240,13 +241,5 @@ final class AppLauncher: AppSessionLauncher {
             throw error
         }
         return runner
-    }
-
-    /// The NSH theme native Apps read (`hatch.theme.get`).
-    private var themeJSON: String? {
-        guard let theme = sessions?.theme, JSONSerialization.isValidJSONObject(theme),
-            let data = try? JSONSerialization.data(withJSONObject: theme)
-        else { return nil }
-        return String(data: data, encoding: .utf8)
     }
 }
