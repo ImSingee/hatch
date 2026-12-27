@@ -13,22 +13,19 @@ function click(href: string, set?: (link: HTMLAnchorElement) => void): void {
   link.click();
 }
 
-/** The frame that links for another program load in. */
-const HANDS_OVER = 'hatch-hands-over';
-
-/** Follows a link another program takes, in a frame of its own: the page
- * stays, but Chromium would ask as if it went while the UI holds something
- * unsaved. */
-function handOver(href: string): void {
-  if (!document.querySelector(`iframe[name="${HANDS_OVER}"]`)) {
-    const frame = document.createElement('iframe');
-    frame.name = HANDS_OVER;
-    frame.hidden = true;
-    document.body.append(frame);
-  }
+/** Follows `href` in a tab of its own, or answers that the browser would not
+ * let it: a tab opens only while a press is fresh, and with `noopener` the
+ * browser does not say whether it did. */
+function openTab(href: string): UrlOpenResponse {
+  if (navigator.userActivation && !navigator.userActivation.isActive)
+    return { opened: false };
+  // Not `window.open`: for a link another program takes, Firefox leaves the
+  // tab of that one behind, empty.
   click(href, (link) => {
-    link.target = HANDS_OVER;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
   });
+  return { opened: true };
 }
 
 const withoutFragment = (href: string) => href.split('#')[0];
@@ -51,8 +48,9 @@ export function openUrl(
   switch (protocol) {
     case 'mailto:':
     case 'tel:':
-      handOver(href);
-      return { opened: true };
+      // Also these: a web page may take them, such as a web mail, and this
+      // page would go for it.
+      return openTab(href);
     case 'http:':
     case 'https:':
       break;
@@ -67,10 +65,5 @@ export function openUrl(
     location.assign(href);
     return { opened: true };
   }
-  // A browser opens a tab only while a press is fresh, and with `noopener`
-  // it does not say whether it did.
-  if (navigator.userActivation && !navigator.userActivation.isActive)
-    return { opened: false };
-  window.open(href, '_blank', 'noopener,noreferrer');
-  return { opened: true };
+  return openTab(href);
 }

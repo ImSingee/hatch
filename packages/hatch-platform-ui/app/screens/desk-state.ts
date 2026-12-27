@@ -34,7 +34,6 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
   });
   const dashboards = boards.items;
   const change = boards.change;
-  const readList = boards.read;
   const place = boards.place;
   /** The dashboard the user picked; `null` for the first pinned one. */
   const picked = signal<string | null>(null);
@@ -58,8 +57,23 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
   const widgets = createWidgets(ctx.host);
   let disposed = false;
 
-  const current = (): DashboardSummary | null =>
-    shownDashboard(dashboards(), picked());
+  /** The dashboard that was on show when the list was last read: it stays,
+   * whatever the order or the pins become. */
+  const kept = signal<string | null>(null);
+  const current = (): DashboardSummary | null => {
+    const list = dashboards();
+    const id = picked();
+    return shownDashboard(
+      list,
+      list.some((entry) => entry.id === id) ? id : kept(),
+    );
+  };
+  const readList = async () => {
+    const keep = () => kept.set(untracked(current)?.id ?? null);
+    keep();
+    await boards.read();
+    keep();
+  };
 
   /** The dashboards being edited, by id: a draft stays until it is saved or
    * let go, wherever the user goes meanwhile. */
@@ -68,6 +82,14 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
     const editor = editors()[id];
     return editor && (editor.dirty() || !editor.takes()) ? editor : null;
   };
+  /** The dashboard whose editor page is open. */
+  const editing = signal<string | null>(null);
+  /** It changed elsewhere while that page was open. */
+  let changedMeanwhile = false;
+  /** Whether the user can still get to the draft of the dashboard `id`: not
+   * once it was deleted, here or elsewhere. */
+  const reachable = (id: string) =>
+    editing() === id || dashboards().some((entry) => entry.id === id);
   /** The widgets the Apps offer; `null` until they are read. */
   const available = signal<AvailableWidget[] | null>(null);
   const availableFailed = signal<unknown>(null);
@@ -189,8 +211,23 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
      * whose save is not over. */
     unsaved,
 
-    /** Whether any dashboard has one. */
-    anyUnsaved: () => Object.keys(editors()).some((id) => unsaved(id) !== null),
+    /** Whether there is one to save or to let go. */
+    anyUnsaved: () =>
+      Object.keys(editors()).some(
+        (id) => unsaved(id) !== null && reachable(id),
+      ),
+
+    /** The editor page of the dashboard `id` opened; answers what to call
+     * once it closed. */
+    openEditor(id: string): () => void {
+      editing.set(id);
+      return () => {
+        editing.set(null);
+        if (!changedMeanwhile) return;
+        changedMeanwhile = false;
+        if (!disposed) void readDetail();
+      };
+    },
 
     /** Edits the dashboard `id`, as the instance has it now: the Desk may
      * have read it long ago. */
@@ -335,10 +372,16 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
         { shown: (list) => list.filter((entry) => entry.id !== id) },
       ),
 
-    /** Reads again what changed elsewhere, as the platform's events say. The
-     * dashboard on show is not read: its widgets refresh on their own. */
+    /** Reads again what changed elsewhere, as the platform's events say: of
+     * the dashboard on show its widgets and their places too, though not
+     * under its open editor. */
     changed(what: DeskChange) {
-      if (what !== 'apps') void readList();
+      if (what === 'dashboards' || what === 'all')
+        // After the list, which may no longer have the one on show.
+        void readList().then(() => {
+          if (untracked(editing) !== null) changedMeanwhile = true;
+          else if (!disposed) void readDetail();
+        });
       if (what !== 'dashboards') void readPins();
       if (what === 'apps' || what === 'all') void readApps();
     },

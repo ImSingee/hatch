@@ -30,6 +30,7 @@ import {
   EMPTY_LIST,
   EMPTY_READ_STATE,
   appendPage,
+  goneFrom,
   isUnread,
   markSeen,
   readReadState,
@@ -167,12 +168,36 @@ export function Agent(props: {
     if (row) saveRead(markSeen(read(), row.id, row.updatedAt));
   };
 
+  /** What is not sent yet in each chat, kept while the user is in another:
+   * its text, files and picks. */
+  const drafts = new Map<string, ChatDraft>();
+  /** The opened chats that a list read to its end does not have. One that
+   * goes on may have them further down. */
+  const missing = ({ sessions, nextCursor }: SessionList) =>
+    nextCursor === null
+      ? [...drafts.keys()].filter(
+          (id) => !sessions.some((row) => row.id === id),
+        )
+      : [];
+  /** Chats known to be gone, deleted elsewhere: what was typed in one can
+   * neither be sent nor cleared any more. */
+  const gone = signal<ReadonlySet<string>>(new Set());
+  const sawGone = (
+    ids: readonly string[],
+    listed: readonly SessionSummary[] = [],
+  ) => {
+    const next = new Set([...untracked(gone), ...ids]);
+    for (const row of listed) next.delete(row.id);
+    gone.set(next);
+  };
+
   /** How often the list was read. */
   const listReads = signal(0);
   const refresh = oneAtATime(() =>
     ctx.instance
       .listSessions({ limit: PAGE })
       .then((page) => {
+        sawGone([...goneFrom(list(), page), ...missing(page)], page.sessions);
         list.set(refreshFirstPage(list(), page, selected()));
         saveRead(withBaseline(read(), page.sessions));
         markOpenSeen();
@@ -207,8 +232,10 @@ export function Agent(props: {
       })
       .then((page) => {
         const next = appendPage(list(), page, cursor);
-        if (next) list.set(next);
-        else stale = true;
+        if (next) {
+          list.set(next);
+          sawGone(missing(next), page.sessions);
+        } else stale = true;
       })
       .catch((error) => {
         // A cancelled read too: the search would ask again at once.
@@ -473,23 +500,28 @@ export function Agent(props: {
       ? id
       : null;
   });
-  /** What is not sent yet in each chat, kept while the user is in another:
-   * its text, files and picks. */
-  const drafts = new Map<string, ChatDraft>();
   const draftOf = (id: string) => {
     const kept = drafts.get(id) ?? createDraft();
     drafts.set(id, kept);
     return kept;
   };
   const opened = signal<{ id: string; chat: ChatState } | null>(null);
+  effect(() => {
+    const open = opened();
+    const error = open?.chat.loadError();
+    if (open && error instanceof UiError && error.code === 'not_found')
+      untracked(() => sawGone([open.id]));
+  });
   ctx.holdsUnsaved(() => {
     // A chat's draft is made as it opens, and goes with the chat.
     opened();
     list();
     return (
       newChat.unsent() ||
-      [...drafts.values()].some(
-        (draft) => draft.text().trim() !== '' || draft.uploads().length > 0,
+      [...drafts].some(
+        ([id, draft]) =>
+          (draft.text().trim() !== '' || draft.uploads().length > 0) &&
+          !gone().has(id),
       )
     );
   });

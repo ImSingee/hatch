@@ -78,7 +78,7 @@ import type { Ctx } from './context';
 import { errorText } from './context';
 import { createDesk } from './desk-state';
 import type { DeskState } from './desk-state';
-import { Movable } from './Movable';
+import { Movable, MovableTiles } from './Movable';
 import { createPinDialog } from './pin-dialog';
 import { AttachedSurface } from './surface';
 import { WebWidget } from './WebWidget';
@@ -409,78 +409,87 @@ function Pins(props: {
           description={t('desk.pins.emptyDescription')}
         />
       ) : (
-        <IconTileGrid>
-          <Each of={desk.pins() ?? []} key={(entry) => entry.id}>
-            {(entry) => {
-              const open = () =>
-                props.openApp(pinTarget(entry(), desk.pins() ?? []));
-              const app = () => appOf(entry());
-              const at = () =>
-                (desk.pins() ?? []).findIndex((pin) => pin.id === entry().id);
-              return (
-                <Movable
-                  kind="pin"
-                  along="across"
-                  id={entry().id}
-                  onPlace={(id, side) =>
-                    moved(desk.placePin(id, side, entry().id))
-                  }
-                >
-                  <IconTile
-                    label={entry().label}
-                    icon={{
-                      name: app()?.name ?? entry().label,
-                      src: icon(app()?.iconPath),
-                      colorKey: entry().appId,
-                    }}
-                    onPress={open}
-                    menu={[
-                      {
-                        label: t('desk.pins.open'),
-                        icon: IconApps,
-                        onSelect: open,
-                      },
-                      {
-                        label: t('desk.pins.details'),
-                        icon: IconInfoCircle,
-                        onSelect: () =>
-                          props.details({
-                            appId: entry().appId,
-                            slug: entry().appSlug,
-                          }),
-                      },
-                      'separator',
-                      {
-                        label: t('desk.pins.moveBack'),
-                        icon: IconArrowLeft,
-                        disabled: at() <= 0,
-                        onSelect: () => moved(desk.movePin(entry().id, -1)),
-                      },
-                      {
-                        label: t('desk.pins.moveOn'),
-                        icon: IconArrowRight,
-                        disabled: at() === (desk.pins() ?? []).length - 1,
-                        onSelect: () => moved(desk.movePin(entry().id, 1)),
-                      },
-                      {
-                        label: t('desk.pins.edit'),
-                        icon: IconPencil,
-                        onSelect: () => editor.edit(entry()),
-                      },
-                      'separator',
-                      {
-                        label: t('desk.pins.unpin'),
-                        icon: IconX,
-                        destructive: true,
-                        onSelect: () => unpin(entry()),
-                      },
-                    ]}
-                  />
-                </Movable>
-              );
-            }}
-          </Each>
-        </IconTileGrid>
+        <MovableTiles
+          kind="pin"
+          onPlace={(id, side, other) => moved(desk.placePin(id, side, other))}
+        >
+          {() => (
+            <IconTileGrid>
+              <Each of={desk.pins() ?? []} key={(entry) => entry.id}>
+                {(entry) => {
+                  const open = () =>
+                    props.openApp(pinTarget(entry(), desk.pins() ?? []));
+                  const app = () => appOf(entry());
+                  const at = () =>
+                    (desk.pins() ?? []).findIndex(
+                      (pin) => pin.id === entry().id,
+                    );
+                  return (
+                    <Movable
+                      kind="pin"
+                      along="across"
+                      id={entry().id}
+                      onPlace={(id, side) =>
+                        moved(desk.placePin(id, side, entry().id))
+                      }
+                    >
+                      <IconTile
+                        label={entry().label}
+                        icon={{
+                          name: app()?.name ?? entry().label,
+                          src: icon(app()?.iconPath),
+                          colorKey: entry().appId,
+                        }}
+                        onPress={open}
+                        menu={[
+                          {
+                            label: t('desk.pins.open'),
+                            icon: IconApps,
+                            onSelect: open,
+                          },
+                          {
+                            label: t('desk.pins.details'),
+                            icon: IconInfoCircle,
+                            onSelect: () =>
+                              props.details({
+                                appId: entry().appId,
+                                slug: entry().appSlug,
+                              }),
+                          },
+                          'separator',
+                          {
+                            label: t('desk.pins.moveBack'),
+                            icon: IconArrowLeft,
+                            disabled: at() <= 0,
+                            onSelect: () => moved(desk.movePin(entry().id, -1)),
+                          },
+                          {
+                            label: t('desk.pins.moveOn'),
+                            icon: IconArrowRight,
+                            disabled: at() === (desk.pins() ?? []).length - 1,
+                            onSelect: () => moved(desk.movePin(entry().id, 1)),
+                          },
+                          {
+                            label: t('desk.pins.edit'),
+                            icon: IconPencil,
+                            onSelect: () => editor.edit(entry()),
+                          },
+                          'separator',
+                          {
+                            label: t('desk.pins.unpin'),
+                            icon: IconX,
+                            destructive: true,
+                            onSelect: () => unpin(entry()),
+                          },
+                        ]}
+                      />
+                    </Movable>
+                  );
+                }}
+              </Each>
+            </IconTileGrid>
+          )}
+        </MovableTiles>
       )}
       <Sheet
         open={adding()}

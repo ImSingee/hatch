@@ -985,11 +985,21 @@ test('orders the pins from their menus and by dragging a tile', async () => {
   // On the near half of a tile: before it.
   await app.drag('label:Garden beds', { x: -across - 8 });
   expect(pinNames(app, names)).toEqual(['Garden beds', 'Tools', 'Swaps']);
-  await app.waitUntil(() => rpcs(app, 'ReorderAppPins').length === 3);
+  // Between two tiles, and past the last one of the row.
+  await app.drag('label:Garden beds', { x: 0.75 * across });
+  expect(pinNames(app, names)).toEqual(['Tools', 'Garden beds', 'Swaps']);
+  await app.drag('label:Tools', { x: 1.75 * across });
+  expect(pinNames(app, names)).toEqual(['Garden beds', 'Swaps', 'Tools']);
+  // Beside itself it stays.
+  await app.drag('label:Swaps', { x: across / 4 });
+  expect(pinNames(app, names)).toEqual(['Garden beds', 'Swaps', 'Tools']);
+  await app.waitUntil(() => rpcs(app, 'ReorderAppPins').length === 5);
   expect(bodies(app, 'ReorderAppPins')).toEqual([
     { pinIds: ['n1', 'n3', 'n2'] },
     { pinIds: ['n3', 'n2', 'n1'] },
     { pinIds: ['n1', 'n3', 'n2'] },
+    { pinIds: ['n3', 'n1', 'n2'] },
+    { pinIds: ['n1', 'n2', 'n3'] },
   ]);
 });
 
@@ -1024,6 +1034,7 @@ test('takes an App that runs to the page of one of its pins, and leaves it where
   const { state, network } = instance({ pins: [BEDS] });
   const app = await openDesk({
     network,
+    clock: {},
     host: host([...ALL, 'apps.route'], { 'hatch.host.apps.navigate': null }),
   });
   const opened = () =>
@@ -1065,7 +1076,7 @@ test('takes an App that runs to the page of one of its pins, and leaves it where
 
 test('follows pins that change elsewhere, also the one being edited', async () => {
   const { state, network } = instance();
-  const app = await openDesk({ network, host: host() });
+  const app = await openDesk({ network, clock: {}, host: host() });
   const changed = () => {
     state.events = `event: platform\ndata: ${JSON.stringify({ type: 'pins.updated' })}\n\n`;
   };
