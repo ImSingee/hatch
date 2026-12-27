@@ -184,6 +184,13 @@ test('offers the places while the Apps cannot be read', async () => {
   await ui.waitUntil(() => !ui.shows(FIELD));
 });
 
+test('is one icon by the tabs of a narrow window', async () => {
+  const ui = await start('web', { width: 390, height: 780 });
+  expect(ui.shows('text:/^Search/')).toBe(false);
+  await ui.press(FIELD);
+  await ui.waitFor('text:Garden desk');
+});
+
 test('fills a phone, where only a keyboard opens it', async () => {
   const ui = await start('ios', { width: 390, height: 800 });
   expect(ui.shows('text:/^Search/')).toBe(false);

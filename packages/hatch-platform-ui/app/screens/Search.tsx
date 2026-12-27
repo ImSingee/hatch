@@ -12,8 +12,9 @@ import {
   IconMessages,
   IconSearch,
   IconUser,
+  IconButton,
 } from '@hatch/ui';
-import { SearchPalette, overlayShown } from '@hatch/ui/surfaces';
+import { SearchPalette, currentPane, overlayShown } from '@hatch/ui/surfaces';
 import type { SearchGroup } from '@hatch/ui/surfaces';
 import {
   cleanup,
@@ -51,20 +52,32 @@ export function createSearch(ctx: Ctx): SearchControl {
   return { open, toggle, close: () => open.set(false) };
 }
 
-/** By the sections, where they are beside or above the page. */
+/** By the sections, where they are beside or above the page. In a narrow
+ * window the sections need the room of its label. */
 export function SearchButton(props: { search: SearchControl }) {
+  const pane = currentPane();
   return (
-    <Button
-      kind="subtle"
-      size="sm"
-      icon={IconSearch}
-      label={
-        !platform.desktop
-          ? t('common.search')
-          : t('search.button', { shortcut: keymap.label(SEARCH_CHORD) })
-      }
-      onPress={props.search.toggle}
-    />
+    <>
+      {pane.width() < 640 ? (
+        <IconButton
+          icon={IconSearch}
+          label={t('search.label')}
+          onPress={props.search.toggle}
+        />
+      ) : (
+        <Button
+          kind="subtle"
+          size="sm"
+          icon={IconSearch}
+          label={
+            !platform.desktop
+              ? t('common.search')
+              : t('search.button', { shortcut: keymap.label(SEARCH_CHORD) })
+          }
+          onPress={props.search.toggle}
+        />
+      )}
+    </>
   );
 }
 

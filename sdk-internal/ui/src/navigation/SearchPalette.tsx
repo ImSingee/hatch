@@ -68,7 +68,7 @@ export function SearchPalette(props: SearchPaletteProps): JSX.Element {
       accessibilityLabel={props.label}
       onOpenChange={(event) => props.onOpenChange(event.open)}
       backdropClass={BACKDROP}
-      class={`mx-auto mb-auto mt-24 w-full max-w-xl overflow-hidden bg-card shadow-window max-sm:m-0 max-sm:h-full max-sm:max-w-none max-sm:rounded-none max-sm:pt-[env(safe-area-inset-top)] ${WINDOW}`}
+      class={`mx-auto mb-auto mt-24 max-h-[75%] w-full max-w-xl overflow-hidden bg-card shadow-window max-sm:m-0 max-sm:h-full max-sm:max-h-none max-sm:max-w-none max-sm:rounded-none max-sm:pt-[env(safe-area-inset-top)] ${WINDOW}`}
     >
       <InOverlayContext.Provider value>
         {/* Made anew each time: it opens with an empty field. */}
@@ -133,7 +133,7 @@ function Search(props: SearchPaletteProps): JSX.Element {
   });
 
   return (
-    <View class="max-sm:flex-1">
+    <View class="min-h-0 shrink max-sm:flex-1">
       <View class="flex-row items-center gap-3 border-b border-hairline px-4">
         <Glyph icon={IconSearch} size="lg" color="muted-foreground" />
         <Input
@@ -168,7 +168,7 @@ function Search(props: SearchPaletteProps): JSX.Element {
       <If when={options().length > 0}>
         <Scroll
           ref={(ref) => list.bind(ref)}
-          class="my-1.5 max-h-[420px] grow-0 self-stretch max-sm:mb-0 max-sm:max-h-none max-sm:flex-1"
+          class="my-1.5 max-h-105 min-h-0 shrink grow-0 self-stretch max-sm:mb-0 max-sm:max-h-none max-sm:flex-1"
           contentClass="px-1.5"
           keyboardShouldPersistTaps="handled"
         >
