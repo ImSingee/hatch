@@ -169,6 +169,8 @@ const ITEM: NotificationSummary = {
   respondedAt: null,
   response: null,
   activityAt: '2026-12-07T09:00:00.000Z',
+  createdAt: '2026-12-07T09:00:00.000Z',
+  autoOpenUrl: false,
 };
 
 const item = (id: string, changes: Partial<NotificationSummary> = {}) => ({
