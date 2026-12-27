@@ -30,8 +30,10 @@ import {
   IconClock,
   IconButton,
   IconInfoCircle,
+  IconSparkles,
   IconTile,
   IconTileGrid,
+  If,
   List,
   ListItem,
   Menu,
@@ -60,6 +62,7 @@ import { DashboardEditor } from './DashboardEditor';
 import { Dashboards } from './Dashboards';
 import { createDashboardDialogs } from './dashboard-dialogs';
 import type { DetailsTarget, PartTarget } from './AppDetails';
+import { IDEAS } from './ideas';
 import {
   COLUMNS,
   REFRESH_PRESETS,
@@ -544,6 +547,10 @@ type Route =
 export function Desk(props: {
   ctx: Ctx;
   openApp: (target: AppTarget) => void;
+  /** Starts a chat with the Agent, with this in the message. */
+  askAgent: (prompt?: string) => void;
+  /** Shows the list of all Apps. */
+  browseApps: () => void;
   /** A dashboard to show, or the page of all of them (`list`), from a
    * link: kept until the Desk takes it; `at` tells one request from the
    * next. */
@@ -618,6 +625,8 @@ export function Desk(props: {
             ctx={props.ctx}
             desk={desk}
             openApp={props.openApp}
+            askAgent={props.askAgent}
+            browseApps={props.browseApps}
             details={(app) => nav.push({ name: 'app', ...app })}
             manage={() => nav.push({ name: 'dashboards' })}
             edit={(breakpoint, adding) => {
@@ -633,10 +642,43 @@ export function Desk(props: {
   );
 }
 
+/** For a user without Apps: what the Agent does, and some to start with. */
+function Welcome(props: { askAgent: (prompt?: string) => void }) {
+  return (
+    <Stack gap="lg">
+      <EmptyState
+        icon={IconSparkles}
+        tone="accent"
+        title={t('desk.welcome.title')}
+        description={t('desk.welcome.description')}
+        action={{
+          label: t('desk.welcome.build'),
+          onPress: () => props.askAgent(),
+        }}
+      />
+      <Section title={t('newChat.ideas.title')} gap="sm">
+        <List>
+          <Each of={IDEAS}>
+            {(idea) => (
+              <ListItem
+                icon={idea().icon}
+                title={idea().text()}
+                onPress={() => props.askAgent(untracked(idea).text())}
+              />
+            )}
+          </Each>
+        </List>
+      </Section>
+    </Stack>
+  );
+}
+
 function DeskHome(props: {
   ctx: Ctx;
   desk: DeskState;
   openApp: (target: AppTarget) => void;
+  askAgent: (prompt?: string) => void;
+  browseApps: () => void;
   details: (app: DetailsTarget) => void;
   /** Opens the page of all dashboards. */
   manage: () => void;
@@ -794,6 +836,28 @@ function DeskHome(props: {
     return detail.widgets.length === 0 ? 'empty' : 'grid';
   });
 
+  const waiting = () => !desk.appsRead() && desk.appsFailed() === null;
+  /** The user has no App yet: nothing to pin, and no widget to add. */
+  const noApps = memo(
+    () =>
+      desk.appsRead() && desk.apps().every((app) => app.status === 'archived'),
+  );
+  /** What a dashboard without widgets offers. */
+  const start = memo(() => {
+    if (waiting()) return 'loading';
+    if (!desk.appsRead()) return 'add';
+    if (noApps()) return 'welcome';
+    const widgets = desk.available();
+    if (widgets === null)
+      return desk.availableFailed() === null ? 'loading' : 'add';
+    return widgets.length === 0 ? 'none' : 'add';
+  });
+  effect(() => {
+    // After each read of the Apps, which may have got their first widget.
+    if (grid() === 'empty' && desk.apps().length > 0)
+      untracked(() => void desk.readAvailable());
+  });
+
   const index = () =>
     Math.max(
       0,
@@ -878,6 +942,10 @@ function DeskHome(props: {
           />
         ) : body() === 'loading' ? (
           <Skeleton lines={3} />
+        ) : body() === 'empty' && waiting() ? (
+          <Skeleton lines={3} />
+        ) : body() === 'empty' && noApps() ? (
+          <Welcome askAgent={props.askAgent} />
         ) : body() === 'empty' ? (
           <EmptyState
             icon={IconDashboard}
@@ -928,6 +996,24 @@ function DeskHome(props: {
             ) : null}
             {grid() === 'none' ? null : grid() === 'loading' ? (
               <Skeleton lines={3} />
+            ) : grid() === 'empty' && start() === 'loading' ? (
+              <Skeleton lines={3} />
+            ) : grid() === 'empty' && start() === 'welcome' ? (
+              <Welcome askAgent={props.askAgent} />
+            ) : grid() === 'empty' && start() === 'none' ? (
+              <EmptyState
+                icon={IconDashboard}
+                title={t('desk.nothingToAddTitle')}
+                description={t('desk.nothingToAddDescription')}
+                action={{
+                  label: t('desk.askForWidget'),
+                  onPress: () => props.askAgent(t('desk.askForWidgetPrompt')),
+                }}
+                secondaryAction={{
+                  label: t('desk.browseApps'),
+                  onPress: props.browseApps,
+                }}
+              />
             ) : grid() === 'empty' ? (
               <EmptyState
                 icon={IconDashboard}
@@ -991,7 +1077,9 @@ function DeskHome(props: {
           </Stack>
         )}
       </View>
-      <Pins desk={desk} openApp={props.openApp} details={props.details} />
+      <If when={!noApps() || (desk.pins()?.length ?? 0) > 0}>
+        <Pins desk={desk} openApp={props.openApp} details={props.details} />
+      </If>
       {dialogs.dialog()}
     </Page>
   );

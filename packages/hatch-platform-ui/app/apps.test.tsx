@@ -292,10 +292,16 @@ test('opens an App in the host view, shows it running, and closes it', async () 
       'hatch.host.apps.close': null,
     }),
   });
-  // Live Apps by name, an undeployed one marked, archived ones left out.
+  // Live Apps by name, an undeployed one marked, archived ones last.
   expect(app.shows('text:Harvest log')).toBe(true);
   expect(app.shows('text:Building')).toBe(true);
-  expect(app.shows('text:Old plot')).toBe(false);
+  const names = ['Archived', 'Compost timer', 'Old plot', 'Seed swap'];
+  expect(app.texts().filter((text) => names.includes(text))).toEqual([
+    'Compost timer',
+    'Seed swap',
+    'Archived',
+    'Old plot',
+  ]);
   // The icon is read with the token, at twice the avatar's size.
   await app.waitUntil(() =>
     app
@@ -447,7 +453,7 @@ test('tells an App an old instance cannot show here from one without a page', as
   );
   expect(app.shows('label:Open in browser')).toBe(true);
   await app.press('text:Harvest log');
-  await app.waitFor('text:This App has no screen to open.');
+  await app.waitFor('text:Harvest log has no screen');
 });
 
 test('asks nothing more of an App closed while Show again reads it', async () => {

@@ -51,12 +51,14 @@ function instance(status: Json) {
 async function openPage(
   server: ReturnType<typeof instance>,
   origin = ORIGIN,
+  locale?: string,
 ): Promise<App> {
   const app = await open('./main.tsx', {
     platform: 'android',
     width: 412,
     height: 2000,
     network: server.network,
+    ...(locale ? { locale } : {}),
     host: {
       handlers: {
         'hatch.host.hello': {
@@ -73,9 +75,13 @@ async function openPage(
       },
     },
   });
-  await app.waitFor('label:Me');
+  await app.waitFor(locale ? 'label:我' : 'label:Me');
   await app.host.send('hatch.host.link.open', { path: '/settings/tailscale' });
-  await app.waitFor('text:/^The connection comes back after a restart/');
+  await app.waitFor(
+    locale
+      ? 'text:/^重启后/'
+      : 'text:/^The connection comes back after a restart/',
+  );
   return app;
 }
 
@@ -167,6 +173,16 @@ for (const [name, status, shows, hides] of [
     ['text:The moon is wrong.', 'label:Reconnect'],
     ['label:Open Tailscale DNS settings'],
   ],
+  [
+    'a problem without a name that tells of the settings keeps the device',
+    { message: 'Look at your DNS.', magicDnsEnabled: false },
+    [
+      'text:Look at your DNS.',
+      'text:MagicDNS: off',
+      'label:Open Tailscale DNS settings',
+    ],
+    ['text:How to sign the device in'],
+  ],
 ] as const)
   test(name, async () => {
     const app = await openPage(instance({ ...ON, state: 'error', ...status }));
@@ -190,6 +206,40 @@ test('asks before it closes the address in use, and only then', async () => {
   await other.press('label:Disconnect');
   await other.waitFor('text:Not connected');
   expect(elsewhere.asked('DisconnectTailscale')).toHaveLength(1);
+});
+
+test('says that the address in use is closed, though its answer never comes', async () => {
+  const server = instance({ ...ON, state: 'connected', origin: PRIVATE });
+  const app = await openPage(server, PRIVATE);
+  // The connection that carries the answer is what closes.
+  for (const method of ['DisconnectTailscale', 'GetTailscaleStatus'])
+    server.state.fails.set(method, { error: 'connection closed' });
+  app.onDialog(() => 'Disconnect');
+  await app.press('label:Disconnect');
+  await app.waitFor('text:This address is closed');
+  expect(app.shows('text:Could not disconnect')).toBe(false);
+  expect(app.shows('text:Connected')).toBe(false);
+  expect(app.shows(`text:${PRIVATE}`)).toBe(false);
+  // It was not closed after all: the page says what is so.
+  server.state.fails.clear();
+  await app.waitFor(`text:${PRIVATE}`);
+  expect(app.shows('text:This address is closed')).toBe(false);
+});
+
+test('does not offer to open the address the page is at', async () => {
+  const status = { ...ON, state: 'connected', origin: PRIVATE };
+  const here = await openPage(instance(status), PRIVATE);
+  await here.waitFor(`text:${PRIVATE}`);
+  expect(here.shows('label:Open Hatch there')).toBe(false);
+  const elsewhere = await openPage(instance(status));
+  await elsewhere.waitFor('label:Open Hatch there');
+});
+
+test('a problem without a name is not told in English in another language', async () => {
+  const status = { ...ON, state: 'error', message: 'The moon is wrong.' };
+  const app = await openPage(instance(status), ORIGIN, 'zh-CN');
+  await app.waitFor('text:Tailscale 报告此连接出现问题。');
+  expect(app.shows('text:The moon is wrong.')).toBe(false);
 });
 
 test('an instance without the program cannot connect', async () => {
