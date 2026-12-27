@@ -5,11 +5,13 @@
 import { t } from 'nsh/i18n';
 import {
   AppShell,
+  Button,
   Each,
   EmptyState,
   IconAlertTriangle,
   IconApps,
   IconBell,
+  IconButton,
   IconDashboard,
   IconLogin,
   IconMessages,
@@ -37,6 +39,7 @@ import {
 import {
   OverPage,
   PaneLayout,
+  currentPane,
   defineTheme,
   goBack,
   showLanguage,
@@ -75,6 +78,8 @@ import { errorText, isCancelled } from './context';
 import type { Ctx } from './context';
 import { createNotifications } from './notifications-state';
 import { createPages } from './pages-state';
+import type { NewChatSeed } from './new-chat-state';
+import { createRead } from './read';
 import { createStart } from './start';
 import type { Screens } from './screens';
 import { WebPage } from './WebPage';
@@ -143,6 +148,29 @@ function Opening() {
         <Skeleton />
       </Stack>
     </Page>
+  );
+}
+
+/** How often the UI asks whether an Agent Runner is connected, as the Web. */
+const RUNNER_READ_MS = 30_000;
+
+/** By the sections, while the Agent cannot run. */
+function RunnerWarning(props: { onPress: () => void }) {
+  const pane = currentPane();
+  return pane.width() < 640 ? (
+    <IconButton
+      icon={IconAlertTriangle}
+      label={t('runner.offlineLink')}
+      onPress={props.onPress}
+    />
+  ) : (
+    <Button
+      kind="danger-tint"
+      size="sm"
+      icon={IconAlertTriangle}
+      label={t('runner.offlineShort')}
+      onPress={props.onPress}
+    />
   );
 }
 
@@ -264,6 +292,10 @@ function Signed(props: {
   void notifications.refreshRead();
   /** What the events say of the Desk's lists, for the Desk once it is made. */
   const deskListeners = new Set<(what: DeskChange) => void>();
+  const onDeskChanged = (listener: (what: DeskChange) => void) => {
+    deskListeners.add(listener);
+    return () => void deskListeners.delete(listener);
+  };
   cleanup(
     notifications.follow({
       // Picked on another device, or on a page over the sections: the host
@@ -409,6 +441,16 @@ function Signed(props: {
       });
     }
   };
+  /** Starts a chat with the Agent, with `seed` in the message. */
+  const newChat = (seed: NewChatSeed) => {
+    chatOpening.set({ chatId: null, create: seed, at: asks.next() });
+    section.set('agent');
+  };
+  const runner = createRead(ctx, (stop) => instance.runnerStatus(stop), {
+    every: () => RUNNER_READ_MS,
+  });
+  const runnerOffline = () => runner.value()?.state === 'offline';
+  const openRunner = () => openLink('/settings/agent-runner');
   /** As the Web does: an App without a page to open is managed. */
   const openFound = (app: AppSummary) => {
     if (app.live && app.hasPage)
@@ -503,7 +545,7 @@ function Signed(props: {
   const besideId = signal<string | null>(null);
   const apps = lazily((): { state: AppsState; actions: AppActions } => {
     const state = createApps(ctx);
-    const actions = appActions(ctx, state);
+    const actions = appActions(ctx, state, goTo);
     return {
       state,
       actions: {
@@ -607,7 +649,14 @@ function Signed(props: {
                 value={section()}
                 defaultValue={first()}
                 onChange={(id) => section.set(id)}
-                actions={<SearchButton search={search} />}
+                actions={
+                  <>
+                    <SearchButton search={search} />
+                    <If when={runnerOffline()}>
+                      <RunnerWarning onPress={openRunner} />
+                    </If>
+                  </>
+                }
                 sections={[
                   {
                     id: 'desk',
@@ -617,12 +666,11 @@ function Signed(props: {
                       <Desk
                         ctx={ctx}
                         openApp={openApp}
+                        askAgent={(prompt) => newChat({ prompt })}
+                        browseApps={() => openLink(SECTION_PATHS.apps)}
                         opening={dashboardOpening}
                         onOpening={() => dashboardOpening.set(null)}
-                        onChanged={(listener) => {
-                          deskListeners.add(listener);
-                          return () => void deskListeners.delete(listener);
-                        }}
+                        onChanged={onDeskChanged}
                       />
                     ),
                   },
@@ -636,6 +684,8 @@ function Signed(props: {
                         Chat={props.screens.Chat}
                         NewChat={props.screens.NewChat}
                         openApp={openApp}
+                        runnerOffline={runnerOffline}
+                        openRunner={openRunner}
                         opening={chatOpening}
                         onOpening={() => chatOpening.set(null)}
                       />
@@ -654,14 +704,8 @@ function Signed(props: {
                         request={request}
                         details={appDetails}
                         onDetails={() => appDetails.set(null)}
-                        newApp={() => {
-                          chatOpening.set({
-                            chatId: null,
-                            create: {},
-                            at: asks.next(),
-                          });
-                          section.set('agent');
-                        }}
+                        askAgent={(appId) => newChat({ appId })}
+                        onChanged={onDeskChanged}
                       />
                     ),
                   },

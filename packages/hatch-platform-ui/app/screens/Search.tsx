@@ -135,7 +135,7 @@ export function Search(props: {
 }) {
   const { mentionApps } = props.ctx;
   const apps = computed(() =>
-    shownApps(mentionApps.apps() ?? [], '', locale()),
+    shownApps(mentionApps.apps() ?? [], { locale: locale() }),
   );
   // The id of a place is its path on the instance.
   const places = (): SearchGroup => ({
