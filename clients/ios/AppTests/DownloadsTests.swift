@@ -318,8 +318,8 @@ final class DownloadsTests: XCTestCase {
         XCTAssertNotNil(picker)
     }
 
-    /// A failure is told, and a file comes before it is read: nothing shows
-    /// over the failure, which would take that with it as the user answers.
+    /// A failure is told, and a file comes before it is read: nothing hides
+    /// the failure until then.
     func testNothingShowsOverAFailureUntilItIsRead() async throws {
         final class Page: DownloadPage { let isOnScreen = true }
         let file = "/api/agent/attachments/at_1"
