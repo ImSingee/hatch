@@ -19,6 +19,7 @@ import dev.hatch.app.core.AppStorage
 import dev.hatch.app.core.PlatformUiGrant
 import dev.hatch.app.core.StrictJson
 import dev.hatch.app.core.UrlConnectionTransport
+import dev.hatch.shell.ActionId
 import dev.hatch.shell.AppEngine
 import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.WaitingAlert
@@ -128,6 +129,9 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     /** The Apps' sound and video: one player, whichever instance is on screen. */
     val media = AppMedia(app, this)
+
+    /** The Apps' actions in the launcher, of every instance. */
+    val actions = Actions(app, this)
     private val localNetwork = LocalNetwork()
     private val main = Handler(Looper.getMainLooper())
 
@@ -214,10 +218,9 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     init {
         instances.delegate = this
-        standalone?.let { standalone ->
-            instances.keepOnly(standalone.links.app.origin)
-            scope.launch { HostText.languages.collect { standalone.offerShortcuts() } }
-        }
+        standalone?.let { instances.keepOnly(it.links.app.origin) }
+        // The launcher shows words of the app's.
+        scope.launch { HostText.languages.collect { actions.changed() } }
         announcements?.onChange = { engine?.host?.announcementsChanged(it) }
         announcements?.onFailure = { Log.w(TAG, "announcements: $it") }
         connectivity?.registerDefaultNetworkCallback(
@@ -240,6 +243,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                     glances.setForeground(true)
                     alarms.inFront()
                     tasks.scheduleSoon()
+                    actions.inFront()
                     announcements?.setActive(true)
                     if (launched) enteredForeground() else launched = true
                 }
@@ -522,11 +526,14 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         glances.syncSoon()
         // Those an expired session left wait for this sign-in.
         tasks.scheduleSoon()
-        // Another account's alarms and sound on this instance end with this one's sign-in.
-        signedInUser(role.origin)?.let { user ->
-            scope.launch {
-                alarms.host.signedOut(role.origin, except = user)
-                media.center.signedOut(role.origin, except = user)
+        // Another account's alarms, sound and actions on this instance end with this one's sign-in.
+        scope.launch {
+            // Who that is, is asked before each: by the end of the one before it may be yet another.
+            signedInUser(role.origin)?.let { alarms.host.signedOut(role.origin, except = it) }
+            signedInUser(role.origin)?.let { media.center.signedOut(role.origin, except = it) }
+            signedInUser(role.origin)?.let {
+                actions.signedOut(role.origin, except = it)
+                actions.center.read(role.origin)
             }
         }
         scope.launch {
@@ -708,6 +715,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         tasks.host.signedOut(origin)
         alarms.host.signedOut(origin)
         media.center.signedOut(origin)
+        actions.signedOut(origin)
         try {
             glances.host.signedOut(origin)
         } catch (error: IOException) {
@@ -732,6 +740,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         downloads.stopAll(origin)
         dropShared(origin)
         glances.expired(origin)
+        // The icon shows none of it; a pinned one says to sign in again.
+        actions.changed()
         // Not after the tasks, which may take a while to end: by then another sign-in may play.
         scope.launch { media.center.signedOut(origin) }
         scope.launch { tasks.host.expired(origin) }
@@ -744,6 +754,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         glances.headless.stop(origin)
         tasks.host.signedOut(origin)
         media.center.signedOut(origin)
+        actions.signedOut(origin)
         packages?.remove(origin)
         appPackages.remove(origin)?.remove()
         trusts.remove(origin)?.remove()
@@ -785,6 +796,14 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         return true
     }
 
+    override val takesActions: Boolean
+        get() = actions.takesPins
+
+    override suspend fun actions(account: DeviceAccount, appId: String) = actions.center.offered(account, appId)
+
+    override suspend fun pin(account: DeviceAccount, appId: String, name: String) =
+        instances.session(account.origin)?.second?.id == account.user && actions.pin(ActionId(account.origin, appId, name))
+
     override suspend fun consents(account: DeviceAccount) = alarms.standing.consents(account)
 
     override suspend fun withdraw(account: DeviceAccount, appId: String, capability: String) =
@@ -808,6 +827,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         // While their record is where they look for it.
         alarms.host.signedOut(origin)
         media.center.signedOut(origin)
+        actions.signedOut(origin)
         val apps = BuiltInPlatformUi.apps(app, origin)
         // One rename while the session is still kept; the deletion, which can take long, comes after.
         val moved =

@@ -163,6 +163,7 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
                 onCovered = shell::covered
             }
         setContentView(root)
+        ActionNotices.showKept(this, shell.actions.ends, ::exitFullscreen)
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
