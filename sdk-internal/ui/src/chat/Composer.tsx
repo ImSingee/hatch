@@ -582,6 +582,12 @@ function AttachmentChip(props: {
 }): JSX.Element {
   const failed = () => props.attachment.error !== undefined;
   const uploading = () => attachmentUploading(props.attachment);
+  /** The picture that could not be drawn: the icon stands for it. */
+  const broken = signal<string | null>(null);
+  const shownSrc = () => {
+    const { src } = props.attachment;
+    return src === broken() ? undefined : src;
+  };
   const detail = () =>
     props.attachment.error ??
     (uploading()
@@ -604,7 +610,7 @@ function AttachmentChip(props: {
             when={uploading()}
             else={
               <If
-                when={failed() ? undefined : props.attachment.src}
+                when={failed() ? undefined : shownSrc()}
                 else={
                   <Glyph
                     icon={
@@ -624,6 +630,7 @@ function AttachmentChip(props: {
                     class="size-8 object-cover"
                     src={src()}
                     accessible={false}
+                    onError={() => broken.set(src())}
                   />
                 )}
               </If>

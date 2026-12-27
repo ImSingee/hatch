@@ -554,6 +554,8 @@ export function PendingTray(props: { ctx: Ctx; chat: ChatState }) {
             onChange={(value) => text.set(value)}
             mentions={{
               ...offered(),
+              // `save` knows of the message's files.
+              needsText: false,
               value: mentions(),
               onChange: (next) => mentions.set(next),
             }}

@@ -1,5 +1,5 @@
 import { Text, View, signal } from 'nsh';
-import type { InputRef, JSX } from 'nsh';
+import type { JSX } from 'nsh';
 import { Input, NumberInput } from 'nsh/base';
 import type { IconData } from '../core/types';
 import { Glyph } from '../icons/Icon';
@@ -19,6 +19,7 @@ import {
 import type { FieldProps } from './Field';
 import { IconButton } from './Button';
 import { FormContext, bindField } from './form-context';
+import { typingPlace } from './typing-place';
 
 /** What a text field holds, which sets its keyboard and autofill. */
 export type TextFieldKind =
@@ -108,48 +109,14 @@ export type TextFieldProps = FieldProps & {
    * a keyboard nobody asked for covers half the screen. */
   autoFocus?: boolean;
   /** Adds a button that shows what a hidden field (`password`,
-   * `new-password`, `secret`) holds, and hides it again. */
+   * `new-password`, `secret`) holds, and hides it again. Not on iOS, whose
+   * hidden fields start over with the next character once hidden again. */
   revealable?: boolean;
   /** Shows no label above the field; screen readers still read it. Only
    * for `kind="search"` at the top of a list, where the magnifier and the
    * placeholder say what the field does. */
   labelHidden?: boolean;
 };
-
-/** Where the user types in a field, for a button in it to give back: a press
- * on the button takes the keyboard from the field. */
-function typingPlace() {
-  let input: InputRef | undefined;
-  let focus = false;
-  let selection: { start: number; end: number } | undefined;
-  let held: { start: number; end: number } | 'end' | undefined;
-  return {
-    bind(ref: InputRef) {
-      input = ref;
-    },
-    focused() {
-      focus = true;
-      // A press that ended elsewhere is no press on the button.
-      held = undefined;
-    },
-    blurred() {
-      focus = false;
-    },
-    selected({ start, end }: { start: number; end: number }) {
-      selection = { start, end };
-    },
-    /** As a finger or the pointer goes down on the button. */
-    hold() {
-      held = focus ? (selection ?? 'end') : undefined;
-    },
-    restore() {
-      const place = held;
-      if (!place) return;
-      input?.focus();
-      if (place !== 'end') input?.setSelection(place.start, place.end);
-    },
-  };
-}
 
 /** A one-line text field with its label. */
 export function TextField(props: TextFieldProps): JSX.Element {
@@ -215,7 +182,13 @@ export function TextField(props: TextFieldProps): JSX.Element {
           onSelectionChange={typing.selected}
           returnKeyType={behaviour().returnKeyType ?? 'default'}
         />
-        <If when={props.revealable === true && behaviour().masked === true}>
+        <If
+          when={
+            props.revealable === true &&
+            behaviour().masked === true &&
+            look !== 'ios'
+          }
+        >
           <View onTouchStart={typing.hold}>
             <IconButton
               icon={revealed() ? IconEyeOff : IconEye}

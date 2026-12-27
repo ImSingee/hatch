@@ -47,7 +47,7 @@ import type { PaneFold } from '@hatch/ui/surfaces';
 import { sessionOf } from '../core/app-sessions';
 import { linkNotOpened } from '../core/errors';
 import { LANGUAGES } from '../core/account';
-import type { Language } from '../core/account';
+import type { Language, MessageMode } from '../core/account';
 import { appPath } from '../core/apps';
 import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
@@ -189,6 +189,8 @@ function Signed(props: {
     }
     return pages.openUrl(url);
   };
+  const messageMode = signal<MessageMode | null>(null);
+  instance.onMessageMode = (mode) => messageMode.set(mode);
   const ctx: Ctx = {
     host,
     instance,
@@ -203,6 +205,7 @@ function Signed(props: {
         ? browserPick(browser)
         : devicePick(session.origin, session.user.id),
     ),
+    messageMode,
     mentionApps: createMentionApps(instance),
     appThemes: createAppThemes({ host, instance, defineTheme }),
   };

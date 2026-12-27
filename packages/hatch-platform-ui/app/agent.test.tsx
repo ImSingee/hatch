@@ -5222,3 +5222,127 @@ test('the menu of the models follows a change of the language', async () => {
   await app.waitFor('label:搜索模型');
   expect(app.shows('text:管理模型')).toBe(true);
 });
+
+test('Command+Return sends the other way while a retry is starting too', async () => {
+  const PENDING = '/api/agent/sessions/c1/pending';
+  const tray: { messages: ReturnType<typeof waiting>[] } = { messages: [] };
+  const chat = {
+    ...quietChat(),
+    providerId: 'p1',
+    modelId: 'm1',
+    pending: tray,
+    runs: [
+      {
+        id: 'r1',
+        status: 'failed',
+        startedAt: at(5),
+        userTurn: 0,
+        error: 'The provider is overloaded.',
+      } as const,
+    ],
+    retry: { runId: 'r1', attempt: 1, maxAttempts: 3 },
+  };
+  const server = chatServer(
+    chat,
+    {},
+    {
+      'POST /api/agent/runs': () => ({
+        delay: 60_000,
+        body: { runId: 'r2', startedAt: at(6), userTurn: 0 },
+      }),
+      'POST /api/rpc/hatch.platform.v1.PreferenceService/GetAgentPreferences':
+        () => ({ body: { preferences: { messageMode: 'steer' } } }),
+      [`POST ${PENDING}`]: () => {
+        tray.messages.push(waiting('p1', 'Water them.'));
+        return { body: { pending: tray, startedRunId: null } };
+      },
+    },
+    THREE_MODELS,
+  );
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+    clock: {},
+  });
+  await openChat(app);
+  await app.press('text:Retry');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  await app.type('label:Message', 'Water them.');
+  await app.keyboard.press('mod+enter');
+  await app.waitUntil(() => requestsTo(app, 'POST', PENDING).length === 1);
+  expect(requestsTo(app, 'POST', PENDING)[0]).toMatchObject({ mode: 'queue' });
+});
+
+test('the send button names the way a message goes after the user changes it', async () => {
+  let messageMode = 'steer';
+  const run = {
+    id: 'r1',
+    status: 'running',
+    startedAt: at(5),
+    userTurn: 0,
+  } as const;
+  const server = chatServer(
+    { ...quietChat(), activity: 'working', activeRun: run, runs: [run] },
+    { r1: () => sse([]) },
+    {
+      'POST /api/rpc/hatch.platform.v1.PreferenceService/GetAgentPreferences':
+        () => ({ body: { preferences: { messageMode } } }),
+      'POST /api/rpc/hatch.platform.v1.PreferenceService/UpdateAgentPreferences':
+        (body) => {
+          messageMode = String(body.messageMode);
+          return { body: { preferences: { messageMode } } };
+        },
+    },
+  );
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+  });
+  await openChat(app);
+  await app.type('label:Message', 'Water them.');
+  await app.hover('label:Send');
+  await app.waitFor('text:/to queue as the next message/');
+  await app.press('text:Me');
+  await app.press('text:Steer');
+  await app.press('text:Queue');
+  await app.waitUntil(() => messageMode === 'queue');
+  await app.press('text:Agent');
+  await app.hover('label:Message');
+  await app.hover('label:Send');
+  await app.waitFor('text:/to steer/');
+});
+
+test('Return saves a waiting message whose words are only a mention, when it has a photo', async () => {
+  const photo = {
+    ...waiting('p1', 'Water them.'),
+    images: [{ mimeType: 'image/png' }],
+  };
+  const tray = { paused: false, messages: [photo] };
+  const chat = { ...quietChat(), pending: tray };
+  const PATCH = '/api/agent/sessions/c1/pending/p1';
+  const server = chatServer(
+    chat,
+    {},
+    {
+      [LIST_APPS]: () => ({ body: APPS }),
+      [`PATCH ${PATCH}`]: () => ({ body: { pending: tray } }),
+    },
+  );
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+  });
+  await openChat(app);
+  await app.press('label:Message actions');
+  await app.press('text:Edit message');
+  await app.clear('label:Message text');
+  await app.type('label:Message text', '@Seed');
+  await app.waitFor('text:/^Seed Shelf/');
+  await app.keyboard.press('enter');
+  await app.waitUntil(() => app.value('label:Message text') === '@Seed Shelf ');
+  await app.keyboard.press('enter');
+  await app.waitUntil(() => requestsTo(app, 'PATCH', PATCH).length === 1);
+});

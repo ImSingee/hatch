@@ -332,7 +332,8 @@ export function Chat(props: {
           chat.busy() ? t('chat.placeholderRunning') : t('chat.placeholder')
         }
         disabled={chat.detail() === null}
-        running={chat.running()}
+        // A retry that starts counts, as it does for where a message goes.
+        running={chat.busy()}
         onStop={() => {
           chat.stop().catch((error) => chat.report(null, error));
         }}

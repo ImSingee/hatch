@@ -2,7 +2,7 @@
  * The composer of a chat, and of the page a new one starts on: attachments,
  * mentions of Apps, the model and how long it thinks.
  */
-import { cleanup, effect, keymap, platform, signal } from 'nsh';
+import { cleanup, effect, keymap, platform } from 'nsh';
 import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
@@ -130,23 +130,16 @@ export function ChatComposer(props: {
       .catch((error) => chat.report(null, error));
   };
   const mentions = appMentions(props.ctx);
-  /** How the user has messages delivered while the Agent works. */
-  const mode = signal<MessageMode | null>(null);
   effect(() => {
     if (!props.running || !platform.desktop) return;
     const reading = new AbortController();
     cleanup(() => reading.abort());
-    props.ctx.instance.messageMode(reading.signal).then(
-      (value) => {
-        if (!reading.signal.aborted) mode.set(value);
-      },
-      // The hint does without it.
-      () => undefined,
-    );
+    // `ctx.messageMode` hears the answer. The hint does without it.
+    props.ctx.instance.messageMode(reading.signal).catch(() => undefined);
   });
   const hint = () => {
     if (!props.running || !platform.desktop) return undefined;
-    const now = mode();
+    const now = props.ctx.messageMode();
     return now
       ? SEND_HINT[now](keymap.label('mod+enter'))
       : t('chat.sendWhileBusy.unknown');

@@ -702,9 +702,19 @@ export class Instance {
     );
   }
 
+  /** Hears how messages are delivered whenever the instance says it, on
+   * whichever screen that was asked or changed. */
+  onMessageMode: ((mode: MessageMode) => void) | null = null;
+
+  private messageModeSaid(answer: unknown): MessageMode {
+    const mode = readMessageMode(answer);
+    this.onMessageMode?.(mode);
+    return mode;
+  }
+
   /** How a message sent while the Agent works is delivered. */
   async messageMode(signal?: AbortSignal): Promise<MessageMode> {
-    return readMessageMode(
+    return this.messageModeSaid(
       await this.rpc('PreferenceService', 'GetAgentPreferences', {}, signal),
     );
   }
@@ -713,7 +723,7 @@ export class Instance {
     messageMode: MessageMode,
     signal?: AbortSignal,
   ): Promise<MessageMode> {
-    return readMessageMode(
+    return this.messageModeSaid(
       await this.rpc(
         'PreferenceService',
         'UpdateAgentPreferences',
