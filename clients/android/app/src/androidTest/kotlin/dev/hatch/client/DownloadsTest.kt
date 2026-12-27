@@ -87,7 +87,7 @@ class DownloadsTest {
         try {
             repeat(300) {
                 val outcomes = CopyOnWriteArrayList<SavedFile>()
-                downloads.hand(ORIGIN, page, outcomes::add) { _, _ -> null }
+                downloads.hand(ORIGIN, page, {}, outcomes::add) { _, _ -> null }
                 until { outcomes.isNotEmpty() }
                 assertTrue(outcomes.single() is SavedFile.Failed, "$outcomes")
             }
