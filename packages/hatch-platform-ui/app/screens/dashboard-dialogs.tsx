@@ -107,6 +107,8 @@ export function createDashboardDialogs(desk: DeskState): DashboardDialogs {
       >
         {kind() === 'describe' ? (
           <TextArea
+            // oxlint-disable-next-line jsx-a11y/no-autofocus -- a dialog's first field
+            autoFocus
             label={t('dashboards.descriptionLabel')}
             placeholder={t('dashboards.descriptionPlaceholder')}
             value={text()}
@@ -115,6 +117,8 @@ export function createDashboardDialogs(desk: DeskState): DashboardDialogs {
           />
         ) : (
           <TextField
+            // oxlint-disable-next-line jsx-a11y/no-autofocus -- a dialog's first field
+            autoFocus
             label={t('dashboards.nameLabel')}
             value={text()}
             onChange={(value) => text.set(value)}

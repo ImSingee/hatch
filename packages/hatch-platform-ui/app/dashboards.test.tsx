@@ -111,11 +111,15 @@ function instance(boards: Board[]) {
   return { state, network };
 }
 
-function openDesk(network: OpenOptions['network']): Promise<App> {
+function openDesk(
+  network: OpenOptions['network'],
+  screen: Partial<OpenOptions> = {},
+): Promise<App> {
   return open('./main.tsx', {
     platform: 'macos',
     width: 1200,
     height: 900,
+    ...screen,
     network,
     host: {
       handlers: {
@@ -284,3 +288,26 @@ test('opens the page from its link, and a dashboard from the page', async () => 
   await app.waitUntil(() => !app.shows('label:Options for Kitchen'));
   expect(app.shows('label:Kitchen')).toBe(true);
 });
+
+for (const platform of ['ios', 'android'] as const)
+  test(`renames, orders and deletes from a row's menu on ${platform}`, async () => {
+    const { network } = instance([
+      board('d1', 'Garden', { pinned: true }),
+      board('d2', 'Kitchen', { description: 'Meals' }),
+    ]);
+    const app = await openDesk(network, { platform, width: 390, height: 844 });
+    await manage(app, 'Garden');
+    await choose(app, 'Kitchen', 'Move up');
+    await app.waitUntil(
+      () => listed(app, ['Garden', 'Kitchen'])[0] === 'Kitchen',
+    );
+    await choose(app, 'Kitchen', 'Rename');
+    await app.type('label:Name', ' stores');
+    await app.press('text:Save');
+    await app.waitFor('label:Options for Kitchen stores');
+    // The system's own alert asks.
+    app.onDialog(() => 'Delete');
+    await choose(app, 'Garden', 'Delete');
+    await app.waitUntil(() => sent(app, 'DeleteDashboard').length === 1);
+    await app.waitUntil(() => !app.shows('label:Options for Garden'));
+  });

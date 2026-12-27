@@ -506,23 +506,24 @@ A square button with an icon only.
 
 A one-line text field with its label.
 
-| Prop               | Type                      | Description                                                                                                                                                                   |
-| ------------------ | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `label` (required) | `string`                  | The label above the control, in sentence case. Screen readers read it as the control's name.                                                                                  |
-| `description`      | `string`                  | One sentence under the label: what to enter, or what it is for.                                                                                                               |
-| `error`            | `string`                  | An error under the control. Inside a `Form`, the form's errors for the field's `name` show here as well.                                                                      |
-| `required`         | `boolean`                 | Marks the field as required; a `Form` refuses to submit while it is empty.                                                                                                    |
-| `disabled`         | `boolean`                 | Turns it off: it shows dimmed and takes no input.                                                                                                                             |
-| `name`             | `string`                  | The key of the value in its `Form`: the form keeps the value, restores it from the draft and passes it to `onSubmit`.                                                         |
-| `value`            | `string`                  | The text, when the App controls it.                                                                                                                                           |
-| `onChange`         | `(value: string) => void` | Called with the new value as the user changes it.                                                                                                                             |
-| `onSubmit`         | `(value: string) => void` | Return was pressed.                                                                                                                                                           |
-| `placeholder`      | `string`                  | An example of what to enter, never the only instruction.                                                                                                                      |
-| `kind`             | `TextFieldKind`           | Its emphasis.                                                                                                                                                                 |
-| `icon`             | `IconData`                | An icon at the start of the well.                                                                                                                                             |
-| `maxLength`        | `number`                  | The most characters it takes.                                                                                                                                                 |
-| `readOnly`         | `boolean`                 | Shows the value for reading and copying, not editing.                                                                                                                         |
-| `labelHidden`      | `boolean`                 | Shows no label above the field; screen readers still read it. Only for `kind="search"` at the top of a list, where the magnifier and the placeholder say what the field does. |
+| Prop               | Type                      | Description                                                                                                                                                                                      |
+| ------------------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `label` (required) | `string`                  | The label above the control, in sentence case. Screen readers read it as the control's name.                                                                                                     |
+| `description`      | `string`                  | One sentence under the label: what to enter, or what it is for.                                                                                                                                  |
+| `error`            | `string`                  | An error under the control. Inside a `Form`, the form's errors for the field's `name` show here as well.                                                                                         |
+| `required`         | `boolean`                 | Marks the field as required; a `Form` refuses to submit while it is empty.                                                                                                                       |
+| `disabled`         | `boolean`                 | Turns it off: it shows dimmed and takes no input.                                                                                                                                                |
+| `name`             | `string`                  | The key of the value in its `Form`: the form keeps the value, restores it from the draft and passes it to `onSubmit`.                                                                            |
+| `value`            | `string`                  | The text, when the App controls it.                                                                                                                                                              |
+| `onChange`         | `(value: string) => void` | Called with the new value as the user changes it.                                                                                                                                                |
+| `onSubmit`         | `(value: string) => void` | Return was pressed.                                                                                                                                                                              |
+| `placeholder`      | `string`                  | An example of what to enter, never the only instruction.                                                                                                                                         |
+| `kind`             | `TextFieldKind`           | Its emphasis.                                                                                                                                                                                    |
+| `icon`             | `IconData`                | An icon at the start of the well.                                                                                                                                                                |
+| `maxLength`        | `number`                  | The most characters it takes.                                                                                                                                                                    |
+| `readOnly`         | `boolean`                 | Shows the value for reading and copying, not editing.                                                                                                                                            |
+| `autoFocus`        | `boolean`                 | Takes the keyboard as it shows, on the web and the desktops: for the first field of a `Dialog`, so typing starts there. Not on phones, where a keyboard nobody asked for covers half the screen. |
+| `labelHidden`      | `boolean`                 | Shows no label above the field; screen readers still read it. Only for `kind="search"` at the top of a list, where the magnifier and the placeholder say what the field does.                    |
 
 #### TextArea
 
@@ -542,6 +543,7 @@ A multi-line text field with its label. It grows with its text.
 | `rows`             | `3 \| 5 \| 8`             | Lines of text it shows before it grows: 3 (default), 5 or 8.                                                          |
 | `maxLength`        | `number`                  | The most characters it takes.                                                                                         |
 | `readOnly`         | `boolean`                 | Shows the value for reading and copying, not editing.                                                                 |
+| `autoFocus`        | `boolean`                 | Takes the keyboard as it shows, as `TextField`'s does.                                                                |
 
 #### NumberField
 
