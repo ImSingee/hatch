@@ -24,6 +24,7 @@ validators are in `app/host/contract.ts`; keep the two in step.
 | Path                        | What it is                                                                                                                                                                      |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `app/main.tsx`              | The built-in bundle: connects to the native host over `hatch.host.*` (`app/host/bridge.ts`).                                                                                    |
+| `app/web.tsx`               | The same in a page of the instance, with each screen loaded when it is first shown (`docs/web-ui.md`).                                                                          |
 | `app/dev.tsx`               | The dev harness: the same screens with a mock host (`app/dev/`) that keeps instances and signs in to them as a host does.                                                       |
 | `app/host/`                 | The contract, the `HostApi` the screens use, the bridge and the attachment picker.                                                                                              |
 | `app/core/`                 | Instance access (Connect JSON, run routes, the event stream), chat state, the transcript, Apps and App sessions.                                                                |

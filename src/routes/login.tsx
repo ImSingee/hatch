@@ -8,7 +8,7 @@ import {
 import { useForm } from '@mantine/form';
 import { useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, redirect, useRouter } from '@tanstack/react-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { announceSignIn, authClient } from '~auth/client';
 import { authErrorOf } from '~auth/auth-errors';
@@ -23,6 +23,7 @@ import {
 import { hasActiveSession } from '~server/auth';
 import { getSignupConfig } from '~server/users';
 import { translateError, useI18n, type PlainTranslationKey } from '~i18n';
+import { loadNshAhead } from '~/web-ui';
 import { passkeyOriginQueryOptions } from '~queries/passkeys';
 import classes from './login.module.css';
 
@@ -64,6 +65,7 @@ function LoginPage() {
   const { t, locale } = useI18n();
   const router = useRouter();
   const queryClient = useQueryClient();
+  useEffect(loadNshAhead, []);
   const { redirect: redirectTo } = Route.useSearch();
   const { allowSignup, appOrigin } = Route.useLoaderData();
   const [rawMode, setRawMode] = useState<Mode>('signin');

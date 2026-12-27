@@ -49,8 +49,8 @@ import {
   priorityBadge,
   sourceLine,
   statusBadge,
-  RetryNote,
 } from './notification-parts';
+import { RetryNote } from './RetryNote';
 
 export function NotificationDetail(props: {
   ctx: Ctx;

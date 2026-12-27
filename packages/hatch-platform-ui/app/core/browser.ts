@@ -6,7 +6,14 @@
 
 /** What is used of the page's `window` (the UI has no DOM types). */
 export type Page = {
-  location: { href: string; assign: (url: string) => void };
+  location: { href: string; assign: (url: string) => void; reload: () => void };
+  document: {
+    getElementById: (id: string) => { textContent: string | null } | null;
+  };
+  fetch: (
+    url: string,
+    init: { method: string; cache: 'no-store' },
+  ) => Promise<{ status: number }>;
   localStorage: {
     getItem: (key: string) => string | null;
     setItem: (key: string, value: string) => void;
@@ -25,7 +32,26 @@ export type Browser = {
   write: (key: string, value: string) => void;
   /** After each step through the history, by the user or the page. */
   onHistoryStep: (listener: () => void) => () => void;
+  /** Loads the page again. */
+  reload: () => void;
+  /** Whether the instance no longer has a file this page may still load: it
+   * has another build since. `false` when it cannot be asked. */
+  isOutdated: () => Promise<boolean>;
 };
+
+/** The files a page may load later, as `nsh package` lists them in it. */
+function laterFiles(page: Page): string[] {
+  const { chunks, sides } = JSON.parse(
+    page.document.getElementById('nsh-app')?.textContent ?? '{}',
+  ) as {
+    chunks?: Record<string, string>;
+    sides?: Record<string, { url: string }>;
+  };
+  return [
+    ...Object.values(chunks ?? {}),
+    ...Object.values(sides ?? {}).map(({ url }) => url),
+  ];
+}
 
 export function browserOf(page: Page): Browser {
   return {
@@ -51,6 +77,19 @@ export function browserOf(page: Page): Browser {
     onHistoryStep(listener) {
       page.addEventListener('popstate', listener);
       return () => page.removeEventListener('popstate', listener);
+    },
+    reload: () => page.location.reload(),
+    async isOutdated() {
+      try {
+        const answers = await Promise.all(
+          laterFiles(page).map((url) =>
+            page.fetch(url, { method: 'HEAD', cache: 'no-store' }),
+          ),
+        );
+        return answers.some(({ status }) => status === 404);
+      } catch {
+        return false;
+      }
     },
   };
 }
