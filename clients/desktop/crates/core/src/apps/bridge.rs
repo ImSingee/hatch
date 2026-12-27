@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::watch;
 
-use super::catalog::{self, NativeGrants};
+use super::catalog::{self, Acts, NativeGrants};
 use super::device::{
     self, DEVICE_CALLS, DEVICE_FEATURES, Device, DeviceCall, Pick, Picked, Share, Unpicked, Wanted,
 };
@@ -146,8 +146,12 @@ pub enum Planned {
     Navigate { slug: String, route: String },
     /// What a widget posted.
     Report(WidgetReport),
-    /// The App finished an action of its menu bar item.
-    ActionDone { request_id: String, ok: bool },
+    /// The App finished an action, and its whole answer.
+    ActionDone {
+        acts: &'static Acts,
+        request_id: String,
+        answer: Value,
+    },
     /// The App enters full screen, or leaves it.
     Fullscreen(bool),
     /// The App plays sound or video, or asks what it plays
@@ -365,17 +369,19 @@ impl AppScope {
             _ if self.device && DEVICE_CALLS.contains(&name) => {
                 device::plan(name, input).map(Planned::Device)
             }
-            catalog::ACTION_DONE if self.answers_actions() => {
+            _ if let Some(acts) = self.answers().find(|acts| acts.done == name) => {
                 let request_id = input
                     .get("requestId")
                     .and_then(Value::as_str)
                     .filter(|id| (1..=MAX_REQUEST_ID).contains(&id.len()));
-                match (request_id, input.get("ok").and_then(Value::as_bool)) {
-                    (Some(request_id), Some(ok)) => Ok(Planned::ActionDone {
+                let says = !acts.strict || input.get("ok").is_some_and(Value::is_boolean);
+                match request_id.filter(|_| says) {
+                    Some(request_id) => Ok(Planned::ActionDone {
+                        acts,
                         request_id: request_id.to_owned(),
-                        ok,
+                        answer: args.clone(),
                     }),
-                    _ => Err(Refusal::new(
+                    None => Err(Refusal::new(
                         "invalid_argument",
                         format!("{name} needs {{ requestId, ok }}."),
                     )),
@@ -404,9 +410,10 @@ impl AppScope {
         }
     }
 
-    /// Whether the App may answer actions of its menu bar item.
-    pub fn answers_actions(&self) -> bool {
-        !self.widget && self.has(catalog::MENU_BAR)
+    /// The kinds of action the App may answer.
+    pub fn answers(&self) -> impl Iterator<Item = &'static Acts> {
+        let all = catalog::ACTS.into_iter();
+        all.filter(|acts| !self.widget && self.has(acts.capability))
     }
 
     /// Whether the App may be full screen here.
@@ -685,9 +692,9 @@ pub trait BridgeShell: Send + Sync {
     fn navigate(&self, slug: &str, route: &str) -> Navigated;
     /// What the session's widget says of itself.
     fn report(&self, report: WidgetReport);
-    /// The App finished the action `request_id` of its menu bar item;
-    /// `false` when nobody waits for that one.
-    fn action_done(&self, request_id: &str, ok: bool) -> bool;
+    /// The App finished the action `request_id` with `answer`; `false` when
+    /// nobody waits for that one.
+    fn action_done(&self, acts: &'static Acts, request_id: &str, answer: Value) -> bool;
     /// The App asked to enter full screen, or to leave it.
     fn fullscreen(&self, enter: bool, reply: Box<dyn FnOnce(Entered) + Send>);
     /// Call `name` of [`media::CALLS`].
@@ -812,8 +819,12 @@ impl Bridge {
                 self.shell.report(report);
                 reply(json!({}));
             }
-            Ok(Planned::ActionDone { request_id, ok }) => {
-                reply(if self.shell.action_done(&request_id, ok) {
+            Ok(Planned::ActionDone {
+                acts,
+                request_id,
+                answer,
+            }) => {
+                reply(if self.shell.action_done(acts, &request_id, answer) {
                     json!({ "ok": true })
                 } else {
                     let message = format!("No action {request_id} waits for an answer.");
@@ -1093,7 +1104,7 @@ mod tests {
                 Navigated::Ended
             }
             fn report(&self, _: WidgetReport) {}
-            fn action_done(&self, _: &str, _: bool) -> bool {
+            fn action_done(&self, _: &'static Acts, _: &str, _: Value) -> bool {
                 false
             }
             fn fullscreen(&self, _: bool, _: Box<dyn FnOnce(Entered) + Send>) {}

@@ -5,7 +5,7 @@ use crate::platform::win_bench::{
 use hatch_desktop_core::apps::bridge::{
     AppScope, Bridge, BridgeShell, Navigated, ServerCall, WidgetReport,
 };
-use hatch_desktop_core::apps::catalog::{self, NativeGrants};
+use hatch_desktop_core::apps::catalog::{self, Acts, NativeGrants};
 use hatch_desktop_core::apps::fullscreen::Entered;
 use hatch_desktop_core::downloads::{Download, Stop};
 use serde_json::json;
@@ -552,7 +552,7 @@ impl BridgeShell for Asked {
         Navigated::Opened
     }
     fn report(&self, _: WidgetReport) {}
-    fn action_done(&self, _: &str, _: bool) -> bool {
+    fn action_done(&self, _: &'static Acts, _: &str, _: Value) -> bool {
         false
     }
     fn fullscreen(&self, _: bool, _: Box<dyn FnOnce(Entered) + Send>) {}
