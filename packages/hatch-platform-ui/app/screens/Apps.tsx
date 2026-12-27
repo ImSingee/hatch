@@ -424,9 +424,7 @@ export function Apps(props: {
   };
   /** Shows an App's details over what is there, or a page about its tasks. */
   const show = (app: DetailsTarget, page?: TasksPage) =>
-    nav.push(
-      page ? { name: 'tasks', page, ...app } : { name: 'app', ...app },
-    );
+    nav.push(page ? { name: 'tasks', page, ...app } : { name: 'app', ...app });
   /** When the newest App request was made (its `at`, ordered with the
    * links'). */
   let requestedAt = 0;

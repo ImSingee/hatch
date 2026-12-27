@@ -47,7 +47,8 @@ export type RunFormError = {
 };
 
 export type RunInput =
-  { input: Record<string, unknown> } | { error: RunFormError };
+  | { input: Record<string, unknown> }
+  | { error: RunFormError };
 
 /**
  * A union (`anyOf`/`oneOf`, as `.nullable()` and simple unions are written)
@@ -161,7 +162,12 @@ export function runInput(
   // value too. JSON that is missing would only be left out.
   for (const { key, kind, required } of fields) {
     const value = values[key];
-    if (required && kind === 'json' && typeof value === 'string' && !value.trim())
+    if (
+      required &&
+      kind === 'json' &&
+      typeof value === 'string' &&
+      !value.trim()
+    )
       return { error: { kind: 'required', field: key } };
   }
   const input: Record<string, unknown> = {};

@@ -213,9 +213,7 @@ export function TaskRunPage(props: TaskPageProps & { runId: string }) {
                           )}
                         </If>
                         <If
-                          when={
-                            step().output !== null && step().output !== ''
-                          }
+                          when={step().output !== null && step().output !== ''}
                         >
                           <Recorded
                             label={t('tasks.output')}
@@ -243,10 +241,7 @@ export function TaskRunPage(props: TaskPageProps & { runId: string }) {
                 />
                 <If when={run().schedule}>
                   {(schedule) => (
-                    <ListItem
-                      title={t('tasks.schedule')}
-                      value={schedule()}
-                    />
+                    <ListItem title={t('tasks.schedule')} value={schedule()} />
                   )}
                 </If>
                 <If when={run().version !== null}>

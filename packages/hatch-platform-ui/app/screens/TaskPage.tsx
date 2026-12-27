@@ -42,7 +42,11 @@ export function TaskPage(props: TaskPageProps & { task: string }) {
     if (untracked(starting)) return;
     starting.set(true);
     try {
-      const { runId, rejected } = await ctx.instance.runTask(appId, name, input);
+      const { runId, rejected } = await ctx.instance.runTask(
+        appId,
+        name,
+        input,
+      );
       // The run says what is wrong with the input.
       if (rejected) Toast.error(t('tasks.inputRejected'));
       else Toast.success(t('tasks.runQueued'));
@@ -87,7 +91,10 @@ export function TaskPage(props: TaskPageProps & { task: string }) {
             }
           >
             {(_known) => (
-              <Section title={t('tasks.input')} description={t('tasks.inputNote')}>
+              <Section
+                title={t('tasks.input')}
+                description={t('tasks.inputNote')}
+              >
                 <TaskInput
                   schema={() => task()?.inputSchema ?? null}
                   busy={starting}

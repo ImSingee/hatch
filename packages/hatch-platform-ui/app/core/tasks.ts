@@ -142,7 +142,8 @@ export function readAppTasks(value: unknown): AppTasks {
             schedule: text(job.schedule),
             nextRun: textOrNull(job.nextRun),
           })),
-          webhookPath: task.webhook === true ? textOrNull(task.webhookPath) : null,
+          webhookPath:
+            task.webhook === true ? textOrNull(task.webhookPath) : null,
           queued: count(task.queued),
           running: count(task.running),
           latestRun:

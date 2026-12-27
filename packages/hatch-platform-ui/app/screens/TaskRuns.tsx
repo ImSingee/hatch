@@ -43,7 +43,9 @@ export function TaskRuns(props: TaskPageProps & { task?: string }) {
     PAGE,
   );
   cleanup(runs.dispose);
-  whileShown(ctx, runs.reload, () => readAgainIn(runs.items().some(isActiveRun)));
+  whileShown(ctx, runs.reload, () =>
+    readAgainIn(runs.items().some(isActiveRun)),
+  );
   /** What the App is called, and its tasks for the filter. */
   const of = readTasksOf(ctx, props.app, false);
   const app = () => of.value()?.app ?? null;

@@ -79,7 +79,9 @@ function TaskList(props: TaskPageProps) {
   }));
   return (
     <ReadPage
-      title={app() ? t('tasks.titleOf', { app: app()!.name }) : t('tasks.title')}
+      title={
+        app() ? t('tasks.titleOf', { app: app()!.name }) : t('tasks.title')
+      }
       description={app()?.description || undefined}
       read={read}
       failedTitle={t('tasks.loadFailed')}

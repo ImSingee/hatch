@@ -53,9 +53,7 @@ function problemText(problem: RunFormError): string {
 export function TaskInput(props: Props) {
   const written = computed(() => JSON.stringify(props.schema()));
   return (
-    <Each of={[written()]}>
-      {() => untracked(() => <Fields {...props} />)}
-    </Each>
+    <Each of={[written()]}>{() => untracked(() => <Fields {...props} />)}</Each>
   );
 }
 
@@ -123,11 +121,9 @@ function Fields(props: Props) {
         return (
           <TextArea
             {...common}
-            description={
-              [schema.description, t('tasks.form.asJson')]
-                .filter((part) => part)
-                .join(' · ')
-            }
+            description={[schema.description, t('tasks.form.asJson')]
+              .filter((part) => part)
+              .join(' · ')}
             error={errorOf(key)}
             value={text()}
             onChange={(value) => change(key, value)}

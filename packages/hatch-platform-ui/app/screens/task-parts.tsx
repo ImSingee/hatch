@@ -30,7 +30,8 @@ export type TaskPageProps = {
 
 /** Runs start by themselves, and no event says so: as often as the web's
  * pages read them. */
-export const readAgainIn = (active: boolean): number => (active ? 1500 : 15_000);
+export const readAgainIn = (active: boolean): number =>
+  active ? 1500 : 15_000;
 
 /** The App and the tasks it runs now. */
 export type TasksOf = { app: AppSummary; tasks: AppTasks };
@@ -50,7 +51,9 @@ export function readTasksOf(
     poll
       ? {
           every: (now) =>
-            readAgainIn(now !== null && now.tasks.queued + now.tasks.running > 0),
+            readAgainIn(
+              now !== null && now.tasks.queued + now.tasks.running > 0,
+            ),
         }
       : {},
   );
