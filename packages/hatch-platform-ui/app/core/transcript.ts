@@ -317,11 +317,7 @@ class Rows {
 
   /** A message the run took in while it worked: the reply goes on after
    * it. */
-  steer(
-    id: string,
-    item: UserRow,
-    at: string | null,
-  ): void {
+  steer(id: string, item: UserRow, at: string | null): void {
     this.steps = null;
     this.said = null;
     const key = rowKey(this.prefix, 'user', id);

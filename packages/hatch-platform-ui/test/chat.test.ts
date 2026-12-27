@@ -316,12 +316,27 @@ describe('live reply', () => {
     // First in the run, then between a tool and the next words: each time
     // the row before said that the run thinks.
     const events: AgentStreamEvent[] = [
-      { type: 'compact', reason: 'threshold', phase: 'start', tokensBefore: 182_400 },
-      { type: 'compact', reason: 'threshold', phase: 'done', tokensAfter: 41_000 },
+      {
+        type: 'compact',
+        reason: 'threshold',
+        phase: 'start',
+        tokensBefore: 182_400,
+      },
+      {
+        type: 'compact',
+        reason: 'threshold',
+        phase: 'done',
+        tokensAfter: 41_000,
+      },
       { type: 'assistant_start' },
       { type: 'tool_start', id: 't1', name: 'bash', args: {} },
       { type: 'tool_end', id: 't1', name: 'bash', isError: false },
-      { type: 'compact', reason: 'threshold', phase: 'start', tokensBefore: 190_000 },
+      {
+        type: 'compact',
+        reason: 'threshold',
+        phase: 'start',
+        tokensBefore: 190_000,
+      },
       { type: 'compact', reason: 'threshold', phase: 'failed' },
       { type: 'thinking', delta: 'Hm' },
       { type: 'text', delta: 'Done.' },
@@ -407,6 +422,7 @@ describe('live reply', () => {
       userTurn: 0,
       startedAt: '2026-12-07T09:00:00.000Z',
       completedAt: '2026-12-07T09:01:00.000Z',
+      error: null,
     };
     const opened = (rows: ReturnType<typeof liveItems>) =>
       rows.flatMap((row) =>

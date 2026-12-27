@@ -4051,8 +4051,22 @@ for (const before of ['nothing', 'a command'] as const)
             { type: 'tool_start', ...call, args },
             { type: 'tool_end', ...call, isError: false },
           ],
-      [{ type: 'compact', reason: 'threshold', phase: 'start', tokensBefore: 182_400 }],
-      [{ type: 'compact', reason: 'threshold', phase: 'done', tokensAfter: 41_000 }],
+      [
+        {
+          type: 'compact',
+          reason: 'threshold',
+          phase: 'start',
+          tokensBefore: 182_400,
+        },
+      ],
+      [
+        {
+          type: 'compact',
+          reason: 'threshold',
+          phase: 'done',
+          tokensAfter: 41_000,
+        },
+      ],
     ];
     const events = stages.flat().map((event, index) => ({
       seq: index + 1,
