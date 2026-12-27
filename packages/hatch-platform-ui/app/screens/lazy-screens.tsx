@@ -33,7 +33,7 @@ type Lazy<P> = ((props: P) => JSX.Element) & {
 };
 
 /** `title`: of a whole page; without one the screen is a part of a page. */
-function lazy<P extends object>(
+export function lazy<P extends object>(
   file: () => Promise<(props: P) => JSX.Element>,
   title?: () => string,
 ): Lazy<P> {
