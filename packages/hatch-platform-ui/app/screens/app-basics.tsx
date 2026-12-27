@@ -97,14 +97,16 @@ export function AppFacts(props: { managed: ManagedApp; app: () => AppManage }) {
             <RowButtons items={copy(t('appDetails.copyId'), () => app().id)} />
           }
         />
-        <ListItem
-          title={t('appDetails.updated')}
-          value={exactTime(app().updatedAt)}
-        />
-        <ListItem
-          title={t('appDetails.created')}
-          value={exactTime(app().createdAt)}
-        />
+        <If when={app().updatedAt}>
+          {(at) => (
+            <ListItem title={t('appDetails.updated')} value={exactTime(at())} />
+          )}
+        </If>
+        <If when={app().createdAt}>
+          {(at) => (
+            <ListItem title={t('appDetails.created')} value={exactTime(at())} />
+          )}
+        </If>
       </List>
       <AskText
         open={renaming()}
