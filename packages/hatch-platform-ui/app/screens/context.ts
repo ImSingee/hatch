@@ -32,6 +32,12 @@ export function errorText(error: unknown): string {
       return t('error.modelUnavailable');
     case 'level_unavailable':
       return t('error.levelUnavailable');
+    case 'password_incorrect':
+      return t('error.passwordIncorrect');
+    case 'password_not_set':
+      return t('error.passwordNotSet');
+    case 'homepage_unavailable':
+      return t('error.homepageUnavailable');
     case 'link_not_opened':
       return t('error.linkNotOpened');
     case 'download_not_started':
@@ -83,6 +89,13 @@ export function dayTitle(iso: string, now = new Date()): string {
         ...(day.withYear ? { year: 'numeric' as const } : {}),
       }).format(day.date);
   }
+}
+
+/** A day, in the app's language: "Nov 30, 2026". */
+export function dateText(iso: string): string {
+  return new Intl.DateTimeFormat(locale(), { dateStyle: 'medium' }).format(
+    new Date(iso),
+  );
 }
 
 /** A moment in full, in the app's language. */

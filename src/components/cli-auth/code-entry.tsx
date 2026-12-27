@@ -137,7 +137,7 @@ export function CodeEntry({
           size="sm"
           onClick={onSwitchAccount}
         >
-          {t('cliAuth.useDifferentAccount')}
+          {t('common.useDifferentAccount')}
         </Anchor>
       </Text>
     </>

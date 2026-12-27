@@ -112,6 +112,10 @@ export const lazyScreens = {
     () => import('./AboutHatch').then((file) => file.AboutHatch),
     () => t('about.title'),
   ),
+  Account: lazy(
+    () => import('./Account').then((file) => file.Account),
+    () => t('account.title'),
+  ),
   Agent: lazy(
     () => import('./Agent').then((file) => file.Agent),
     () => t('agent.title'),
@@ -164,6 +168,7 @@ export const lazyScreens = {
 
 const settings: Record<SettingsPage, Lazy<never>> = {
   about: lazyScreens.AboutHatch,
+  account: lazyScreens.Account,
   'agent-runner': lazyScreens.AgentRunner,
   backends: lazyScreens.Backends,
   builder: lazyScreens.Builder,
