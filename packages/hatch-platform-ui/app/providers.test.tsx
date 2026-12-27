@@ -335,6 +335,8 @@ test('keeps the form of a provider until its save has ended', async () => {
   await app.waitUntil(() => server.asked('UpdateProvider').length === 1);
   // Its end would close the form of another one that was opened meanwhile.
   await expect(app.press('label:Cancel')).rejects.toThrow();
+  await app.back().catch(() => undefined);
+  expect(app.shows('label:API key')).toBe(true);
   answer();
   await app.waitFor('text:Provider updated');
 });

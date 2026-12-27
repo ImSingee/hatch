@@ -706,6 +706,7 @@ export const ProviderService: GenService<{
   /**
    * The models the provider itself lists (GET …/models). A provider that
    * refuses is PROVIDER_LIST_REFUSED with a ProviderListRefused detail.
+   * One that answers with something else is PROVIDER_LIST_UNUSABLE.
    *
    * @generated from rpc hatch.platform.v1.ProviderService.ListRemoteModels
    */
