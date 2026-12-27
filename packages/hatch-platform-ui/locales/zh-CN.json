@@ -270,15 +270,15 @@
       "askCanceled": "这个问题已取消。",
       "request": "请求",
       "requestUnavailable": "（请求参数不可用）",
-      "hidden": "… 中间 %{count} 个字符未显示 …"
+      "hidden": "… 中间 %{count} 个字符未显示 …",
+      "summary": "摘要"
     },
     "emptyTitle": "向 Agent 提问",
     "emptyDescription": "描述你想要的 App，或想对某个 App 做的修改。",
     "loadFailed": "无法加载此对话",
-    "compacting": "正在总结较早的消息…",
-    "compacted": "较早的消息已总结。",
-    "compactFailed": "较早的消息未能总结。",
-    "stopped": "已停止。",
+    "compacting": "正在总结较早的消息",
+    "compacted": "较早的消息已总结",
+    "compactFailed": "较早的消息未能总结",
     "failed": "运行失败。",
     "failedWith": "运行失败：%{detail}",
     "cutShort": "回复达到模型的输出上限，被截断了。",
@@ -388,7 +388,31 @@
       "request_env": "请求环境变量"
     },
     "problemDismiss": "关闭这条提示",
-    "workedOnHere": "这个对话做过的 App"
+    "workedOnHere": "这个对话做过的 App",
+    "work": {
+      "running": "处理中",
+      "completed": "已完成",
+      "failed": "失败",
+      "cancelled": "已停止",
+      "incomplete": "提前结束",
+      "runningFor": "处理中，已用时 %{duration}",
+      "completedFor": "已完成，用时 %{duration}",
+      "failedAfter": "失败，用时 %{duration}",
+      "cancelledAfter": "已停止，用时 %{duration}",
+      "incompleteAfter": "提前结束，用时 %{duration}",
+      "steps": {
+        "one": "1 个步骤",
+        "other": "%{count} 个步骤"
+      },
+      "waiting": "等待你的回复",
+      "writing": "撰写中"
+    },
+    "compactTokens": "约 %{before} token",
+    "compactTokensRange": "约 %{before} → 约 %{after} token",
+    "expandMessage": "显示全部",
+    "collapseMessage": "收起",
+    "endedBeforeTools": "Agent 还要使用更多工具，但回复已提前结束。",
+    "endedEarly": "模型在完成回复前停止了。"
   },
   "error": {
     "network": "实例没有响应。请检查网络后重试。",

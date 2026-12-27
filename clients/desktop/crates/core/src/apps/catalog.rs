@@ -57,6 +57,13 @@ pub fn implemented(
         .collect()
 }
 
+/// `offered` as an engine that runs an action has them: a server is that of
+/// the App.
+pub fn for_action(offered: &[&'static str]) -> Vec<&'static str> {
+    let its = offered.iter().filter(|id| **id != DEVICE_HTTP);
+    its.copied().collect()
+}
+
 /// Sensitive whatever their params.
 pub const ALWAYS_SENSITIVE: [&str; 3] = ["device-http", "alarm", "health"];
 /// Sensitive only when the App uses a value of this param.

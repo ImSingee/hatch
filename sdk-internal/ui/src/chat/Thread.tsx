@@ -14,6 +14,8 @@ import { byLook, mobileLook } from '../core/env';
 import { CHAT_FOLLOW_THRESHOLD } from '../core/metrics';
 import { heldLoad } from '../display/List';
 import { Spinner } from '../display/Spinner';
+import { IconChevronDown, IconChevronUp } from '../icons/icons.gen';
+import { Button } from '../input/Button';
 import { ChatMarkdown } from './Markdown';
 import { mentionText, splitMentions } from './mentions';
 import type { ComposerMention } from './mentions';
@@ -88,8 +90,10 @@ function listHandle() {
   const place = () =>
     (list?.measureScrollPosition() ?? Promise.resolve(null)).catch(() => null);
   /** Makes a change with the messages staying where they are: the scroll
-   * goes out with the change, so no frame shows the end. */
-  const keepPlace = (change: () => void) => {
+   * goes out with the change, so no frame shows the end. `folded`: the
+   * index of a message the change folds. One that began above the thread
+   * shows its beginning then: the reader's place in it is gone. */
+  const keepPlace = (change: () => void, folded?: () => number) => {
     void place().then((at) => {
       batch(() => {
         // Blank space on screen is above the first message.
@@ -103,7 +107,10 @@ function listHandle() {
       if (at)
         list?.scrollToIndex({
           index: at.index,
-          viewOffset: -at.offset,
+          viewOffset:
+            at.offset > 0 && at.index === folded?.()
+              ? THREAD_SPACE
+              : -at.offset,
           animated: false,
         });
     });
@@ -148,10 +155,12 @@ function listHandle() {
 /** Makes a change that a press in a row asked for, such as opening it. A
  * thread at its end would stay there as the row grows, and take the pressed
  * line up, out of view: with this it keeps its place, and the row grows
- * down, in a thread shorter than its space too. */
-export const KeepPlaceContext = context<(change: () => void) => void>(
-  (change) => change(),
-);
+ * down, in a thread shorter than its space too. `folds`: the change folds
+ * the whole message from a button under it, so its beginning comes back into
+ * view where it was above. */
+export const KeepPlaceContext = context<
+  (change: () => void, folds?: boolean) => void
+>((change) => change());
 
 function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
   const older = heldLoad(
@@ -213,7 +222,20 @@ function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
         <View class="w-full max-w-3xl self-center px-4">
           <Each of={[item()]} key={props.getKey}>
             {(value) => (
-              <KeepPlaceContext.Provider value={list.keepPlace}>
+              <KeepPlaceContext.Provider
+                value={(change, folds) =>
+                  list.keepPlace(
+                    change,
+                    folds
+                      ? () =>
+                          props.items.findIndex(
+                            (other) =>
+                              props.getKey(other) === props.getKey(value()),
+                          )
+                      : undefined,
+                  )
+                }
+              >
                 {props.renderItem(value)}
               </KeepPlaceContext.Provider>
             )}
@@ -246,6 +268,15 @@ export type ChatMessageProps = {
   /** The mentions in the user's text, as `Composer` sent them: they stand
    * out from the words around them. */
   mentions?: readonly ComposerMention[];
+  /** Folds a long message of the user's: more than about eight lines show
+   * in part, with a button under them to see all. Keep `open` in the App's
+   * data, as a row that scrolls far away is made again. */
+  fold?: {
+    open: boolean;
+    onToggle: () => void;
+    /** What the button says: "Show all", "Show less". */
+    labels: { open: string; close: string };
+  };
   /** The reply is still arriving: Markdown its end leaves open shows as
    * if closed, and a caret marks where the text grows. */
   streaming?: boolean;
@@ -257,6 +288,10 @@ export type ChatMessageProps = {
    * opens here, and a web, mail or phone link outside the App. */
   onLinkPress?: (url: string) => void;
 };
+
+/** What shows of a folded message, in points: `max-h-45`, about eight
+ * lines. */
+const FOLDED_HEIGHT = 180;
 
 /** The user's bubble: the accent, with one tight corner toward its
  * sender's side (iMessage, Material and the Desk alike). */
@@ -345,7 +380,7 @@ export function ChatMessage(props: ChatMessageProps): JSX.Element {
       <View class="self-stretch items-end gap-2">
         {/* No empty bubble over a message of pictures or files alone. */}
         <If when={props.text !== ''}>
-          <View class={`max-w-[80%] ${BUBBLE.shape}`} selectable>
+          <Folded fold={props.fold}>
             <Text class={BUBBLE.text}>
               <If when={(props.mentions?.length ?? 0) > 0} else={props.text}>
                 <Each
@@ -366,12 +401,51 @@ export function ChatMessage(props: ChatMessageProps): JSX.Element {
                 </Each>
               </If>
             </Text>
-          </View>
+          </Folded>
         </If>
         {props.children}
         <Meta text={props.meta} />
       </View>
     </If>
+  );
+}
+
+/** The user's bubble. A long message shows its beginning in it, with a
+ * button under it that opens it. */
+function Folded(props: {
+  fold: ChatMessageProps['fold'];
+  children: JSX.Element;
+}): JSX.Element {
+  const keepPlace = KeepPlaceContext();
+  const long = signal(false);
+  const closed = () => props.fold !== undefined && !props.fold.open;
+  return (
+    <>
+      <View class={`max-w-[80%] ${BUBBLE.shape}`} selectable>
+        <View class={closed() ? 'max-h-45 overflow-hidden' : ''}>
+          <View
+            // Its own height, whatever of it shows.
+            class="shrink-0"
+            onLayout={({ bounds }) =>
+              long.set(bounds.size.height > FOLDED_HEIGHT + 1)
+            }
+          >
+            {props.children}
+          </View>
+        </View>
+      </View>
+      <If when={long() ? props.fold : undefined}>
+        {(fold) => (
+          <Button
+            label={fold().open ? fold().labels.close : fold().labels.open}
+            icon={fold().open ? IconChevronUp : IconChevronDown}
+            kind="subtle"
+            size="sm"
+            onPress={() => keepPlace(() => fold().onToggle(), fold().open)}
+          />
+        )}
+      </If>
+    </>
   );
 }
 
