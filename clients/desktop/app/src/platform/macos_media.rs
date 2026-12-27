@@ -705,28 +705,16 @@ impl Inner {
 
     /// At its end, on a failure and before it is ready `AVPlayer` stands
     /// still by itself, and says so in another way. Otherwise the system
-    /// paused it.
+    /// paused it, if it still stands a second later: told to go on right after
+    /// a pause, it may stand for a moment, on a busy machine at a rate of 0.
     fn stands(&self, item: &Item) {
         // SAFETY: on the main thread.
-        let (well, at, duration) = unsafe {
-            (
-                item.item.status() == AVPlayerItemStatus::ReadyToPlay
-                    && item.item.error().is_none(),
-                item.item.currentTime().seconds(),
-                item.item.duration().seconds(),
-            )
+        let well = unsafe {
+            item.item.status() == AVPlayerItemStatus::ReadyToPlay && item.item.error().is_none()
         };
-        // Told to go on right after a pause, it is still paused for a moment,
-        // at the rate it was told.
-        // SAFETY: on the main thread.
-        let goes_on = unsafe { self.player.borrow().rate() } != 0.0;
-        if !item.plays.get() || item.start.get().is_some() || !well || goes_on {
+        if !item.plays.get() || item.start.get().is_some() || !well {
             return;
         }
-        if at < duration - 0.5 {
-            return self.paused(item);
-        }
-        // Its end, or a pause just before it: the end is told at once.
         let number = item.number;
         let check = self.later(move |inner: &Rc<Inner>, _: ()| {
             let item = inner.numbered(number);

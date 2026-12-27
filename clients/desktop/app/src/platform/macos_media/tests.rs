@@ -266,6 +266,16 @@ pub fn a_queue_plays(mtm: MainThreadMarker) {
     playing.order(Move::Resume);
     playing.wait_for("playing", past(80.0));
 
+    // On a busy machine it may stand still for a moment after an order to go
+    // on.
+    // SAFETY: on the main thread.
+    unsafe { playing.player.0.player.borrow().pause() };
+    settle(0.2);
+    // SAFETY: on the main thread.
+    unsafe { playing.player.0.player.borrow().setRate(0.5) };
+    settle(1.2);
+    playing.wait_for("playing", |_| true);
+
     // The system may pause it.
     // SAFETY: on the main thread.
     unsafe { playing.player.0.player.borrow().pause() };
