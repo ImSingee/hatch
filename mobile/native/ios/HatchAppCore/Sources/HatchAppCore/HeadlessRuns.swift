@@ -72,29 +72,31 @@ public struct HeadlessRun: Sendable {
     public let appId: String
     /// The native capability the App must hold to be started.
     public let capability: String
-    /// The host call the App answers with, `{ requestId, ok }`.
+    /// The host call the App answers with, `{ requestId, ok, … }`.
     public let doneCall: String
+    /// Whether an answer has to say `ok` (`AppAnswer.read`).
+    public let strict: Bool
     /// What `host.params` add, for the run's request id.
     public let params: @Sendable (_ requestId: String) -> [String: Any]
     /// Other calls the engine is granted, beside `doneCall`.
     public let handlers: [String: HeadlessHostCall]
 
     public init(
-        instance: String?, appId: String, capability: String, doneCall: String,
+        instance: String?, appId: String, capability: String, doneCall: String, strict: Bool = true,
         params: @escaping @Sendable (_ requestId: String) -> [String: Any], handlers: [String: HeadlessHostCall] = [:]
     ) {
         self.instance = instance
         self.appId = appId
         self.capability = capability
         self.doneCall = doneCall
+        self.strict = strict
         self.params = params
         self.handlers = handlers
     }
 }
 
 public enum HeadlessOutcome: Sendable {
-    /// The App answered with this `ok`.
-    case answered(Bool)
+    case answered(AppAnswer)
     /// The App failed in its engine, or the engine was ended from outside.
     case failed(code: String)
     /// The engine did not start.
@@ -155,16 +157,14 @@ public final class HeadlessRuns: Sendable {
         let waiter = Waiter()
         let gate = self.gate
         let done: HeadlessHostCall = { args in
-            guard let input = args as? [String: Any], let answered = input["requestId"] as? String,
-                let ok = input["ok"], JSON.isBool(ok), let value = ok as? Bool
-            else {
+            guard let (answered, answer) = AppAnswer.read(args, strict: request.strict) else {
                 return HostBridge.refuse("invalid_argument", "\(request.doneCall) needs { requestId, ok }.")
             }
             // Another request's answer (a stale engine's) changes nothing here.
             guard answered == requestId else {
                 return HostBridge.refuse("not_found", "No request \(answered) is waiting.")
             }
-            waiter.finish(.answered(value))
+            waiter.finish(.answered(answer))
             return ["ok": true]
         }
         let timer = Task {

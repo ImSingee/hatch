@@ -664,7 +664,8 @@ generic feature; no App ever needs a shell build of its own.
   native iOS client offers `background-task`
   ([background-tasks.md](background-tasks.md)), `media`
   ([media.md](media.md)), `widget` and `live-activity`
-  on iOS 17 and later ([glance.md](glance.md#the-ios-client)), and `alarm` on
+  on iOS 17 and later ([glance.md](glance.md#the-ios-client)), `actions` on
+  iOS 17.2 and later ([app-actions.md](app-actions.md#the-ios-client)), and `alarm` on
   iOS 26 and later ([alarms.md](alarms.md#ios)); the native Android client offers
   `background-task`, `media` ([media.md](media.md#on-android)), `widget` and
   `live-activity` ([glance.md](glance.md#android)), `alarm`
