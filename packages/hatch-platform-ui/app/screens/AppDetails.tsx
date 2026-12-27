@@ -42,7 +42,6 @@ import {
 } from '@hatch/ui';
 import { manageRequests } from '../core/app-manage';
 import type { AppManage, Compatibility } from '../core/app-manage';
-import { canOpen } from '../core/apps';
 import type { AppSummary } from '../core/apps';
 import { ApplicationSection } from './Application';
 import { AppBackendPart, AppDatabasePart, AppStoragePart } from './app-backend';
@@ -295,7 +294,7 @@ export function AppDetails(props: {
                   label={t('apps.open')}
                   icon={IconPlayerPlay}
                   kind="primary"
-                  disabled={!canOpen(current())}
+                  disabled={current().status === 'archived'}
                   onPress={() => props.onOpen(current())}
                 />
               </If>
