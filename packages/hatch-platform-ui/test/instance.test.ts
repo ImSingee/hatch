@@ -324,6 +324,32 @@ describe('instance requests', () => {
     expect(refused).toEqual([null]);
   });
 
+  it('tells a widget that is gone from a dashboard that changed', async () => {
+    const refused = (code: string) =>
+      instance(() =>
+        Response.json(
+          {
+            code: 'aborted',
+            message: 'Refused.',
+            details: [
+              {
+                type: 'hatch.platform.v1.PublicError',
+                value: '',
+                debug: { code, httpStatus: 409 },
+              },
+            ],
+          },
+          { status: 409 },
+        ),
+      ).client.dashboard('d1');
+    await expect(refused('DASHBOARD_WIDGET_UNAVAILABLE')).rejects.toMatchObject(
+      { code: 'widget_unavailable' },
+    );
+    await expect(refused('DASHBOARD_CHANGED')).rejects.toMatchObject({
+      code: 'conflict',
+    });
+  });
+
   it('tells a deleted run from a broken stream', async () => {
     const { client } = instance(
       () =>

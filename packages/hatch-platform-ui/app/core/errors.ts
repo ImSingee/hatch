@@ -10,6 +10,8 @@ export type UiErrorCode =
   | 'forbidden'
   | 'not_found'
   | 'conflict'
+  /** No App offers a widget of the dashboard that was saved any more. */
+  | 'widget_unavailable'
   /** The instance is older than what was asked of it: it has no such
    * call. */
   | 'outdated'
@@ -66,7 +68,10 @@ export class UnauthenticatedError extends UiError {
 export function errorCodeOf(
   status: number,
   connectCode?: unknown,
+  publicCode?: string,
 ): UiErrorCode {
+  if (publicCode === 'DASHBOARD_WIDGET_UNAVAILABLE')
+    return 'widget_unavailable';
   switch (connectCode) {
     case 'agent.modelUnavailable':
       return 'model_unavailable';

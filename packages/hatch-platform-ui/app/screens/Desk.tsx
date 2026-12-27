@@ -66,7 +66,6 @@ import type {
 } from '../core/desk';
 import type { Ctx } from './context';
 import { errorText } from './context';
-import type { DashboardEditor as Editor } from './dashboard-editor-state';
 import { createDesk } from './desk-state';
 import type { DeskState } from './desk-state';
 import { AttachedSurface } from './surface';
@@ -454,7 +453,7 @@ function Pins(props: {
 type Route =
   | { name: 'desk' }
   | { name: 'dashboards' }
-  | { name: 'edit'; editor: Editor; breakpoint: Breakpoint; adding: boolean }
+  | { name: 'edit'; id: string; breakpoint: Breakpoint; adding: boolean }
   | ({ name: 'app' } & DetailsTarget);
 
 export function Desk(props: {
@@ -515,7 +514,7 @@ export function Desk(props: {
           <DashboardEditor
             ctx={props.ctx}
             desk={desk}
-            editor={route.editor}
+            id={route.id}
             breakpoint={route.breakpoint}
             adding={route.adding}
             onDone={() => nav.pop()}
@@ -528,9 +527,8 @@ export function Desk(props: {
             details={(app) => nav.push({ name: 'app', ...app })}
             manage={() => nav.push({ name: 'dashboards' })}
             edit={(breakpoint, adding) => {
-              const editor = desk.edit();
-              if (editor)
-                nav.push({ name: 'edit', editor, breakpoint, adding });
+              const id = untracked(desk.current)?.id;
+              if (id) nav.push({ name: 'edit', id, breakpoint, adding });
             }}
             wanted={wanted}
             onWanted={() => wanted.set(null)}
@@ -613,8 +611,7 @@ function DeskHome(props: {
   /** What the user changed of the dashboard on show and has not saved. */
   const unsaved = memo(() => {
     const current = desk.current();
-    const editor = current && desk.editor(current.id);
-    return editor && (editor.dirty() || !editor.takes()) ? editor : null;
+    return current ? desk.unsaved(current.id) : null;
   });
   const placeOf = (id: string): TilePlace =>
     places().find((entry) => entry.widget.id === id)?.place ?? {

@@ -1402,6 +1402,10 @@ does. Its file is the output of `dashboard get --json`, edited:
 - `revision` stays as it was read. When the dashboard changed in the meantime
   nothing is saved and the command exits 6 with `DASHBOARD_CHANGED`: read it
   again and redo the change.
+- When an App no longer offers one of the widgets (it was archived, or deployed
+  without the widget), nothing is saved and the command exits 6 with
+  `DASHBOARD_WIDGET_UNAVAILABLE`, which names the widget. Take it out of
+  `widgets` and of each layout and save again; the `revision` still holds.
 - `widgets` and `layouts` replace the layout. Every widget needs exactly one
   place in each of `desktop`, `tablet` and `mobile`. Settings and widget names
   in the file are ignored.

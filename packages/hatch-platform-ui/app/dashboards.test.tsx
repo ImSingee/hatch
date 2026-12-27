@@ -278,7 +278,7 @@ test('takes back every one of several refused changes', async () => {
     'ListDashboards',
   ]) {
     state.refuse.add(method);
-    state.late[method] = 600;
+    state.late[method] = 1200;
   }
   await choose(app, 'Garden', 'Pin');
   await choose(app, 'Garden', 'Move down');
@@ -287,8 +287,7 @@ test('takes back every one of several refused changes', async () => {
   expect(app.shows('text:Pinned')).toBe(true);
   expect(listed(app, names)).toEqual(['Kitchen', 'Attic', 'Garden']);
   await app.waitUntil(() => sent(app, 'ReorderDashboards').length === 2);
-  await app.wait(700);
-  expect(listed(app, names)).toEqual(names);
+  await app.waitUntil(() => listed(app, names).join() === names.join());
   expect(app.shows('text:Pinned')).toBe(false);
 });
 
@@ -393,6 +392,7 @@ for (const platform of ['ios', 'android'] as const)
     await app.type('label:Name', ' stores');
     await app.press('text:Save');
     await app.waitFor('label:Options for Kitchen stores');
+    await app.waitUntil(() => !app.shows('text:Save'));
     // The system's own alert asks.
     app.onDialog(() => 'Delete');
     await choose(app, 'Garden', 'Delete');
