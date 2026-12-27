@@ -125,7 +125,7 @@ impl AppSessions {
                     let _ = opening.wait_for(Option::is_some).await;
                 }
                 Next::Room => {
-                    let permit = self.engines.clone().acquire_owned().await;
+                    let permit = self.account.action_room.clone().acquire_owned().await;
                     room = Some(permit.map_err(|_| OpenFailure::signed_out())?);
                 }
                 Next::Engine(acting) => {

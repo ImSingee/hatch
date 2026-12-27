@@ -244,6 +244,9 @@ starts and as it ends, so a crash or a power cut changes nothing.
 - **`open`** waits (`network-changed`) until the user sees the App: Hatch does
   not know that it is still in the network they allowed it in.
 - **Opening the App** shows the session that runs. The server goes on.
+- **Not for an action.** An engine that runs an action of the App's menu bar
+  item has no `device-http`: `resume` answers `null` there, and what is to
+  start again stays as it is.
 
 When the disk refuses to write that a server ended, Hatch empties the file: no
 App starts again, rather than one that should not.

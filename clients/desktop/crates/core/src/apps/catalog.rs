@@ -51,6 +51,13 @@ pub fn implemented(menu_bar: bool, fullscreen: bool, device_http: bool) -> &'sta
     }
 }
 
+/// `offered` as an engine that runs an action has them: a server is that of
+/// the App.
+pub fn for_action(offered: &[&str]) -> &'static [&'static str] {
+    let has = |id| offered.contains(&id);
+    implemented(has(MENU_BAR), has(FULLSCREEN), false)
+}
+
 /// Sensitive whatever their params.
 pub const ALWAYS_SENSITIVE: [&str; 3] = ["device-http", "alarm", "health"];
 /// Sensitive only when the App uses a value of this param.

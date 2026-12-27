@@ -149,12 +149,12 @@ impl<S: Shell> Host<S> {
     fn ask_ui(&self, command: MenuCommand, asked: &str) {
         let (engine, apps) = {
             let state = self.state();
-            (state.listening, state.apps.clone())
+            (state.listening, state.accounts.shown())
         };
         // The UI knows where a page of the instance opened, not where the
         // user went in it.
         if command == MenuCommand::OpenInBrowser
-            && let Some(page) = apps.and_then(|(_, sessions)| sessions.page_open())
+            && let Some(page) = apps.and_then(|sessions| sessions.page_open())
         {
             self.shell.open_url(&page);
         } else if let Some(engine) = engine {

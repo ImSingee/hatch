@@ -2,7 +2,7 @@
 //! give way to the platform UI, and what the UI and the host's own dialogs
 //! hear of it. The platform keeps the rules ([`crate::apps::fullscreen`]).
 
-use super::{Host, Shell, State};
+use super::{Host, Shell};
 use crate::apps::catalog;
 use crate::apps::sessions::Leaves;
 use crate::contract::{COVERED, COVERED_MINOR};
@@ -13,15 +13,13 @@ impl<S: Shell> Host<S> {
     /// The native capabilities an App can use here. Full screen only over a
     /// platform UI that hears it is covered: an older one would mark what
     /// comes meanwhile as read.
-    pub(super) fn offered(&self, state: &State) -> &'static [&'static str] {
-        let hears = state
-            .ui_minor
-            .is_some_and(|minor| minor >= u64::from(COVERED_MINOR));
+    pub(super) fn offered(&self, ui_minor: Option<u64>) -> &'static [&'static str] {
+        let hears = ui_minor.is_some_and(|minor| minor >= u64::from(COVERED_MINOR));
         let shows = |apps: &super::HostApps| apps.runner.has_fullscreen();
         catalog::implemented(
             self.menu_bar.get().is_some(),
             hears && self.apps.get().is_some_and(shows),
-            self.serves(state),
+            self.serves_under(ui_minor),
         )
     }
 

@@ -1,8 +1,9 @@
-//! The App sessions of one signed-in engine (`apps.open`, `apps.attach`,
+//! The App sessions of one signed-in account (`apps.open`, `apps.attach`,
 //! `apps.close`, `apps.closed`): which run, which go when the limit needs a
 //! place or an App waited off screen long enough, and what each is made of.
 //! The platform layer ([`Runner`]) runs and shows them; every session ends
-//! with the engine that opened it ([`AppSessions::end_all`]).
+//! with the platform UI's engine that shows them, or with the account's
+//! session where none does ([`AppSessions::end_all`]).
 //!
 //! The Desk's widgets run as sessions of their own, one per placement,
 //! counted apart from the Apps: the UI runs them only while the Desk shows,
@@ -220,7 +221,8 @@ pub trait Runner: Send + Sync + 'static {
     }
 }
 
-/// What the sessions tell the engine that opened them, and ask of it.
+/// What the sessions tell the platform UI that shows them, if one does, and
+/// ask of it.
 pub trait AccountEvents: Send + Sync + 'static {
     /// The host ended `session` (`apps.closed`).
     fn closed(&self, session: &str, reason: Ended);
@@ -282,6 +284,8 @@ pub struct Account {
     /// In the application of one App: it runs until the application ends,
     /// on screen or not.
     pub stays: bool,
+    /// The room for engines without a window, which all accounts share.
+    pub action_room: Arc<tokio::sync::Semaphore>,
 }
 
 /// What runs in one session at a time: an App, one Desk placement of one of
@@ -443,8 +447,6 @@ pub struct AppSessions {
     ending: Notify,
     /// An engine that acted for an App is gone.
     acted: Notify,
-    /// The room for such engines.
-    engines: Arc<tokio::sync::Semaphore>,
     serving: serving::Serving,
     /// [`ACTION_DEADLINE`] and [`ACTION_YIELD`], shorter in tests.
     action_deadline: std::sync::atomic::AtomicU64,
@@ -544,7 +546,6 @@ impl AppSessions {
             settle: Notify::new(),
             ending: Notify::new(),
             acted: Notify::new(),
-            engines: Arc::new(tokio::sync::Semaphore::new(ACTION_ENGINES)),
             action_deadline: (ACTION_DEADLINE.as_millis() as u64).into(),
             action_yield: (ACTION_YIELD.as_millis() as u64).into(),
             start_deadline: (START_DEADLINE.as_millis() as u64).into(),
@@ -574,6 +575,10 @@ impl AppSessions {
     #[cfg(test)]
     pub fn next_end(&self) -> Option<Instant> {
         self.state().ledger.stop_waiting(Instant::now()).1
+    }
+
+    pub fn runs(&self, session: &str) -> bool {
+        self.state().running.contains_key(session)
     }
 
     /// The running sessions' ids.
@@ -755,9 +760,14 @@ impl AppSessions {
     ) -> Result<String, OpenFailure> {
         let live = opened.app.clone();
         let deployment = live.deployment_id.clone().unwrap_or_default();
+        let offered = self.state().offered;
+        let offered = match purpose {
+            Purpose::Action { .. } => catalog::for_action(offered),
+            _ => offered,
+        };
         let scope = AppScope::new(&live.app_id, &deployment, live.native_grants.clone())
             .ok_or_else(|| OpenFailure::new(OpenFailure::NOT_FOUND, "Not a plain App id."))?
-            .offering(self.state().offered);
+            .offering(offered);
         let widget = matches!(purpose, Purpose::Widget { .. });
         let scope = match purpose {
             Purpose::App { .. } => scope.for_app(self.runner.has_share()),
@@ -1272,7 +1282,7 @@ impl AppSessions {
     }
 
     /// Ends every session, and opens none from now on: the engine that
-    /// opened them stopped.
+    /// showed them stopped, or the account is signed out.
     pub fn end_all(&self, reason: Ended) {
         self.ended.store(true, Ordering::SeqCst);
         self.serving.end();
@@ -1851,6 +1861,7 @@ mod tests {
                 platform: "macos".into(),
                 offered: catalog::implemented(true, true, true),
                 stays: false,
+                action_room: Arc::new(tokio::sync::Semaphore::new(ACTION_ENGINES)),
             },
             Instances::new("HatchDesktopTest/0"),
             runtime.handle().clone(),
