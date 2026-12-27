@@ -216,6 +216,9 @@ export type TextAreaProps = FieldProps & {
   placeholder?: string;
   /** Lines of text it shows before it grows: 3 (default), 5 or 8. */
   rows?: 3 | 5 | 8;
+  /** Lines it grows to; longer text scrolls inside it. For text that can be
+   * very long, so what follows the field stays near. Default: no limit. */
+  maxRows?: 12 | 20;
   maxLength?: number;
   readOnly?: boolean;
   /** Takes the keyboard as it shows, as `TextField`'s does. */
@@ -228,9 +231,21 @@ const ROWS: Record<NonNullable<TextAreaProps['rows']>, string> = {
   8: 'min-h-45',
 };
 
+/** The input's own height, in points: without the well's padding. */
+const MAX_ROWS: Record<NonNullable<TextAreaProps['maxRows']>, number> = {
+  12: 240,
+  20: 400,
+};
+
 /** A multi-line text field with its label. It grows with its text. */
 export function TextArea(props: TextAreaProps): JSX.Element {
   const form = FormContext();
+  const height = signal(0);
+  /** Set only once the text is longer: a shorter one fills the well. */
+  const limit = () => {
+    const most = props.maxRows ? MAX_ROWS[props.maxRows] : Infinity;
+    return height() > most ? { height: most } : undefined;
+  };
   const field = bindField<string>(form, props, '');
   const error = fieldError(props);
   const disabled = () => props.disabled === true || (form?.disabled() ?? false);
@@ -247,6 +262,8 @@ export function TextArea(props: TextAreaProps): JSX.Element {
         <Input
           multiline
           class={`flex-1 ${WELL_TEXT}`}
+          style={limit()}
+          onContentSizeChange={(event) => height.set(event.size.height)}
           value={field.get()}
           onChange={(event) => field.set(event.value)}
           placeholder={props.placeholder}
