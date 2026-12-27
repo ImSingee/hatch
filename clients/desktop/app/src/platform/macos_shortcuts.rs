@@ -319,6 +319,9 @@ impl Bridge {
             runtime.spawn(async move {
                 let (what, begun) = (request.kind(), Instant::now());
                 let answer = self.answer(&host, request).await;
+                // Not held longer than the question: with the answer, whoever
+                // asked goes on.
+                drop(host);
                 let took = begun.elapsed().as_millis();
                 log::debug!("hatch: Shortcuts asked for {what}, answered in {took} ms");
                 reply.give(&answer);

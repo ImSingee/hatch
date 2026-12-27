@@ -211,4 +211,6 @@ through one function, in JSON (`app/src/platform/macos_shortcuts.rs`).
   are kept with the list and go with it at a sign-out.
 - **The list** is read at the start and in the front only for sessions this
   run has read already, so that a start brings no Keychain question for every
-  instance. Shortcuts opening the choice reads it for all.
+  instance. Shortcuts opening the choice reads it for all. In the 10 s after
+  Hatch told the system of a change it does not either: the system then asks
+  for the choice by itself.

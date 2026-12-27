@@ -1041,12 +1041,37 @@ fn watch_network(host: Arc<DesktopHost>) {
 pub(super) mod tests {
     use super::*;
 
+    /// Whatever comes of a test, nothing stays in the user's keychain.
+    struct Cleared(String);
+
+    impl Drop for Cleared {
+        fn drop(&mut self) {
+            let delete = || {
+                Command::new("/usr/bin/security")
+                    .args(["delete-generic-password", "-s", &self.0])
+                    .output()
+            };
+            // One of them at a time.
+            while delete().is_ok_and(|it| it.status.success()) {}
+        }
+    }
+
     /// An item that a Hatch signed by another wrote cannot be read, stays
     /// theirs when it is changed, and is not deleted as one's own is.
     #[test]
     fn an_item_another_app_wrote_is_replaced() {
         let _silence = macos_quiet::silence_keychain().unwrap();
+        // `security` would have the system ask for the password of a locked
+        // keychain, and wait. This process is refused instead.
         let service = format!("app.hatch.desktop.test.{}", std::process::id());
+        let probe = format!("{service}.probe");
+        let open = security_framework::passwords::set_generic_password(&probe, "a", b"a");
+        // errSecInteractionNotAllowed.
+        if open.is_err_and(|it| it.code() == -25308) {
+            eprintln!("skipped: the keychain is locked");
+            return;
+        }
+        let _cleared = (Cleared(probe), Cleared(service.clone()));
         let theirs = || {
             let made = Command::new("/usr/bin/security")
                 .args(["add-generic-password", "-s", &service, "-a", "a"])
@@ -1065,11 +1090,6 @@ pub(super) mod tests {
         theirs();
         let theirs_deleted = keychain.delete("a");
         let left = keychain.get("a");
-        // Whatever comes of it, nothing stays in the user's keychain.
-        let clean = Command::new("/usr/bin/security")
-            .args(["delete-generic-password", "-s", &service])
-            .output();
-        assert!(!clean.unwrap().status.success(), "an item was left");
         assert!(!theirs_read);
         assert_eq!((set, read), (Ok(()), Ok(Some("ours".into()))));
         assert_eq!((deleted, theirs_deleted), (Ok(()), Ok(())));

@@ -68,8 +68,12 @@ if [ "$profiled" = true ]; then
 fi
 
 version="$(sed -nE 's/^version = "([^"]+)"$/\1/p' "$here/Cargo.toml" | head -n 1)"
-app="$out/$name.app"
-rm -rf "$app"
+# Beside its place, which it takes once it is whole and signed: a build that
+# fails leaves the app before it there.
+mkdir -p "$out"
+making="$(mktemp -d "$out/.bundle-making.XXXXXX")"
+trap 'rm -rf "$making"' EXIT
+app="$making/$name.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources"
 cp "$here/app/icons/Hatch.icns" "$app/Contents/Resources/Hatch.icns"
 cat > "$app/Contents/Info.plist" <<PLIST
@@ -109,8 +113,8 @@ cargo_args=(build --locked -p hatch-launcher -p hatch-desktop-shell --manifest-p
 [ "$build" = release ] && cargo_args+=(--release)
 if [ -n "$identity" ]; then
   triple="${CARGO_BUILD_TARGET:-$(rustc -vV | sed -n 's/^host: //p')}"
-  intents="$(mktemp -d)"
-  trap 'rm -rf "$intents"' EXIT
+  intents="$making/intents"
+  mkdir "$intents"
   "$here/scripts/build-intents-macos.sh" --id "$id" --plist "$app/Contents/Info.plist" \
     --arch "${triple%%-*}" --out "$intents" >&2
   cp -R "$intents/Resources/." "$app/Contents/Resources/"
@@ -151,4 +155,6 @@ else
 fi
 "${sign[@]}" "$app/Contents/Frameworks/libhatch_desktop_shell.dylib"
 "${sign[@]}" "$app"
-echo "$app"
+rm -rf "$out/$name.app"
+mv "$app" "$out/"
+echo "$out/$name.app"

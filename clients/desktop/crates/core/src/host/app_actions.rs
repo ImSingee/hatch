@@ -73,6 +73,10 @@ impl Lists {
         for read in self.reads.values_mut() {
             read.begun = read.begun.checked_sub(GAP).unwrap();
         }
+    }
+
+    /// As if the system was told of the last change a while ago.
+    pub fn age_word(&mut self) {
         self.told = None;
     }
 }
@@ -180,15 +184,19 @@ impl<S: Shell> Host<S> {
     /// with the icons. They pick from what is there when it takes too long.
     ///
     /// It reads the session of every instance, for which the Keychain may ask
-    /// the user. So not when it is the system that asks, for having been told
-    /// of a change: what is there is what it was told of.
+    /// the user. So only those this run has read already when it may be the
+    /// system that asks, for having been told of a change.
     pub async fn renew_shortcuts(self: &Arc<Self>) {
-        let told = self.state().actions.told;
-        if told.is_some_and(|at| at.elapsed() < ECHO) {
-            return;
-        }
-        let reads: Vec<_> = self
-            .signed_in(&self.state())
+        let origins = {
+            let state = self.state();
+            let mut origins = self.signed_in(&state);
+            let told = state.actions.told;
+            if told.is_some_and(|at| at.elapsed() < ECHO) {
+                origins.retain(|origin| state.store.has_read_session(origin));
+            }
+            origins
+        };
+        let reads: Vec<_> = origins
             .into_iter()
             .map(|origin| {
                 let host = self.clone();
@@ -508,6 +516,9 @@ impl<S: Shell> Host<S> {
             });
         }
         for (id, path) in due.read {
+            if !self.holds(&mut self.state(), session) {
+                return;
+            }
             let png = self.instances.app_icon(origin, token, &path, ICON_SIZE);
             let Ok(Ok(png)) = timeout(ICON, png).await else {
                 continue;

@@ -631,10 +631,23 @@ fn the_icons_are_kept_with_the_list() {
     read_again();
     assert!(icon().is_none() && !file.exists());
 
-    // One that comes after the sign-out brings nothing back.
-    with_icon(Some("/api/app/water/icon?v=4"));
+    // One that comes after the sign-out brings nothing back, and is the last
+    // one asked for.
+    const OTHER: &str = "GET /api/app/tea/icon";
+    let app = |id: &str| {
+        json!({
+            "id": id, "slug": id, "name": id, "iconPath": format!("/api/app/{id}/icon?v=4"),
+            "view": { "status": "active", "capabilities": ["frontend"] },
+        })
+    };
+    let both = json!({ "resources": [app("water"), app("tea")] });
+    stub.route(APPS, Answer::json(200, both));
     let gate = Gate::new();
-    stub.route(ICON, image(png("late")).gated(&gate));
+    for of in [ICON, OTHER] {
+        stub.route(of, image(png("late")).gated(&gate));
+    }
+    let asked = || stub.queries(ICON).len() + stub.queries(OTHER).len();
+    let before = asked();
     it.f.host.state().actions.forget_reads();
     let renews = it.f.host.clone();
     let renewed =
@@ -648,6 +661,7 @@ fn the_icons_are_kept_with_the_list() {
     it.f.runtime.block_on(renewed).unwrap();
     std::thread::sleep(Duration::from_millis(200));
     assert!(icon().is_none() && !file.parent().unwrap().exists());
+    assert_eq!(asked(), before + 1);
 }
 
 /// Siri asks again for what its phrases may name: at the start, when that
@@ -676,22 +690,27 @@ fn siri_hears_of_what_changes() {
 }
 
 /// Told of a change, the system asks for everything there is to pick from.
-/// That is what was just read: a start would else ask the user for the
-/// Keychain item of every instance.
+/// A start would then ask the user for the Keychain item of every instance:
+/// only those whose session is known are read.
 #[test]
-fn the_answer_to_our_own_word_reads_nothing() {
+fn the_answer_to_our_own_word_asks_for_no_keychain_item() {
     let (home, work) = (instance(), instance());
     let it = shortcuts(&[&home, &work], true, Arc::default());
     let heard = || it.f.shell.0.lock().unwrap().shortcuts_changed > 0;
     let session = it.f.host.state().store.session(&home.origin()).unwrap();
     it.f.host.app_actions_changed(&session);
     it.f.wait_until("the word", |_| heard());
+    let read = || (home.queries(ACTIONS).len(), work.queries(ACTIONS).len());
     it.renew();
-    assert_eq!(work.queries(ACTIONS).len(), 0);
-    // Later it is the user who asks.
+    assert_eq!(read(), (1, 0));
+    // It may as well be the user, just after a change.
     it.f.host.state().actions.age_reads();
     it.renew();
-    assert_eq!(work.queries(ACTIONS).len(), 1);
+    assert_eq!(read(), (2, 0));
+    // Later it is the user who asks.
+    it.f.host.state().actions.age_word();
+    it.renew();
+    assert_eq!(read(), (2, 1));
 }
 
 /// A list that could not be written is written with the next read, also when

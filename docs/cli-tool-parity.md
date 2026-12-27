@@ -760,7 +760,8 @@ There is no Web UI for it. Actions change only with a deployment, so there is
 nothing to write; the capability is granted with `hatch app native grant`.
 Running an action is bound to the device: it runs the App's own frontend code
 in the client, which the platform has no copy of to run. What Shortcuts and
-Siri show is the same list, on the iPhone and on the Mac. The backend method a
+Siri show is the same list: on the iPhone, and on a Mac only from a build signed
+with a developer certificate, which no published one is. The backend method a
 handler calls is reached with `hatch app invoke backend`. No Agent Tool is
 added.
 
