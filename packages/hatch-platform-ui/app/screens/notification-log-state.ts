@@ -132,7 +132,8 @@ export function createNotificationLog(ctx: Ctx, state: NotificationsState) {
 
   return {
     filters,
-    items,
+    /** Without those deleted since they were read. */
+    items: () => items().filter((item) => !state.isDeleted(item.id)),
     loading,
     failed,
     loadingMore,

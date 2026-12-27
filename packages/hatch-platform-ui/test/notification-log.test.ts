@@ -59,6 +59,7 @@ async function log() {
     },
   } as unknown as Ctx;
   const state = {
+    isDeleted: () => false,
     onEvent: (next: typeof listener) => {
       listener = next;
       return () => undefined;

@@ -577,6 +577,8 @@ export function createNotifications(
     markRead,
     respond,
     remove,
+    /** Whether it is known to be deleted, here or elsewhere. */
+    isDeleted: (id: string) => deleted().has(id),
     retry,
     follow,
     onEvent(listener: (event: NotificationEvent) => void) {

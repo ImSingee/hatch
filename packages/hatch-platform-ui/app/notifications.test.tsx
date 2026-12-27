@@ -2198,6 +2198,11 @@ test('lists deliveries by source, kind and state in the log, and retries those t
   await app.press('text:Failed >> nth=1');
   await app.waitUntil(() => asked().at(-1)?.status === 'failed');
   expect(asked().at(-1)).toMatchObject({ sourceId: 'ch1', kind: 'report' });
+  await app.press('label:Reply');
+  await app.press('text:Answered');
+  await app.waitUntil(() => asked().at(-1)?.replyState === 'answered');
+  await app.press('label:Clear Reply');
+  await app.waitUntil(() => !('replyState' in asked().at(-1)!));
 
   await app.press('text:Weekly report: 5 waterings');
   await app.waitFor('text:Answer deliveries (2)');
@@ -2233,4 +2238,29 @@ test('opens the delivery log a link names, over the stream', async () => {
   await app.back();
   await app.waitFor('text:Tomatoes are ripe');
   expect(app.shows('label:Delivery log')).toBe(true);
+});
+
+test('deletes a notification from the log, and offers the settings where it lists none', async () => {
+  const server = instance();
+  const app = await openNotifications(server, {
+    host: host(['url.open'], { 'hatch.host.url.open': { opened: true } }),
+  });
+  server.items = server.items.filter((item) => item.id === 'n1');
+  await app.press('label:Delivery log');
+  await app.rightClick('text:Weekly report: 5 waterings');
+  await app.press('text:Delete');
+  await app.waitFor('text:Delete “Weekly report: 5 waterings”?');
+  // The row's menu has closed: only the dialog's button is left.
+  await app.waitUntil(() => !app.shows('text:Delete >> nth=1'));
+  await app.press('text:Delete');
+  // Before the platform's event says so.
+  await app.waitUntil(() => server.rpc('DeleteNotification').length === 1);
+  await app.waitUntil(() => !app.shows('text:Weekly report: 5 waterings'));
+  await app.press('text:Set up delivery');
+  await app.waitUntil(() =>
+    app.host.calls().some((call) => call.name === 'hatch.host.url.open'),
+  );
+  expect(
+    app.host.calls().find((call) => call.name === 'hatch.host.url.open')?.data,
+  ).toEqual({ url: `${ORIGIN}/settings/notifications`, mode: 'browser' });
 });
