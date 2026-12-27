@@ -1237,9 +1237,9 @@ On the desktop, a file of that name stays, and the new one is numbered
 is whole, already marked as one from the network. While its window is out of
 view (closed, in the Dock, covered whole) the failures wait, and are told
 together once it shows. Signing out also stops a file on its way to the
-folder. What a native App saves (`docs/app-native-runtime.md`, "Files, links
-and the clipboard") gets there the same way, but the App hears of a failure,
-not the user.
+folder. What a native App saves (`docs/app-native-runtime.md`, "Files, links,
+the clipboard and sharing") gets there the same way, but the App hears of a
+failure, not the user.
 
 On a phone, the file waits in the app's own temporary files until it is whole.
 Then the system's file picker asks where it goes, and may rename it: iOS asks

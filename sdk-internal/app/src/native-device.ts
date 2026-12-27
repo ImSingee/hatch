@@ -1,11 +1,11 @@
 /**
  * `device` of `@hatch/app/native`: files the user picks, files the App hands
- * over, links and the clipboard, on every client and on the web. An App
- * declares nothing for it and the user is asked nothing.
+ * over, links, the clipboard and the share sheet, on every client and on the
+ * web. An App declares nothing for it and the user is asked nothing.
  *
  * A picked file stays in the client. The App holds an id of it, reads a small
  * one, or has the client send it to the App's own webhook
- * (`docs/app-native-runtime.md`, "Files, links and the clipboard").
+ * (`docs/app-native-runtime.md`, "Files, links, the clipboard and sharing").
  */
 import { host } from 'nsh';
 import { fromBase64, toBase64 } from './base64.js';
@@ -16,6 +16,7 @@ import { FEATURE_UNAVAILABLE, nativeSupport } from './native-support.js';
 const MAX_CONTENT_BYTES = 8 * 1024 * 1024;
 /** Transfers the client runs for one App at once are 4. */
 const UPLOADS_AT_ONCE = 3;
+/** Files on their way to the user: saved or shared. */
 const SAVES_AT_ONCE = 1;
 
 /** Refused to this engine, or not known to this client. */
@@ -25,7 +26,7 @@ const UNAVAILABLE = new Set([
   FEATURE_UNAVAILABLE,
 ]);
 
-export type DeviceFeature = 'files' | 'links' | 'clipboard';
+export type DeviceFeature = 'files' | 'links' | 'clipboard' | 'share';
 
 /** A file the user picked. It is gone when the App closes. */
 export interface PickedFile {
@@ -204,13 +205,16 @@ function refused({ status, body }: Answered): HostCallError {
 
 type FileEntry = { id: string; name: string; size: number; type: string };
 
+/** The ids of the picked files, which App code has no use for. */
+const pickedIds = new WeakMap<object, string>();
+
 function pickedFile({ id, name, size, type }: FileEntry): PickedFile {
   let preview: Promise<string> | undefined;
   const bytes = async () =>
     fromBase64(
       (await waitFor<{ content: string }>('hatch.files.read', { id })).content,
     );
-  return {
+  const picked: PickedFile = {
     name,
     size,
     type,
@@ -253,6 +257,8 @@ function pickedFile({ id, name, size, type }: FileEntry): PickedFile {
       preview = undefined;
     },
   };
+  pickedIds.set(picked, id);
+  return picked;
 }
 
 async function pick(args: object): Promise<PickedFile[]> {
@@ -261,6 +267,15 @@ async function pick(args: object): Promise<PickedFile[]> {
     args,
   );
   return files.map(pickedFile);
+}
+
+/** `url` in the letters every client reads the same. */
+function linkAddress(url: string): string {
+  try {
+    return new URL(url).href.replaceAll(' ', '%20');
+  } catch {
+    throw new HostCallError(`${url} is no address.`, 'invalid_argument');
+  }
 }
 
 function outgoing(file: OutgoingFile): object {
@@ -280,15 +295,15 @@ function outgoing(file: OutgoingFile): object {
 }
 
 /**
- * Files, links and the clipboard, for every App, with no declaration and no
- * permission. Call them as the user presses something: picking, saving,
- * opening and copying need the App on screen, and a browser also needs the
- * press itself, so pick first and load data afterwards.
+ * Files, links, the clipboard and the share sheet, for every App, with no
+ * declaration and no permission. Call them as the user presses something:
+ * picking, saving, opening, copying and sharing need the App on screen, and a
+ * browser also needs the press itself, so pick first and load data afterwards.
  *
  * A call fails with a `HostCallError`. Its `code` is
  * `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` where the client cannot (see
  * `supports()`), `not_in_front`, `needs_touch` (web: no press just now),
- * `busy` (a picker is open), `too_many`, `too_large`, `file_gone`,
+ * `busy` (a picker or a share sheet is open), `too_many`, `too_large`, `file_gone`,
  * `no_handler` (nothing opens this link), `refused` (the backend said no),
  * `not_allowed` (an address outside the App's webhook, another kind of link),
  * `invalid_argument`, `unavailable` (no connection) or `failed`.
@@ -344,17 +359,41 @@ export const device = {
    * system's browser or the app for it. For another Hatch App: `openApp`.
    */
   async openLink(url: string): Promise<void> {
-    let address: string;
-    try {
-      address = new URL(url).href.replaceAll(' ', '%20');
-    } catch {
-      throw new HostCallError(`${url} is no address.`, 'invalid_argument');
-    }
-    await ask('hatch.links.open', { url: address });
+    await ask('hatch.links.open', { url: linkAddress(url) });
   },
 
   /** Puts text on the clipboard. An App cannot read what is there. */
   async copyText(text: string): Promise<void> {
     await ask('hatch.clipboard.write', { text });
   },
+
+  /**
+   * Offers a text, an `http(s):` address or both in the system's share sheet.
+   * It returns once the sheet shows: nobody tells what the user then does,
+   * so say nothing like "shared".
+   */
+  async share({ text, url }: { text?: string; url?: string }): Promise<void> {
+    await waitFor('hatch.share.open', {
+      text,
+      url: url === undefined ? undefined : linkAddress(url),
+    });
+  },
+
+  /**
+   * Offers a file in the system's share sheet: one the user picked, one of
+   * the App's backend, or what the App made. It returns as `share` does.
+   */
+  shareFile: (
+    file: PickedFile | OutgoingFile,
+    { signal }: { signal?: AbortSignal } = {},
+  ): Promise<void> =>
+    saves(signal, async () => {
+      const id = pickedIds.get(file);
+      const answer = await transferred<Partial<Answered>>(
+        'hatch.share.open',
+        id === undefined ? outgoing(file as OutgoingFile) : { id },
+        signal,
+      );
+      if (answer.status !== undefined) throw refused(answer as Answered);
+    }),
 };

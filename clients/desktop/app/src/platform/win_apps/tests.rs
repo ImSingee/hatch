@@ -546,6 +546,10 @@ impl BridgeShell for Asked {
     fn copy(&self, _: &str) -> bool {
         false
     }
+    fn share(&self, _: Share, _: Box<dyn FnOnce(Result<(), Unpicked>) + Send>) {}
+    fn begin_share(&self) -> Option<PathBuf> {
+        None
+    }
     fn begin_save(&self, _: Stop) -> Option<Download> {
         None
     }

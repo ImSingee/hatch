@@ -129,6 +129,8 @@ mod win_pick;
 #[cfg(windows)]
 mod win_place;
 #[cfg(windows)]
+mod win_share;
+#[cfg(windows)]
 mod win_web;
 #[cfg(windows)]
 pub use win_apps::apps_runner;

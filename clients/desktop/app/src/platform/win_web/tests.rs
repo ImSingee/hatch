@@ -304,6 +304,7 @@ fn host_in(folder: &Path, origin: &str, io: &tokio::runtime::Runtime) -> Arc<Des
     host.serve_downloads(Folders {
         downloads: folder.join("Downloads"),
         staging: folder.join("staging"),
+        shared: folder.join("shared"),
     });
     host
 }

@@ -21,6 +21,9 @@ pub struct Folders {
     pub downloads: PathBuf,
     /// The host's own directory for files under way: emptied at launch.
     pub staging: PathBuf,
+    /// And the one for files an App has the user share, which are deleted
+    /// after a while, and at launch.
+    pub shared: PathBuf,
 }
 
 /// Stops a download under way.
@@ -513,6 +516,7 @@ mod tests {
         let folders = Folders {
             downloads: root.path().join("Downloads"),
             staging: root.path().join("staging"),
+            shared: root.path().join("shared"),
         };
         assert_eq!(stopped(&folders), [""; 0].map(PathBuf::from));
         for dir in [&folders.downloads, &folders.staging] {

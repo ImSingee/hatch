@@ -13,13 +13,16 @@
 //! reach the App with its message only.
 
 use serde_json::{Map, Value, json};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::watch;
 
 use super::catalog::{self, NativeGrants};
-use super::device::{self, DEVICE_CALLS, Device, DeviceCall, Pick, Picked};
+use super::device::{
+    self, DEVICE_CALLS, DEVICE_FEATURES, Device, DeviceCall, Pick, Picked, Share, Unpicked,
+};
 use super::fullscreen::Entered;
 use crate::downloads::{Download, Stop};
 
@@ -74,6 +77,8 @@ pub struct AppScope {
     /// Whether the session is the App's own, with a window: it has files,
     /// links and the clipboard.
     pub device: bool,
+    /// Whether it can also have the user share something.
+    pub shares: bool,
     /// The native capabilities the host implements.
     pub offered: &'static [&'static str],
 }
@@ -193,6 +198,7 @@ impl AppScope {
             native_grants,
             widget: false,
             device: false,
+            shares: false,
             offered: &[],
         })
     }
@@ -210,10 +216,12 @@ impl AppScope {
         }
     }
 
-    /// The scope of the App itself, in a window.
-    pub fn for_app(self) -> Self {
+    /// The scope of the App itself, in a window, on a system that has a
+    /// share sheet or not.
+    pub fn for_app(self, shares: bool) -> Self {
         Self {
             device: true,
+            shares,
             ..self
         }
     }
@@ -316,7 +324,11 @@ impl AppScope {
             "hatch.native.supports" => Ok(Planned::Answer(catalog::supports(
                 &self.native_grants,
                 self.offered,
-                self.device,
+                match (self.device, self.shares) {
+                    (false, _) => &[],
+                    (true, true) => &DEVICE_FEATURES,
+                    (true, false) => &DEVICE_FEATURES[..3],
+                },
             ))),
             _ if self.device && DEVICE_CALLS.contains(&name) => {
                 device::plan(name, input).map(Planned::Device)
@@ -606,6 +618,11 @@ pub trait BridgeShell: Send + Sync {
     fn open_link(&self, url: &str) -> bool;
     /// Puts `text` on the clipboard; whether it is there.
     fn copy(&self, text: &str) -> bool;
+    /// Has the user share something, and says whether a sheet shows; what
+    /// they do with it, nobody hears.
+    fn share(&self, share: Share, reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>);
+    /// A new directory for a file to share; `None` when nobody is signed in.
+    fn begin_share(&self) -> Option<PathBuf>;
     /// As [`crate::host::Host::begin_download`].
     fn begin_save(&self, stop: Stop) -> Option<Download>;
     /// As [`crate::host::Host::end_download`], but `heard` hears how it
@@ -994,6 +1011,10 @@ mod tests {
             }
             fn copy(&self, _: &str) -> bool {
                 false
+            }
+            fn share(&self, _: Share, _: Box<dyn FnOnce(Result<(), Unpicked>) + Send>) {}
+            fn begin_share(&self) -> Option<PathBuf> {
+                None
             }
             fn begin_save(&self, _: Stop) -> Option<Download> {
                 None

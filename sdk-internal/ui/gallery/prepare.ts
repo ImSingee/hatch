@@ -37,6 +37,7 @@ const HOST_GRANT = [
   'hatch.files.release',
   'hatch.links.open',
   'hatch.clipboard.write',
+  'hatch.share.open',
 ];
 
 /** What an App with native widgets is granted besides (the platform's

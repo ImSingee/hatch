@@ -1,9 +1,9 @@
 /**
  * What `device` of `@hatch/app/native` does in a browser: the `hatch.files`,
- * `hatch.links` and `hatch.clipboard` calls of the web player. The picked
+ * `hatch.links`, `hatch.clipboard` and `hatch.share` calls of the web player. The picked
  * files stay in the page; the App gets ids.
  *
- * A browser lets a page open a picker, open a window or copy only just after
+ * A browser lets a page open a picker, open a window, copy or share only just after
  * the user pressed something, so these calls check that themselves: some
  * browsers would do nothing and say nothing.
  */
@@ -18,12 +18,19 @@ export type PlayerDevice = {
   call(name: string, input: Record<string, unknown>): Promise<Answer>;
 };
 
-/** What `hatch.native.supports` says of the page's App. */
-export const DEVICE_FEATURES = ['files', 'links', 'clipboard'];
+/** What `hatch.native.supports` says of the page's App: not every browser has
+ * a share sheet, and none has it over plain http. */
+export const deviceFeatures = (): string[] => [
+  'files',
+  'links',
+  'clipboard',
+  ...(typeof navigator.share === 'function' ? ['share'] : []),
+];
 
 /** A call of `NATIVE_DEVICE_CALLS`, which a widget is not granted. */
 export const isDeviceCall = (name: unknown): boolean =>
-  typeof name === 'string' && /^hatch\.(?:files|links|clipboard)\./.test(name);
+  typeof name === 'string' &&
+  /^hatch\.(?:files|links|clipboard|share)\./.test(name);
 
 const MAX_CONTENT_BYTES = 8 * 1024 * 1024;
 const MAX_PICKED = 50;
@@ -31,13 +38,15 @@ const MAX_HELD = 100;
 const MAX_TRANSFERS = 4;
 const MAX_TYPES = 20;
 const MAX_ANSWER_BYTES = 1024 * 1024;
-const MAX_CLIPBOARD_LENGTH = 262_144;
+const MAX_TEXT_LENGTH = 262_144;
 const MAX_ID_LENGTH = 64;
 /** The platform gives up on a silent backend after five minutes. */
 const SILENCE_MS = 6 * 60_000;
 const PROGRESS_MS = 250;
 /** The browser has the file by then. */
 const REVOKE_MS = 60_000;
+/** A browser that will not show its share sheet says so sooner. */
+const SHARE_SHOWS_MS = 1000;
 
 /** `text/csv`, `image/*` or `.csv`. */
 const FILE_TYPE =
@@ -56,6 +65,14 @@ const NEEDS_TOUCH =
   'A browser allows this only just after a press. Call it directly in the ' +
   'handler of the press, before anything the handler waits for: pick first, ' +
   'then load data.';
+
+const SHARED_TOO_LATE =
+  'A browser shares only just after a press, which was over when the file had ' +
+  'come. Load it first and share it at the next press, with ' +
+  'shareFile({ name, content }).';
+
+const SHARE_SHAPE =
+  '{ text?, url? }, { transfer, id }, { transfer, path, name? } or { transfer, name, type?, content }';
 
 const absent = (value: unknown) => value === undefined || value === null;
 
@@ -126,6 +143,15 @@ function copyBySelection(text: string): boolean {
 }
 
 type Transfer = { cancelled: boolean; stop: () => void };
+
+/** A transfer to what carries it out. */
+type Under = {
+  /** What stops it, by a cancel or by silence. */
+  stops(stop: () => void): void;
+  /** Something moved. */
+  moved(): void;
+  cancelled(): boolean;
+};
 
 export function createPlayerDevice(options: {
   appId: string;
@@ -245,13 +271,7 @@ export function createPlayerDevice(options: {
   /** Runs one transfer the App may cancel, and ends one that is silent. */
   async function transferred(
     input: Record<string, unknown>,
-    work: (transfer: {
-      /** What stops it, by a cancel or by silence. */
-      stops(stop: () => void): void;
-      /** Something moved. */
-      moved(): void;
-      cancelled(): boolean;
-    }) => Promise<Answer>,
+    work: (transfer: Under) => Promise<Answer>,
   ): Promise<Answer> {
     const { transfer: id } = input;
     if (
@@ -377,36 +397,81 @@ export function createPlayerDevice(options: {
     );
   }
 
-  function save(input: Record<string, unknown>): Promise<Answer> {
+  /** What the App made and hands over, of call `name`. */
+  function made(name: string, { content, type }: Record<string, unknown>) {
+    // Base64 has four signs for three bytes.
+    const text = content as string;
+    if ((text.length / 4) * 3 > MAX_CONTENT_BYTES + 2)
+      throw new Refusal('too_large', 'An App hands over at most 8 MiB.');
+    try {
+      return new Blob([fromBase64(text)], { type: (type as string) || '' });
+    } catch {
+      throw invalid(name, 'content as base64');
+    }
+  }
+
+  /** The backend's file at `url` with its name, or another answer of it. */
+  async function fetched(
+    url: string,
+    name: unknown,
+    { stops, moved }: Under,
+  ): Promise<{ blob: Blob; name: string } | Answer> {
+    const abort = new AbortController();
+    stops(() => abort.abort());
+    const response = await fetch(url, {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      redirect: 'manual',
+      signal: abort.signal,
+    });
+    if (response.type === 'opaqueredirect') throw redirected();
+    const watched = new Response(
+      response.body?.pipeThrough(
+        new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+          transform(chunk, controller) {
+            moved();
+            controller.enqueue(chunk);
+          },
+        }),
+      ),
+    );
+    const type = response.headers.get('content-type') ?? '';
+    if (!response.ok)
+      return answered(response.status, type, await watched.arrayBuffer());
+    const whole = await watched.blob();
+    return {
+      blob: whole.slice(0, whole.size, type),
+      name:
+        (name as string | null | undefined) ??
+        dispositionName(response.headers.get('content-disposition')) ??
+        lastSegment(url),
+    };
+  }
+
+  /** Whether `input` names a file of the backend or one the App made. */
+  function isOutgoing(input: Record<string, unknown>): boolean {
     const { path, name, type, content } = input;
     const own = absent(path);
-    if (
-      own === absent(content) ||
-      !(typeof name === 'string' ? name : !own && absent(name)) ||
-      !(absent(type) || typeof type === 'string') ||
-      !(own ? typeof content === 'string' : typeof path === 'string')
-    )
+    return (
+      own !== absent(content) &&
+      Boolean(typeof name === 'string' ? name : !own && absent(name)) &&
+      (absent(type) || typeof type === 'string') &&
+      (own ? typeof content === 'string' : typeof path === 'string')
+    );
+  }
+
+  function save(input: Record<string, unknown>): Promise<Answer> {
+    const { path, name } = input;
+    if (!isOutgoing(input))
       throw invalid(
         'hatch.files.save',
         '{ transfer, path, name? } or { transfer, name, type?, content }',
       );
-    if (own) {
-      // Base64 has four signs for three bytes.
-      const text = content as string;
-      if ((text.length / 4) * 3 > MAX_CONTENT_BYTES + 2)
-        throw new Refusal('too_large', 'An App hands over at most 8 MiB.');
-      let bytes: Uint8Array<ArrayBuffer>;
-      try {
-        bytes = fromBase64(text);
-      } catch {
-        throw invalid('hatch.files.save', 'content as base64');
-      }
+    if (absent(path)) {
+      const blob = made('hatch.files.save', input);
       shown();
       return transferred(input, async () => {
-        download(
-          new Blob([bytes], { type: (type as string) || '' }),
-          name as string,
-        );
+        download(blob, name as string);
         return { ok: true, result: 'saved' };
       });
     }
@@ -419,45 +484,98 @@ export function createPlayerDevice(options: {
         'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM',
         'A browser saves a file of the backend only on an https:// address of the instance.',
       );
-    return transferred(input, async ({ stops, moved, cancelled }) => {
-      const abort = new AbortController();
-      stops(() => abort.abort());
-      const response = await fetch(url, {
-        credentials: 'same-origin',
-        cache: 'no-store',
-        redirect: 'manual',
-        signal: abort.signal,
-      });
-      if (response.type === 'opaqueredirect') throw redirected();
-      const watched = new Response(
-        response.body?.pipeThrough(
-          new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>(
-            {
-              transform(chunk, controller) {
-                moved();
-                controller.enqueue(chunk);
-              },
-            },
-          ),
-        ),
-      );
-      const contentType = response.headers.get('content-type') ?? '';
-      if (!response.ok)
-        return answered(
-          response.status,
-          contentType,
-          await watched.arrayBuffer(),
-        );
-      const whole = await watched.blob();
-      if (cancelled()) throw new Error('cancelled');
-      download(
-        whole.slice(0, whole.size, contentType),
-        (name as string | null | undefined) ??
-          dispositionName(response.headers.get('content-disposition')) ??
-          lastSegment(url),
-      );
+    return transferred(input, async (under) => {
+      const file = await fetched(url, name, under);
+      if ('ok' in file) return file;
+      if (under.cancelled()) throw new Error('cancelled');
+      download(file.blob, file.name);
       return { ok: true, result: 'saved' };
     });
+  }
+
+  async function share(input: Record<string, unknown>): Promise<Answer> {
+    const { id, path, name, content, text, url } = input;
+    if (typeof navigator.share !== 'function')
+      throw new Refusal(
+        'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM',
+        'This browser has no share sheet here.',
+      );
+    const files = [id, path, content].filter((one) => !absent(one)).length;
+    if (files === 0) {
+      if (
+        !(typeof text === 'string' ? text : absent(text) && !absent(url)) ||
+        !(absent(url) || typeof url === 'string')
+      )
+        throw invalid('hatch.share.open', SHARE_SHAPE);
+      if (typeof text === 'string' && text.length > MAX_TEXT_LENGTH)
+        throw new Refusal(
+          'too_large',
+          `At most ${MAX_TEXT_LENGTH} characters are shared.`,
+        );
+      if (typeof url === 'string' && !(isLink(url) && /^http/i.test(url)))
+        throw new Refusal('not_allowed', 'An App shares http(s) links only.');
+      return sheet({
+        ...(typeof text === 'string' && { text }),
+        ...(typeof url === 'string' && { url }),
+      });
+    }
+    if (
+      files > 1 ||
+      !absent(text) ||
+      !absent(url) ||
+      !(typeof id === 'string' || isOutgoing(input))
+    )
+      throw invalid('hatch.share.open', SHARE_SHAPE);
+    const from = absent(path) ? null : address('hatch.share.open', path);
+    let file = absent(id) ? null : held(id);
+    if (!absent(content)) {
+      const blob = made('hatch.share.open', input);
+      file = new File([blob], name as string, { type: blob.type });
+    }
+    shown();
+    pressed();
+    return transferred(input, async (under) => {
+      if (from !== null) {
+        const answer = await fetched(from, name, under);
+        if ('ok' in answer) return answer;
+        if (under.cancelled()) throw new Error('cancelled');
+        const { blob } = answer;
+        file = new File([blob], answer.name || 'file', { type: blob.type });
+        if (navigator.userActivation?.isActive === false)
+          throw new Refusal('needs_touch', SHARED_TOO_LATE);
+      }
+      return sheet({ files: [file!] });
+    });
+  }
+
+  /** Shows the browser's share sheet, and does not wait for the user. */
+  async function sheet(data: ShareData): Promise<Answer> {
+    shown();
+    pressed();
+    if (data.files && !navigator.canShare?.(data))
+      throw new Refusal(
+        'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM',
+        `This browser does not share ${data.files[0].name}. saveFile() gives it to the user.`,
+      );
+    let failure: unknown;
+    await Promise.race([
+      navigator.share(data).catch((error: unknown) => {
+        failure = error;
+      }),
+      new Promise((resolve) => setTimeout(resolve, SHARE_SHOWS_MS)),
+    ]);
+    switch ((failure as { name?: unknown } | undefined)?.name) {
+      case undefined:
+      // The user closed it.
+      case 'AbortError':
+        return { ok: true };
+      case 'NotAllowedError':
+        throw new Refusal('needs_touch', NEEDS_TOUCH);
+      case 'InvalidStateError':
+        throw new Refusal('busy', 'A share sheet is open already.');
+      default:
+        throw new Refusal('failed', 'The browser did not show a share sheet.');
+    }
   }
 
   function open(url: unknown): Answer {
@@ -478,10 +596,10 @@ export function createPlayerDevice(options: {
   async function copy(text: unknown): Promise<Answer> {
     if (typeof text !== 'string')
       throw invalid('hatch.clipboard.write', '{ text }');
-    if (text.length > MAX_CLIPBOARD_LENGTH)
+    if (text.length > MAX_TEXT_LENGTH)
       throw new Refusal(
         'too_large',
-        `At most ${MAX_CLIPBOARD_LENGTH} characters go on the clipboard.`,
+        `At most ${MAX_TEXT_LENGTH} characters go on the clipboard.`,
       );
     shown();
     pressed();
@@ -523,6 +641,8 @@ export function createPlayerDevice(options: {
             return open(input.url);
           case 'hatch.clipboard.write':
             return await copy(input.text);
+          case 'hatch.share.open':
+            return await share(input);
           default:
             throw new Refusal(
               'unimplemented',

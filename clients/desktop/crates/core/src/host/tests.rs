@@ -2512,6 +2512,7 @@ mod apps {
         f.host.serve_downloads(Folders {
             downloads: root.path().join("Downloads"),
             staging: root.path().join("staging"),
+            shared: root.path().join("shared"),
         });
         let begin = || f.host.begin_download(&w.origin, Box::new(|| {}));
         assert!(begin().is_some());
@@ -3439,6 +3440,7 @@ fn with_downloads(stub: &StubInstance) -> (Fixture, tempfile::TempDir) {
     fixture.host.serve_downloads(Folders {
         downloads: root.path().join("Downloads"),
         staging: root.path().join("staging"),
+        shared: root.path().join("shared"),
     });
     assert!(!left.exists(), "a stopped run's download stays");
     fixture.host.launch();
