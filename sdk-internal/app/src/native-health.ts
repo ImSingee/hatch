@@ -5,6 +5,7 @@
  * iPhone. Only the types the App declares in `read` and `write`.
  */
 import { native } from './native.js';
+import { nativeSupport } from './native-support.js';
 
 const HEALTH = 'health';
 
@@ -109,7 +110,11 @@ type Holds<T extends HealthType> = T extends 'heart-rate-variability'
     : T extends 'blood-pressure'
       ? { systolic: number; diastolic: number }
       : T extends 'workouts'
-        ? { activity: WorkoutActivity }
+        ? {
+            activity: WorkoutActivity;
+            /** How long it was without its pauses; not to write. */
+            minutes: number;
+          }
         : T extends 'sleep'
           ? { stage: SleepStage }
           : T extends 'menstruation'
@@ -144,7 +149,7 @@ export type HealthDay<T extends HealthType> = { day: string } & (T extends
         ? { systolic: number; diastolic: number }
         : T extends 'workouts' | 'mindfulness'
           ? {
-              /** Minutes; where records overlap, once. */
+              /** Minutes without pauses; where records overlap, once. */
               sum: number;
             }
           : {
@@ -184,15 +189,20 @@ type Access = {
   /** By type, those the App may ask to read. */
   read: Partial<Record<HealthType, HealthAccess>>;
   write: Partial<Record<WritableHealthType, HealthAccess>>;
-  /** Types the user lets Hatch read only from this moment on. */
+  /**
+   * Types the user lets Hatch read only from this moment on: nothing older is
+   * in any answer, and the day it falls in is not whole.
+   */
   readableFrom?: Partial<Record<HealthType, number>>;
 };
 
 export type HealthStatus = Access & {
   available: boolean;
   /**
-   * Why it is not: `unsupported-device`, or `restricted` by whoever manages
-   * the phone. More may come.
+   * Why it is not: `unsupported-device` (also in a Desk widget),
+   * `not-granted` (the phone has it, but the App was not granted `health` on
+   * its manage page), or `restricted` by whoever manages the phone. More may
+   * come.
    */
   reason?: string;
   /** Whether the user of this phone allowed this App what it was granted. */
@@ -212,8 +222,8 @@ const milliseconds = (moment: Moment) =>
  * `status` asks the user, so make it when they do something that needs it;
  * it waits for their answer. Calls fail with a `HostCallError`, whose `code`
  * says why: `not_consented` (the user said no: do not ask again until they
- * act), `not_in_front` (they were not asked yet, and are only while the App
- * is on screen, or did not answer), `not_allowed` (the user does not let
+ * act; or they withdrew it), `not_in_front` (they were not asked yet, and are
+ * only while the App is on screen, or did not answer), `not_allowed` (the user does not let
  * Hatch write this type), `type_not_granted`, `type_unsupported`,
  * `device_locked` (nothing can be read while the phone is locked), `busy`
  * (more than 60 calls in a minute), `unavailable`, `invalid_argument`,
@@ -222,10 +232,11 @@ const milliseconds = (moment: Moment) =>
 export const health = {
   /** What the App may use. Never asks the user. */
   async status(): Promise<HealthStatus> {
-    if (!(await native.supports(HEALTH)))
+    const { capabilities, offered } = await nativeSupport();
+    if (!capabilities.includes(HEALTH))
       return {
         available: false,
-        reason: 'unsupported-device',
+        reason: offered.includes(HEALTH) ? 'not-granted' : 'unsupported-device',
         consent: false,
         read: {},
         write: {},
@@ -246,9 +257,11 @@ export const health = {
    * `from` to `to` (`YYYY-MM-DD`), both included; at most 366, in the time
    * zone the phone is in now. A day without data is left out, never 0: there
    * is none, or the user does not let the App read it. An App that keeps the
-   * days elsewhere removes there one it asked for and did not get. Use this
-   * rather than adding up samples, which a phone and a watch both record. A
-   * night counts for the day it ends on, from 18:00 to 18:00.
+   * days elsewhere removes there one it asked for and did not get, but only
+   * one that starts after `readableFrom` of `status`, and none when the whole
+   * answer is empty: the user may have ended reading. Use this rather than
+   * adding up samples, which a phone and a watch both record. A night counts
+   * for the day it ends on, from 18:00 to 18:00.
    */
   async daily<T extends Exclude<HealthType, 'menstruation'>>(
     type: T,
@@ -266,7 +279,8 @@ export const health = {
   /**
    * The records that start from `from` up to before `to` (now), the oldest
    * first, at most `limit` (100, up to 1000) of them. `next` is the `cursor`
-   * for those after them, with the same `from` and `to`; null: no more.
+   * for those after them, with the same `from` and `to`; null: no more. Only
+   * that says so: a page may have fewer records, or none, and a next one.
    */
   async samples<T extends HealthType>(
     type: T,

@@ -839,7 +839,8 @@ generic feature; no App ever needs a shell build of its own.
   to the device user of that account: signing out deletes it with the
   account's data, and after another account signs in the shell asks again.
   The consent scope is the capability's params (`media`: its `capture`
-  values); a wider scope asks again.
+  values; `health`: the types this client knows, as the question names no
+  other); a wider scope asks again.
   - `HostBridge` checks it before any handler of a sensitive capability; a
     handler names the methods that need none (`withoutConsent`). Without
     consent a call answers `not_consented`.
@@ -849,7 +850,7 @@ generic feature; no App ever needs a shell build of its own.
   - The user is asked only while the App itself is on screen. An App off
     screen (where it may run a background task) and a Desk widget's engine
     never ask: they may use what the user allowed before, and get
-    `not_in_front` otherwise. So does a call whose question went away
+    `not_in_front` otherwise. A Desk widget has no `health` at all. So does a call whose question went away
     unanswered. An engine with no window holds no sensitive capability.
   - The App chooses the moment of the question and can draw over it, so an
     answer counts only once the question had the focus for a second without a

@@ -57,10 +57,17 @@ if (await native.supports('health')) {
   that also means "not allowed": the App cannot tell which.
 - Days are those of the time zone the phone is in now. A night counts for the
   day the user wakes up: sleep from 18:00 to 18:00.
-- `activity` of a workout may be `other`: show it as "Workout".
+- `activity` of a workout may be `other`: show it as "Workout". Its `minutes`,
+  and the `sum` of a day, leave out the pauses: show them, not `end - start`.
 - `samples(type, { from, to, limit })` gives single records, to draw a day's
-  heart rate for example. Go on with `cursor: next` until `next` is null.
+  heart rate for example. Go on with `cursor: next` until `next` is null, also
+  after a page with no records.
 - Read again when the App becomes visible. Nothing tells it of new data.
+- Only the open App reads. A Desk widget, a button on a [glance](glance.md) and
+  a background task have no health data, also after the user allowed it:
+  `native.supports('health')` is false there. For a widget with today's steps,
+  send them to the backend while the App is open and let the widget read them
+  from there, with the time they are from.
 
 ## Asking the user
 
@@ -68,11 +75,14 @@ The first call asks the phone's user whether the App may use its types, then
 the system asks once more. So make it when the user presses something like
 "Connect Apple Health", never at startup, and say before why the App needs the
 data. `health.status()` never asks: use it to choose between that button and
-the data.
+the data. Show either only when `status.available`; otherwise hide the feature.
+With the `reason` `not-granted` the phone could do it: point the App's owner to
+its manage page.
 
 ```tsx
 const status = await health.status();
 const connected =
+  status.available &&
   status.consent &&
   !Object.values(status.read).includes('not-asked') &&
   !Object.values(status.write).includes('not-asked');
@@ -127,7 +137,30 @@ of the last days to the App's backend when the App opens, and replace those
 days there: a watch delivers late, so yesterday's numbers may still change.
 Send the range too. A day of the range that is missing from the answer has no
 data now, so delete it on the backend; a value the user deleted in the Health
-app would stay there otherwise.
+app would stay there otherwise. With two exceptions, or the App deletes history
+that is still true:
+
+- The user may let Hatch read only recent data. Then
+  `status().readableFrom?.[type]` is the moment it starts: replace and delete
+  only days that start after it.
+- When no day of the range came back, change nothing: the user may have switched
+  reading off, which looks the same. A single value they deleted then stays on
+  the backend, so let them remove a day in the App too.
+
+```tsx
+const { readableFrom } = await health.status();
+const days = await health.daily('steps', { from, to });
+const since = readableFrom?.steps ?? 0;
+// Midnight on the phone, as `daily` counts.
+const isWhole = (day: string) => new Date(`${day}T00:00`).getTime() >= since;
+if (days.length > 0) {
+  // The backend replaces the days of `range` and deletes those not in `days`.
+  await saveSteps({
+    range: daysBetween(from, to).filter(isWhole),
+    days: days.filter(({ day }) => isWhole(day)),
+  });
+}
+```
 
 Health data is private. Send it only to the App's own backend; never to a
 service of someone else, an AI model included, unless the user asked for exactly

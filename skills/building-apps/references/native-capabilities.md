@@ -142,8 +142,9 @@ of the App is not asked again: only one that starts anew is, after the user
 closed or reloaded the App, not when they come back to one that still runs.
 The user is asked only while the App is on screen, so make the first call
 when they do something that needs it; not from a
-background task. A Desk widget fails with `not_in_front` until they allowed it
-in the App. The platform grant and the device consent are separate: neither
+background task. A Desk widget cannot ask: a capability it has fails there with
+`not_in_front` until they allowed it in the App. It has no `health` at all, also
+after they did ([Health data](health.md)). The platform grant and the device consent are separate: neither
 replaces the other, and you cannot grant consent from the CLI.
 
 ## Full screen

@@ -1048,17 +1048,19 @@ live deployment has no native frontend.
 
 `app native grant` grants every declared param value unless `--param
 <name>=<value>[,<value>...]` (repeat it per param) names the exact values or
-`--no-params` grants none. Granting again replaces the grant and records the
+`--no-params` grants none, which `health` refuses: it needs at least one value
+of `read` or `write`. Granting again replaces the grant and records the
 new grantor. `app native revoke` removes a grant; revoking a capability
 without one changes nothing. Both print the same view as `list`.
 
 Errors: a missing App or capability, an unknown capability id, `--param`
 values outside the catalog, `--param` twice for one name, `--param` with
-`--no-params`, and either flag outside `grant` exit 2 with
+`--no-params`, `--no-params` for a capability that needs a value, and either flag outside `grant` exit 2 with
 `invalid_arguments` before any request. An unknown App exits 5 with
 `NOT_FOUND`. `NATIVE_CAPABILITY_NOT_DECLARED` (the live deployment does not
 declare it), `APP_NOT_DEPLOYED` and `APP_NOT_NATIVE` exit 6;
-`NATIVE_CAPABILITY_PARAMS_NOT_DECLARED` (params beyond the declared ones) and
+`NATIVE_CAPABILITY_PARAMS_NOT_DECLARED` (params beyond the declared ones, or
+none for a capability that needs one) and
 `NATIVE_CAPABILITY_UNKNOWN` exit 2.
 
 ## App actions

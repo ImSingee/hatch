@@ -63,7 +63,7 @@ device computes.
 | `level`    | moment, `value`                                                      | `average`                                                                |
 | `pressure` | moment, `systolic`, `diastolic`                                      | average `systolic`, `diastolic`                                          |
 | `period`   | period                                                               | `sum`: minutes                                                           |
-| `workout`  | period, `activity`                                                   | `sum`: minutes                                                           |
+| `workout`  | period, `activity`, `minutes` without pauses                         | `sum`: minutes without pauses                                            |
 | `sleep`    | period, `stage`: `in-bed`, `asleep`, `awake`, `light`, `deep`, `rem` | minutes: `asleep` (all stages), `light`, `deep`, `rem`, `awake`, `inBed` |
 | `flow`     | period, `flow`, `cycleStart`                                         | none                                                                     |
 
@@ -101,19 +101,26 @@ Times are Unix milliseconds.
 - A day without data is **left out**, never 0. One that was asked for and is
   missing has no data now: whoever keeps the days elsewhere removes it there,
   or a value deleted in Health stays. That there is none and that the App may
-  not read it look the same on iOS.
+  not read it look the same on iOS, so nothing is removed for a day that starts
+  before `readableFrom`, nor when no day came back at all. The price: the last
+  value of a range, deleted in Health, stays there.
 - **Daily numbers** count every moment once, however many devices recorded it.
-  Workouts and mindful minutes that overlap count once.
+  Workouts and mindful minutes that overlap count once, and the pauses of a
+  workout not at all. A record that says how long a workout was, but not when it
+  paused, counts from its start.
 - **A night** is joined from what phone, watch and other apps recorded. At
   any moment the source counts that knows the stages of most of that night,
   others only where it has nothing. `inBed` is the time any of them covers.
 - `samples` gives the records that **start** from `from` up to before `to`,
   100 of them, or `limit`. `next` is the `cursor` of the next page, for the
-  same `from` and `to`.
+  same `from` and `to`. A record of which the App may read only a part is left
+  out, never filled up, so a page may have fewer records, or none, and a next
+  one all the same. `latest` answers the newest whole one.
 - A record has `id`, `start`, `end`, what its kind holds, `source` (the name of
   the app or device) and `own`: this App wrote it. One of
   `heart-rate-variability` also says by which formula: `measure`, `sdnn` or
   `rmssd`, whose numbers must not be compared.
+- `minutes` of a workout is its time without pauses. `write` does not take it.
 - `activity` is one of 13 names both phone systems know, or `other`; what has
   none of them is `other`, in an answer and in `write`, never an error.
 - `cycleStart` says whether a cycle begins there. `write` needs it, as
@@ -122,6 +129,10 @@ Times are Unix milliseconds.
   hours, none in the future. All records are written or none.
 - Limits: 366 days, 1000 records a page, 500 a `write` or `remove`, 60 calls
   a minute for each run of an App.
+
+`reason` of a `status` that is not `available`: `restricted` by whoever manages
+the device; from the SDK, which then does not call, `not-granted` where the
+client offers health and the App lacks the grant, else `unsupported-device`.
 
 Failures: `type_unsupported` (this client does not know the type),
 `type_not_granted`, `invalid_argument`, `busy`, `not_consented`,
@@ -134,7 +145,9 @@ on screen), `not_allowed` (the user does not let Hatch write that type),
 1. The **grant** on the instance names the types.
 2. The **consent** of the device's user, for this App of this account on this
    instance ([Device consent](app-native-runtime.md)). Every call needs it but
-   `status`. A later grant of more types asks again, one of fewer does not.
+   `status`. A later grant of more types asks again, one of fewer does not. The
+   question, and so the consent, is about the types this client knows; a newer
+   client asks about the others.
 3. The **system's sheet**. The system knows one app, Hatch: it asks about each
    type once for the whole client.
 
@@ -145,7 +158,13 @@ system decides: that of the person whose Health it is, not of a Hatch account.
 
 A call that finds the system was not asked about all the App's types shows the
 sheet itself, once for all of them, if the App is on screen; else it fails with
-`not_in_front`. Arguments are checked before anybody is asked.
+`not_in_front`. A sheet that goes without an answer counts as not asked. The
+type, its grant and the arguments are checked before the system's sheet, but
+after the App's consent, which covers the whole grant and not one call.
+
+The user may take any time over the sheet. Right before the store is used the
+consent is checked again, and after a sheet also that the App still runs; the
+consent once more before what was read goes to the App.
 
 ## Between Apps
 
@@ -168,6 +187,8 @@ it is the user's record. They delete it in the Health app.
 - The system never tells whether the user refused **reading**: the App then
   gets no data. So `read` says `unknown` once asked, never `refused`. `write`
   is told.
+- Blood pressure is two types to the user, who may allow one half: HealthKit
+  then answers the record without the other, and no App gets it.
 - Since iOS 27 the user may allow only the last 30 days and what comes after.
   `readableFrom` has the moment it starts, by type. `daily` has no day before
   it, and only a part of the one it falls in; `samples` still has what Hatch
