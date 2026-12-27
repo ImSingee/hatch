@@ -4,7 +4,7 @@
  * or in the instance picker, that opens their text. The user cannot dismiss
  * it: the host takes an announcement away when it ends or is withdrawn.
  */
-import { Scroll, Text as NshText, View, computed, effect, safeArea } from 'nsh';
+import { Text as NshText, View, computed, effect, safeArea } from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { t } from 'nsh/i18n';
@@ -173,19 +173,13 @@ export function BelowAnnouncements(
         onOpenChange={(shown) => reading.set(shown)}
         title={t('announcements.title')}
       >
-        {/* As tall as the text while it fits, then the sheet's height; to
-            the sheet's bottom edge, over its padding. */}
-        <Scroll class="-mb-6 min-h-0 shrink grow-0 self-stretch">
-          <View class="pb-[env(safe-area-inset-bottom)]">
-            <View class="pb-6">
-              <props.Texts
-                announcements={props.announcements}
-                languages={props.languages}
-                openUrl={props.openUrl}
-              />
-            </View>
-          </View>
-        </Scroll>
+        <View class="pb-[env(safe-area-inset-bottom)]">
+          <props.Texts
+            announcements={props.announcements}
+            languages={props.languages}
+            openUrl={props.openUrl}
+          />
+        </View>
       </Sheet>
     </View>
   );

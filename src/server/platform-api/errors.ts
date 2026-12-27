@@ -14,6 +14,22 @@ const definitions = {
   BAD_REQUEST: [Code.InvalidArgument, 400, 'Invalid request.'],
   APP_MANIFEST_INVALID: [Code.InvalidArgument, 400, 'App manifest is invalid.'],
   THEME_INVALID: [Code.InvalidArgument, 400, 'Theme is invalid.'],
+  THEME_NAME_TAKEN: [Code.AlreadyExists, 409, 'Another theme has this name.'],
+  THEME_LIBRARY_FULL: [
+    Code.Aborted,
+    409,
+    'The instance keeps no more custom themes. Delete one first.',
+  ],
+  THEME_ACTIVE: [
+    Code.Aborted,
+    409,
+    'This is your active theme. Activate another one first.',
+  ],
+  THEME_USED_BY_APP: [
+    Code.Aborted,
+    409,
+    'You gave this theme to an App. Give the App another one first.',
+  ],
   UNAUTHORIZED: [Code.Unauthenticated, 401, 'Authentication required.'],
   INVALID_TOKEN: [Code.Unauthenticated, 401, 'Invalid Run credential.'],
   RUN_ENDED: [Code.Unauthenticated, 401, 'Run is no longer live.'],
@@ -208,6 +224,10 @@ const DOMAIN_CODES = {
   'account.INVALID_PASSWORD': 'PASSWORD_INCORRECT',
   'account.CREDENTIAL_ACCOUNT_NOT_FOUND': 'PASSWORD_NOT_SET',
   'tailscale.unavailable': 'TAILSCALE_UNAVAILABLE',
+  theme_name_taken: 'THEME_NAME_TAKEN',
+  theme_library_full: 'THEME_LIBRARY_FULL',
+  theme_active: 'THEME_ACTIVE',
+  theme_active_app: 'THEME_USED_BY_APP',
   DEVICE_NOT_REGISTERED: 'DEVICE_NOT_REGISTERED',
   GLANCE_ACTIVITY_ENDED: 'LIVE_ACTIVITY_ENDED',
 } as const satisfies Record<string, PublicErrorCode>;

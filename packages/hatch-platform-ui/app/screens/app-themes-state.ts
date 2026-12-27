@@ -17,6 +17,11 @@ export type AppThemes = {
   of: (appId: string) => string | null;
   /** Reads them again: they may have changed. */
   refresh: () => Promise<void>;
+  /** A theme was picked, edited or deleted, here or elsewhere: the pages
+   * that show themes read them again too. */
+  changed: () => void;
+  /** Counts those, for the pages to follow. */
+  changes: () => number;
   /** Changes what the user gave an App, and has the host draw it. Throws
    * when the instance refused it. */
   change: (appId: string, change: AppThemeChange) => Promise<AppThemeSettings>;
@@ -43,7 +48,7 @@ export function createAppThemes(ctx: {
     if (!host.themeShown) return;
     const listed = await instance.themedApps(controller.signal);
     const drawn = await Promise.all(
-      listed.map(async (appId) => {
+      listed.map(async ({ id: appId }) => {
         try {
           const theme = await instance.nativeTheme(appId, controller.signal);
           return defineTheme(scopeOf(appId), theme) ? appId : null;
@@ -63,6 +68,8 @@ export function createAppThemes(ctx: {
     }),
   );
 
+  const changes = signal(0);
+
   /** The parts of the UI an App may fill, the newest last. */
   const parts = signal<readonly (() => string | null)[]>([]);
   const shown = computed(() =>
@@ -79,6 +86,11 @@ export function createAppThemes(ctx: {
   return {
     of: (appId) => (known().has(appId) ? scopeOf(appId) : null),
     refresh,
+    changed() {
+      void refresh();
+      changes.set(untracked(changes) + 1);
+    },
+    changes,
     async change(appId, change) {
       const saved = await instance.setAppTheme(
         appId,

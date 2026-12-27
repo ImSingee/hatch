@@ -6,6 +6,8 @@
  * the Connect JSON answers.
  */
 import { UiError } from './errors';
+import { readThemeDocument } from './theme-document';
+import type { ThemeDocument } from './theme-document';
 import { record } from './types';
 
 /** The signed-in user as the instance names them now. */
@@ -38,6 +40,8 @@ export type ThemeChoice = {
   primary: string;
   /** A custom theme that no longer passes the rules cannot be picked. */
   valid: boolean;
+  /** What it is made of; `null` when the instance sent nothing readable. */
+  document: ThemeDocument | null;
 };
 
 /** An accent the instance offers. */
@@ -68,6 +72,16 @@ export type ThemeSettings = {
   /** The accent picked, `''` while the theme shows its own primary. */
   accent: string;
   accents: readonly AccentChoice[];
+  /** The accent shows in place of the theme's own primary. */
+  accentOverridesPrimary: boolean;
+};
+
+/** An App the user gave a theme or an accent. */
+export type ThemedApp = {
+  id: string;
+  name: string;
+  /** The id of the theme it was given, if any. */
+  theme: string | null;
 };
 
 function invalid(what: string): UiError {
@@ -125,9 +139,11 @@ function readThemeChoice(value: unknown): ThemeChoice | null {
   if (!record(value)) return null;
   const id = text(value.id);
   if (!id) return null;
+  const name = text(value.name) ?? id;
+  const document = readThemeDocument(value.document);
   return {
     id,
-    name: text(value.name) ?? id,
+    name,
     source: text(value.source) ?? 'preset',
     appearance: value.appearance === 'dark' ? 'dark' : 'light',
     primary:
@@ -136,6 +152,8 @@ function readThemeChoice(value: unknown): ThemeChoice | null {
         : '#000000',
     // Connect JSON leaves a false `valid` out.
     valid: value.valid === true,
+    // A document need not name itself; the library names each.
+    document: document && { ...document, name: document.name || name },
   };
 }
 
@@ -156,6 +174,7 @@ export function readThemeSettings(value: unknown): ThemeSettings {
         ? [{ name: entry.name as string, color: entry.color }]
         : [],
     ),
+    accentOverridesPrimary: state.accentOverridesPrimary === true,
   };
 }
 
@@ -171,20 +190,29 @@ export function readAppTheme(value: unknown): AppThemeSettings {
   };
 }
 
-/** Reads one page of `ListAppThemes`: the Apps' ids. */
+/** Reads one page of `ListAppThemes`. */
 export function readThemedApps(value: unknown): {
-  appIds: string[];
+  apps: ThemedApp[];
   nextCursor: string | null;
 } {
   if (!record(value)) throw invalid('themes');
   const themes = Array.isArray(value.themes) ? value.themes : [];
   return {
-    appIds: themes.flatMap((entry) => {
-      const id = record(entry) ? text(entry.appId) : null;
-      return id ? [id] : [];
+    apps: themes.filter(record).flatMap((entry) => {
+      const id = text(entry.appId);
+      if (!id) return [];
+      const chosen = record(entry.chosenTheme) ? entry.chosenTheme : {};
+      return [{ id, name: text(entry.appName) ?? id, theme: text(chosen.id) }];
     }),
     nextCursor: text(value.nextCursor),
   };
+}
+
+/** Reads `CreateTheme`'s and `UpdateTheme`'s answers. */
+export function readSavedTheme(value: unknown): ThemeChoice {
+  const theme = readThemeChoice(record(value) ? value.theme : null);
+  if (!theme) throw invalid('theme');
+  return theme;
 }
 
 /** Reads one page of `ListThemes`. */

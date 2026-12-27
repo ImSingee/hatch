@@ -9,13 +9,13 @@ import type { AccentChoice, ThemeChoice } from '../core/account';
 export function accentName(name: string): string {
   switch (name) {
     case 'indigo':
-      return t('me.appearance.accentIndigo');
+      return t('appearance.accentIndigo');
     case 'teal':
-      return t('me.appearance.accentTeal');
+      return t('appearance.accentTeal');
     case 'clay':
-      return t('me.appearance.accentClay');
+      return t('appearance.accentClay');
     case 'violet':
-      return t('me.appearance.accentViolet');
+      return t('appearance.accentViolet');
     default:
       return name;
   }
@@ -44,10 +44,10 @@ export function themeOption(theme: ThemeChoice): SwatchOption {
     title: theme.name,
     description: [
       theme.appearance === 'dark'
-        ? t('me.appearance.dark')
-        : t('me.appearance.light'),
-      theme.source === 'custom' ? t('me.appearance.custom') : null,
-      theme.valid ? null : t('me.appearance.invalid'),
+        ? t('appearance.dark')
+        : t('appearance.light'),
+      theme.source === 'custom' ? t('appearance.custom') : null,
+      theme.valid ? null : t('appearance.invalid'),
     ]
       .filter(Boolean)
       .join(' · '),
@@ -83,6 +83,7 @@ export function SwatchList(props: {
               />
             </Row>
           }
+          chevron={false}
           onPress={() => props.onPick(option().value)}
         />
       )}

@@ -164,6 +164,7 @@ export const SETTINGS_PAGES = [
   'about',
   'account',
   'agent-runner',
+  'appearance',
   'backends',
   'builder',
 ] as const;
