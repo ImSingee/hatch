@@ -101,7 +101,7 @@ thread_local! {
     static WINDOW: RefCell<Option<MainWindow>> = const { RefCell::new(None) };
     /// The running engine's view, which fills the window.
     static ENGINE: RefCell<Option<Rc<AppView>>> = const { RefCell::new(None) };
-    static GROUND: Cell<Ground> = Cell::new(Ground::default());
+    static CONTENT: Cell<Ground> = Cell::new(Ground::default());
 }
 
 pub(super) fn main_hwnd() -> Option<HWND> {
@@ -193,7 +193,7 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
     if matches!(start.role, Role::SignedIn { .. }) {
         win_apps::register_surface(&view);
     }
-    view.set_appearance(appearance());
+    view.set_appearance(appearance(content()));
     fit(parent, view.hwnd());
     view.load(bundle.into());
     // SAFETY: plain calls on windows of this thread.
@@ -560,22 +560,31 @@ fn keep_place() {
     }
 }
 
-pub fn show_ground(ground: Ground) {
-    GROUND.set(ground);
+/// The title bar goes with the ground of the App that fills the window; the
+/// platform UI in it, and the web Apps, with the platform UI's own.
+pub fn show_ground(window: Ground, content: Ground) {
+    let before = CONTENT.replace(content);
     if let Some(hwnd) = main_hwnd() {
-        draw_on(hwnd, ground);
+        draw_on(hwnd, window);
+    }
+    if before == content {
+        return;
     }
     let engine = ENGINE.with_borrow(Clone::clone);
     if let Some(engine) = engine {
-        engine.set_appearance(appearance());
+        engine.set_appearance(appearance(content));
     }
     win_apps::follow_ground();
 }
 
-/// What the views in the window are told the system is set to: dark on a dark
-/// ground, and light on another, as the title bar is.
-pub(super) fn appearance() -> Appearance {
-    if GROUND.get().is_dark() {
+/// The ground of the platform UI.
+pub(super) fn content() -> Ground {
+    CONTENT.get()
+}
+
+/// What a view on `ground` is told the system is set to.
+pub(super) fn appearance(ground: Ground) -> Appearance {
+    if ground.dark {
         Appearance::Dark
     } else {
         Appearance::Light
@@ -597,7 +606,7 @@ fn draw_on(hwnd: HWND, ground: Ground) {
             )
         };
     };
-    set(DWMWA_USE_IMMERSIVE_DARK_MODE, ground.is_dark().into());
+    set(DWMWA_USE_IMMERSIVE_DARK_MODE, ground.dark.into());
     set(DWMWA_CAPTION_COLOR, blue << 16 | green << 8 | red);
     // Windows 10 paints the caption again only as the window comes to the
     // front or leaves it: it is told so, and then what is true.

@@ -26,6 +26,7 @@ public enum HostContract {
         case notificationsDeleted = "hatch.host.notifications.deleted"
         case sessionSignOut = "hatch.host.session.signOut"
         case themeChanged = "hatch.host.theme.changed"
+        case themeShown = "hatch.host.theme.shown"
         case languageChanged = "hatch.host.language.changed"
         case licensesShow = "hatch.host.licenses.show"
         case consentsList = "hatch.host.consents.list"
@@ -80,6 +81,7 @@ public enum HostContract {
             case .notificationsDeleted: return .notificationsDeleted
             case .sessionSignOut: return .sessionSignOut
             case .themeChanged: return .theme
+            case .themeShown: return .appThemes
             case .languageChanged: return .language
             case .licensesShow: return .licenses
             case .consentsList, .consentsWithdraw: return .consents
@@ -133,6 +135,9 @@ public enum HostContract {
         case notificationsDeleted = "notifications.deleted"
         case sessionSignOut = "session.signOut"
         case theme
+        /// Every App has the theme its user gave it, and the platform UI says
+        /// which App has the whole screen (`theme.shown`).
+        case appThemes
         case language
         case licenses
         /// What the device's user allowed the Apps, where the host offers
@@ -189,7 +194,7 @@ public enum HostContract {
             // or receive.
             case (.sessionSignOut, .picker), (.appsOpen, .picker), (.appsAttach, .picker),
                 (.appsClose, .picker), (.widgets, .picker), (.widgetsWeb, .picker), (.appsRoute, .picker), (.push, .picker), (.notificationsDeleted, .picker),
-                (.theme, .picker),
+                (.theme, .picker), (.appThemes, .picker),
                 (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker), (.pages, .picker),
                 (.consents, .picker), (.servers, .picker), (.standalone, .picker), (.menuBar, .picker), (.chatText, .picker):
                 return false

@@ -43,6 +43,7 @@ import { createApps } from './apps-state';
 import { errorText } from './context';
 import { SignIn } from './Instances';
 import { createLanguage } from './language-state';
+import { followPlatform } from './platform-events';
 import { WithSettings } from './StandaloneSettings';
 
 /** The sign-in of an engine without a session: the instance is the App's. */
@@ -280,6 +281,16 @@ export function Standalone(props: {
   const language = createLanguage(ctx, props.showIn, props.kept);
   void language.load();
   cleanup(language.dispose);
+  // Picked on another device, or on the web: the App and what the host draws
+  // around it change at once. The desktop host follows it by itself.
+  const { themeChanged } = host;
+  if (themeChanged && !platform.desktop)
+    cleanup(
+      followPlatform(
+        { instance, token: props.token },
+        { onThemeChanged: themeChanged },
+      ),
+    );
 
   const settings = signal(false);
   const { state, actions, app, running } = createStandalone(ctx, own, () =>
