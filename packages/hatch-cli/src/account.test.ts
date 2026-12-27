@@ -55,6 +55,14 @@ describe('hatch account', () => {
       kind: 'api-key-revoke',
       id: 'k1',
     });
+    for (const [noun, kind] of [
+      ['api-key', 'api-key-list'],
+      ['passkey', 'passkey-list'],
+    ])
+      expect(account(noun, 'list', '--limit', '5', '--cursor', '5')).toEqual({
+        kind,
+        page: { limit: 5, cursor: '5' },
+      });
     expect(account('passkey', 'rename', 'p1', 'My phone')).toEqual({
       kind: 'passkey-rename',
       id: 'p1',

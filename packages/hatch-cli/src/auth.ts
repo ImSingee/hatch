@@ -285,7 +285,7 @@ export async function runAuth(
       if (credential.apiKey)
         throw new CliError(
           'session_required',
-          'API key revocation requires an account session. Revoke in Settings, or use --local-only to only forget this profile.',
+          'Logging out does not revoke an API key. Find it with hatch account api-key list (current: true), revoke it with hatch account api-key revoke <id> --yes, then run logout with --local-only to forget this profile.',
         );
       await getStatus(credential, timeout, signal);
       const result = await request(credential.url, '/api/auth/sign-out', {

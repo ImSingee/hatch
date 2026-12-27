@@ -409,6 +409,11 @@ describe('AccountService', () => {
     it('never expire without a lifetime, and mark the one that asks', async () => {
       const mine = (await create({ name: 'Mine' })).data.apiKey;
       await create({ name: 'Second' });
+      // Both can be made in one millisecond, and the newest comes first.
+      await db
+        .update(schema.apikey)
+        .set({ createdAt: new Date('2026-01-01T00:00:00Z') })
+        .where(eq(schema.apikey.id, mine.id));
       expect(mine.expiresAt).toBeUndefined();
       fixture.credential = {
         run: null,
@@ -504,6 +509,41 @@ describe('AccountService', () => {
         (await db.query.passkey.findFirst({ where: { id: 'p3' } }))?.name,
       ).toBe('Theirs');
     });
+  });
+
+  it.each([
+    ['ListApiKeys', 'apiKeys'],
+    ['ListPasskeys', 'passkeys'],
+  ])('pages %s', async (method, field) => {
+    await db.delete(schema.apikey);
+    for (const n of [1, 2, 3]) {
+      const createdAt = new Date(Date.UTC(2026, 0, n));
+      await call('AccountService/CreateApiKey', { name: `n${n}` });
+      await db
+        .update(schema.apikey)
+        .set({ createdAt })
+        .where(eq(schema.apikey.name, `n${n}`));
+      await db.insert(schema.passkey).values({
+        id: `page-${n}`,
+        userId: user.id,
+        name: `n${n}`,
+        publicKey: 'secret-public-key',
+        credentialID: `page-credential-${n}`,
+        counter: 0,
+        deviceType: 'singleDevice',
+        backedUp: false,
+        createdAt,
+      });
+    }
+    const page = async (cursor?: string) =>
+      (await call(`AccountService/${method}`, { limit: 2, cursor })).data;
+    const names = (data: Record<string, { name: string }[]>) =>
+      data[field].map((row) => row.name);
+    const first = await page();
+    expect(names(first)).toEqual(['n3', 'n2']);
+    const second = await page(first.nextCursor);
+    expect(names(second)).toEqual(['n1']);
+    expect(second.nextCursor).toBeUndefined();
   });
 
   it('refuses a Run no user prompted', async () => {
