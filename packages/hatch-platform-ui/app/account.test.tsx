@@ -575,7 +575,7 @@ test('gives a new key the focus on Copy in a browser', async () => {
   await app.press('text:Create key');
   await app.waitFor('text:hatch_zz-the-whole-value');
   await app.keyboard.press('enter');
-  await app.waitFor('text:API key copied');
+  await app.waitFor('text:Copied');
   expect(
     app.host
       .posts()
@@ -586,7 +586,7 @@ test('gives a new key the focus on Copy in a browser', async () => {
 
 test('copies a new key through the app, where it can', async () => {
   for (const [capabilities, copied, said] of [
-    [['clipboard.write'], true, 'text:API key copied'],
+    [['clipboard.write'], true, 'text:Copied'],
     [['clipboard.write'], false, 'text:/^Could not copy the key/'],
     [[], false, null],
   ] as const) {

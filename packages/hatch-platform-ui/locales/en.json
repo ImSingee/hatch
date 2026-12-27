@@ -1290,7 +1290,7 @@
       "onlyOnce": "This is the only time the key is shown. Copy it somewhere safe now; if you lose it, revoke it and create a new one.",
       "header": "Send it in the x-api-key header.",
       "copy": "Copy key",
-      "copied": "API key copied",
+      "copied": "Copied",
       "copyFailed": "Could not copy the key. Select it and copy it yourself.",
       "done": "I have saved it",
       "lastUsed": "last used %{when}",
