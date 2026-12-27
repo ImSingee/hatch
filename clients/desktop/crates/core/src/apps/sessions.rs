@@ -999,14 +999,22 @@ impl AppSessions {
     }
 
     /// Has the runner `start` a session if it is still listed. Under the
-    /// lock: who takes it off the list stops it after that, so the runner,
-    /// which keeps that order, never starts one whose stop is over. The
-    /// account's next sessions, which use the same storage, start after both.
+    /// lock, as [`Self::take_off`]: the runner, which keeps the order, never
+    /// starts one whose stop is over.
     fn unless_ended(&self, session: &str, start: impl FnOnce()) {
         let state = self.state();
         if state.running.contains_key(session) {
             start();
         }
+    }
+
+    /// Takes `session` off the list and stops it: what it ran, if it was
+    /// there. One step under the lock, so whoever finds it gone starts after
+    /// its stop: the account's next sessions use the same storage.
+    fn take_off(&self, state: &mut State, session: &str) -> Option<Runs> {
+        let runs = state.remove(session)?;
+        self.runner.stop(session);
+        Some(runs)
     }
 
     /// Lists a session of `runs` that is about to start, under a new id.
@@ -1149,7 +1157,7 @@ impl AppSessions {
                 };
                 let evicted = state.sessions_of(&victims);
                 for id in &evicted {
-                    state.running.remove(id);
+                    self.take_off(state, id);
                 }
                 for app in &victims {
                     state.unasked.remove(app);
@@ -1167,10 +1175,9 @@ impl AppSessions {
             }
             (result, _) => result,
         };
-        state.remove(session);
+        self.take_off(state, session);
         drop(guard);
         self.serving.left();
-        self.runner.stop(session);
         Err(match result {
             Err(failure) => failure,
             Ok(()) if self.is_ended() => OpenFailure::signed_out(),
@@ -1203,12 +1210,11 @@ impl AppSessions {
 
     /// `apps.close`: ends a session the UI closed (no `apps.closed`).
     pub fn close(&self, session: &str) {
-        let removed = self.state().remove(session);
+        let removed = self.take_off(&mut self.state(), session);
         if let Some(runs) = removed {
             self.app_over(&runs);
             self.serving.left();
             self.tell_servers();
-            self.runner.stop(session);
         }
     }
 
@@ -1252,17 +1258,15 @@ impl AppSessions {
                 // Nor does it know of an action's engine.
                 running.started && !matches!(running.runs, Runs::Action(_))
             });
-            (told, state.remove(session))
+            (told, self.take_off(&mut state, session))
         };
         if let Some(runs) = removed {
             self.app_over(&runs);
         }
         self.serving.left();
         self.tell_servers();
-        match told {
-            Some(true) => self.tell_ended(session, reason),
-            Some(false) => self.runner.stop(session),
-            None => {}
+        if told == Some(true) {
+            self.tell_ended(session, reason);
         }
     }
 
@@ -1292,10 +1296,9 @@ impl AppSessions {
         last.max_by_key(|(number, _)| *number)?.1
     }
 
-    /// `session` is off the list: it stops, and the UI hears why.
+    /// `session` was taken off the list: the UI hears why.
     fn tell_ended(&self, session: &str, reason: Ended) {
         log::info!("hatch: App session {session} ended ({})", reason.as_str());
-        self.runner.stop(session);
         self.events.closed(session, reason);
     }
 
@@ -2070,6 +2073,37 @@ mod tests {
         assert!(fx.runner.stopped.lock().unwrap().contains(&session));
         assert!(fx.sessions.sessions().is_empty());
         assert!(fx.places(&["notes".into()]).is_empty());
+    }
+
+    /// One off the list is stopped already: sessions made from then on may
+    /// use its storage, and the runner starts them after that stop.
+    #[test]
+    fn what_is_off_the_list_is_stopped() {
+        let fx = fixture();
+        let ends: [fn(&AppSessions, &str); 2] = [
+            |sessions, session| sessions.close(session),
+            |sessions, session| sessions.end(session, Ended::Closed),
+        ];
+        for ends in ends {
+            let opened = fx.open("notes");
+            fx.start().1(Ok(()));
+            let id = answer(&opened)["sessionId"].as_str().unwrap().to_owned();
+            // What follows the removal waits for this.
+            let told = fx.sessions.serving.told.lock().unwrap();
+            let ending = {
+                let (sessions, id) = (fx.sessions.clone(), id.clone());
+                std::thread::spawn(move || ends(&sessions, &id))
+            };
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while fx.sessions.sessions().contains(&id) {
+                assert!(Instant::now() < deadline, "it does not end");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let stopped = fx.runner.stopped.lock().unwrap().contains(&id);
+            drop(told);
+            ending.join().unwrap();
+            assert!(stopped);
+        }
     }
 
     /// A session that ended before its engine started starts none: its stop
