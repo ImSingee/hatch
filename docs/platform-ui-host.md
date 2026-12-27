@@ -1948,8 +1948,8 @@ asks the instance, and its shortcuts follow the answer.
 `actions.pin` takes `{ appId, name }` and answers `{ asked: boolean }`. `true`:
 the launcher asks the user, and what they say to it the host does not learn.
 `false`: it did not take it, or the App does not offer the action any more; the
-UI reads the list again to say which. The UI names an action and nothing else; the host makes the shortcut from its own
-list.
+UI reads the list again to say which. The UI names an action and nothing else;
+the host makes the shortcut from its own list.
 
 #### The Apps' servers: `hatch.host.servers.*` (capability `servers`)
 
