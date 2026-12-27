@@ -41,6 +41,8 @@ final class AppLauncher: AppSessionLauncher {
     /// The user opens the App; a Desk widget of it is none.
     private let opened: (_ appId: String) -> Void
     weak var themes: EngineThemes?
+    /// How long a page may take to load.
+    var pageLimit = WebAppRunner.startLimit
 
     struct Source: AppPackageSource {
         let client: PlatformClient
@@ -227,7 +229,7 @@ final class AppLauncher: AppSessionLauncher {
         let runner = WebAppRunner(
             origin: origin, handoff: handoff, scope: scope, page: page, end: end,
             openOutside: { UIApplication.shared.open($0) }, openLink: { [openLink] url in _ = openLink(url) },
-            downloads: downloads, userCloses: userCloses)
+            downloads: downloads, userCloses: userCloses, startLimit: pageLimit)
         do {
             try await runner.start()
         } catch {

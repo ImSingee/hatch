@@ -85,6 +85,7 @@ final class MediaTests: XCTestCase {
             offered: { [] }, glanceActed: { _ in }, tasks: HatchHost.shared.tasks, media: media,
             taps: HatchHost.shared.taps, questions: ConsentQuestions(presenter: { nil }, instances: { 1 }, appName: ""),
             consents: NativeConsentStore(directory: root), alarms: nil, described: { _ in }, opened: { _ in })
+        launcher.pageLimit = patience
         let sessions = AppSessions(launcher: launcher, limit: 1, closed: { _, _ in })
         func open() async throws -> String {
             let answer = await sessions.open(AppOpenRequest(appId: "podcasts"))
