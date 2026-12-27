@@ -12,6 +12,8 @@ import java.util.concurrent.CancellationException
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
 import java.util.concurrent.FutureTask
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /** Why the bytes of an item do not come. */
 class MediaFileException(
@@ -34,6 +36,11 @@ class MediaFile(
     /** Where the connections block. */
     private val network: Executor,
     private val retryAfterMillis: Long = 1000,
+    /**
+     * How long an answer may stand still once it brought bytes, where the
+     * rest can be asked for alone: not every lost connection is noticed.
+     */
+    private val stillnessMillis: Long = 10_000,
 ) {
     /** What the answers say of the file they are bytes of. */
     private class Version {
@@ -118,7 +125,14 @@ class MediaFile(
                     try {
                         val stream = stream ?: throw IOException("No answer.")
                         val most = minOf(buffer.size.toLong(), if (skip > 0) skip else minOf(size.toLong(), remaining)).toInt()
-                        interruptibly { stream.read(buffer, 0, most) }
+                        val buffer = buffer
+                        interruptibly(stillnessMillis.takeIf { came && version.ranges }) { stream.read(buffer, 0, most) }
+                    } catch (_: TimeoutException) {
+                        // The read given up may still write to the old one.
+                        buffer = ByteArray(BUFFER)
+                        disconnect()
+                        connect()
+                        continue
                     } catch (error: InterruptedIOException) {
                         // A timeout is one too, and is no answer.
                         if (error !is SocketTimeoutException) throw error
@@ -238,16 +252,16 @@ class MediaFile(
     /**
      * Runs [block], which waits for the network, on [network]: a player that
      * seeks or stops interrupts this thread, and a connection hears nothing
-     * of that.
+     * of that. A [TimeoutException] after [millis]; the block goes on then.
      */
-    private fun <T> interruptibly(block: () -> T): T {
+    private fun <T> interruptibly(millis: Long? = null, block: () -> T): T {
         val task = FutureTask(block)
         waited = task
         // Closed before this was there to cancel.
         if (closed) task.cancel(false)
         network.execute(task)
         try {
-            return task.get()
+            return if (millis == null) task.get() else task.get(millis, TimeUnit.MILLISECONDS)
         } catch (_: CancellationException) {
             throw InterruptedIOException("The item was unloaded.")
         } catch (failed: ExecutionException) {
@@ -280,7 +294,7 @@ class MediaFile(
     }
 
     private companion object {
-        /** How long an answer may stand still. */
+        /** How long an answer may stand still, [stillnessMillis] aside. */
         const val TIMEOUT = 30_000
         const val BUFFER = 64 * 1024
 

@@ -234,6 +234,9 @@ there.
 - ExoPlayer (Media3) plays, and reads every byte through `MediaFile`, which
   makes each request by the rules above. No other data source is registered:
   the player knows neither the address nor the token.
+- An answer that brought bytes and then stands still for 10 seconds is asked for
+  anew from the first missing one, where the server answers ranges, as on iOS:
+  not every lost connection is noticed. Any other answer has 30 seconds.
 - `MediaService` runs in the foreground (`mediaPlayback`) while an App plays,
   and for up to ten minutes after a pause. The system may end the process
   after that; the queue is gone then, and `last` has the place. No other app

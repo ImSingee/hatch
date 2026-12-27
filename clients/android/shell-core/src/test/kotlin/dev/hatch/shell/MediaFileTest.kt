@@ -35,6 +35,8 @@ class MediaFileTest {
         val body: ByteArray = ByteArray(0),
         /** Ends the connection once this many bytes of the body are sent. */
         val dropsAfter: Int? = null,
+        /** Sends the rest too, this much later, in place of the connection's end. */
+        val restAfterMillis: Long? = null,
         /** Says how long the body is. */
         val saysLength: Boolean = true,
         /** Keeps the connection open after the body, silent. */
@@ -69,6 +71,10 @@ class MediaFileTest {
         out.write(("HTTP/1.1 ${answer.status} x\r\n" + headers.entries.joinToString("") { "${it.key}: ${it.value}\r\n" } + "\r\n").toByteArray())
         out.write(answer.body, 0, answer.dropsAfter ?: answer.body.size)
         out.flush()
+        answer.restAfterMillis?.let {
+            Thread.sleep(it)
+            out.write(answer.body, answer.dropsAfter!!, answer.body.size - answer.dropsAfter)
+        }
         if (!answer.hangs) connection.close()
     }
 
@@ -82,12 +88,12 @@ class MediaFileTest {
     private fun bytes(size: Int, seed: Int = 0) = ByteArray(size) { (it * 31 / 7 + seed).toByte() }
 
     /** The rest of [file] from where it was asked for. */
-    private fun ranged(file: ByteArray, request: Request, more: Map<String, String> = emptyMap(), dropsAfter: Int? = null) =
-        Answer(206, more + ("content-range" to "bytes ${request.start}-${file.lastIndex}/${file.size}"), file.copyOfRange(request.start, file.size), dropsAfter)
+    private fun ranged(file: ByteArray, request: Request, more: Map<String, String> = emptyMap(), dropsAfter: Int? = null, restAfterMillis: Long? = null) =
+        Answer(206, more + ("content-range" to "bytes ${request.start}-${file.lastIndex}/${file.size}"), file.copyOfRange(request.start, file.size), dropsAfter, restAfterMillis)
 
-    private fun file(path: String = "/a.wav", retryAfterMillis: Long = 10): MediaFile {
+    private fun file(path: String = "/a.wav", retryAfterMillis: Long = 10, stillnessMillis: Long = 10_000): MediaFile {
         val addresses = MediaAddresses.of(origin, "podcasts")!!
-        return MediaFile(MediaLoad(addresses.request(path, MediaAddresses.Use.PATH)!!, addresses, "secret", false, 0.0, 1.0, true), network, retryAfterMillis)
+        return MediaFile(MediaLoad(addresses.request(path, MediaAddresses.Use.PATH)!!, addresses, "secret", false, 0.0, 1.0, true), network, retryAfterMillis, stillnessMillis)
     }
 
     /** Reads to the end the way a player does, a little at a time. */
@@ -134,6 +140,25 @@ class MediaFileTest {
         answer = { ranged(whole, it, dropsAfter = if (it.start < 60_000) 30_000 else null) }
         assertContentEquals(whole, file().open(0).all())
         assertEquals(listOf<String?>("bytes=0-", "bytes=30000-", "bytes=60000-"), ranges())
+    }
+
+    /** No client hears of every lost connection: the answer only stands still. */
+    @Test
+    fun anAnswerThatStandsStillIsAskedForAnewFromTheLastByte() {
+        val whole = bytes(100_000)
+        answer = { request -> if (request.start < 60_000) ranged(whole, request, dropsAfter = 30_000, restAfterMillis = 3000) else ranged(whole, request) }
+        // At once: a wait before it would last longer than the test.
+        assertContentEquals(whole, file(retryAfterMillis = 600_000, stillnessMillis = 200).open(0).all())
+        assertEquals(listOf<String?>("bytes=0-", "bytes=30000-", "bytes=60000-"), ranges())
+    }
+
+    /** It would send all of it again. */
+    @Test
+    fun aServerWithoutRangesMayStandStillForLonger() {
+        val whole = bytes(100_000)
+        answer = { Answer(body = whole, dropsAfter = 30_000, restAfterMillis = 1000) }
+        assertContentEquals(whole, file(stillnessMillis = 200).open(0).all())
+        assertEquals(1, requests.size)
     }
 
     /** A server may answer less than the range it was asked for, and say how long the file is only once. */
