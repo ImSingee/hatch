@@ -59,7 +59,7 @@ final class RuntimePartsTests: XCTestCase {
                 packageBuild: Int(package.info.build), deploymentId: "d1", rpcMethods: [:], hasData: true),
             route: "", instance: "https://hatch.example.test",
             origin: XCTUnwrap(URL(string: "https://hatch.example.test")), token: "test",
-            transport: network, accountDirectory: directory, cacheRoot: directory, offered: [], shell: shell)
+            transport: network, accountDirectory: directory, cacheRoot: directory, offered: [], consents: NativeConsentStore(directory: directory), shell: shell)
         defer { runner.stop() }
         runner.engine.onError = { probe.failure = $0 }
         // An engine runs while its view is in a window.
@@ -99,7 +99,7 @@ final class RuntimePartsTests: XCTestCase {
                 package: package, running: Self.running(package), app: app, route: "", widget: surface, instance: "https://hatch.example.test",
                 origin: XCTUnwrap(URL(string: "https://hatch.example.test")), token: "test", transport: NoNetwork(),
                 accountDirectory: directory, cacheRoot: directory, offered: HatchHost.shared.glance.offered,
-                shell: NativeAppRunner.Shell(
+                consents: NativeConsentStore(directory: directory), shell: NativeAppRunner.Shell(
                     themeJSON: { nil }, unauthorized: {}, describe: { nil }, navigate: { _, _ in .unavailable }),
                 tasks: surface == nil ? HatchHost.shared.tasks : nil)
             defer { runner.stop() }
@@ -125,7 +125,7 @@ final class RuntimePartsTests: XCTestCase {
                 package: package, running: Self.running(package), app: app, route: "", widget: surface,
                 instance: "https://hatch.example.test", origin: XCTUnwrap(URL(string: "https://hatch.example.test")), token: "test",
                 transport: NoNetwork(), accountDirectory: directory, cacheRoot: directory, offered: ["widget", "live-activity"],
-                shell: NativeAppRunner.Shell(
+                consents: NativeConsentStore(directory: directory), shell: NativeAppRunner.Shell(
                     themeJSON: { nil }, unauthorized: {}, describe: { nil }, navigate: { _, _ in .unavailable }))
             XCTAssertEqual(runner.takesGlanceActions(from: "widget"), surface == nil)
             XCTAssertFalse(runner.takesGlanceActions(from: "live-activity"))

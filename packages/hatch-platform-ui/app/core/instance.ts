@@ -87,13 +87,16 @@ import type {
 
 export type InstanceOptions = {
   origin: string;
-  /** The current token: the host may replace it while the UI runs. */
-  token: () => string;
+  /** The current token: the host may replace it while the UI runs. `null`:
+   * the browser sends the session's cookie. */
+  token: () => string | null;
   /** The instance refused `token`, the one the request carried (the host
    * may have replaced it meanwhile). */
-  onUnauthenticated?: (token: string) => void;
+  onUnauthenticated?: (token: string | null) => void;
   /** Defaults to the global `fetch`. */
   fetch?: typeof fetch;
+  /** Sends a file as one body: browsers stream none, or only over HTTP/2. */
+  wholeUploads?: boolean;
 };
 
 export type RunCreated = {
@@ -183,15 +186,17 @@ function pathId(id: string): string {
 
 export class Instance {
   readonly origin: string;
-  private readonly token: () => string;
+  private readonly token: () => string | null;
   private readonly fetcher: typeof fetch;
-  private readonly onUnauthenticated?: (token: string) => void;
+  private readonly onUnauthenticated?: (token: string | null) => void;
+  private readonly wholeUploads: boolean;
 
   constructor(options: InstanceOptions) {
     this.origin = options.origin;
     this.token = options.token;
     this.fetcher = options.fetch ?? ((input, init) => fetch(input, init));
     this.onUnauthenticated = options.onUnauthenticated;
+    this.wholeUploads = options.wholeUploads ?? false;
   }
 
   /** Requests that have not finished, so `dispose` can end them. */
@@ -217,6 +222,9 @@ export class Instance {
     path: string,
     init: RequestInit & {
       timeoutMs?: number;
+      /** The body, where it takes time to make: within the deadline, and
+       * until `signal` stops it. */
+      prepare?: (signal: AbortSignal) => Promise<Blob>;
     },
     read: (response: Response) => Promise<T>,
   ): Promise<T> {
@@ -239,15 +247,18 @@ export class Instance {
       try {
         response = await this.fetcher(`${this.origin}${path}`, {
           ...init,
+          ...(init.prepare
+            ? { body: await init.prepare(controller.signal) }
+            : {}),
           signal: controller.signal,
           headers: {
             ...(init.headers as Record<string, string> | undefined),
-            authorization: `Bearer ${token}`,
+            ...(token === null ? {} : { authorization: `Bearer ${token}` }),
           },
-          // The token goes to the instance only: never through a redirect,
-          // a cookie or a cache.
+          // The session goes to the instance only: never through a redirect
+          // or a cache, and either as the token or as the cookie.
           redirect: 'error',
-          credentials: 'omit',
+          credentials: token === null ? 'same-origin' : 'omit',
           cache: 'no-store',
         });
       } catch (error) {
@@ -1001,9 +1012,24 @@ export class Instance {
       `/api/agent/sessions/${pathId(sessionId)}/attachments/${pathId(attachmentId)}`,
       {
         method: 'PUT',
-        body,
-        // A streamed body (NSH and browsers need it said).
-        ...({ duplex: 'half' } as Record<string, unknown>),
+        ...(this.wholeUploads
+          ? {
+              prepare: async (stop) => {
+                const cancel = () =>
+                  void source.cancel().catch(() => undefined);
+                stop.addEventListener('abort', cancel, { once: true });
+                try {
+                  const whole = await new Response(body).blob();
+                  // What a stopped read leaves is a part of the file.
+                  throwIfAborted(stop);
+                  return whole;
+                } finally {
+                  stop.removeEventListener('abort', cancel);
+                }
+              },
+            }
+          : // A streamed body (NSH needs it said).
+            ({ body, duplex: 'half' } as RequestInit)),
         headers: {
           'content-type': file.type || 'application/octet-stream',
           'x-attachment-name': encodeURIComponent(file.name),
@@ -1065,7 +1091,11 @@ export class Instance {
    */
   async respondToNotification(
     id: string,
-    answer: { round: number; answers: ReplyAnswers; via: 'mobile' | 'desktop' },
+    answer: {
+      round: number;
+      answers: ReplyAnswers;
+      via: 'mobile' | 'desktop' | 'web';
+    },
     signal?: AbortSignal,
   ): Promise<NotificationAnswer | null> {
     const result = await this.rpc(

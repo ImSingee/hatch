@@ -61,8 +61,8 @@ for probe in parts-probe storage-probe task-probe; do
   publish "$work/$probe" "$probe"
 done
 
-# An App started for a tap on its widget.
-for app in glance-action background-task; do
+# Apps started for a tap or a task, and one that is open when a tap comes.
+for app in glance-action glance-open background-task; do
   cp -R "$android/app/src/androidTest/fixtures/$app" "$work/$app"
   publish "$work/$app" "$app"
 done
