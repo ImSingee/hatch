@@ -10,8 +10,9 @@
  * (`showLanguage`), draws Markdown outside a card (`MarkdownDocument`),
  * shows a page in place of all its sections (`OverPage`), answers a desktop
  * menu (`goBack`, `toggleSidebar`), finds a page by its name
- * (`SearchPalette`, with `overlayShown` for its shortcut), keeps a text's mentions while another
- * field edits it (`moveMentions`, `trimMentioned`) and tells whether it holds
+ * (`SearchPalette`, with `overlayShown` for its shortcut), keeps a text's
+ * mentions while another field edits it (`MentionField`, `trimMentioned`) and
+ * tells whether it holds
  * anything else (`onlyMentions`), shows the steps of an Agent's reply
  * (`StepRow`) under the line of its work (`WorkLine`), reads an Agent's
  * Markdown as plain text (`markdownAsCopied`), lets a button's label take
@@ -36,7 +37,9 @@ export { ListTopContext } from './core/list-top';
 export type { ListTop } from './core/list-top';
 export { PaneLayout } from './core/pane';
 export type { PaneLayoutProps } from './core/pane';
-export { moveMentions, onlyMentions, trimMentioned } from './chat/mentions';
+export { MentionField } from './chat/MentionField';
+export type { MentionFieldProps } from './chat/MentionField';
+export { onlyMentions, trimMentioned } from './chat/mentions';
 export { markdownAsCopied } from './chat/Markdown';
 export { StepDiff, StepRow, StepText, WorkLine } from './chat/Steps';
 export type { StepMark } from './chat/Steps';
