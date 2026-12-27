@@ -61,6 +61,9 @@ fn needs_screen(name: &str) -> bool {
     )
 }
 
+/// How long a file stays for those the user shares it with.
+const SHARED: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 60 * 60 * 1000 });
+
 /// How far an upload is: `{ transfer, sent, total }`.
 pub const PROGRESS_EVENT: &str = "hatch.files.progress";
 const PROGRESS_EVERY: Duration = Duration::from_millis(250);
@@ -482,8 +485,26 @@ impl Device {
 
 type Reply = Box<dyn FnOnce(Value) + Send>;
 
+/// Whether the App still wants a share sheet: it may have cancelled meanwhile.
+pub type Wanted = Box<dyn Fn() -> bool + Send>;
+
 /// The folder of a file on its way to a share sheet, deleted with this.
 struct Unshared(Option<PathBuf>);
+
+impl Unshared {
+    /// The sheet has it. Who the file goes to reads it when it likes and
+    /// tells nobody, so it stays for a while.
+    fn given(mut self, runtime: &tokio::runtime::Handle) {
+        let given = Self(self.0.take());
+        if given.0.is_none() {
+            return;
+        }
+        runtime.spawn(async move {
+            tokio::time::sleep(SHARED).await;
+            let _ = tokio::task::spawn_blocking(|| drop(given)).await;
+        });
+    }
+}
 
 impl Drop for Unshared {
     fn drop(&mut self) {
@@ -639,7 +660,7 @@ impl Bridge {
                 check!(shown());
                 let answer =
                     |shown| reply(sheet_answer(shown).unwrap_or_else(|refusal| refusal.envelope()));
-                self.shell.share(share, Box::new(answer));
+                self.shell.share(share, Box::new(|| true), Box::new(answer));
             }
             DeviceCall::ShareFile { transfer, file } => {
                 check!(self.shares());
@@ -651,7 +672,9 @@ impl Bridge {
                 let mut stopped = check!(self.device.begin(&transfer));
                 let bridge = self.clone();
                 self.runtime.spawn(async move {
-                    let shared = bridge.until(&mut stopped, bridge.share_file(from)).await;
+                    let shared = bridge
+                        .until(&mut stopped, bridge.share_file(&transfer, from))
+                        .await;
                     bridge.device.state().transfers.remove(&transfer);
                     reply(shared.unwrap_or_else(|refusal| refusal.envelope()));
                 });
@@ -906,13 +929,14 @@ impl Bridge {
     /// Has the user share a file they picked, or one that comes from there.
     async fn share_file(
         self: &Arc<Self>,
+        transfer: &str,
         from: Result<(Checked, Option<String>), Held>,
     ) -> Result<Value, Refusal> {
         let (from, name) = match from {
             Ok(new) => new,
             Err(held) => {
                 held.open()?;
-                return self.sheet(held.path).await;
+                return self.sheet(transfer, held.path, Unshared(None)).await;
             }
         };
         let folder = self.shell.begin_share().ok_or(Refusal::new(
@@ -920,7 +944,7 @@ impl Bridge {
             "Nothing can be shared: nobody is signed in.",
         ))?;
         // Deleted however this ends, also as the App cancels it.
-        let mut unshared = Unshared(Some(folder.clone()));
+        let unshared = Unshared(Some(folder.clone()));
         let staged = folder.join("part");
         let named = match self.write(from, staged.clone()).await? {
             Fetched::Whole(named) => name.or(named).unwrap_or_default(),
@@ -928,21 +952,33 @@ impl Bridge {
         };
         let file = folder.join(downloads::file_name(&named));
         std::fs::rename(&staged, &file).map_err(unsaved)?;
-        // Who it goes to may read it from now on.
-        unshared.0 = None;
-        let shown = self.sheet(file).await;
-        if shown.is_err() {
-            unshared.0 = Some(folder);
-        }
-        shown
+        self.sheet(transfer, file, unshared).await
     }
 
-    async fn sheet(&self, file: PathBuf) -> Result<Value, Refusal> {
+    /// Shows the share sheet for `file`, whose folder `unshared` is with who
+    /// shows it: the App may cancel while that takes its time.
+    async fn sheet(
+        self: &Arc<Self>,
+        transfer: &str,
+        file: PathBuf,
+        unshared: Unshared,
+    ) -> Result<Value, Refusal> {
         let (tell, told) = oneshot::channel();
-        let hears = Box::new(move |shown| {
+        let runtime = self.runtime.clone();
+        let hears = Box::new(move |shown: Result<_, _>| {
+            match shown {
+                Ok(()) => unshared.given(&runtime),
+                Err(_) => drop(unshared),
+            }
             let _ = tell.send(shown);
         });
-        self.shell.share(Share::File(file), hears);
+        let (bridge, transfer) = (self.clone(), transfer.to_owned());
+        let wanted = Box::new(move || {
+            // A cancel takes what stops it.
+            let state = bridge.device.state();
+            matches!(state.transfers.get(&transfer), Some(Some(_)))
+        });
+        self.shell.share(Share::File(file), wanted, hears);
         let shown = told.await.map_err(|_| super::bridge::session_ended())?;
         sheet_answer(shown)
     }

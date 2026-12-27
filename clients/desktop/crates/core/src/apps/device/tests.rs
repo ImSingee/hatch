@@ -9,6 +9,7 @@ use std::sync::mpsc as std_mpsc;
 const HOOK: &str = "/api/app/a1/hook";
 
 /// The session around a bridge, and what it was asked.
+type Shown = Box<dyn FnOnce(Result<(), Unpicked>) + Send>;
 type Heard = Box<dyn FnOnce(Result<(), String>) + Send>;
 
 #[derive(Default)]
@@ -27,6 +28,9 @@ struct Session {
     /// What a share sheet showed, and a file with its content.
     shared: Mutex<Vec<(Share, Vec<u8>)>>,
     unshared: Mutex<Option<Unpicked>>,
+    /// The sheet waits: whether it is wanted, and who hears of it.
+    preparing: AtomicBool,
+    prepared: Mutex<Option<(Wanted, Shown)>>,
 }
 
 impl BridgeShell for Session {
@@ -62,7 +66,11 @@ impl BridgeShell for Session {
         self.asked.lock().unwrap().push(text.to_owned());
         true
     }
-    fn share(&self, share: Share, reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>) {
+    fn share(&self, share: Share, wanted: Wanted, reply: Shown) {
+        if self.preparing.load(Ordering::SeqCst) {
+            *self.prepared.lock().unwrap() = Some((wanted, reply));
+            return;
+        }
         if let Some(why) = self.unshared.lock().unwrap().take() {
             return reply(Err(why));
         }
@@ -122,7 +130,20 @@ fn heard(answers: Answers) -> Value {
     answers.recv_timeout(Duration::from_secs(20)).unwrap()
 }
 
+fn eventually(holds: impl Fn() -> bool) {
+    let begun = Instant::now();
+    while !holds() {
+        assert!(begun.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 impl Fixture {
+    /// The folders of files to share.
+    fn folders(&self) -> usize {
+        std::fs::read_dir(self.dir.path()).unwrap().count()
+    }
+
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let session = Arc::new(Session {
@@ -430,26 +451,67 @@ fn a_shared_file_that_nobody_was_given_is_gone_at_once() {
     let route = format!("GET {HOOK}/a.pdf");
     fx.stub
         .route(&route, Answer::json(200, json!({})).gated(&gate));
-    let folders = |fx: &Fixture| std::fs::read_dir(fx.dir.path()).unwrap().count();
     let under_way = |fx: &Fixture| {
         let args = json!({ "transfer": "t", "path": "/a.pdf" });
         let answers = fx.call("hatch.share.open", args);
-        let begun = Instant::now();
-        while folders(fx) == 0 {
-            assert!(begun.elapsed() < Duration::from_secs(20));
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        eventually(|| fx.folders() == 1);
         answers
     };
     let answers = under_way(&fx);
     fx.ask("hatch.files.cancel", json!({ "transfer": "t" }));
     assert_eq!(heard(answers)["code"], "cancelled");
-    assert_eq!(folders(&fx), 0);
+    assert_eq!(fx.folders(), 0);
     let answers = under_way(&fx);
     fx.alive = None;
     assert_eq!(heard(answers)["code"], "unavailable");
-    assert_eq!(folders(&fx), 0);
+    assert_eq!(fx.folders(), 0);
     gate.open();
+}
+
+#[test]
+fn a_cancelled_share_shows_no_sheet() {
+    let fx = Fixture::new();
+    fx.session.preparing.store(true, Ordering::SeqCst);
+    let under_way = || {
+        let args = json!({ "transfer": "t", "name": "a.txt", "content": "w6k=" });
+        let answers = fx.call("hatch.share.open", args);
+        eventually(|| fx.session.prepared.lock().unwrap().is_some());
+        let (wanted, shown) = fx.session.prepared.lock().unwrap().take().unwrap();
+        (answers, wanted, shown)
+    };
+    let (answers, wanted, shown) = under_way();
+    assert!(wanted());
+    shown(Ok(()));
+    assert_eq!(heard(answers)["ok"], true);
+    eventually(|| fx.folders() == 0);
+
+    let (answers, wanted, shown) = under_way();
+    fx.ask("hatch.files.cancel", json!({ "transfer": "t" }));
+    assert!(!wanted());
+    assert_eq!(heard(answers)["code"], "cancelled");
+    shown(Err(Unpicked::NotInFront));
+    assert_eq!(fx.folders(), 0);
+}
+
+#[test]
+fn a_shared_file_stays_a_while_from_when_the_sheet_has_it() {
+    let fx = Fixture::new();
+    let gate = Gate::new();
+    let route = format!("GET {HOOK}/a.pdf");
+    fx.stub
+        .route(&route, Answer::json(200, json!({})).gated(&gate));
+    let answers = fx.call(
+        "hatch.share.open",
+        json!({ "transfer": "t", "path": "/a.pdf" }),
+    );
+    eventually(|| fx.folders() == 1);
+    // On its way for longer than it is kept afterwards.
+    std::thread::sleep(SHARED * 2);
+    assert_eq!(fx.folders(), 1);
+    gate.open();
+    assert_eq!(heard(answers), json!({ "ok": true }));
+    assert_eq!(fx.folders(), 1);
+    eventually(|| fx.folders() == 0);
 }
 
 #[test]
@@ -459,11 +521,7 @@ fn a_save_can_be_stopped_until_the_file_is_in_the_folder() {
     let under_way = |fx: &Fixture| {
         let args = json!({ "transfer": "t", "name": "a.txt", "content": "w6k=" });
         let answers = fx.call("hatch.files.save", args);
-        let begun = Instant::now();
-        while fx.session.placing.lock().unwrap().is_none() {
-            assert!(begun.elapsed() < Duration::from_secs(20));
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        eventually(|| fx.session.placing.lock().unwrap().is_some());
         answers
     };
     let answers = under_way(&fx);

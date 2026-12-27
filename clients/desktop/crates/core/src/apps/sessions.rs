@@ -24,7 +24,7 @@ use super::bridge::{
     AppScope, Bridge, BridgeShell, Navigated, THEME_EVENT, UPDATE_EVENT, VISIBILITY_EVENT,
     WIDGET_REFRESH_EVENT, WIDGET_UNITS_EVENT, WidgetReport,
 };
-use super::device::{DEVICE_CALLS, Pick, Picked, Share, Unpicked};
+use super::device::{DEVICE_CALLS, Pick, Picked, Share, Unpicked, Wanted};
 use super::fullscreen::{Entered, Refused};
 use super::ledger::{LIMIT, RunLedger};
 use super::packages::{AppPackages, InUse, InstanceAppSource, Opened, RunningPackage, describe};
@@ -183,11 +183,12 @@ pub trait Runner: Send + Sync + 'static {
         false
     }
     /// Offers something to share in the system's share sheet over the App in
-    /// `session`, and says whether it shows.
+    /// `session` if it is still `wanted`, and says whether it shows.
     fn share(
         &self,
         _session: &str,
         _share: Share,
+        _wanted: Wanted,
         reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>,
     ) {
         reply(Err(Unpicked::Failed));
@@ -1407,9 +1408,14 @@ impl BridgeShell for SessionShell {
         sessions.is_some_and(|sessions| sessions.events.copy(text))
     }
 
-    fn share(&self, share: Share, reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>) {
+    fn share(
+        &self,
+        share: Share,
+        wanted: Wanted,
+        reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>,
+    ) {
         match self.sessions.upgrade() {
-            Some(sessions) => sessions.runner.share(&self.session, share, reply),
+            Some(sessions) => sessions.runner.share(&self.session, share, wanted, reply),
             None => reply(Err(Unpicked::NotInFront)),
         }
     }

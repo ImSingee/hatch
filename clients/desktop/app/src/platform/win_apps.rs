@@ -21,7 +21,7 @@ use super::win_web::{self, WebApp};
 use super::{main_hwnd, on_main, win_dialog, win_menu, win_pick, win_share};
 use crate::shell::DesktopHost;
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
-use hatch_desktop_core::apps::device::{Pick, Picked, Share, Unpicked};
+use hatch_desktop_core::apps::device::{Pick, Picked, Share, Unpicked, Wanted};
 use hatch_desktop_core::apps::sessions::{Ended, NativeStart, Runner, Started, WebStart};
 use hatch_desktop_core::apps::web::Question;
 use hatch_desktop_core::apps::{OpenFailure, Runtime};
@@ -339,11 +339,13 @@ impl Runner for WinRunner {
         &self,
         session: &str,
         share: Share,
+        wanted: Wanted,
         reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>,
     ) {
         let session = session.to_owned();
         let show = move |ready: WinResult<_>| {
-            if !on_screen(&session) {
+            // Making it ready may have taken a while.
+            if !wanted() || !on_screen(&session) {
                 return Err(Unpicked::NotInFront);
             }
             if !win_dialog::free() {

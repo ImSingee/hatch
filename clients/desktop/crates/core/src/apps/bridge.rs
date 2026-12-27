@@ -21,7 +21,7 @@ use tokio::sync::watch;
 
 use super::catalog::{self, NativeGrants};
 use super::device::{
-    self, DEVICE_CALLS, DEVICE_FEATURES, Device, DeviceCall, Pick, Picked, Share, Unpicked,
+    self, DEVICE_CALLS, DEVICE_FEATURES, Device, DeviceCall, Pick, Picked, Share, Unpicked, Wanted,
 };
 use super::fullscreen::Entered;
 use crate::downloads::{Download, Stop};
@@ -619,8 +619,14 @@ pub trait BridgeShell: Send + Sync {
     /// Puts `text` on the clipboard; whether it is there.
     fn copy(&self, text: &str) -> bool;
     /// Has the user share something, and says whether a sheet shows; what
-    /// they do with it, nobody hears.
-    fn share(&self, share: Share, reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>);
+    /// they do with it, nobody hears. None shows once it is not `wanted`,
+    /// which the platform layer asks last of all.
+    fn share(
+        &self,
+        share: Share,
+        wanted: Wanted,
+        reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>,
+    );
     /// A new directory for a file to share; `None` when nobody is signed in.
     fn begin_share(&self) -> Option<PathBuf>;
     /// As [`crate::host::Host::begin_download`].
@@ -1014,7 +1020,7 @@ mod tests {
             fn copy(&self, _: &str) -> bool {
                 false
             }
-            fn share(&self, _: Share, _: Box<dyn FnOnce(Result<(), Unpicked>) + Send>) {}
+            fn share(&self, _: Share, _: Wanted, _: Box<dyn FnOnce(Result<(), Unpicked>) + Send>) {}
             fn begin_share(&self) -> Option<PathBuf> {
                 None
             }

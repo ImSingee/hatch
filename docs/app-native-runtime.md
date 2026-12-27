@@ -686,7 +686,7 @@ picked, from the App's webhook or from what the App made, never from a path.
 A file that comes from the backend is fetched first, and the App must still be
 on screen when it is there. The client writes such a file to a folder of its
 own among the system's temporary files, which no backup takes. One that never
-reached the sheet is deleted at once, any other within the hour or when the
+reached the sheet is deleted at once, any other an hour after it did or when the
 client next starts: whoever gets the file reads it when it likes.
 
 | What                                                 | Limit                | Beyond it     |

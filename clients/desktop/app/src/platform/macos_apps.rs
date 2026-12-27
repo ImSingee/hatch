@@ -9,7 +9,7 @@ use super::{macos_downloads, macos_fullscreen};
 use crate::shell::DesktopHost;
 use block2::{Block, RcBlock};
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
-use hatch_desktop_core::apps::device::{Pick, Picked, Share, Unpicked};
+use hatch_desktop_core::apps::device::{Pick, Picked, Share, Unpicked, Wanted};
 use hatch_desktop_core::apps::fullscreen::{Entered, PLACE};
 use hatch_desktop_core::apps::sessions::{Ended, Leaves, NativeStart, Runner, Started, WebStart};
 use hatch_desktop_core::apps::web::{
@@ -269,10 +269,16 @@ impl Runner for MacRunner {
         &self,
         session: &str,
         share: Share,
+        wanted: Wanted,
         reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>,
     ) {
         let session = session.to_owned();
-        on_main(move |_| reply(show_share(&session, share)));
+        on_main(move |_| {
+            reply(match wanted() {
+                true => show_share(&session, share),
+                false => Err(Unpicked::NotInFront),
+            });
+        });
     }
 
     fn has_fullscreen(&self) -> bool {
