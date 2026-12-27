@@ -58,7 +58,7 @@
     <string name="servers">可被其他设备访问的 App</string>
     <string name="server_title">“%1$s”可被访问</string>
     <string name="server_waits_title">“%1$s”暂时无法访问</string>
-    <string name="server_at">同一网络中的设备可通过 %1$s 访问</string>
+    <string name="server_at">%1$s，同一网络中的设备可以访问</string>
     <string name="server_no_network">现在没有连接 Wi-Fi 或以太网</string>
     <string name="server_unseen">打开它，即可在此网络中继续</string>
     <string name="server_paused">已暂停，等待 %1$s 确认它是否仍可继续</string>

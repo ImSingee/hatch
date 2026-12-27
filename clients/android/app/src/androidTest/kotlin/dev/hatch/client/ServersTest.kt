@@ -32,6 +32,7 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketException
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
@@ -70,7 +71,7 @@ class ServersTest {
         val automation = instrumentation.uiAutomation
         if (Build.VERSION.SDK_INT >= 33) automation.grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
         if (Build.VERSION.SDK_INT >= 37) automation.grantRuntimePermission(app.packageName, LocalNetwork.PERMISSION)
-        consents.record(appId, DeviceHttp.CAPABILITY, emptyMap())
+        consents.record(appId, DeviceHttp.CAPABILITY, DeviceHttp.Access.LINK.consent)
     }
 
     @After fun clear() = consents.revoke(appId, DeviceHttp.CAPABILITY)
@@ -91,13 +92,18 @@ class ServersTest {
     private fun service(): ActivityManager.RunningServiceInfo? =
         app.getSystemService(ActivityManager::class.java).getRunningServices(50).find { it.service.className == ServerService::class.java.name }
 
-    /** What [path] answers a sender on this device, which is in its own network. */
-    private fun ask(address: String, port: Int, path: String): String =
+    /** What [path] answers a sender with the address [from], by default the one in the network. */
+    private fun ask(address: String, port: Int, path: String, from: String? = null): String =
         Socket().use {
+            if (from != null) it.bind(InetSocketAddress(from, 0))
             it.soTimeout = 20_000
             it.connect(InetSocketAddress(address, port), 5_000)
-            it.getOutputStream().write("GET $path HTTP/1.1\r\nHost: $address:$port\r\nConnection: close\r\n\r\n".toByteArray())
-            String(it.getInputStream().readBytes())
+            try {
+                it.getOutputStream().write("GET $path HTTP/1.1\r\nHost: $address:$port\r\nConnection: close\r\n\r\n".toByteArray())
+                String(it.getInputStream().readBytes())
+            } catch (_: SocketException) {
+                "" // Hung up before it was read.
+            }
         }
 
     /**
@@ -143,6 +149,7 @@ class ServersTest {
                 val key = state.link!!.substringAfter('?')
                 assertTrue(ask(address, port, "/").startsWith("HTTP/1.1 401"))
                 assertTrue("asked for /on" in ask(address, port, "/on?$key"))
+                assertEquals("", ask(address, port, "/on?$key", from = "127.0.0.1"), "one from outside the network is hung up on")
 
                 scenario.moveToState(Lifecycle.State.CREATED)
                 runBlocking(Dispatchers.Main) { runner!!.visibilityChanged(false) }
@@ -157,6 +164,8 @@ class ServersTest {
                 shown.actions.single().actionIntent.send()
                 waitUntil("it ended") { served() == null && service() == null && notice() == null }
                 ServerSocket().use { it.bind(InetSocketAddress(address, port)) }
+                // A screen that is covered takes long to end.
+                scenario.moveToState(Lifecycle.State.RESUMED)
             } finally {
                 scenario.onActivity { runner?.stop() }
             }

@@ -59,7 +59,7 @@
     <string name="servers">Apps that other devices can reach</string>
     <string name="server_title">%1$s can be reached</string>
     <string name="server_waits_title">%1$s waits to be reached</string>
-    <string name="server_at">Other devices on the network reach it at %1$s</string>
+    <string name="server_at">At %1$s, for other devices on the network</string>
     <string name="server_no_network">It is not on Wi-Fi or Ethernet now</string>
     <string name="server_unseen">Open it to go on in this network</string>
     <string name="server_paused">Paused until %1$s knows that it may go on</string>
