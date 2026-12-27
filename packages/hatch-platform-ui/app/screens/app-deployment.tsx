@@ -135,7 +135,7 @@ export function AppDeployment(props: PartPageProps & { item: string }) {
                     ? t('appDeployments.logEmpty')
                     : t('appDeployments.logWaiting')
                 }
-                follow={!deployment().finished}
+                follow={log.followed()}
               />
             </>
           )}

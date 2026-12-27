@@ -301,6 +301,29 @@ test('goes on with the log of a deployment where the connection broke', async ()
   expect(app.shows('label:Cancel the deployment')).toBe(false);
 });
 
+test('keeps the end of the log in view, also of the lines it finished with', async () => {
+  const server = instance();
+  server.state.deployments = [deployment('b1', 'building')];
+  const lines = (from: number, to: number) =>
+    Array.from({ length: to - from }, (_, at) => ({
+      seq: from + at,
+      text: `line ${from + at}`,
+    }));
+  const steps = [
+    { deployment: deployment('b1', 'building'), lines: lines(1, 40) },
+    { deployment: deployment('b1', 'failed'), lines: lines(40, 60) },
+  ];
+  server.state.streams = [stream(steps)];
+  const { app } = await openPart(server, VERSIONS, 'text:Deploy b1');
+  await app.press('text:Deploy b1');
+  await app.waitFor('text:/line 59$/');
+  await app.waitUntil(() => {
+    const { y, height } = app.layout('text:/line 59$/')!;
+    // The box is no taller than 256 points, below its name.
+    return y + height < app.layout('text:Build log')!.y + 300;
+  });
+});
+
 test('cancels a deployment that waits', async () => {
   const server = instance();
   server.state.deployments = [deployment('q1', 'queued')];

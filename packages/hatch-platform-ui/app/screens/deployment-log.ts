@@ -12,6 +12,9 @@ const WAITS_MS = [500, 1000, 2000, 5000, 10_000];
 export type DeploymentLog = {
   deployment: () => Deployment | null;
   text: () => string;
+  /** The page saw it before it finished: what comes last comes with the
+   * word that it has, and stays in view as well. */
+  followed: () => boolean;
   /** Why nothing comes now. */
   failed: () => unknown;
   /** Tries again at once. */
@@ -29,6 +32,7 @@ export function createDeploymentLog(
 ): DeploymentLog {
   const deployment = signal<Deployment | null>(null);
   const text = signal('');
+  const followed = signal(false);
   const failed = signal<unknown>(null);
   /** Counts the user's tries. */
   const asked = signal(0);
@@ -60,6 +64,7 @@ export function createDeploymentLog(
               text.set(before === '' ? more : `${before}\n${more}`);
             }
             if (!now) return;
+            if (!now.finished) followed.set(true);
             const was = untracked(deployment);
             deployment.set(now);
             if (now.state === 'ready' && was && was.state !== 'ready')
@@ -96,6 +101,7 @@ export function createDeploymentLog(
   return {
     deployment,
     text,
+    followed,
     failed,
     again() {
       failed.set(null);

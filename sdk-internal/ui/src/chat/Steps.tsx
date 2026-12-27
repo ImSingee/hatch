@@ -263,21 +263,25 @@ function StepBox(props: {
       <Text class={`${STEP.text} ${STEP.label} text-muted-foreground`}>
         {props.label}
       </Text>
-      <Scroll
-        ref={(node) => end.bind(node)}
-        class="max-h-64 grow-0 self-stretch rounded-(--radius-sm) border border-hairline bg-card"
-        keyboardShouldPersistTaps="handled"
-      >
-        <View
-          selectable
-          class="self-stretch py-2"
-          onLayout={({ bounds }) => {
-            if (props.follow) end.show(bounds.size.height);
-          }}
+      {/* The outline is not the scroll view's own: it would scroll away with
+          the text. */}
+      <View class="self-stretch overflow-hidden rounded-(--radius-sm) border border-hairline bg-card">
+        <Scroll
+          ref={(node) => end.bind(node)}
+          class="max-h-64 grow-0 self-stretch"
+          keyboardShouldPersistTaps="handled"
         >
-          {props.children}
-        </View>
-      </Scroll>
+          <View
+            selectable
+            class="self-stretch py-2"
+            onLayout={({ bounds }) => {
+              if (props.follow) end.show(bounds.size.height);
+            }}
+          >
+            {props.children}
+          </View>
+        </Scroll>
+      </View>
     </View>
   );
 }
