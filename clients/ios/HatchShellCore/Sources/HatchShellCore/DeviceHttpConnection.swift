@@ -125,7 +125,12 @@ final class DeviceHttpConnection {
                 try? await Task.sleep(nanoseconds: UInt64(left * 1_000_000_000))
             }
         }
-        stream.start(received: { [weak self] in self?.received($0) }, ended: { [weak self] in self?.senderEnded() })
+        server?.whenSure { [weak self] in
+            guard let self, case .head = phase else { return }
+            moved = .now
+            limit(times.idle) { $0.finish() }
+            stream.start(received: { [weak self] in self?.received($0) }, ended: { [weak self] in self?.senderEnded() })
+        }
     }
 
     /// The server ended: what the App was asked is refused already, and that

@@ -72,6 +72,8 @@ public final class DeviceHttpHost {
     let shell: Shell
     let patience: DeviceHttp.Patience
     private let times: DeviceHttp.Times
+    /// The time, which goes on while the app stands still.
+    let now: () -> ContinuousClock.Instant
     private let connections = DeviceHttpConnections()
     private lazy var networks: DeviceHttpNetworks = SystemNetworks { [weak self] in self?.networkChanged() }
     private var accounts: [DeviceAccount: DeviceHttpAccount] = [:]
@@ -83,11 +85,12 @@ public final class DeviceHttpHost {
 
     init(
         shell: Shell, networks: DeviceHttpNetworks?, patience: DeviceHttp.Patience = .init(),
-        times: DeviceHttp.Times = .init()
+        times: DeviceHttp.Times = .init(), now: @escaping () -> ContinuousClock.Instant = { .now }
     ) {
         self.shell = shell
         self.patience = patience
         self.times = times
+        self.now = now
         if let networks { self.networks = networks }
     }
 
@@ -339,7 +342,14 @@ public final class DeviceHttpRun: NativeCapabilityHandler {
     /// For how long the instance was asked for the grant since it last said
     /// what it is.
     private var unread = 0.0
-    private var isCounting = false
+    /// When the last step of that time was over; nil while nothing counts it.
+    private var counted: ContinuousClock.Instant?
+    /// How often the app was found to have stood still.
+    private var stops = 0
+    /// It stood still, and the instance has not said since what the grant is.
+    private var isUnsure = false
+    /// What waits until it has.
+    private var waiting: [() -> Void] = []
 
     fileprivate init(
         host: DeviceHttpHost, account: DeviceHttpAccount, app: AppDescription, access: DeviceHttp.Access,
@@ -370,6 +380,7 @@ public final class DeviceHttpRun: NativeCapabilityHandler {
     /// The App may be on screen now, or have left it.
     public func look() {
         if isOnScreen { wasShown = true }
+        notice()
         server?.look()
     }
 
@@ -545,7 +556,9 @@ public final class DeviceHttpRun: NativeCapabilityHandler {
         self.access = access
         if let asked, access.map({ asked.access > $0 }) ?? true { asked.end(Self.notGranted) }
         if let wish = server?.wish, access.map({ wish.access > $0 }) ?? true { stop() }
-        confirmed()
+        // This may have been asked for before the app stood still.
+        notice()
+        if !isUnsure { confirmed() }
     }
 
     // MARK: - The question and the grant
@@ -555,12 +568,18 @@ public final class DeviceHttpRun: NativeCapabilityHandler {
         unread = 0
         wait = 0
         server?.set(confirmed: true)
+        isUnsure = false
+        let waiting = waiting
+        self.waiting = []
+        for go in waiting { go() }
     }
 
     /// Asks the instance for the grant once; whether it said what it is, in
-    /// time.
+    /// time and without the app standing still meanwhile.
     private func isGranted() async -> Bool {
         guard let host else { return false }
+        notice()
+        let before = stops
         let (account, app) = (account.account, app)
         let asking = Task { await host.shell.ask(account, app) }
         let limit = Task {
@@ -568,7 +587,9 @@ public final class DeviceHttpRun: NativeCapabilityHandler {
             asking.cancel()
         }
         defer { limit.cancel() }
-        return await asking.value && !ended
+        let said = await withTaskCancellationHandler { await asking.value } onCancel: { asking.cancel() }
+        notice()
+        return said && !ended && stops == before
     }
 
     /// The user is about to be asked; nil when that is over already.
@@ -594,13 +615,32 @@ public final class DeviceHttpRun: NativeCapabilityHandler {
     /// starts its server over and over must not keep it from failing.
     private func watch() {
         count()
-        guard !isReading else { return }
+        if !isReading { watchAnew() }
+    }
+
+    private func watchAnew() {
         watching?.cancel()
+        isReading = false
         watching = Task { [weak self] in
             while let next = await self?.readGrant() {
                 try? await Task.sleep(nanoseconds: UInt64(next * 1_000_000_000))
             }
         }
+    }
+
+    /// Whether the app stood still for more than a moment: iOS suspends one
+    /// that is not in front, and the device sleeps. Its steps came to a stop
+    /// then, and the time did not. Nothing told it of a grant that ended
+    /// meanwhile, so the instance is asked anew.
+    private func notice() {
+        guard let host, let counted else { return }
+        let now = host.now()
+        guard counted.duration(to: now) > .seconds(host.patience.step + host.patience.answer) else { return }
+        self.counted = now
+        stops += 1
+        isUnsure = true
+        wait = 0
+        watchAnew()
     }
 
     /// Reads the grant once; how long until the next time, nil for never.
@@ -609,6 +649,8 @@ public final class DeviceHttpRun: NativeCapabilityHandler {
         isReading = true
         let began = ContinuousClock.now
         let known = await isGranted()
+        // Another began since.
+        guard !Task.isCancelled else { return nil }
         isReading = false
         guard !ended else { return nil }
         guard !known else {
@@ -624,23 +666,30 @@ public final class DeviceHttpRun: NativeCapabilityHandler {
     /// and has the server wait after too much of it. Every step counts in
     /// full, also one in which the server ended.
     private func count() {
-        guard !isCounting, needsGrant, let step = host?.patience.step else { return }
-        isCounting = true
-        Task { [weak self] in
-            repeat { try? await Task.sleep(nanoseconds: UInt64(step * 1_000_000_000)) } while self?.counted(step) == true
+        guard counted == nil, needsGrant, let host else { return }
+        counted = host.now()
+        Task { [weak self, step = host.patience.step] in
+            repeat { try? await Task.sleep(nanoseconds: UInt64(step * 1_000_000_000)) } while self?.passed(step) == true
         }
     }
 
-    private func counted(_ step: Double) -> Bool {
+    private func passed(_ step: Double) -> Bool {
+        notice()
         unread += step
-        isCounting = needsGrant
+        counted = needsGrant ? host?.now() : nil
         server?.set(confirmed: isConfirmed)
-        return isCounting
+        return counted != nil
     }
 }
 
 extension DeviceHttpRun: DeviceHttpOutside {
     var isOnScreen: Bool { !ended && onScreen() }
+    func whenSure(_ then: @escaping () -> Void) {
+        notice()
+        guard isUnsure else { return then() }
+        waiting.append(then)
+        watch()
+    }
     func request(_ request: [String: Any]) { send(DeviceHttp.requestEvent, request) }
     func left(_ id: String) { send(DeviceHttp.leftEvent, ["requestId": id]) }
     func silent() {
