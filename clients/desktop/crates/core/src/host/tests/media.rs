@@ -220,6 +220,41 @@ fn the_user_closes_an_app_that_lost_the_grant_while_it_played() {
     assert!(!it.plays());
 }
 
+/// What it played as a native App goes on after a rollback.
+#[test]
+fn the_user_closes_an_app_that_was_rolled_back_to_its_web_version() {
+    let it = radio();
+    let first = it.playing();
+    let origin = it.stub.origin();
+    it.stub.route(
+        "POST /api/rpc/hatch.platform.v1.AppService/GetApp",
+        Answer::json(
+            200,
+            json!({ "resource": { "view": {
+                "id": RADIO, "slug": RADIO, "name": "Radio", "currentDeploymentId": "d3",
+                "frontend": { "runtime": "web" },
+            } } }),
+        ),
+    );
+    it.stub.route(
+        "POST /api/rpc/hatch.platform.v1.AuthService/CreateHandoff",
+        Answer::json(
+            200,
+            json!({
+                "url": format!("{origin}/api/auth/handoffs/consume"),
+                "ticket": "ticket-0123456789abcdef",
+                "completionUrl": format!("{origin}/api/auth/handoffs/complete"),
+            }),
+        ),
+    );
+    it.close(&first, Value::Null);
+    let web = it.open();
+    assert!(!it.runner.bridges.lock().unwrap().contains_key(&web));
+    assert!(it.plays());
+    it.close(&web, json!(true));
+    assert!(!it.plays());
+}
+
 #[test]
 fn an_app_off_screen_does_not_start_to_play() {
     let it = radio();
