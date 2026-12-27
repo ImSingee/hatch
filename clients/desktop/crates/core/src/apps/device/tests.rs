@@ -9,6 +9,8 @@ use std::sync::mpsc as std_mpsc;
 const HOOK: &str = "/api/app/a1/hook";
 
 /// The session around a bridge, and what it was asked.
+type Heard = Box<dyn FnOnce(Result<(), String>) + Send>;
+
 #[derive(Default)]
 struct Session {
     hidden: AtomicBool,
@@ -18,6 +20,9 @@ struct Session {
     staging: PathBuf,
     /// The files that arrived, by name.
     saved: Mutex<Vec<(Option<String>, Vec<u8>)>>,
+    /// Files take long to get to the folder: who hears of the one under way.
+    slow: AtomicBool,
+    placing: Mutex<Option<Heard>>,
     unauthorized: AtomicBool,
     /// What a share sheet showed, and a file with its content.
     shared: Mutex<Vec<(Share, Vec<u8>)>>,
@@ -82,14 +87,23 @@ impl BridgeShell for Session {
         download: Download,
         name: Option<String>,
         ended: Result<(), String>,
-        heard: Box<dyn FnOnce(Result<(), String>) + Send>,
+        heard: Heard,
     ) {
         if ended.is_ok() {
             let content = std::fs::read(&download.staged).unwrap();
             self.saved.lock().unwrap().push((name, content));
         }
         let _ = std::fs::remove_file(&download.staged);
-        heard(ended);
+        if ended.is_ok() && self.slow.load(Ordering::SeqCst) {
+            *self.placing.lock().unwrap() = Some(heard);
+        } else {
+            heard(ended);
+        }
+    }
+    fn stop_save(&self, _: u64) {
+        if let Some(heard) = self.placing.lock().unwrap().take() {
+            heard(Err("It was stopped.".into()));
+        }
     }
 }
 
@@ -386,6 +400,28 @@ fn transfers_end_as_the_app_cancels_them_or_closes() {
         assert_eq!(heard(wait)["code"], "unavailable");
     }
     gate.open();
+}
+
+#[test]
+fn a_save_can_be_stopped_until_the_file_is_in_the_folder() {
+    let mut fx = Fixture::new();
+    fx.session.slow.store(true, Ordering::SeqCst);
+    let under_way = |fx: &Fixture| {
+        let args = json!({ "transfer": "t", "name": "a.txt", "content": "w6k=" });
+        let answers = fx.call("hatch.files.save", args);
+        let begun = Instant::now();
+        while fx.session.placing.lock().unwrap().is_none() {
+            assert!(begun.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        answers
+    };
+    let answers = under_way(&fx);
+    fx.ask("hatch.files.cancel", json!({ "transfer": "t" }));
+    assert_eq!(heard(answers)["code"], "cancelled");
+    let answers = under_way(&fx);
+    fx.alive = None;
+    assert_eq!(heard(answers)["code"], "unavailable");
 }
 
 #[test]

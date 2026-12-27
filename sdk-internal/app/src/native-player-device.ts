@@ -379,7 +379,9 @@ export function createPlayerDevice(options: {
           });
           request.addEventListener('load', () => {
             try {
-              // The browser follows redirects by itself.
+              // The platform drops the `Location` of every answer, so a
+              // redirect of the App's ends as its 3xx (`answered`). A browser
+              // follows one of something before the platform.
               if (request.responseURL !== url) throw redirected();
               resolve(
                 answered(
@@ -425,19 +427,27 @@ export function createPlayerDevice(options: {
       signal: abort.signal,
     });
     if (response.type === 'opaqueredirect') throw redirected();
+    let left = response.ok ? Infinity : MAX_ANSWER_BYTES;
     const watched = new Response(
       response.body?.pipeThrough(
         new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
           transform(chunk, controller) {
             moved();
+            left -= chunk.byteLength;
+            if (left < 0) throw tooLong();
             controller.enqueue(chunk);
           },
         }),
       ),
     );
     const type = response.headers.get('content-type') ?? '';
-    if (!response.ok)
-      return answered(response.status, type, await watched.arrayBuffer());
+    if (!response.ok) {
+      const body = await watched.arrayBuffer().catch((error: unknown) => {
+        // A body that fails says so in the browser's words, not in ours.
+        throw left < 0 ? tooLong() : error;
+      });
+      return answered(response.status, type, body);
+    }
     const whole = await watched.blob();
     return {
       blob: whole.slice(0, whole.size, type),

@@ -2195,6 +2195,12 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
         }
     }
 
+    fn stop_save(&self, id: u64) {
+        if let Some(host) = self.host.upgrade() {
+            host.stop_download(id);
+        }
+    }
+
     /// A call for an App was refused with 401.
     fn unauthorized(&self) {
         if let Some(host) = self.host.upgrade() {

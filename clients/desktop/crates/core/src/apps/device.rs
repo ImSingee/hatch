@@ -557,11 +557,11 @@ impl Bridge {
             } => {
                 let url = check!(self.webhook(&path));
                 let held = check!(self.device.file(&id));
-                let stopped = check!(self.device.begin(&transfer));
+                let mut stopped = check!(self.device.begin(&transfer));
                 let bridge = self.clone();
                 self.runtime.spawn(async move {
                     let sends = bridge.upload(&transfer, held, url, method);
-                    let sent = bridge.until(stopped, sends).await;
+                    let sent = bridge.until(&mut stopped, sends).await;
                     bridge.device.state().transfers.remove(&transfer);
                     reply(sent.unwrap_or_else(|refusal| refusal.envelope()));
                 });
@@ -620,10 +620,10 @@ impl Bridge {
                     Outgoing::New(from, name) => Ok((check!(self.source(from)), name)),
                 };
                 check!(shown());
-                let stopped = check!(self.device.begin(&transfer));
+                let mut stopped = check!(self.device.begin(&transfer));
                 let bridge = self.clone();
                 self.runtime.spawn(async move {
-                    let shared = bridge.until(stopped, bridge.share_file(from)).await;
+                    let shared = bridge.until(&mut stopped, bridge.share_file(from)).await;
                     bridge.device.state().transfers.remove(&transfer);
                     reply(shared.unwrap_or_else(|refusal| refusal.envelope()));
                 });
@@ -707,7 +707,7 @@ impl Bridge {
     /// `work`, unless the App cancels it or its session ends first.
     async fn until<T>(
         &self,
-        stopped: oneshot::Receiver<()>,
+        stopped: &mut oneshot::Receiver<()>,
         work: impl Future<Output = Result<T, Refusal>>,
     ) -> Result<T, Refusal> {
         let mut session = self.session.clone();
@@ -818,7 +818,7 @@ impl Bridge {
     async fn save(
         self: &Arc<Self>,
         transfer: &str,
-        stopped: oneshot::Receiver<()>,
+        mut stopped: oneshot::Receiver<()>,
         from: Checked,
         name: Option<String>,
     ) -> Result<Value, Refusal> {
@@ -837,17 +837,34 @@ impl Bridge {
             ));
         };
         let staged = download.staged.clone();
-        let written = self.until(stopped, self.write(from, staged)).await;
+        let written = self.until(&mut stopped, self.write(from, staged)).await;
         let (named, ended) = match &written {
             Ok(Fetched::Whole(named)) => (named.clone(), Ok(())),
             _ => (None, Err("It was stopped.".to_owned())),
         };
-        let (heard, hears) = oneshot::channel();
+        let (heard, mut hears) = oneshot::channel();
         let heard = Box::new(move |placed| {
             let _ = heard.send(placed);
         });
+        let id = download.id;
         self.shell.end_save(download, name.or(named), ended, heard);
-        let placed = hears.await;
+        let placed = match &written {
+            Ok(Fetched::Whole(_)) => {
+                let placing = async { Ok((&mut hears).await) };
+                match self.until(&mut stopped, placing).await {
+                    Ok(placed) => placed,
+                    Err(why) => {
+                        self.shell.stop_save(id);
+                        match hears.await {
+                            // It was in the folder by then.
+                            Ok(Ok(())) => Ok(Ok(())),
+                            _ => return Err(why),
+                        }
+                    }
+                }
+            }
+            _ => hears.await,
+        };
         match written? {
             Fetched::Refused(answer) => Ok(answer),
             Fetched::Whole(_) => match placed {

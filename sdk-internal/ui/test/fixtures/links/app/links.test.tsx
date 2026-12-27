@@ -37,3 +37,16 @@ test('a shell that opens none leaves the words alone', async () => {
   await app.wait(100);
   expect(app.shows('label:Call them')).toBe(false);
 });
+
+test('the first press of a link in a reply opens it', async () => {
+  const app = await open('./reply.tsx', {
+    host: { handlers: handlers(['links']) },
+  });
+  await app.waitFor('text:Tickets');
+  await app.wait(100);
+  await app.press('text:Tickets');
+  await app.wait(100);
+  expect(
+    app.host.calls().filter(({ name }) => name === 'hatch.links.open'),
+  ).toMatchObject([{ data: { url: 'https://tickets.example/' } }]);
+});

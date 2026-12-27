@@ -3,6 +3,7 @@ import type { JSX } from 'nsh';
 import { TextView } from 'nsh/base';
 import { linkAction } from '../card/form';
 import { If } from '../core/control';
+import { askLinks } from '../core/shell';
 import { readableMarkdown } from '../markdown';
 
 type Block = ReturnType<typeof TextView.parse>['blocks'][number];
@@ -133,6 +134,7 @@ export function ChatMarkdown(props: {
   selectable?: boolean;
   onLinkPress?: (url: string) => void;
 }): JSX.Element {
+  if (!props.onLinkPress) askLinks();
   const readable = readableAsMarkdown(
     () => props.markdown,
     () => props.streaming === true,

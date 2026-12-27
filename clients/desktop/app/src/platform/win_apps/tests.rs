@@ -561,6 +561,7 @@ impl BridgeShell for Asked {
         _: Box<dyn FnOnce(Result<(), String>) + Send>,
     ) {
     }
+    fn stop_save(&self, _: u64) {}
 }
 
 /// A signed package of the test's App, which opens another App per click.

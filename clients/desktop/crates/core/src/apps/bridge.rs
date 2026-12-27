@@ -634,6 +634,8 @@ pub trait BridgeShell: Send + Sync {
         ended: Result<(), String>,
         heard: Box<dyn FnOnce(Result<(), String>) + Send>,
     );
+    /// Stops the save `id` on its way to the folder, unless it is there.
+    fn stop_save(&self, id: u64);
 }
 
 /// One native session's bridge: its calls, scoped to its App, on the
@@ -1027,6 +1029,7 @@ mod tests {
                 _: Box<dyn FnOnce(Result<(), String>) + Send>,
             ) {
             }
+            fn stop_save(&self, _: u64) {}
         }
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let stub = StubInstance::start();

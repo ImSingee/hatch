@@ -239,6 +239,15 @@ impl<S: Shell> Host<S> {
         self.shell.ask(question, heard);
     }
 
+    /// Stops download `id`, also one on its way into the folder; one that is
+    /// there stays.
+    pub(super) fn stop_download(&self, id: u64) {
+        let stopped = self.state().files.running.remove(&id);
+        if let Some((_, stop)) = stopped {
+            stop();
+        }
+    }
+
     /// Stops the downloads from `origin`: the user leaves it.
     pub(super) fn stop_downloads(&self, origin: &str) {
         let stopped: Vec<Stop> = {

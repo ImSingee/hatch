@@ -3625,6 +3625,27 @@ fn failures_wait_for_the_window_and_are_told_together() {
 }
 
 #[test]
+fn a_stopped_save_leaves_nothing_and_its_app_hears_so() {
+    let stub = StubInstance::start();
+    let (f, root) = with_downloads(&stub);
+    let begin = || f.host.begin_download(&stub.origin(), Box::new(|| {}));
+    let (first, second) = (begin().unwrap(), begin().unwrap());
+    std::fs::write(&first.staged, "first").unwrap();
+    std::fs::write(&second.staged, "second").unwrap();
+    f.host.stop_download(first.id);
+    let end = |download| {
+        let (tx, heard) = mpsc::channel();
+        let hears = Box::new(move |placed| tx.send(placed).unwrap());
+        let name = Some("a.txt".into());
+        f.host.end_download_for(download, name, Ok(()), Some(hears));
+        heard.recv_timeout(Duration::from_secs(20)).unwrap()
+    };
+    assert!(end(first).is_err());
+    assert_eq!(end(second), Ok(()));
+    assert_eq!(files_in(&root, "Downloads"), ["a.txt"]);
+}
+
+#[test]
 fn signing_out_stops_the_downloads() {
     let stub = StubInstance::start();
     stub.route("POST /api/auth/sign-out", Answer::json(200, json!({})));

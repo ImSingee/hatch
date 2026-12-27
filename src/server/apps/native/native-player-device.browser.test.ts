@@ -329,13 +329,26 @@ test('a file is saved under one name, and a refusal is not', async () => {
   ]);
   asked.mockResolvedValueOnce(new Response('No', { status: 404 }));
   expect(await save({ path: '/a' })).toMatchObject({ status: 404, body: 'No' });
+  // A refusal without an end is not read to it.
+  const ended = vi.fn<() => void>();
+  let parts = 0;
+  const endless = new ReadableStream({
+    pull(controller) {
+      if ((parts += 1) > 100) controller.close();
+      else controller.enqueue(new Uint8Array(256 * 1024));
+    },
+    cancel: ended,
+  });
+  asked.mockResolvedValueOnce(new Response(endless, { status: 500 }));
+  expect(await save({ path: '/a' })).toMatchObject({ code: 'failed' });
+  expect(ended).toHaveBeenCalledOnce();
   // Over plain http the platform would refuse it: said before it is asked.
   vi.stubGlobal('isSecureContext', false);
   expect(await save({ path: '/a' })).toMatchObject({
     code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM',
     message: expect.stringContaining('https') as string,
   });
-  expect(asked).toHaveBeenCalledTimes(4);
+  expect(asked).toHaveBeenCalledTimes(5);
   expect(saved).toHaveLength(4);
   vi.stubGlobal('fetch', real);
 });

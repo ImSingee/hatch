@@ -229,6 +229,7 @@ pub trait AccountEvents: Send + Sync + 'static {
         ended: Result<(), String>,
         heard: Box<dyn FnOnce(Result<(), String>) + Send>,
     );
+    fn stop_save(&self, id: u64);
 }
 
 /// The signed-in account the sessions run for.
@@ -1433,6 +1434,12 @@ impl BridgeShell for SessionShell {
         }
     }
 
+    fn stop_save(&self, id: u64) {
+        if let Some(sessions) = self.sessions.upgrade() {
+            sessions.events.stop_save(id);
+        }
+    }
+
     fn report(&self, report: WidgetReport) {
         self.tell(|sessions| sessions.events.widget(&self.session, report));
     }
@@ -1588,6 +1595,7 @@ mod tests {
             _: Box<dyn FnOnce(Result<(), String>) + Send>,
         ) {
         }
+        fn stop_save(&self, _: u64) {}
     }
 
     struct Fixture {
