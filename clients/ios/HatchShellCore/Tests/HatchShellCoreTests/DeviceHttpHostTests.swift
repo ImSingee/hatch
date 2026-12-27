@@ -457,6 +457,34 @@ final class DeviceHttpHostTests: XCTestCase {
         try await until("the look after a step") { self.reads == 3 }
     }
 
+    /// iOS lets an app stand still only once it is not in front: its server
+    /// waits off screen by then, and is back before the instance has answered.
+    func testAServerThatWasOffScreenLetsNobodyInBeforeTheGrantIsKnown() async throws {
+        try launch(granted: [], patience: .init(unconfirmed: 6))
+        try allow()
+        let state = await start()
+        try await until("the first look") { self.reads == 1 }
+        onScreen = false
+        run.look()
+        try await until("the pause") { self.listens.last == false }
+        // Some steps of its time.
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(reads, 1)
+
+        hangs = true
+        away += 3600
+        onScreen = true
+        run.look()
+        try await until("the server") { self.listens.last == true }
+        let sender = try ask(state)
+        try await until("a look at the grant") { self.reads == 2 }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(requests, 0)
+        hangs = false
+        try await until("the request that waited") { self.requests == 1 }
+        sender.hangUp()
+    }
+
     /// The look that was under way as the app stood still.
     func testAnAnswerFromBeforeTheAppStoodStillLetsNobodyIn() async throws {
         try allow()
