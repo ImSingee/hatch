@@ -215,4 +215,29 @@ final class NativeConsentGateTests: XCTestCase {
             .write(to: directory.appendingPathComponent(NativeConsentStore.fileName))
         XCTAssertNil(try XCTUnwrap(store.entries().first).at)
     }
+
+    /// A newer platform grants a type this client has no name for: the
+    /// question cannot name it, so a yes must not cover it.
+    func testAYesCoversOnlyTheHealthTypesThisClientKnows() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("consent-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = NativeConsentStore(directory: directory)
+        let gate = NativeConsentGate(store: store, prompt: SaysYes())
+        let params = ["read": ["steps", "aura"], "write": ["weight", "exercise-minutes"]]
+        let decision = await gate.decide(appId: "app1", appName: "Garden", capability: "health", params: params)
+        XCTAssertEqual(decision, .allowed)
+        XCTAssertEqual(try store.entries().map(\.params), [["read": ["steps"], "write": ["weight"]]])
+        // As a client that knows it would ask.
+        XCTAssertFalse(store.isConsented(appId: "app1", capability: "health", scope: ["read": ["steps", "aura"]]))
+    }
+}
+
+private struct SaysYes: NativeConsentPrompt {
+    func ask(
+        appName: String, capability: String, scope: [String: [String]], keep: @escaping @Sendable () -> Void
+    ) async -> NativeConsentAnswer {
+        keep()
+        return .yes
+    }
 }

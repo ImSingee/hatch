@@ -6,8 +6,9 @@
 import { cleanup, effect, locale, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
-  AlertDialog,
   Button,
+  Dialog,
+  Each,
   EmptyState,
   IconAlertTriangle,
   IconShield,
@@ -23,6 +24,7 @@ import {
   signal,
 } from '@hatch/ui';
 import type { AppSummary } from '../core/apps';
+import { healthTypeName } from '../core/health-types';
 import { oneAtATime } from '../core/promises';
 import type { HostConsents } from '../host/api';
 import type { HostConsent } from '../host/contract';
@@ -39,18 +41,36 @@ function capabilityName(capability: string): string {
       return t('me.permissions.alarm');
     case 'device-http':
       return t('me.permissions.deviceHttp');
+    case 'health':
+      return t('me.permissions.health');
     default:
       return capability;
   }
 }
 
+/** What of the capability was allowed, where the host says it and this UI
+ * knows its words. */
+function covered({ capability, params }: HostConsent): string[] {
+  if (capability !== 'health') return [];
+  const types = (values: string[] = []) =>
+    values.map(healthTypeName).join(t('me.permissions.healthSeparator'));
+  const read = types(params?.read);
+  const write = types(params?.write);
+  return [
+    ...(read ? [t('me.permissions.healthRead', { types: read })] : []),
+    ...(write ? [t('me.permissions.healthWrite', { types: write })] : []),
+  ];
+}
+
 /** What goes with it once it is taken back. */
-function withdrawText(capability: string): string {
+function withdrawn(capability: string): string {
   switch (capability) {
     case 'alarm':
       return t('me.permissions.withdrawAlarm');
     case 'device-http':
       return t('me.permissions.withdrawDeviceHttp');
+    case 'health':
+      return t('me.permissions.withdrawHealth');
     default:
       return t('me.permissions.withdrawOther');
   }
@@ -70,7 +90,10 @@ export function Permissions(props: {
   const failed = signal<unknown>(null);
   const apps = signal<ReadonlyMap<string, AppSummary> | null>(null);
   const appsFailed = signal<unknown>(null);
-  const withdrawing = signal<string | null>(null);
+  const withdrawing = signal(false);
+  /** The one the dialog shows, and still shows while it closes. */
+  const opened = signal<HostConsent | null>(null);
+  const open = signal(false);
   const icons = createIcons(ctx.instance);
   cleanup(() => icons.dispose());
 
@@ -106,20 +129,9 @@ export function Permissions(props: {
     (apps() || appsFailed() ? t('me.permissions.unknownApp') : '…');
 
   const withdraw = async (consent: HostConsent) => {
-    if (untracked(withdrawing) !== null) return;
-    const app = untracked(() => appName(consent));
-    const sure = await AlertDialog.confirm({
-      title: t('me.permissions.withdrawTitle', {
-        app,
-        permission: capabilityName(consent.capability),
-      }),
-      description: withdrawText(consent.capability),
-      confirmLabel: t('me.permissions.withdraw'),
-      destructive: true,
-    });
-    // Another user signed in while it asked: their consents are not these.
-    if (!sure || controller.signal.aborted) return;
-    withdrawing.set(keyOf(consent));
+    if (untracked(withdrawing)) return;
+    open.set(false);
+    withdrawing.set(true);
     try {
       if (!(await consents.withdraw(consent)))
         Toast.error(t('me.permissions.withdrawFailed'));
@@ -128,7 +140,7 @@ export function Permissions(props: {
         Toast.error(t('me.permissions.withdrawFailed'), errorText(error));
     } finally {
       await read();
-      withdrawing.set(null);
+      withdrawing.set(false);
     }
   };
 
@@ -201,14 +213,10 @@ export function Permissions(props: {
                       }}
                       title={appName(entry())}
                       description={description(entry())}
-                      control={
-                        <Button
-                          size="sm"
-                          label={t('me.permissions.withdraw')}
-                          loading={withdrawing() === keyOf(entry())}
-                          onPress={() => void withdraw(entry())}
-                        />
-                      }
+                      onPress={() => {
+                        opened.set(entry());
+                        open.set(true);
+                      }}
                     />
                   );
                 }}
@@ -226,6 +234,31 @@ export function Permissions(props: {
           )}
         </If>
       </Stack>
+      <If when={opened()}>
+        {(consent) => (
+          <Dialog
+            open={open()}
+            onOpenChange={(next) => open.set(next)}
+            title={appName(consent())}
+            description={description(consent())}
+            actions={
+              <Button
+                label={t('me.permissions.withdraw')}
+                kind="danger"
+                loading={withdrawing()}
+                onPress={() => void withdraw(consent())}
+              />
+            }
+          >
+            <Stack gap="md" align="stretch">
+              <Each of={covered(consent())}>
+                {(line) => <Text>{line()}</Text>}
+              </Each>
+              <Text tone="muted">{withdrawn(consent().capability)}</Text>
+            </Stack>
+          </Dialog>
+        )}
+      </If>
     </Page>
   );
 }

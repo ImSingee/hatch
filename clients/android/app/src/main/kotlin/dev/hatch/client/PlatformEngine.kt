@@ -254,6 +254,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                 pickFiles = activity::pickFiles,
                 downloads = shell.downloads,
                 glancesChanged = { shell.glances.appCalled(origin) },
+                endsSound = { shell.media.center.closes(origin, token, it) },
                 device = { slug ->
                     NativeAppRunner.Device(
                         Alarms.offered(activity) + setOf(FullscreenRule.CAPABILITY).filter { host.mayBeCovered },
@@ -261,6 +262,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                         shell.alarms.consents(account),
                         { onScreen -> mapOf(AlarmHost.CAPABILITY to shell.alarms.calls(account, slug, onScreen)) },
                         { task -> shell.tasks.calls(account, token, task) },
+                        shell.media,
                     )
                 },
                 opens = {

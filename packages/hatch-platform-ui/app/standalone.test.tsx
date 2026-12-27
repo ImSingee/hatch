@@ -541,13 +541,9 @@ test('takes back in Settings what the user allowed the App', async () => {
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   await app.host.send('hatch.host.command', { command: 'settings' });
   await app.press('text:App permissions');
-  await app.waitFor('text:Seed swap');
-  app.onDialog(() => 'Withdraw');
+  await app.press('text:Seed swap');
   await app.press('label:Withdraw');
   await app.waitFor('text:Nothing allowed yet');
-  expect(app.dialogs().map((dialog) => dialog.title)).toEqual([
-    'Withdraw “Alarms” from Seed swap?',
-  ]);
   expect(calls(app, 'consents.withdraw')).toEqual([
     { appId: 'a1', capability: 'alarm' },
   ]);

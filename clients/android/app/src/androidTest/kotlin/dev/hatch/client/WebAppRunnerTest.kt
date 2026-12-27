@@ -223,6 +223,7 @@ class WebAppRunnerTest {
                     },
                     { _, _ -> false },
                     downloads,
+                    {},
                 )
             val surface = FrameLayout(activity)
             try {
