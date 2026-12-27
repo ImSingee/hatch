@@ -345,6 +345,26 @@ class AppActionCenterTest {
         assertEquals(emptyList(), center(only = "atlas").offered(account, "garden"))
     }
 
+    /** On a new device the App's page may answer first, or the whole list not at all. */
+    @Test
+    fun `an action can be pinned before the whole list was read`() = runTest {
+        shell.offers[ONE] = { throw IOException("too slow for all of them") }
+        val center = center()
+        center.read(ONE)
+        assertNull(center.toPin(id()).find(id()), "it cannot be learnt")
+        offers(ONE, app("garden", "Garden"))
+        assertEquals("Garden", center.toPin(id()).find(id())?.app)
+        assertNull(center.toPin(id(action = "gone")).find(id(action = "gone")))
+        assertNull(center.toPin(id("atlas")).find(id("atlas")))
+        assertFalse(center.shortcuts().isGone(id("atlas")), "the others are still not known")
+        // With the whole list, nothing is asked for again.
+        center.read(ONE)
+        shell.asked.clear()
+        assertEquals("Log water", center.toPin(id()).find(id())?.title)
+        assertNull(center.toPin(id("atlas")).find(id("atlas")))
+        assertEquals(emptyList(), shell.asked)
+    }
+
     @Test
     fun `the user hears why a run failed`() = runTest {
         offers(ONE, app("garden", "Garden", water.copy(inputs = emptyList())))

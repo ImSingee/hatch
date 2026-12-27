@@ -148,7 +148,7 @@ class Actions(private val app: HatchApplication, private val shell: Shell) : App
 
     /** Asks the launcher to put the action on the home screen; false when it does not take it, or the action is gone. */
     suspend fun pin(id: ActionId): Boolean {
-        val shortcuts = center.shortcuts()
+        val shortcuts = center.toPin(id)
         val shortcut = shortcuts.find(id) ?: return false
         return withContext(Dispatchers.IO) {
             try {

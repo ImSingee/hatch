@@ -100,15 +100,32 @@ class AppActionCenter(
     // The lists
 
     /** What the launcher shows, of every signed-in instance. */
-    suspend fun shortcuts(): ActionShortcuts =
+    suspend fun shortcuts(): ActionShortcuts = shortcuts(null)
+
+    /** [asked]: what the instance named said of one App, where its whole list was never read. */
+    private suspend fun shortcuts(asked: Pair<String, AppActions>?): ActionShortcuts =
         ActionShortcuts(
             shell.origins.mapNotNull { origin ->
                 val account = account(origin) ?: return@mapNotNull null
-                val list = list(account)
+                val list = list(account).let { if (it.offers == null && asked?.first == origin) it.copy(offers = listOf(asked.second)) else it }
                 ActionShortcuts.Account(origin, list.copy(offers = list.offers?.filter { own(origin, it.appId) })) { files.icon(account, it) }
             },
             onlyApp != null,
         )
+
+    /** [shortcuts], to find [id] in for the home screen: its App is asked for alone where the whole list was never read. */
+    suspend fun toPin(id: ActionId): ActionShortcuts {
+        val (token, user) = shell.session(id.origin) ?: return shortcuts()
+        val account = DeviceAccount(id.origin, user.id)
+        if (!own(id.origin, id.appId) || list(account).offers != null) return shortcuts()
+        val offer =
+            try {
+                offer(id, account, token)
+            } catch (_: AppActionException) {
+                null
+            }
+        return shortcuts(offer?.takeIf { isCurrent(id.origin, token) }?.let { id.origin to it })
+    }
 
     /** What the App offers [account] now, which the shortcuts follow. Throws [IOException] where that cannot be learnt. */
     suspend fun offered(account: DeviceAccount, appId: String): List<AppAction> {
