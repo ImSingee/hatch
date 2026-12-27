@@ -151,11 +151,11 @@ or `null`.
   sender left, or that came after the 25 seconds, fails it with `not_found`.
   The App has to `respond` all the same: until then the request counts among
   the 8 it works on.
-- `left` comes when the sender hung up, when their 25 seconds are over and when
-  the server stopped under the request. The SDK aborts `request.signal`, so
-  that a handler can stop too, and calls `status`: an App from which nothing at
-  all is heard within 10 seconds of `left` has an engine that stopped or hangs,
-  and its server ends.
+- `left` comes when the sender hung up (one that closes only its sending side
+  did too), when their 25 seconds are over and when the server stopped under
+  the request. The SDK aborts `request.signal`, so that a handler can stop too,
+  and calls `status`: an App from which nothing at all is heard within 10
+  seconds of `left` has an engine that stopped or hangs, and its server ends.
 
 ## Limits
 
@@ -268,11 +268,13 @@ App starts again, rather than one that should not.
 ### When the disk refuses
 
 When the disk refuses what ends a consent, the consent and the key are over
-until Hatch restarts, on a phone also for the next session of the same user, and
-gone for good with the next write that works. Until then the App stays in "App
-permissions", which says that it failed. The consent is not deleted before the key: each time Hatch writes the consents it tries the
-key again, and while that fails the App stays in the list and a new yes for its
-server does not count. Its server does not start again with Hatch either way.
+until Hatch restarts, and gone for good with the next write that works. On a
+phone they stay over also when the session expires and the same user signs in
+again. Until that write the App stays in "App permissions", which says that it
+failed. The consent is not deleted before the key: each time Hatch writes the
+consents it tries the key again, and while that fails the App stays in the list
+and a new yes for its server does not count. Its server does not start again
+with Hatch either way.
 
 A question open as the grant ends goes away, and a yes to it is none, also when
 the grant is back by then. The same goes for one open as the user takes back

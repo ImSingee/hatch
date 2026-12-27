@@ -225,14 +225,16 @@ final class DeviceHttpServerTests: XCTestCase {
     }
 
     /// The App goes on with a request whose sender left: it still counts,
-    /// until the App is done with it or a long time has passed.
+    /// until the App is done with it or a long time has passed. One that closes
+    /// only its sending side left too.
     func testASenderWhoLeftMakesNoRoomForAnotherRequest() async throws {
         func leave(_ port: UInt16, _ app: ServedApp) async throws {
             for count in 1...DeviceHttp.maxHanded {
                 let sender = ask(port)
                 let id = try await app.id(count)
-                sender.hangUp()
+                if count.isMultiple(of: 2) { sender.hangUp() } else { sender.endSending() }
                 try await until("that nobody waits") { app.gone.last == id }
+                sender.hangUp()
             }
         }
         let app = try ServedApp()
