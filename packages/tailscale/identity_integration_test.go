@@ -155,7 +155,7 @@ func TestDeletedDeviceWithAuthKeyReportsHowToRecover(t *testing.T) {
 	deleted.Store(true)
 	helper = startHelper(t, stateDir, "accepted-fixture-key")
 	got, _ := helper.waitFor("an error", func(s snapshot) bool { return s.State != "starting" })
-	if got.State != "error" || got.LoginURL != "" || !strings.Contains(got.Message, "Reconnect") {
+	if got.State != "error" || got.Code != "tailscale.status.signedOut" || got.LoginURL != "" || !strings.Contains(got.Message, "Reconnect") {
 		t.Fatalf("deleted device did not explain how to recover: %+v", got)
 	}
 	helper.stop()
