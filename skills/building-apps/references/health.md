@@ -33,9 +33,12 @@ page ([Native capabilities](native-capabilities.md)).
 | Periods                              | `workouts` with an `activity`, `sleep` with a `stage`, `mindfulness`, `menstruation` with a `flow` and `cycleStart`                                                           |
 
 ¹ Computed by the phone or watch: read only.
-² Not on Android: a call for it fails with `type_unsupported`, and `status`
-does not name it. `distance` is walking and running on an iPhone and all of it,
-cycling too, on Android.
+² Not on Android. `mindfulness` is missing there too on some phones with Android
+14 or 15. A call for such a type fails with `type_unsupported`, and `status.read`
+and `status.write` do not name it: hide that part of the App.
+
+`distance` is walking and running on an iPhone and all of it, cycling too, on
+Android.
 
 Units are fixed. For pounds or miles, convert when showing.
 
@@ -56,7 +59,8 @@ if (await native.supports('health')) {
 ```
 
 - For anything that adds up use `daily`, never the sum of `samples`: a phone and
-  a watch both record the same steps, and `daily` counts them once.
+  a watch both record the same steps, and `daily` counts them once. What was
+  eaten or drunk counts twice on Android when two apps recorded it.
 - A day without data is left out, never 0. Show it as "no data". On an iPhone
   that also means "not allowed": the App cannot tell which. On Android the call
   fails with `not_allowed` instead.
@@ -67,9 +71,12 @@ if (await native.supports('health')) {
 - `samples(type, { from, to, limit })` gives single records, to draw a day's
   heart rate for example. Go on with `cursor: next` until `next` is null, also
   after a page with no records.
-- Read again when the App becomes visible. Nothing tells it of new data. A few
-  seconds after it left the screen Android refuses any read with
-  `not_in_front`: no error to show.
+- Read again when the App becomes visible. Nothing tells it of new data. While
+  Hatch is off the screen, Android refuses any read with `not_in_front`, also
+  one under way: no error to show, but keep what was there.
+- A record of `menstruation` is a moment on Android, `end` is `start`: draw a
+  day, not a bar. `cycleStart` is null for what another app recorded there. Work
+  cycles out from the gaps between days, or let the user mark the first day.
 - Only the open App reads. A Desk widget, a button on a [glance](glance.md) and
   a background task have no health data, also after the user allowed it:
   `native.supports('health')` is false there. For a widget with today's steps,
@@ -115,6 +122,11 @@ try {
     // They said no. Say what will not work, and leave it at that.
   } else if (code === 'not_allowed') {
     // Android: the user does not let Hatch read this type.
+  } else if (code === 'not_in_front') {
+    // Not answered, or the user left Hatch: no error. Keep the button. An App
+    // that is connected already reads again when it is visible.
+  } else if (code === 'type_unsupported') {
+    // This phone has no such data, and never will: hide this part.
   } else if (code === 'device_locked') {
     // Nothing can be read while the phone is locked: try again later.
   } else {
@@ -146,6 +158,10 @@ await health.remove('weight', [id]);
   `health.request()` leads them there.
 - `flow` `none` (a day without) is refused on Android with `invalid_argument`:
   its records are only of days with one.
+- `invalid_argument` also comes for a value the phone finds impossible, such as a
+  systolic value over 200 on Android 14, and then nothing of the call is
+  written. Keep the entry in the App and say that the phone did not take it.
+- Android keeps heart rates as whole numbers: 61.5 comes back as 62.
 
 ## Keeping it on the backend
 

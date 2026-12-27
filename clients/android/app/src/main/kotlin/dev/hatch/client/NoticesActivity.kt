@@ -29,6 +29,8 @@ abstract class TextActivity(private val size: Float) : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        // What a screen reader calls the window; the manifest's label cannot name the app.
+        setTitle(title())
         val padding = (16 * resources.displayMetrics.density).toInt()
         val title =
             TextView(this).apply {

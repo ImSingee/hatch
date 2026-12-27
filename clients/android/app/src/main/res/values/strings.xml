@@ -67,7 +67,7 @@
     <string name="health_caffeine">Caffeine</string>
     <string name="health_menstruation">Menstruation</string>
     <string name="health_use_title">How %1$s uses your health data</string>
-    <string name="health_use">%1$s reads health data, or adds to it, only for the Apps you allow, and only the kinds you allow each of them.\n\nAn App may save what it reads on its server. %1$s itself keeps none of it, and gives it to nobody else.\n\nYou can take an App\'s permission back under “App permissions” in %1$s. You can also change here, in the settings of Health Connect, what %1$s may do at all.</string>
+    <string name="health_use">%1$s reads health data, or adds to it, only for the Apps you allow, and only the kinds you allow each of them.\n\nAn App may save what it reads on its server. %1$s itself keeps none of it, and gives it to nobody else.\n\nYou can take an App\'s permission back under “App permissions” in %1$s. You can also change what %1$s may do at all in the settings of Health Connect.</string>
     <string name="consent_instance">%1$s is an App on %2$s.</string>
     <string name="consent_yes">Allow</string>
     <string name="consent_no">Don\'t allow</string>

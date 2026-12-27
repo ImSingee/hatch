@@ -22,6 +22,7 @@ import dev.hatch.app.core.GlanceActionRequest
 import dev.hatch.app.core.GlanceActionResult
 import dev.hatch.app.core.HandOff
 import dev.hatch.app.core.Health
+import dev.hatch.app.core.HealthType
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.HostCalls
 import dev.hatch.app.core.HostEvents
@@ -129,7 +130,13 @@ class NativeAppRunner(
         /** The player of its sound and video, for a Desk widget's engine too. */
         val media: AppMedia,
         /** The device's health data, for an engine in a window; null where there is none. */
-        val health: ((onScreen: () -> Boolean, running: () -> Boolean) -> NativeCapabilityHandler)? = null,
+        val health: DeviceHealth? = null,
+    )
+
+    class DeviceHealth(
+        /** Whether the device's store has records of the type. */
+        val supports: (HealthType) -> Boolean,
+        val calls: (onScreen: () -> Boolean, running: () -> Boolean) -> NativeCapabilityHandler,
     )
 
     private val context = AppContext(activity)
@@ -196,8 +203,12 @@ class NativeAppRunner(
     private val waits = HttpCancellation()
 
     init {
+        val deviceHealth = shell.device.health?.takeIf { widget == null }
+        // Of health data only what this device has; an App that was granted nothing else gets none, as where there is no store.
+        val usable = deviceHealth?.let { HealthType.onDevice(app.nativeGrants, it.supports) }
+        val health = deviceHealth?.takeIf { usable != null }?.calls?.invoke(::asksOnScreen) { this.token != null }
         val scope =
-            AppScope.of(app.appId, app.deploymentId ?: "", app.rpcMethods, app.hasData, app.nativeGrants, app.name)
+            AppScope.of(app.appId, app.deploymentId ?: "", app.rpcMethods, app.hasData, usable ?: app.nativeGrants, app.name)
                 ?: throw AppOpenFailure(AppOpenFailure.NOT_FOUND, "Not an App id.")
         val changes = transport.cancelledBy(waits)
         val http =
@@ -212,7 +223,6 @@ class NativeAppRunner(
         val shown = Glances.offered(activity)
         // A Desk widget's engine is not the App's: it runs neither its tasks nor its taps.
         val glanceTaps = if (widget == null) shown.associateWith { GlanceTapCalls(it, taps) } else emptyMap()
-        val health = shell.device.health?.takeIf { widget == null }?.invoke(::asksOnScreen) { this.token != null }
         tapCapabilities = glanceTaps.keys.filter(app.nativeGrants::holds).toSet()
         bridge =
             HostBridge(

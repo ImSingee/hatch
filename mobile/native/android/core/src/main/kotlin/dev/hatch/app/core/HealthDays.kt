@@ -50,27 +50,34 @@ data class HealthDay(
                 if (millis > 0) HealthTotal.Sum(millis / 60_000.0) else null
             }
 
-        /**
-         * What each of [days], which follow one another, comes to for a type
-         * of single readings whose store adds up none itself.
-         */
-        fun averages(days: List<HealthDay>, samples: List<HealthSample>, kind: HealthType.Kind): List<HealthTotal?> {
+        /** What each of [days], which follow one another, comes to of the samples that start in it; null for one with none. */
+        private fun <R : Any> each(days: List<HealthDay>, samples: List<HealthSample>, total: (List<HealthValue>) -> R): List<R?> {
             val sorted = samples.sortedBy { it.start }
             var next = 0
             return days.map { day ->
                 while (next < sorted.size && sorted[next].start < day.start) next++
                 val first = next
                 while (next < sorted.size && sorted[next].start < day.end) next++
-                val values = sorted.subList(first, next).map { it.value }
-                if (values.isEmpty()) return@map null
-                if (kind == HealthType.Kind.PRESSURE) {
-                    val pressures = values.filterIsInstance<HealthValue.Pressure>()
-                    return@map HealthTotal.Pressure(pressures.map { it.systolic }.average(), pressures.map { it.diastolic }.average())
-                }
-                val numbers = values.filterIsInstance<HealthValue.Number>().map { it.value }
-                if (kind == HealthType.Kind.READING) HealthTotal.Spread(numbers.min(), numbers.max(), numbers.average()) else HealthTotal.Average(numbers.average())
+                if (first == next) null else total(sorted.subList(first, next).map { it.value })
             }
         }
+
+        private fun numbers(values: List<HealthValue>) = values.filterIsInstance<HealthValue.Number>().map { it.value }
+
+        /** The days of a type of single readings whose store adds up none itself. */
+        fun averages(days: List<HealthDay>, samples: List<HealthSample>, kind: HealthType.Kind): List<HealthTotal?> =
+            each(days, samples) { values ->
+                if (kind == HealthType.Kind.PRESSURE) {
+                    val pressures = values.filterIsInstance<HealthValue.Pressure>()
+                    return@each HealthTotal.Pressure(pressures.map { it.systolic }.average(), pressures.map { it.diastolic }.average())
+                }
+                val numbers = numbers(values)
+                if (kind == HealthType.Kind.READING) HealthTotal.Spread(numbers.min(), numbers.max(), numbers.average()) else HealthTotal.Average(numbers.average())
+            }
+
+        /** The days of a type to add up, each sample whole for the day it starts on. */
+        fun sums(days: List<HealthDay>, samples: List<HealthSample>): List<HealthTotal?> =
+            each(days, samples) { HealthTotal.Sum(numbers(it).sum()) }
 
         internal fun covered(spans: List<HealthSpan>): Long {
             var millis = 0L

@@ -183,6 +183,13 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     val inForeground: Boolean
         get() = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
+    /** How often the app left the screen. */
+    private var departures = 0
+
+    /** Another number for each time the app is in the foreground; null while it is not. */
+    val stay: Int?
+        get() = departures.takeIf { inForeground }
+
     /**
      * The instances' own platform UI packages; null when only the built-in
      * copy runs: the built-in grant is unreadable, or this is the app made
@@ -243,12 +250,14 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 override fun onStart(owner: LifecycleOwner) {
                     glances.setForeground(true)
                     alarms.inFront()
+                    health?.look()
                     tasks.scheduleSoon()
                     announcements?.setActive(true)
                     if (launched) enteredForeground() else launched = true
                 }
 
                 override fun onStop(owner: LifecycleOwner) {
+                    departures += 1
                     announcements?.setActive(false)
                     glances.setForeground(false)
                     engine?.appActive(false)

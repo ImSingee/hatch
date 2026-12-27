@@ -72,7 +72,7 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
         answer.await()
     }
 
-    /** Who waits for the user to be done with the system's sheet about health data, or with its settings. [HealthQuestions] asks one thing at a time. */
+    /** Who waits for the user to be done with the system's sheet about health data, or with its settings. `HealthQuestions` asks one thing at a time. */
     private var askingHealth: CompletableDeferred<Unit>? = null
     private val health = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { askedHealth() }
     private val healthSettings = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { askedHealth() }

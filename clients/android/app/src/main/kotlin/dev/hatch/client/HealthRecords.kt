@@ -58,7 +58,7 @@ class HealthRecords<T : Record>(
     val record: Class<T>,
     /** Whether one record may hold several samples, at other times than its start. */
     val holdsMany: Boolean = false,
-    /** What the store adds up itself. */
+    /** What the store adds up itself, a moment that several apps recorded once. */
     val sum: Sum<*>? = null,
     /** With the id Hatch gave the record, if it is Hatch's. */
     val read: (record: T, mark: String?) -> List<Part>,
@@ -96,6 +96,9 @@ class HealthRecords<T : Record>(
         private const val KILO = 1000.0
 
         private fun at(at: Instant, value: Double) = listOf(Part(at, at, HealthValue.Number(value)))
+
+        /** Before Android 16's second release a meal has this number where it has none. */
+        private fun given(value: Double?) = value?.takeIf { it != Double.MIN_VALUE }
 
         private fun over(start: Instant, end: Instant, value: Double?) = listOfNotNull(value?.let { Part(start, end, HealthValue.Number(it)) })
 
@@ -249,22 +252,19 @@ class HealthRecords<T : Record>(
                 HealthType.WATER to
                     HealthRecords(
                         HydrationRecord::class.java,
-                        sum = Sum(HydrationRecord.VOLUME_TOTAL) { it.inLiters * KILO },
                         read = { it, _ -> over(it.startTime, it.endTime, it.volume.inLiters * KILO) },
                         build = { it, meta -> HydrationRecord.Builder(meta, it.from, it.until, Volume.fromLiters(it.number / KILO)).build() },
                     ),
                 HealthType.ENERGY_EATEN to
                     HealthRecords(
                         NutritionRecord::class.java,
-                        sum = Sum(NutritionRecord.ENERGY_TOTAL) { it.inCalories / KILO },
-                        read = { it, _ -> over(it.startTime, it.endTime, it.energy?.inCalories?.div(KILO)) },
+                        read = { it, _ -> over(it.startTime, it.endTime, given(it.energy?.inCalories)?.div(KILO)) },
                         build = { it, meta -> NutritionRecord.Builder(meta, it.from, it.until).setEnergy(Energy.fromCalories(it.number * KILO)).build() },
                     ),
                 HealthType.CAFFEINE to
                     HealthRecords(
                         NutritionRecord::class.java,
-                        sum = Sum(NutritionRecord.CAFFEINE_TOTAL) { it.inGrams * KILO },
-                        read = { it, _ -> over(it.startTime, it.endTime, it.caffeine?.inGrams?.times(KILO)) },
+                        read = { it, _ -> over(it.startTime, it.endTime, given(it.caffeine?.inGrams)?.times(KILO)) },
                         build = { it, meta -> NutritionRecord.Builder(meta, it.from, it.until).setCaffeine(Mass.fromGrams(it.number / KILO)).build() },
                     ),
                 HealthType.MENSTRUATION to

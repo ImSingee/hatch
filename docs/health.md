@@ -11,9 +11,9 @@ the instance hears only what the App sends to its own backend.
 | Types an App may declare                           | `HEALTH_DATA_TYPES` in `packages/hatch-manifest/src/native-capabilities.ts`                                                          |
 | Arguments, days, pages, the minutes of a night     | `Health.swift`, `HealthDays.swift` in `mobile/native/ios/HatchAppCore`; `Health.kt`, `HealthDays.kt` in `mobile/native/android/core` |
 | Shared cases, which every shell's core runs        | `mobile/native/fixtures/health/health.json`                                                                                          |
-| The calls: what is granted, when the user is asked | `HealthHost.swift` in `clients/ios/HatchShellCore`; `HealthHost.kt` in `clients/android/shell-core`                                  |
+| The calls: what is granted, when the user is asked | `HealthHost.swift` in `clients/ios/HatchShellCore`; `HealthHost.kt`, `HealthQuestions.kt` in `clients/android/shell-core`            |
 | HealthKit                                          | `SystemHealth.swift` in `clients/ios/App`                                                                                            |
-| Health Connect                                     | `SystemHealth.kt`, `HealthRecords.kt`, `HealthQuestions.kt` in `clients/android/app`                                                 |
+| Health Connect                                     | `SystemHealth.kt`, `HealthRecords.kt`, `HealthPermission.kt` in `clients/android/app`                                                |
 
 The iOS client offers it, and the Android client from Android 14 on. Desktop
 and the web player do not: a Mac has no health store.
@@ -106,7 +106,8 @@ Times are Unix milliseconds.
   not read it look the same on iOS, so nothing is removed for a day that starts
   before `readableFrom`, nor when no day came back at all. The price: the last
   value of a range, deleted in Health, stays there.
-- **Daily numbers** count every moment once, however many devices recorded it.
+- **Daily numbers** count every moment once, however many devices recorded it;
+  on Android not those of `intake`, where a drink two apps recorded counts twice.
   Workouts and mindful minutes that overlap count once, and the pauses of a
   workout not at all. A record that says how long a workout was, but not when it
   paused, counts from its start.
@@ -134,12 +135,14 @@ Times are Unix milliseconds.
 
 `reason` of a `status` that is not `available`: `restricted` by whoever manages
 the device; from the SDK, which then does not call, `not-granted` where the
-client offers health and the App lacks the grant, else `unsupported-device`.
+client offers health and the App lacks the grant, else `unsupported-device`. So
+it is also where Android's store has none of the types the App was granted.
 
 Failures: `type_unsupported` (this client does not know the type),
 `type_not_granted`, `invalid_argument`, `busy`, `not_consented`, `not_in_front`
 (the user would have to be asked, and is only while the App is on screen; on
-Android also any read once Hatch was off it for some seconds), `not_allowed`
+Android also any read while Hatch is off it, or left it before the answer),
+`not_allowed`
 (the user does not let Hatch write that type; on Android also: read it),
 `device_locked`, `unavailable`, `internal`.
 
@@ -149,8 +152,9 @@ Android also any read once Hatch was off it for some seconds), `not_allowed`
 2. The **consent** of the device's user, for this App of this account on this
    instance ([Device consent](app-native-runtime.md)). Every call needs it but
    `status`. A later grant of more types asks again, one of fewer does not. The
-   question, and so the consent, is about the types this client knows; a newer
-   client asks about the others.
+   question, and so the consent, is about the types this client knows, on
+   Android those the device's store has; a newer client, or a newer Android,
+   asks about the others.
 3. The **system's sheet**. The system knows one app, Hatch: it asks about each
    type once for the whole client.
 
@@ -217,8 +221,9 @@ it is the user's record. They delete it in the Health app, or in Health Connect.
 
 - The store is the system's own Health Connect (`android.health.connect`), from
   Android 14 on. On an older one, where it is an app of its own, the client does
-  not offer `health`. Mindful minutes need Android 16, or 14 with a system
-  update of 2025 (SDK extension 15).
+  not offer `health`; nor does it in a work or private profile, where the
+  system has the store but never asks the user. Mindful minutes need Android 16,
+  or 14 with a system update of 2025 (SDK extension 15).
 - An open App has the calls, as on iOS. The app of one App has the permissions,
   and so the capability, only when that App declared `health` as its folder was
   made ([standalone-android.md](standalone-android.md)).
@@ -228,27 +233,52 @@ it is the user's record. They delete it in the Health app, or in Health Connect.
 - The user may refuse **reading**, and Hatch is told: `read` says `refused`,
   never `unknown`, and a call fails with `not_allowed`. The system does not tell
   never asked from refused for good, so the client keeps, for each permission,
-  that it was once allowed or refused. A refusal made before that and never
-  seen counts as not asked; the next question then ends at once.
+  that it was once allowed or refused.
+- The second refusal is for good: the system asks about that permission no
+  more, and closes a sheet that has one such among others before the user sees
+  it. So the sheet has only what the system still asks about, and a permission
+  refused for good never keeps the user from being asked about another. What
+  was refused for good while Hatch never saw an answer about it counts as not
+  asked, and does: the user has to change it in Health Connect.
 - A call other than `request` shows the sheet only while there is a type the
-  user never answered about; the sheet then has all they did not allow.
-  `request` also asks again about what was refused; once the system shows its sheet
-  no more (the second refusal), it opens Health Connect instead, which lists
-  Hatch with what it may do. An app may not open its own page there.
+  user never answered about; the sheet then also has those refused once.
+  `request` asks again about what was refused; once the system asks about none
+  of it any more, it opens Health Connect instead, which lists Hatch with what
+  it may do. An app may not open its own page there.
 - Without the permission for the whole history, which the sheet asks for on a
   page of its own, Hatch reads what other apps wrote only from 30 days before
   the first permission on. `readableFrom` has that moment, the same for every
   type, and `daily` has no day that ends before it. The system does not say
-  when it was; the client goes by when it saw the first permission, which may
-  be later: then days are missing, and none is wrongly empty.
-- The system reads for an app only while it is in front, and for some seconds
-  after. `write` works behind, too.
-- Daily numbers of `amount` and `intake` types and of `heart-rate` are the
-  store's own, which count a moment once by the order of apps the user set
-  there. They are asked for by the moments a day begins and ends: grouped by
-  days, the store goes by the time zone each record was made in. The average
-  heart rate comes as a whole number. The others are the client's, from the
-  records.
+  when it was, so the client goes by when it saw the first permission. It
+  looks as it starts, as it comes to the front and at every call. A moment
+  too late holds days back that could be read.
+- The system counts anew once all permissions were taken back. It ends an app
+  whose permission is taken back, so a client that starts after such an end
+  also counts anew, whichever permission it was. One case is left in which
+  `readableFrom` is too early, and days before the new start look empty: the
+  user took all back and gave some again while Hatch was not running at all.
+- Nothing is read while Hatch is off the screen: the client refuses it, and
+  drops an answer when Hatch left before it was there. The system does too some
+  seconds after, but not on an Android 14 without its updates: there it answers
+  with only what Hatch itself wrote, and does not say so. `write` and `remove`
+  work behind, too.
+- Daily numbers of `amount` types and of `heart-rate` are the store's own; of
+  an `amount` it counts a moment once, by the order of apps the user set there.
+  They are asked for by the moments a day begins and ends: grouped by days, the
+  store goes by the time zone each record was made in. The average heart rate
+  comes as a whole number. The others are the client's, from the records.
+- Those of `intake` are too, each record whole for the day it starts on: the
+  store answers 0 for a day whose meals name no caffeine (or no energy), and
+  may count what was drunk over midnight on both days.
+- On an Android 14 or 15 without its updates, the store counts a series of
+  `heart-rate` for the day it began: that of a night then misses in the next
+  day's numbers. Found in the system's source, not on a device.
+- The store takes heart rates as whole numbers: 61.5 is written as 62. It
+  refuses what it finds impossible with `invalid_argument`, on Android 14 for
+  example a systolic value over 200.
+- The system counts the calls of all Apps together, 2,000 reads in 15 minutes.
+  So only the first page of records is as small as the App asked, any other as
+  large as the store gives.
 - The store finds a record by its start. A series (heart rate, a night with its
   stages) is one record there and one for each reading here, so one that began
   up to a day before is read too. For days of sleep, workouts and mindful

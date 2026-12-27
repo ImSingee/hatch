@@ -208,14 +208,15 @@ adb shell dumpsys alarm | grep -A3 ALARM_DUE
 ## Health data
 
 What an App with `health` reads and adds in the phone's Health Connect
-(`docs/health.md`, "Android"), from Android 14 on. `HealthCalls` in
-`shell-core` says what an App may do and when the user is asked.
+(`docs/health.md`, "Android"), from Android 14 on. In `shell-core`,
+`HealthCalls` says what an App may do and when the user is asked, and
+`HealthQuestions` about what.
 
 | File in `app`                    | What it does                                                             |
 | -------------------------------- | ------------------------------------------------------------------------ |
 | `SystemHealth.kt`                | The calls of Health Connect: reading, daily totals, adding, removing     |
 | `HealthRecords.kt`               | Health Connect's record for each type, and the way between the two       |
-| `HealthQuestions.kt`             | The system's sheet, and what the user answered                           |
+| `HealthPermission.kt`            | The system's permissions for them, and what is kept of the answers       |
 | `HealthText.kt`                  | The names of the types, and the page that says what Hatch does with them |
 | `src/health/AndroidManifest.xml` | The permissions: left out of the app of one App that does not declare it |
 

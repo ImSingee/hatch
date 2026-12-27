@@ -867,8 +867,8 @@ generic feature; no App ever needs a shell build of its own.
   to the device user of that account: signing out deletes it with the
   account's data, and after another account signs in the shell asks again.
   The consent scope is the capability's params (`media`: its `capture`
-  values; `health`: the types this client knows, as the question names no
-  other); a wider scope asks again.
+  values; `health`: the types this client knows, on Android those its store
+  has, as the question names no other); a wider scope asks again.
   - `HostBridge` checks it before any handler of a sensitive capability; a
     handler names the methods that need none (`withoutConsent`). Without
     consent a call answers `not_consented`.

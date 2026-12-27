@@ -155,6 +155,20 @@ class HealthTest {
     }
 
     @Test
+    fun whatIsEatenCountsForTheDayItStartsOn() {
+        val days = Health.days(mapOf("from" to "2027-03-09", "to" to "2027-03-11"), HealthType.WATER, 0, ZoneOffset.UTC)
+        fun glass(from: String, to: String, value: Double) = sample("", moment(from), moment(to), HealthValue.Number(value))
+        val glasses =
+            listOf(
+                glass("2027-03-08T00:00:00Z", "2027-03-09T00:00:00Z", 2000.0),
+                glass("2027-03-09T23:50:00Z", "2027-03-10T00:10:00Z", 250.0),
+                glass("2027-03-09T08:00:00Z", "2027-03-09T08:00:00Z", 100.0),
+                glass("2027-03-11T08:00:00Z", "2027-03-11T08:00:00Z", 0.0),
+            )
+        assertEquals(listOf(HealthTotal.Sum(350.0), null, HealthTotal.Sum(0.0)), HealthDay.sums(days, glasses))
+    }
+
+    @Test
     fun pagesGiveEveryRecordOnce() {
         val from = 1_800_000_000_000
         // Several start at once, more than a page of them.
@@ -211,5 +225,16 @@ class HealthTest {
         // There is nothing to ask about.
         assertNull(NativeConsent.scope("health", mapOf("read" to listOf("resting-energy"), "write" to emptyList())))
         assertEquals(1, asked)
+    }
+
+    @Test
+    fun anAppIsLeftWithTheTypesTheDeviceHas() {
+        fun granted(vararg read: String) = NativeGrants(listOf(NativeGrant("media"), NativeGrant("health", mapOf("read" to read.toList(), "write" to listOf("mindfulness")))))
+        val has = { type: HealthType -> type != HealthType.MINDFULNESS }
+        val expected = NativeGrants(listOf(NativeGrant("media"), NativeGrant("health", mapOf("read" to listOf("steps"), "write" to emptyList()))))
+        assertEquals(expected, HealthType.onDevice(granted("mindfulness", "steps", "resting-energy", "aura"), has))
+        assertNull(HealthType.onDevice(granted("mindfulness", "resting-energy"), has))
+        // Nothing of health was granted at all: that is not the device's doing.
+        assertEquals(NativeGrants.NONE, HealthType.onDevice(NativeGrants.NONE, has))
     }
 }

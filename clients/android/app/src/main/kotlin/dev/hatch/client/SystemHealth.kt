@@ -1,5 +1,7 @@
 package dev.hatch.client
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.content.Context
 import android.content.pm.PackageManager
 import android.health.connect.AggregateRecordsGroupedByDurationResponse
@@ -22,6 +24,7 @@ import android.health.connect.datatypes.Record
 import android.health.connect.datatypes.SleepSessionRecord
 import android.os.Build
 import android.os.OutcomeReceiver
+import android.os.UserManager
 import androidx.annotation.RequiresApi
 import dev.hatch.app.core.Health
 import dev.hatch.app.core.HealthDay
@@ -33,7 +36,9 @@ import dev.hatch.app.core.HealthValue
 import dev.hatch.app.core.PlatformException
 import dev.hatch.app.core.SleepStage
 import dev.hatch.shell.HealthAccess
+import dev.hatch.shell.HealthQuestions
 import dev.hatch.shell.HealthStore
+import dev.hatch.shell.HealthSystem
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -51,18 +56,34 @@ import kotlinx.coroutines.withContext
  * wrote a record is in the id Hatch gives it (`<App id>:<uuid>`).
  */
 @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
-class SystemHealth(private val app: Context, private val manager: HealthConnectManager, private val questions: HealthQuestions) : HealthStore {
+class SystemHealth(private val app: Context, private val manager: HealthConnectManager, private val permissions: HealthSystem) : HealthStore {
+    private val questions = HealthQuestions(permissions, KeptHealthAnswers(app), HealthPermission.all, HealthPermission.history)
+
+    init {
+        questions.look(ended = permissionTaken())
+    }
+
+    /** When Hatch last ended because the user took a permission back, any of its own; the system ends an app then. */
+    private fun permissionTaken(): Long? =
+        app.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 0).filter { it.reason == ApplicationExitInfo.REASON_PERMISSION_CHANGE }.maxOfOrNull { it.timestamp }
+
     /** The names of the apps records come from. */
     private val labels = ConcurrentHashMap<String, String>()
 
-    override fun supports(type: HealthType) = type.isOnAndroid && (type != HealthType.MINDFULNESS || HealthQuestions.hasMindfulness)
+    override fun supports(type: HealthType) = type.isOnAndroid && (type != HealthType.MINDFULNESS || HealthPermission.hasMindfulness)
+
+    override fun look() = questions.look()
 
     override suspend fun access(reading: List<HealthType>, writing: List<HealthType>) =
-        HealthAccess(questions.states(reading, writes = false), questions.states(writing, writes = true), questions.readableFrom)
+        HealthAccess(
+            questions.states(reading) { HealthPermission.of(it, writes = false) },
+            questions.states(writing) { HealthPermission.of(it, writes = true) },
+            questions.readableFrom,
+        )
 
     override suspend fun ask(reading: List<HealthType>, writing: List<HealthType>) =
         questions.ask(
-            (reading.map { HealthQuestions.permission(it, writes = false) } + writing.map { HealthQuestions.permission(it, writes = true) }).distinct(),
+            (reading.map { HealthPermission.of(it, writes = false) } + writing.map { HealthPermission.of(it, writes = true) }).distinct(),
             reads = reading.isNotEmpty(),
         )
 
@@ -75,7 +96,7 @@ class SystemHealth(private val app: Context, private val manager: HealthConnectM
         val found = mutableListOf<HealthSample>()
         // The store finds a record by its start: one that holds several may have begun before.
         val since = if (records.holdsMany) from - LEAD_MILLIS else from
-        pages(type, records, since, to, ascending = true, size = limit) { page ->
+        pages(type, records, since, to, ascending = true, first = limit) { page ->
             page.flatMapTo(found) { record -> samples(records, record).filter { it.start in from until to } }
             // What a record not read yet holds comes after this.
             val sure = start(page.last())
@@ -89,7 +110,7 @@ class SystemHealth(private val app: Context, private val manager: HealthConnectM
     private suspend fun <T : Record> latest(type: HealthType, records: HealthRecords<T>): HealthSample? {
         val end = System.currentTimeMillis() + DAY_MILLIS
         var newest: HealthSample? = null
-        pages(type, records, 0, end, ascending = false, size = 10) { page ->
+        pages(type, records, 0, end, ascending = false, first = 10) { page ->
             // A record may hold nothing of this type: a meal without caffeine.
             newest = page.flatMap { samples(records, it) }.maxByOrNull { it.start }
             newest == null
@@ -104,7 +125,7 @@ class SystemHealth(private val app: Context, private val manager: HealthConnectM
 
     private suspend fun <T : Record> touching(type: HealthType, records: HealthRecords<T>, from: Long, to: Long): List<HealthSample> {
         val found = mutableListOf<HealthSample>()
-        pages(type, records, from - LONGEST_MILLIS, to, ascending = true, size = Health.MAX_PAGE) { page ->
+        pages(type, records, from - LONGEST_MILLIS, to, ascending = true, first = Health.MAX_PAGE) { page ->
             for (record in page) {
                 val samples = samples(records, record)
                 found += samples
@@ -127,7 +148,9 @@ class SystemHealth(private val app: Context, private val manager: HealthConnectM
                 }
             }
             HealthRecords.of(type).sum?.let { return@withContext sums(type, it, days) }
-            HealthDay.averages(days, starting(type, days.first().start, days.last().end, Int.MAX_VALUE), type.kind)
+            val samples = starting(type, days.first().start, days.last().end, Int.MAX_VALUE)
+            // Of these the store makes 0 for a day of meals without caffeine, and counts what began the day before.
+            if (type.kind == HealthType.Kind.INTAKE) HealthDay.sums(days, samples) else HealthDay.averages(days, samples, type.kind)
         }
 
     private suspend fun <V : Any> sums(type: HealthType, sum: HealthRecords.Sum<V>, days: List<HealthDay>) =
@@ -161,18 +184,25 @@ class SystemHealth(private val app: Context, private val manager: HealthConnectM
         return days.map { found[it.start].orEmpty() }
     }
 
-    /** Gives [each] one page after another, never an empty one, until it answers false or there is no more. */
+    /**
+     * Gives [each] one page after another, never an empty one, until it
+     * answers false or there is no more. The [first] page has as many records
+     * as may do, any other as many as the store gives: every page is a call,
+     * and those are counted for all Apps together.
+     */
     private suspend fun <T : Record> pages(
-        type: HealthType, records: HealthRecords<T>, from: Long, to: Long, ascending: Boolean, size: Int, each: (List<T>) -> Boolean,
+        type: HealthType, records: HealthRecords<T>, from: Long, to: Long, ascending: Boolean, first: Int, each: (List<T>) -> Boolean,
     ) {
         if (from >= to) return
         var token = NO_PAGE
+        var size = first.coerceAtMost(Health.MAX_PAGE)
         do {
-            val request = ReadRecordsRequestUsingFilters.Builder(records.record).setTimeRangeFilter(range(from, to)).setPageSize(size.coerceAtMost(Health.MAX_PAGE))
+            val request = ReadRecordsRequestUsingFilters.Builder(records.record).setTimeRangeFilter(range(from, to)).setPageSize(size)
             // A token has the order of the first page.
             if (token == NO_PAGE) request.setAscending(ascending) else request.setPageToken(token)
             val answer: ReadRecordsResponse<T> = call(type, writes = false) { manager.readRecords(request.build(), DIRECT, it) }
             token = answer.nextPageToken
+            size = Health.MAX_PAGE
         } while ((answer.records.isEmpty() || each(answer.records)) && token != NO_PAGE)
     }
 
@@ -205,9 +235,11 @@ class SystemHealth(private val app: Context, private val manager: HealthConnectM
     override suspend fun write(type: HealthType, entries: List<HealthEntry>, app: String): List<String> =
         withContext(Dispatchers.IO) {
             val build = HealthRecords.of(type).build
+            // The App's clock may be ahead of this one a little; the store takes nothing that is.
+            val now = System.currentTimeMillis()
             val records =
                 try {
-                    entries.map { entry ->
+                    entries.map { it.copy(start = minOf(it.start, now), end = minOf(it.end, now)) }.map { entry ->
                         val start = if ((entry.value as? HealthValue.Flow)?.cycleStart == true) HealthRecords.CYCLE_START else ""
                         val metadata = Metadata.Builder().setClientRecordId("$app:${UUID.randomUUID()}$start").build()
                         build(entry, metadata)
@@ -250,7 +282,7 @@ class SystemHealth(private val app: Context, private val manager: HealthConnectM
             throw when (error.errorCode) {
                 // The same words, whether the user took the permission back or Hatch is not in front.
                 HealthConnectException.ERROR_SECURITY ->
-                    if (questions.isAllowed(HealthQuestions.permission(type, writes))) {
+                    if (permissions.isAllowed(HealthPermission.of(type, writes))) {
                         PlatformException("not_in_front", message = "Health data is read only while the App is on screen.")
                     } else {
                         PlatformException("not_allowed", message = "The user does not let Hatch ${if (writes) "write" else "read"} ${type.id}.")
@@ -264,10 +296,11 @@ class SystemHealth(private val app: Context, private val manager: HealthConnectM
         }
 
     companion object {
-        /** Null where the device has no Health Connect of its own, and in the app of an App that does not use it. */
+        /** Null where the device or this profile has no Health Connect of its own, and in the app of an App that does not use it. */
         fun of(app: Context, screen: () -> ShellActivity?): SystemHealth? {
-            if (!isDeclared(app)) return null
-            return app.getSystemService(HealthConnectManager::class.java)?.let { SystemHealth(app, it, HealthQuestions(app, screen)) }
+            // In a work or private profile the system has a store, but never asks the user.
+            if (!isDeclared(app) || app.getSystemService(UserManager::class.java).isProfile) return null
+            return app.getSystemService(HealthConnectManager::class.java)?.let { SystemHealth(app, it, SystemHealthPermissions(app, screen)) }
         }
 
         private fun isDeclared(app: Context): Boolean =

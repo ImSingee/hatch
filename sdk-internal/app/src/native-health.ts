@@ -41,7 +41,9 @@ type Level =
 
 /**
  * Android has no `cycling-distance`, `resting-energy`, `exercise-minutes` and
- * `walking-heart-rate`; its `distance` is all of it, cycling too.
+ * `walking-heart-rate`, and before Android 16 perhaps no `mindfulness`: calls
+ * fail with `type_unsupported`, and `status` does not name them. Its `distance`
+ * is all of it, cycling too.
  *
  * Units, the same on every phone: `steps`, `floors`, `wheelchair-pushes`
  * count; `distance`, `cycling-distance`, `height` m; energy kcal;
@@ -123,12 +125,18 @@ type Holds<T extends HealthType> = T extends 'heart-rate-variability'
           : T extends 'menstruation'
             ? {
                 flow: MenstrualFlow;
-                /** The first day of a cycle; null: the phone does not say. */
+                /**
+                 * The first day of a cycle; null: the phone does not say, as
+                 * Android of what another app recorded.
+                 */
                 cycleStart: boolean | null;
               }
             : unknown;
 
-/** A record. Times are Unix milliseconds; `end` is `start` for a moment. */
+/**
+ * A record. Times are Unix milliseconds; `end` is `start` for a moment, on
+ * Android also for `menstruation`.
+ */
 export type HealthSample<T extends HealthType = HealthType> = {
   id: string;
   start: number;
@@ -227,9 +235,9 @@ const milliseconds = (moment: Moment) =>
  * says why: `not_consented` (the user said no: do not ask again until they
  * act; or they withdrew it), `not_in_front` (they were not asked yet, and are
  * only while the App is on screen, or did not answer; Android also refuses any
- * read so once the App was off it for some seconds), `not_allowed` (the user does not let
- * Hatch write this type, or on Android read it), `type_not_granted`, `type_unsupported`,
- * `device_locked` (nothing can be read while the phone is locked), `busy`
+ * read so while Hatch is off it), `not_allowed` (the user does not let Hatch
+ * write this type, or on Android read it), `type_not_granted`,
+ * `type_unsupported` (this phone has no such data), `device_locked` (nothing can be read while the phone is locked), `busy`
  * (more than 60 calls in a minute), `unavailable`, `invalid_argument`,
  * `internal`.
  */

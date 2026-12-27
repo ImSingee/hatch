@@ -52,6 +52,8 @@ class HealthHostTest {
 
         override fun supports(type: HealthType) = type != missing
 
+        override fun look() = Unit
+
         override suspend fun access(reading: List<HealthType>, writing: List<HealthType>) =
             HealthAccess(
                 reading.associateWith { read[it] ?: HealthAccess.State.NOT_ASKED },
@@ -87,6 +89,7 @@ class HealthHostTest {
     private val store = Store()
     private var inFront = true
     private var running = true
+    private var stay: Int? = 0
     private var consented = true
     private var signedIn = true
     private var time = 1_800_000_000_000
@@ -102,6 +105,7 @@ class HealthHostTest {
             { signedIn },
             { inFront },
             { running },
+            { stay },
             { time },
             StandardTestDispatcher(testScheduler),
         )
@@ -197,14 +201,36 @@ class HealthHostTest {
         assertNull(answer["sample"])
     }
 
+    /** A store may answer there with less than all, and not say so. */
+    @Test
+    fun `nothing is read while Hatch is off the screen, not even for a moment`() = runTest {
+        store.allow()
+        store.samples = listOf(HealthSample("a", time, time, HealthValue.Number(71.0), "Scale"))
+        stay = null
+        val reads = mapOf("daily" to mapOf("from" to "2027-01-10", "to" to "2027-01-12"), "samples" to mapOf("from" to time - 1000, "to" to time), "latest" to emptyMap())
+        for ((method, args) in reads) assertEquals("not_in_front", calls().code(method, steps + args), method)
+        stay = 1
+        store.whileReading = { stay = null }
+        assertEquals("not_in_front", calls().code("latest", steps))
+        // They were back before the answer.
+        stay = 1
+        store.whileReading = { stay = 2 }
+        assertEquals("not_in_front", calls().code("latest", steps))
+        store.whileReading = {}
+        for ((method, args) in reads) assertNull(calls().code(method, steps + args), method)
+    }
+
     /** The user closed the App right after they saved in it. */
     @Test
     fun `what needed no question is written after the App ended, but not after the session`() = runTest {
         store.allow()
         running = false
         inFront = false
+        stay = null
         assertNull(calls().code("write", weight))
         assertEquals(1, store.written.size)
+        assertNull(calls().code("remove", mapOf("type" to "weight", "ids" to listOf("a"))))
+        stay = 1
         signedIn = false
         for ((method, args) in listOf("write" to weight, "remove" to mapOf("type" to "weight", "ids" to listOf("a")), "latest" to steps)) {
             assertEquals("unavailable", calls().code(method, args), method)
@@ -226,7 +252,7 @@ class HealthHostTest {
         inFront = false
         for (method in listOf("request", "latest")) assertEquals("not_in_front", calls().code(method, steps), method)
         assertEquals(emptyList(), store.questions)
-        // What was asked before is used there too, as far as the store allows.
+        // Hatch may still be on screen, with another App.
         store.allow()
         assertNull(calls().code("latest", steps))
         // Nor asked again: the answer is what they said.

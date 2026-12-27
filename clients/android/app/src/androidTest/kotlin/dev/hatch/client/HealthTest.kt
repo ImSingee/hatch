@@ -5,21 +5,29 @@ import android.content.Intent
 import android.health.connect.HealthConnectException
 import android.health.connect.HealthConnectManager
 import android.health.connect.InsertRecordsResponse
+import android.health.connect.RecordIdFilter
 import android.health.connect.TimeInstantRangeFilter
 import android.health.connect.datatypes.ExerciseSegment
 import android.health.connect.datatypes.ExerciseSegmentType
 import android.health.connect.datatypes.ExerciseSessionRecord
 import android.health.connect.datatypes.ExerciseSessionType
 import android.health.connect.datatypes.HeartRateRecord
+import android.health.connect.datatypes.HydrationRecord
+import android.health.connect.datatypes.MenstruationFlowRecord
 import android.health.connect.datatypes.Metadata
+import android.health.connect.datatypes.NutritionRecord
 import android.health.connect.datatypes.Record
 import android.health.connect.datatypes.SleepSessionRecord
 import android.health.connect.datatypes.SleepSessionRecord.StageType
+import android.health.connect.datatypes.units.Energy
+import android.health.connect.datatypes.units.Mass
+import android.health.connect.datatypes.units.Volume
 import android.os.OutcomeReceiver
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.hatch.app.core.AppScope
 import dev.hatch.app.core.Health
 import dev.hatch.app.core.HealthDay
 import dev.hatch.app.core.HealthEntry
@@ -27,11 +35,14 @@ import dev.hatch.app.core.HealthTotal
 import dev.hatch.app.core.HealthType
 import dev.hatch.app.core.HealthValue
 import dev.hatch.app.core.MenstrualFlow
+import dev.hatch.app.core.NativeGrant
+import dev.hatch.app.core.NativeGrants
 import dev.hatch.app.core.PlatformException
 import dev.hatch.app.core.SleepStage
 import dev.hatch.app.core.SleepTotal
 import dev.hatch.app.core.WorkoutActivity
 import dev.hatch.shell.HealthAccess
+import dev.hatch.shell.HealthCalls
 import dev.hatch.shell.HealthStore
 import java.time.Instant
 import java.time.ZoneId
@@ -41,6 +52,7 @@ import kotlin.coroutines.resumeWithException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -111,7 +123,8 @@ class HealthTest {
         }
         val access = call { store.access(types, writing) }
         assertEquals(setOf(HealthAccess.State.ALLOWED), (access.reading.values + access.writing.values).toSet())
-        assertEquals(null, access.readableFrom)
+        // Else the system has no permission for the past.
+        if (HealthPermission.history != null) assertEquals(null, access.readableFrom)
     }
 
     private fun AccessibilityNodeInfo.nodes(): Sequence<AccessibilityNodeInfo> = sequence {
@@ -164,6 +177,17 @@ class HealthTest {
         get() = kind in setOf(HealthType.Kind.AMOUNT, HealthType.Kind.PERIOD, HealthType.Kind.WORKOUT, HealthType.Kind.SLEEP)
 
     private fun number(value: Double) = HealthValue.Number(value)
+
+    /** A meal, or a drink, of another app. */
+    private fun meal(at: Long, energy: Double? = null, caffeine: Double? = null) =
+        NutritionRecord.Builder(mark(), Instant.ofEpochMilli(at), Instant.ofEpochMilli(at + HOUR / 4))
+            .apply {
+                energy?.let { setEnergy(Energy.fromCalories(it * 1000)) }
+                caffeine?.let { setCaffeine(Mass.fromGrams(it / 1000)) }
+            }
+            .build()
+
+    private fun sums(type: HealthType) = call { store.totals(type, days(type)) }.map { it?.json?.get("sum") }
 
     @Test
     fun whereTheSystemAsksNoMoreItsSettingsOpenUntilTheUserIsBack() {
@@ -251,6 +275,82 @@ class HealthTest {
         val night = SleepTotal.nights(call { store.touching(HealthType.SLEEP, days.first().start, days.last().end) }, days).map { it?.json }
         assertEquals(listOf(mapOf("asleep" to 180, "light" to 60, "deep" to 60, "rem" to 60, "awake" to 60, "inBed" to 300), null, null), night)
         assertEquals(listOf(SleepStage.AWAKE, SleepStage.LIGHT, SleepStage.DEEP, SleepStage.REM), call { store.starting(HealthType.SLEEP, begin, start + DAY, 10) }.map { (it.value as HealthValue.Sleep).stage })
+    }
+
+    @Test
+    fun aMealHasNoCaffeineWhereItSaysNone() {
+        val coffee = start + 9 * HOUR
+        // More meals after it than one page of the newest.
+        insert(meal(coffee, caffeine = 80.0), *Array(30) { meal(start + DAY + it * HOUR / 4, energy = 10.0) })
+        assertEquals(listOf<Any?>(80.0, null, null), sums(HealthType.CAFFEINE))
+        assertEquals(listOf<Any?>(null, 300.0, null), sums(HealthType.ENERGY_EATEN))
+        assertEquals(listOf(coffee to number(80.0)), call { store.starting(HealthType.CAFFEINE, start, start + 3 * DAY, 10) }.map { it.start to it.value })
+        assertEquals(30, call { store.starting(HealthType.ENERGY_EATEN, start, start + 3 * DAY, 100) }.size)
+    }
+
+    @Test
+    fun whatIsDrunkOverMidnightCountsForTheDayItBegan() {
+        val (first, second) = days(HealthType.WATER)
+        fun water(from: Long, to: Long, liters: Double) = HydrationRecord.Builder(mark(), Instant.ofEpochMilli(from), Instant.ofEpochMilli(to), Volume.fromLiters(liters)).build()
+        insert(water(first.start - DAY, first.start, 2.0), water(second.start - HOUR / 4, second.start + HOUR / 4, 0.25))
+        assertEquals(listOf<Any?>(250.0, null, null), sums(HealthType.WATER))
+    }
+
+    @Test
+    fun theLatestIsTheNewestReadingThatHoldsTheType() {
+        // Newer than anything else there may be.
+        val now = System.currentTimeMillis()
+        fun series(from: Long, vararg beats: Pair<Long, Long>) =
+            HeartRateRecord.Builder(mark(), Instant.ofEpochMilli(from), Instant.ofEpochMilli(now), beats.map { (at, bpm) -> HeartRateRecord.HeartRateSample(bpm, Instant.ofEpochMilli(at)) }).build()
+        val added = insert(meal(now - HOUR, caffeine = 75.0), *Array(12) { meal(now - HOUR / 2 - it * 1_000L, energy = 10.0) }, series(now - 3 * HOUR, now - 3 * HOUR to 60L, now - 1_000 to 90L), series(now - 2 * HOUR, now - 2 * HOUR to 70L))
+        try {
+            assertEquals(now - HOUR to number(75.0), call { store.latest(HealthType.CAFFEINE) }?.let { it.start to it.value })
+            // Of the one that began first.
+            assertEquals(now - 1_000 to number(90.0), call { store.latest(HealthType.HEART_RATE) }?.let { it.start to it.value })
+        } finally {
+            call { system<Void?> { manager.deleteRecords(added.records.map { RecordIdFilter.fromId(it.javaClass, it.metadata.id) }, Runnable::run, it) } }
+        }
+    }
+
+    @Test
+    fun onlyOfItsOwnRecordsHatchKnowsWhetherACycleBegins() {
+        val at = start + 9 * HOUR
+        insert(MenstruationFlowRecord.Builder(mark(), Instant.ofEpochMilli(at), MenstruationFlowRecord.MenstruationFlowType.FLOW_LIGHT).build())
+        val later = listOf(true, false).mapIndexed { index, begins -> HealthEntry(at + (index + 1) * HOUR, at + (index + 1) * HOUR, HealthValue.Flow(MenstrualFlow.HEAVY, begins)) }
+        call { store.write(HealthType.MENSTRUATION, later, "garden") }
+        assertEquals(listOf(null, true, false), call { store.starting(HealthType.MENSTRUATION, start, start + DAY, 10) }.map { (it.value as HealthValue.Flow).cycleStart })
+    }
+
+    @Test
+    fun aClockALittleAheadIsNoMistake() {
+        val ahead = System.currentTimeMillis() + 30_000
+        val ids = call { store.write(HealthType.WEIGHT, listOf(HealthEntry(ahead, ahead, number(61.5))), "garden") }
+        assertEquals(1, call { store.remove(HealthType.WEIGHT, ids, "garden") })
+    }
+
+    /** However the store takes it: an older one answers there with Hatch's own records alone. */
+    @Test
+    fun nothingIsReadOnceHatchLeftTheScreen() {
+        val grants = NativeGrants(listOf(NativeGrant(Health.CAPABILITY, mapOf("read" to listOf("weight")))))
+        val garden = assertNotNull(AppScope.of("garden", "dep1", emptyMap(), false, grants, "Garden"))
+        val calls = HealthCalls(store, app.shell.scope, { true }, { true }, { true }, { true }, app.shell::stay)
+        fun code() = calls.call("latest", mapOf("type" to "weight"), garden)["code"]
+        assertEquals(null, code())
+        val stay = app.shell.stay
+        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
+        while (app.shell.stay != null) {
+            check(System.nanoTime() < end) { "Hatch did not leave the screen" }
+            Thread.sleep(100)
+        }
+        assertEquals("not_in_front", code())
+        app.startActivity(Intent(app, ShellActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        while (app.shell.stay == null) {
+            check(System.nanoTime() < end) { "Hatch did not come back" }
+            Thread.sleep(100)
+        }
+        assertNotEquals(stay, app.shell.stay)
+        assertEquals(null, code())
     }
 
     @Test

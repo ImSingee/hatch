@@ -90,6 +90,18 @@ enum class HealthType(
         /** Of the grant's param [name] (`read` or `write`), the types this client can use it for. */
         fun granted(params: Map<String, List<String>>, name: String): List<HealthType> =
             named(params[name].orEmpty()).filter { name != "write" || it.isWritable }
+
+        /**
+         * [grants] with only the types of health data that this device's
+         * store [has], so that its user is asked about, and consents to, no
+         * other. Null when it has none of those granted.
+         */
+        fun onDevice(grants: NativeGrants, has: (HealthType) -> Boolean): NativeGrants? {
+            val params = grants.params(Health.CAPABILITY) ?: return grants
+            val types = params.mapValues { (name, _) -> granted(params, name).filter(has).map { it.id } }
+            if (types.values.all { it.isEmpty() }) return null
+            return NativeGrants(grants.grants.map { if (it.capability == Health.CAPABILITY) it.copy(params = types) else it })
+        }
     }
 }
 

@@ -266,9 +266,9 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                         { task -> shell.tasks.calls(account, token, task) },
                         shell.media,
                         shell.health?.let { store ->
-                            { onScreen, running ->
+                            NativeAppRunner.DeviceHealth(store::supports) { onScreen, running ->
                                 HealthCalls(
-                                    store, shell.scope, shell.alarms.consents(account)::allowsHealth, { shell.instances.session(origin)?.first == token }, onScreen, running,
+                                    store, shell.scope, shell.alarms.consents(account)::allowsHealth, { shell.instances.session(origin)?.first == token }, onScreen, running, shell::stay,
                                 )
                             }
                         },

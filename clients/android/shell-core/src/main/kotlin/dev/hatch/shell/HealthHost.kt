@@ -55,6 +55,9 @@ interface HealthStore {
     /** Whether this device's store has records of the type. */
     fun supports(type: HealthType): Boolean
 
+    /** Learns what the user changed in the system's settings, each time Hatch comes to the front. */
+    fun look()
+
     suspend fun access(reading: List<HealthType>, writing: List<HealthType>): HealthAccess
 
     /**
@@ -108,6 +111,11 @@ class HealthCalls(
     private val asking: () -> Boolean,
     /** Whether this run of the App goes on. */
     private val running: () -> Boolean,
+    /**
+     * Which time in front this is for Hatch, another one after each time it
+     * left the screen; null while it is off it.
+     */
+    private val stay: () -> Int?,
     private val now: () -> Long = System::currentTimeMillis,
     private val io: CoroutineContext = Dispatchers.IO,
 ) : NativeCapabilityHandler {
@@ -213,10 +221,16 @@ class HealthCalls(
         checkStanding(app)
         // Without a question a call goes on after the App: the user may have closed it right after they saved in it.
         if (waited && !running()) throw PlatformException("unavailable", message = "The App stopped.")
+        if (writes) return run(access)
+        // An older store reads behind only what Hatch itself wrote, as if that were all.
+        val before = stay() ?: throw behind()
         val answer = run(access)
-        if (!writes) checkStanding(app)
+        if (stay() != before) throw behind()
+        checkStanding(app)
         return answer
     }
+
+    private fun behind() = PlatformException("not_in_front", message = "Health data is read only while the App is on screen.")
 
     /** Reads the arguments, and gives what the call does once it may. */
     private fun prepare(method: String, args: Map<*, *>, type: HealthType, app: String, now: Long): suspend (HealthAccess) -> Map<String, Any?> =
