@@ -547,7 +547,7 @@ object AppEngineManager {
                     // The route asked for last: a link that came while the package
                     // loaded moved it, and the App reads it only at launch.
                     val start = ledger().route(engine.appId) ?: route
-                    val setup = EngineSetup.of("android", start, build, engine.appId, accountDirectory, cacheRoot, grants)
+                    val setup = EngineSetup.of("android", start, build, engine.appId, accountDirectory, cacheRoot, grants, themeJson = themeJson)
                     install(engine, setup)
                     engine.build = build
                     engine.view.runPackage(pkg)
