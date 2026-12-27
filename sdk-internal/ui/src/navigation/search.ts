@@ -51,9 +51,11 @@ export function searchGroups(
     const others: SearchOption[] = [];
     for (const option of options) {
       const name = fold(option.label);
-      const all = [name, ...[option.detail ?? '', ...(option.keywords ?? [])]]
-        .map(fold)
-        .join('\n');
+      const all = fold(
+        [option.label, option.detail ?? '', ...(option.keywords ?? [])].join(
+          '\n',
+        ),
+      );
       if (words.every((word) => name.includes(word))) named.push(option);
       else if (words.every((word) => all.includes(word))) others.push(option);
     }

@@ -49,7 +49,7 @@ import { linkNotOpened } from '../core/errors';
 import { LANGUAGES } from '../core/account';
 import type { Language } from '../core/account';
 import { appPath } from '../core/apps';
-import type { AppTarget } from '../core/apps';
+import type { AppSummary, AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
 import { linkTarget } from '../core/links';
 import { pagePlace, screenPath } from '../core/pages';
@@ -137,6 +137,11 @@ const SECTION_PATHS: Record<string, string> = {
   notifications: '/notifications',
   me: '/settings',
 };
+
+function counter() {
+  let last = 0;
+  return { next: () => (last += 1) };
+}
 
 /** The screens for one user on one instance: built again when the host
  * signs in as someone else or to another instance. A new token for the
@@ -249,13 +254,13 @@ function Signed(props: {
   const section = signal('desk');
   /** Orders every App request and link: a screen that takes two at once
    * (Apps, made after both) knows which came last. */
-  const asks = { last: 0 };
+  const asks = counter();
   /** The App another screen asked to open, for the Apps screen. */
   const request = signal<(AppTarget & { at: number }) | null>(null);
   const openApp = (target: AppTarget) => {
     pages.leave();
     // A new `at` each time, so the same App asked for again opens again.
-    request.set({ ...target, at: ++asks.last });
+    request.set({ ...target, at: asks.next() });
     section.set('apps');
   };
   // An App or a widget asked to open an App (`hatch.nav.open`).
@@ -293,7 +298,7 @@ function Signed(props: {
    * unless `home` is meant. */
   const openLink = (path: string, home = false) => {
     const target = linkTarget(path, session.origin);
-    const at = ++asks.last;
+    const at = asks.next();
     // A web page gives way to the screen, or the page, a link names.
     if (target) pages.leave();
     switch (target?.kind) {
@@ -358,6 +363,12 @@ function Signed(props: {
           Toast.error(t('webPage.browserFailed'), errorText(error));
       });
     else openLink(path);
+  };
+  /** As the Web does: an App without a page to open is managed. */
+  const openFound = (app: AppSummary) => {
+    if (app.live && app.hasPage)
+      openApp({ appId: app.id, slug: app.slug, route: '' });
+    else openLink(`/app/${encodeURIComponent(app.slug)}/manage`);
   };
   if (host.links) cleanup(host.links.onOpen((event) => openLink(event.path)));
   /** The path of the section or of the page in it on screen; `undefined`
@@ -568,7 +579,7 @@ function Signed(props: {
                       chatOpening.set({
                         chatId: null,
                         create: {},
-                        at: ++asks.last,
+                        at: asks.next(),
                       });
                       section.set('agent');
                     }}
@@ -606,17 +617,7 @@ function Signed(props: {
           />
         </OverPage>
       </BelowAnnouncements>
-      <Search
-        ctx={ctx}
-        search={search}
-        goTo={goTo}
-        openApp={(app) => {
-          // As the Web does: an App without a page to open is managed.
-          if (app.live && app.hasPage)
-            openApp({ appId: app.id, slug: app.slug, route: '' });
-          else openLink(`/app/${encodeURIComponent(app.slug)}/manage`);
-        }}
-      />
+      <Search ctx={ctx} search={search} goTo={goTo} openApp={openFound} />
     </BesideLayout>
   );
 }

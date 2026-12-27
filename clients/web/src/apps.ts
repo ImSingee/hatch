@@ -310,7 +310,7 @@ export function createApps(options: {
     listenForPresses(doc, (press) => {
       if (session.view) options.onPress(session.view, press);
     });
-    listenForKeys(win, () =>
+    listenForKeys(doc, () =>
       session.view
         ? { view: session.view, reserved: session.request.reserved ?? [] }
         : null,

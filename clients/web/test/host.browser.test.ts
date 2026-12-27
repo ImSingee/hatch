@@ -1106,6 +1106,18 @@ test("a UI's shortcut pressed inside an App reaches the UI, unless the App keeps
   ).toBe(false);
   expect(heard).toEqual([plain.element]);
 
+  // The page it loads next has another document in the same frame.
+  const again = new Promise((resolve) => {
+    nested.addEventListener('load', resolve, { once: true });
+  });
+  nested.srcdoc = '<p>the widget, reloaded</p>';
+  await again;
+  heard.length = 0;
+  expect(
+    plain.press(chord(), nested.contentWindow as Window & typeof globalThis),
+  ).toBe(false);
+  expect(heard).toEqual([plain.element]);
+
   heard.length = 0;
   const keeps = await start('keeps', ['mod+k']);
   expect(keeps.press(chord())).toBe(true);

@@ -48,11 +48,8 @@ export type SearchPaletteProps = {
   onPick: (option: SearchOption) => void;
 };
 
-/** About eight rows, then the list scrolls. */
-const LIST_HEIGHT = 420;
-
-/** The window: near the top, where it stays as the list grows and shrinks. A
- * narrow one fills the surface. */
+/** The window: near the top, where it stays as the list grows and shrinks. The
+ * list scrolls after about eight rows. A narrow window fills the surface. */
 const WINDOW = byLook({
   web: 'rounded-(--radius-window)',
   ios: 'rounded-(--radius-window)',
@@ -81,6 +78,19 @@ export function SearchPalette(props: SearchPaletteProps): JSX.Element {
   );
 }
 
+/** The list, once it is mounted. */
+function listHandle() {
+  let view: ScrollRef | null = null;
+  return {
+    bind(ref: ScrollRef) {
+      view = ref;
+    },
+    toTop() {
+      view?.scrollTo({ y: 0, animated: false });
+    },
+  };
+}
+
 function Search(props: SearchPaletteProps): JSX.Element {
   const query = signal('');
   const found = computed(() => searchGroups(props.groups, query()));
@@ -93,8 +103,8 @@ function Search(props: SearchPaletteProps): JSX.Element {
   const activeRow = signal<ViewRef | null>(null);
   /** The arrows moved it last: the list scrolls to it, not to one that the
    * pointer is on already. */
-  let byKey = false;
-  let list: ScrollRef | null = null;
+  const byKey = signal(false);
+  const list = listHandle();
   const gate = compositionGate();
   const composing = signal(false);
 
@@ -106,7 +116,7 @@ function Search(props: SearchPaletteProps): JSX.Element {
     const all = untracked(options);
     if (all.length === 0) return;
     const at = all.indexOf(untracked(active));
-    byKey = true;
+    byKey.set(true);
     activeId.set(all[(at + by + all.length) % all.length].id);
   };
   // An input method needs these keys for what it composes.
@@ -131,9 +141,9 @@ function Search(props: SearchPaletteProps): JSX.Element {
           value={query()}
           onChange={(event) => {
             query.set(event.value);
-            byKey = false;
+            byKey.set(false);
             activeId.set(null);
-            list?.scrollTo({ y: 0, animated: false });
+            list.toTop();
           }}
           onCompositionChange={(event) => {
             gate.update(event.composing);
@@ -157,12 +167,9 @@ function Search(props: SearchPaletteProps): JSX.Element {
       </View>
       <If when={options().length > 0}>
         <Scroll
-          ref={(ref) => {
-            list = ref;
-          }}
-          class="grow-0 self-stretch max-sm:grow"
-          style={{ maxHeight: LIST_HEIGHT }}
-          contentClass="p-1.5"
+          ref={(ref) => list.bind(ref)}
+          class="my-1.5 max-h-[420px] grow-0 self-stretch max-sm:mb-0 max-sm:max-h-none max-sm:flex-1"
+          contentClass="px-1.5"
           keyboardShouldPersistTaps="handled"
         >
           <View
@@ -171,6 +178,7 @@ function Search(props: SearchPaletteProps): JSX.Element {
           >
             <Each of={found()} key={(group) => group.label}>
               {(group) => (
+                // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a native view has no tags
                 <View role="group" accessibilityLabel={group().label}>
                   <View importantForAccessibility="no-hide-descendants">
                     <Text class={POPUP_GROUP}>{group().label}</Text>
@@ -181,9 +189,9 @@ function Search(props: SearchPaletteProps): JSX.Element {
                         option={option()}
                         query={query()}
                         active={option().id === active()?.id}
-                        follows={() => byKey}
+                        follows={() => untracked(byKey)}
                         onActive={() => {
-                          byKey = false;
+                          byKey.set(false);
                           activeId.set(option().id);
                         }}
                         onActiveRow={(row) => activeRow.set(row)}

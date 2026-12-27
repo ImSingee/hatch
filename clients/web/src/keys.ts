@@ -7,6 +7,7 @@ import {
   resolveKeyboardChord,
 } from '../../../packages/hatch-manifest/src/keyboard-shortcut';
 import { UI_CHORDS } from '../../../packages/hatch-platform-ui/app/host/contract';
+import { eachDocument } from './frames';
 
 const apple = (): boolean =>
   /mac|iphone|ipad|ipod/i.test(
@@ -15,7 +16,7 @@ const apple = (): boolean =>
   );
 
 /**
- * Gives the page each press in `win`, or in a frame of its own origin inside
+ * Gives the page each press in `doc`, or in a frame of its own origin inside
  * it, that is one of `UI_CHORDS`: on the App's view, as if it had been
  * pressed there. What the UI takes, the App does not get. `app` answers where
  * the App shows and which chords it keeps for itself; `null`: nowhere.
@@ -24,24 +25,9 @@ const apple = (): boolean =>
  * the App cannot swallow it by accident.
  */
 export function listenForKeys(
-  win: Window,
+  doc: Document,
   app: () => { view: HTMLElement; reserved: readonly string[] } | null,
 ): void {
-  const heard = new WeakSet<Window>();
-  const listenIn = (frame: Window) => {
-    if (heard.has(frame)) return;
-    heard.add(frame);
-    frame.addEventListener('keydown', onKey, true);
-    // `load` does not bubble, but it is captured.
-    frame.document.addEventListener('load', inside, true);
-    for (const one of frame.document.querySelectorAll('iframe')) into(one);
-  };
-  const into = (target: unknown) => {
-    const { contentDocument, contentWindow } =
-      target as Partial<HTMLIFrameElement>;
-    if (contentDocument && contentWindow) listenIn(contentWindow);
-  };
-  const inside = ({ target }: Event) => into(target);
   const onKey = (press: KeyboardEvent) => {
     // An input method has the key.
     if (press.isComposing) return;
@@ -67,5 +53,7 @@ export function listenForKeys(
     press.preventDefault();
     press.stopImmediatePropagation();
   };
-  listenIn(win);
+  eachDocument(doc, (one) =>
+    one.defaultView?.addEventListener('keydown', onKey, true),
+  );
 }
