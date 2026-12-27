@@ -19,6 +19,7 @@ import { MAX_AVATAR_BYTES } from '../core/own-account';
 import { pickPicture } from '../host/picker';
 import type { AccountState } from './account-state';
 import { errorText } from './context';
+import { RetryNote } from './RetryNote';
 import { SaveLine } from './SaveLine';
 import { createSetting } from './setting';
 
@@ -67,6 +68,15 @@ export function Profile(props: { account: AccountState }) {
   return (
     <Section title={t('account.profile')}>
       <Stack gap="lg" align="stretch">
+        <If when={account.failed()}>
+          {(error) => (
+            <RetryNote
+              title={t('account.loadFailed')}
+              description={errorText(error())}
+              onRetry={account.read}
+            />
+          )}
+        </If>
         <Row gap="md" align="center">
           <Avatar
             name={account.user().name || account.user().email || '?'}

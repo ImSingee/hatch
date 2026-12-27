@@ -17,7 +17,7 @@ const FOLDER = HERE.slice(0, HERE.lastIndexOf('/'));
 const EMPTY = 'text:Describe the App you want, or what to change in one.';
 
 /** One chat, `c1`; `session` answers its read. */
-function chatOn(
+async function chatOn(
   platform: 'macos' | 'windows' | 'ios',
   session: () => StubResponse | Promise<StubResponse> = () => ({
     body: {
@@ -48,7 +48,7 @@ function chatOn(
     if (request.url.endsWith('/GetSession')) return session();
     return { status: 501, body: { code: 'unimplemented' } };
   };
-  return open('./main.tsx', {
+  const app = await open('./main.tsx', {
     platform,
     ...(platform === 'ios' ? {} : { width: 1100, height: 760 }),
     network: {
@@ -79,6 +79,8 @@ function chatOn(
       params: { route: '/agent' },
     },
   });
+  await app.waitFor('text:Seed swap');
+  return app;
 }
 
 for (const platform of ['macos', 'windows'] as const) {
@@ -89,9 +91,9 @@ for (const platform of ['macos', 'windows'] as const) {
     await app.dropFiles(EMPTY, [HERE, FOLDER]);
     await app.waitFor(`text:${FILE}`);
     await app.waitFor("text:Folders can't be attached");
-    // A small file has a size to read, not `0.0 MB`.
-    expect(app.texts().some((text) => /^[1-9]\d*\.\d KB$/.test(text))).toBe(
-      true,
+    // A small file has a size to read, not `0.0 MB`, once it is sent.
+    await app.waitUntil(() =>
+      app.texts().some((text) => /^[1-9]\d*\.\d KB$/.test(text)),
     );
     await app.waitUntil(() =>
       app.requests().some((request) => request.method === 'PUT'),

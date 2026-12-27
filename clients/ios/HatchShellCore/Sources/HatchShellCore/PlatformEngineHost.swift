@@ -320,7 +320,7 @@ public final class PlatformEngineHost {
             return [
                 "consents": entries.map {
                     [
-                        "appId": $0.appId, "capability": $0.capability,
+                        "appId": $0.appId, "capability": $0.capability, "params": $0.params,
                         "at": $0.at.map(Self.iso.string(from:)) as Any? ?? NSNull(),
                     ]
                 }

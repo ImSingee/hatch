@@ -5,7 +5,7 @@
 //! UI attaches it to; a component that goes away only takes the view out
 //! of the window, and the session keeps running.
 
-use super::{macos_downloads, macos_fullscreen, macos_serving};
+use super::{macos_downloads, macos_fullscreen, macos_media, macos_serving};
 use crate::shell::DesktopHost;
 use block2::{Block, RcBlock};
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
@@ -391,6 +391,9 @@ fn native(mtm: MainThreadMarker, start: NativeStart) -> Result<Shown, String> {
             ..AppOptions::default()
         },
     );
+    if let Some(owner) = start.media {
+        macos_media::register_picture(&view, owner);
+    }
     // Nothing is painted for it: until it draws, the platform UI around it
     // shows through, in the App's theme too.
     super::macos::draw_in(&view.view(), start.ground);
@@ -745,7 +748,11 @@ fn on_screen(session: &str) -> bool {
 
 /// Whether the user can see `container`: on show, in a window that others
 /// do not cover whole.
-fn seen(container: &NSView) -> bool {
+pub(super) fn seen(container: &NSView) -> bool {
+    #[cfg(test)]
+    if tests::UNCOVERED.get() {
+        return on_show(container).is_some();
+    }
     on_show(container).is_some_and(|window| {
         window
             .occlusionState()
@@ -965,6 +972,7 @@ fn watch_visibility() {
                 std::thread::sleep(std::time::Duration::from_secs(1));
                 on_main(|_| {
                     report_visible();
+                    macos_media::look();
                     dismiss_left();
                     uncover_left();
                 });
@@ -1756,6 +1764,8 @@ pub(super) mod tests {
         /// Whether the user sees every view, for one that is in no window;
         /// `None`: what the surfaces say.
         pub(super) static SEEN: Cell<Option<bool>> = const { Cell::new(None) };
+        /// No window is covered, for a test whose own always is.
+        pub static UNCOVERED: Cell<bool> = const { Cell::new(false) };
     }
 
     /// Tickets answered by leading elsewhere: with a redirect, and with a

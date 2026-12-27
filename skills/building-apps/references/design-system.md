@@ -998,15 +998,16 @@ The messages of a conversation, filling the space it is given and scrolling on i
 
 One message of a conversation. The user's sits at the end in an accent bubble; the Agent's reply fills the column as Markdown, as it streams in.
 
-| Prop              | Type                         | Description                                                                                                                       |
-| ----------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `role` (required) | `'user' \| 'agent'`          | Who wrote it: the user's own message, or the Agent's reply.                                                                       |
-| `text` (required) | `string`                     | The message: the user's as plain text, the Agent's as Markdown.                                                                   |
-| `mentions`        | `readonly ComposerMention[]` | The mentions in the user's text, as `Composer` sent them: they stand out from the words around them.                              |
-| `streaming`       | `boolean`                    | The reply is still arriving: Markdown its end leaves open shows as if closed, and a caret marks where the text grows.             |
-| `children`        | `JSX.Element`                | Content under the text: attachments, an `AskCard`, a card.                                                                        |
-| `meta`            | `string`                     | A short line under the message: its time, "Sending…", "Stopped".                                                                  |
-| `onLinkPress`     | `(url: string) => void`      | A link in the Agent's reply was pressed. Without it another App's link opens here, and a web, mail or phone link outside the App. |
+| Prop              | Type                                                                               | Description                                                                                                                                                                                     |
+| ----------------- | ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `role` (required) | `'user' \| 'agent'`                                                                | Who wrote it: the user's own message, or the Agent's reply.                                                                                                                                     |
+| `text` (required) | `string`                                                                           | The message: the user's as plain text, the Agent's as Markdown.                                                                                                                                 |
+| `mentions`        | `readonly ComposerMention[]`                                                       | The mentions in the user's text, as `Composer` sent them: they stand out from the words around them.                                                                                            |
+| `fold`            | `{ open: boolean; onToggle: () => void; labels: { open: string; close: string } }` | Folds a long message of the user's: more than about eight lines show in part, with a button under them to see all. Keep `open` in the App's data, as a row that scrolls far away is made again. |
+| `streaming`       | `boolean`                                                                          | The reply is still arriving: Markdown its end leaves open shows as if closed, and a caret marks where the text grows.                                                                           |
+| `children`        | `JSX.Element`                                                                      | Content under the text: attachments, an `AskCard`, a card.                                                                                                                                      |
+| `meta`            | `string`                                                                           | A short line under the message: its time, "Sending…", "Stopped".                                                                                                                                |
+| `onLinkPress`     | `(url: string) => void`                                                            | A link in the Agent's reply was pressed. Without it another App's link opens here, and a web, mail or phone link outside the App.                                                               |
 
 #### Composer
 

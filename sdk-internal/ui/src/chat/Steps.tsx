@@ -6,11 +6,13 @@ import { byLook } from '../core/env';
 import { FOCUS_RING_INSET } from '../core/styles';
 import { Spinner } from '../display/Spinner';
 import {
+  IconAlertCircle,
   IconAlertTriangle,
   IconCheck,
   IconChevronDown,
   IconChevronRight,
   IconMinus,
+  IconPlayerStop,
   IconSparkles,
 } from '../icons/icons.gen';
 import { Icon } from '../icons/Icon';
@@ -147,6 +149,91 @@ export function StepRow(props: StepRowProps): JSX.Element {
         </View>
       </If>
     </View>
+  );
+}
+
+export type WorkLineProps = {
+  /** What happened and how long it took: "Worked for 1m 12s". */
+  text: string;
+  /** The same for screen readers, without a time that counts on. */
+  name: string;
+  /** What it does now, or how many steps it took. */
+  detail?: string;
+  mark: Exclude<StepMark, 'thinking'> | 'incomplete';
+  /** Whether the work shows under it; `null`: there is none to show. */
+  open: boolean | null;
+  onToggle: () => void;
+};
+
+const WORK_MARK = {
+  done: null,
+  failed: IconAlertTriangle,
+  canceled: IconPlayerStop,
+  incomplete: IconAlertCircle,
+};
+
+/** The line over the Agent's work on a reply, which it opens and folds
+ * away: quieter than the answer, which the work is not. */
+export function WorkLine(props: WorkLineProps): JSX.Element {
+  const keepPlace = KeepPlaceContext();
+  const mark = () => (props.mark === 'running' ? null : WORK_MARK[props.mark]);
+  const line = () => (
+    <>
+      <If when={props.mark === 'running'}>
+        <View class="size-4 items-center justify-center">
+          <View class="size-2 rounded-full bg-primary animate-pulse motion-reduce:animate-none" />
+        </View>
+      </If>
+      <If when={mark()}>
+        {(icon) => (
+          <Icon
+            icon={icon()}
+            size="sm"
+            tone={props.mark === 'failed' ? 'danger' : 'muted'}
+          />
+        )}
+      </If>
+      <Text
+        class={`shrink-0 tabular-nums ${STEP.text} ${STEP.label} text-muted-foreground`}
+      >
+        {props.text}
+      </Text>
+      <If when={props.detail}>
+        {(detail) => (
+          <Text
+            class={`min-w-0 shrink truncate ${STEP.text} text-muted-foreground`}
+          >
+            {`· ${detail()}`}
+          </Text>
+        )}
+      </If>
+    </>
+  );
+  return (
+    <If
+      when={props.open !== null}
+      else={
+        <View class={`flex-row items-center self-start ${STEP.row}`}>
+          {line()}
+        </View>
+      }
+    >
+      <BaseButton
+        onPress={() => keepPlace(props.onToggle)}
+        expanded={props.open === true}
+        accessibilityLabel={[props.name, props.detail]
+          .filter(Boolean)
+          .join(', ')}
+        class={`max-w-full flex-row items-center self-start ${STEP.row} ${STEP.press} ${FOCUS_RING_INSET}`}
+      >
+        {line()}
+        <Icon
+          icon={props.open ? IconChevronDown : IconChevronRight}
+          size="sm"
+          tone="muted"
+        />
+      </BaseButton>
+    </If>
   );
 }
 

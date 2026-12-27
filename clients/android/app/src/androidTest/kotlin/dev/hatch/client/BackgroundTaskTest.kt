@@ -108,6 +108,7 @@ class BackgroundTaskTest {
                         NativeConsentStore(File(app.cacheDir, "task-probe")),
                         { emptyMap() },
                         { open -> BackgroundTaskCalls(shell.tasks.host, shell.scope, account, "test", open) },
+                        shell.media,
                     )
                 val calls = NativeAppRunner.Shell({ null }, { ended += instance.asked.get() }, { null }, { _, _ -> OpenAppResult.Unavailable }, {}, {}, device)
                 val started = NativeAppRunner(activity, pkg, RunningPackage(task.appId, pkg.build.toInt(), "test"), described, "", null, account.origin, "test", instance, File(app.cacheDir, "task-probe"), app.cacheDir, calls)

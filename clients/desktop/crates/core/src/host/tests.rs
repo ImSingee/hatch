@@ -11,7 +11,9 @@ use crate::test_server::{Gate, Reply as Answer, StubInstance};
 use std::sync::mpsc;
 
 mod announcements;
+mod app_sessions;
 mod fullscreen;
+mod media;
 mod menu_bar;
 mod serving;
 mod themes;
@@ -1965,7 +1967,7 @@ mod apps {
     use super::*;
     use crate::apps::bridge::Bridge;
     use crate::apps::device_http::net::{Place, Places};
-    use crate::apps::sessions::{NativeStart, Started, WebStart};
+    use crate::apps::sessions::{Leaves, NativeStart, Started, WebStart};
     use crate::apps::{Runtime, data as app_data};
     use crate::ui_packages::tests::packages;
     use std::collections::HashMap;
@@ -1975,12 +1977,12 @@ mod apps {
     #[derive(Default)]
     pub(super) struct FakeRunner {
         started: Mutex<Vec<String>>,
-        stopped: Mutex<Vec<String>>,
+        pub(super) stopped: Mutex<Vec<String>>,
         /// Windows without the WebView2 runtime.
         no_web: std::sync::atomic::AtomicBool,
         /// Holds `settle` (stops still finishing) when set.
-        hold: std::sync::atomic::AtomicBool,
-        held: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+        pub(super) hold: std::sync::atomic::AtomicBool,
+        pub(super) held: Mutex<Option<Box<dyn FnOnce() + Send>>>,
         /// What each session was sent: its id, the event, the data.
         pub(super) sent: Mutex<Vec<(String, String, Value)>>,
         /// Each native session's bridge: what its engine calls.
@@ -2150,7 +2152,7 @@ mod apps {
         app: Option<StandaloneApp>,
         saved: InstanceStore,
         root: &std::path::Path,
-        prepare: impl FnOnce(&Host<FakeShell>, &FakeRunner),
+        prepare: impl FnOnce(&Arc<Host<FakeShell>>, &FakeRunner),
     ) -> (Fixture, Arc<FakeRunner>) {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -2293,7 +2295,7 @@ mod apps {
                 .to_owned();
             f.host.apps_visible(&HashSet::from([session]));
             f.host.apps_visible(&HashSet::new());
-            let sessions = f.host.state().apps.clone().expect("the App's sessions").1;
+            let sessions = f.host.state().accounts.shown().expect("the App's sessions");
             assert_eq!(sessions.next_end().is_some(), ends);
         }
     }
@@ -2699,10 +2701,9 @@ mod apps {
         save(&saved);
         f.host
             .state()
-            .apps
-            .as_ref()
+            .accounts
+            .shown()
             .unwrap()
-            .1
             .set_settle_deadline(Duration::from_millis(200));
         w.runner
             .hold
@@ -2858,7 +2859,7 @@ mod apps {
         {
             let mut state = f.host.state();
             state.sign_out_deadline = Duration::from_millis(1000);
-            let sessions = &state.apps.as_ref().unwrap().1;
+            let sessions = state.accounts.shown().unwrap();
             sessions.set_settle_deadline(Duration::from_millis(500));
         }
         w.runner

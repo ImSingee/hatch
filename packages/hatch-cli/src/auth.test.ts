@@ -600,7 +600,18 @@ describe('CLI authentication boundary', { timeout: 15000 }, () => {
       },
     });
     expect(conflict.code).toBe(2);
-    expect((await invoke(['auth', 'logout', '--config', config])).code).toBe(2);
+    const refused = await invoke(['auth', 'logout', '--config', config]);
+    expect(refused.code).toBe(2);
+    // The commands it names act on the profile that was asked for, also when
+    // that is not the active one: another one's key must not be revoked.
+    for (const command of [
+      'account api-key list',
+      'account api-key revoke <id> --yes',
+      'auth logout --local-only',
+    ])
+      expect(refused.stderr).toContain(
+        `hatch --config '${config}' --profile 'default' ${command}`,
+      );
     const local = await invoke([
       'auth',
       'logout',
