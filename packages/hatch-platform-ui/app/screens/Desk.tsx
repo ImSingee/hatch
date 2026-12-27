@@ -840,6 +840,7 @@ function DeskHome(props: {
   /** What a dashboard without widgets offers. */
   const start = memo(() => {
     if (waiting()) return 'loading';
+    if (!desk.appsRead()) return 'add';
     if (noApps()) return 'welcome';
     const widgets = desk.available();
     if (widgets === null)

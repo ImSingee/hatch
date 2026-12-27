@@ -47,11 +47,13 @@ const WIDGET = {
 };
 
 type State = {
-  apps: unknown[];
+  /** `null`: the read fails. */
+  apps: unknown[] | null;
   pins: { id: string; appId: string }[];
   dashboards: unknown[];
   widgets: unknown[];
-  runner: string;
+  /** `null`: the read fails. */
+  runner: string | null;
 };
 
 async function start(
@@ -70,7 +72,7 @@ async function start(
   const rpc = (method: string, body: { app?: string }): unknown => {
     switch (method) {
       case 'ListApps':
-        return { resources: state.apps };
+        return state.apps ? { resources: state.apps } : undefined;
       case 'ListPins':
         return {
           appPins: state.pins.map((pin) => ({
@@ -102,7 +104,7 @@ async function start(
       case 'ListAvailableWidgets':
         return { widgets: state.widgets };
       case 'GetAgentRunnerStatus':
-        return { state: state.runner };
+        return state.runner ? { state: state.runner } : undefined;
       case 'ListSessions':
         return { sessions: [] };
       case 'GetModelCatalog':
@@ -155,13 +157,11 @@ async function start(
   return { app, state };
 }
 
-async function apps(change?: Partial<State>) {
-  const started = await start(change);
+async function apps(list: { name: string }[] = APPS) {
+  const started = await start({ apps: list });
   await started.app.waitFor('label:Apps');
   await started.app.press('label:Apps');
-  await started.app.waitFor(
-    `text:${(started.state.apps[0] as { name: string }).name}`,
-  );
+  await started.app.waitFor(`text:${list[0].name}`);
   return started;
 }
 
@@ -206,7 +206,7 @@ test('orders the Apps by name or by their last change, archived ones last', asyn
 });
 
 test('says why an archived App or one without a page does not open', async () => {
-  const { app } = await apps({ apps: [...APPS, JOBS] });
+  const { app } = await apps([...APPS, JOBS]);
   await app.press('text:Old plot');
   await app.waitFor('text:Old plot is archived');
   await app.press('text:Night jobs');
@@ -268,6 +268,12 @@ test('asks the Agent for a widget where no App has one', async () => {
   await app.waitFor('text:No widgets on this dashboard');
 });
 
+test('offers to add a widget when the Apps could not be read', async () => {
+  const { app } = await start({ apps: null });
+  await app.waitFor('text:No widgets on this dashboard');
+  await app.waitFor('label:Add widgets');
+});
+
 test('says that no Runner is connected, until one is', async () => {
   const { app, state } = await start({ runner: 'offline' });
   await app.waitFor('label:Runner offline');
@@ -275,6 +281,10 @@ test('says that no Runner is connected, until one is', async () => {
   await app.waitFor(
     'text:The Runners that carry what the Agent does. Without one, chats do not run.',
   );
+  // A read that fails says nothing about the Runner.
+  state.runner = null;
+  await app.clock?.runFor(30_000);
+  expect(app.shows('label:Runner offline')).toBe(true);
   state.runner = 'attention';
   await app.clock?.runFor(30_000);
   await app.waitUntil(() => !app.shows('label:Runner offline'));
