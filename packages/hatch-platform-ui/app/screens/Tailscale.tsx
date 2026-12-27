@@ -150,6 +150,10 @@ function Note(props: {
   );
 }
 
+/** Connecting is over, whether it worked or not. */
+const settled = (status: TailscaleStatus) =>
+  status.enabled && (status.state === 'connected' || status.state === 'error');
+
 export function Tailscale(props: { ctx: Ctx }) {
   const { ctx } = props;
   const requests = tailscaleRequests(ctx.instance);
@@ -207,6 +211,14 @@ export function Tailscale(props: { ctx: Ctx }) {
       label={label}
       icon={IconExternalLink}
       onPress={() => openPage(url)}
+    />
+  );
+  const stop = (label: string, status: () => TailscaleStatus) => (
+    <Button
+      size="sm"
+      label={label}
+      disabled={busy()}
+      onPress={() => void disconnect(untracked(status))}
     />
   );
   const copy = (address: string) =>
@@ -380,6 +392,9 @@ export function Tailscale(props: { ctx: Ctx }) {
               description={t('tailscale.preparing.description')}
             />
           </If>
+          <If when={status().enabled && !settled(status())}>
+            {stop(t('tailscale.cancel'), status)}
+          </If>
           <If when={status().state === 'error' && status().available}>
             <Problem status={status} link={link} />
           </If>
@@ -423,17 +438,8 @@ export function Tailscale(props: { ctx: Ctx }) {
             <Text size="sm" tone="muted">
               {t('tailscale.footer')}
             </Text>
-            <If when={status().enabled}>
-              <Button
-                size="sm"
-                label={
-                  status().state === 'connected' || status().state === 'error'
-                    ? t('tailscale.disconnect')
-                    : t('tailscale.cancel')
-                }
-                disabled={busy()}
-                onPress={() => void disconnect(untracked(status))}
-              />
+            <If when={settled(status())}>
+              {stop(t('tailscale.disconnect'), status)}
             </If>
           </Stack>
         </>
