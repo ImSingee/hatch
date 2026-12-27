@@ -175,7 +175,7 @@ struct RunAppActionIntent: AppIntent {
             guard let host = HatchHost.ready(), let actions = host.actions else {
                 throw AppActionError(failure: .couldNot, app: nil, host: id.host)
             }
-            host.openApp(try await actions.address(id), on: id.origin)
+            host.openApp(id, at: try await actions.address(id))
             return .result()
         }
     }
