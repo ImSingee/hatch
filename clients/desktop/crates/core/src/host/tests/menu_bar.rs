@@ -3,8 +3,7 @@
 use super::apps::{FakeRunner, launch_with};
 use super::*;
 use crate::applications::Applications;
-use crate::apps::catalog::ACTION_DONE;
-use crate::apps::sessions::ACTION_EVENT;
+use crate::apps::catalog::{ACTION_DONE, ACTION_EVENT};
 use crate::menu_bar::{Claims, ItemTag, LoginItem, LoginItems, Press, Row};
 use crate::test_server::Feed;
 use std::collections::BTreeSet;
