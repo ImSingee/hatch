@@ -132,6 +132,8 @@ test('answers the calls its capabilities promise and refuses the rest', () => {
       'actions.list',
       'actions.pin',
       'camera.capture',
+      // The UI copies with the page's own clipboard.
+      'clipboard.write',
       'consents.list',
       'consents.withdraw',
       'instances.add',

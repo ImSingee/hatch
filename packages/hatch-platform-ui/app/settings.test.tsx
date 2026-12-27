@@ -264,6 +264,32 @@ test('opens a page of the settings from Me and from its address', async () => {
   expect(app.shows('text:Garden desk')).toBe(false);
 });
 
+test('copies the commit on a phone, where it is wider than the screen', async () => {
+  const base = host();
+  const hello = base?.handlers?.['hatch.host.hello'] as {
+    capabilities: string[];
+  };
+  const app = await openAt('/settings/about', instance(), {
+    width: 390,
+    height: 844,
+    host: {
+      handlers: {
+        ...base?.handlers,
+        'hatch.host.hello': {
+          ...hello,
+          capabilities: [...hello.capabilities, 'clipboard.write'],
+        },
+        'hatch.host.clipboard.write': { copied: true },
+      },
+    },
+  });
+  await app.waitFor('label:Copy the commit');
+  const { x, width } = app.layout('label:Copy the commit')!;
+  expect(x + width).toBeLessThanOrEqual(390);
+  await app.press('label:Copy the commit');
+  await app.waitFor('text:Commit copied');
+});
+
 test('follows the backends while they are on screen, and only then', async () => {
   const server = instance();
   const app = await openAt('/settings/backends', server, { clock: {} });
