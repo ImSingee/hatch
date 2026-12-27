@@ -6,8 +6,10 @@ use crate::media::center::{
     Controls, Device, Job, MediaCenter, Owner, Parts, Player, Position, Report, Shown,
 };
 use crate::media::loader::{Clients, Load};
+use crate::media::playback::Move;
 use crate::media::{EVENT, PLAY, STATUS};
 use crate::trust::tests::Keys;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::Sender;
 
 const RADIO: &str = "radio";
@@ -78,7 +80,10 @@ fn radio() -> Radio {
     let stub = StubInstance::start();
     Keys::new().serve_app(&stub, RADIO, 4);
     stub.route("POST /api/auth/sign-out", Answer::json(200, json!({})));
-    serve(&stub, json!([{ "capability": "media" }]));
+    serve(
+        &stub,
+        json!([{ "capability": "media" }, { "capability": "menu-bar" }]),
+    );
     let mut saved = InstanceStore::load(None, Arc::new(MemoryCredentials::default()));
     signed_in(&stub.origin(), "t1")(&mut saved);
     let dir = tempfile::tempdir().unwrap();
@@ -154,6 +159,30 @@ impl Radio {
         let its = |sent: &&(String, String, Value)| sent.0 == session && sent.1 == EVENT;
         let last = sent.iter().rev().find(its);
         last.map(|(.., data)| data["state"].clone())
+    }
+
+    /// The user goes back to the list of instances.
+    fn leave(&self) {
+        let engine = self.f.engine();
+        self.f.call(engine, INSTANCES_CHOOSE, Value::Null).unwrap();
+        self.f
+            .wait_until("the list", |f| f.shell.last_start().role == Role::Picker);
+    }
+
+    /// An action of the App runs, with no UI on its account: its engine.
+    fn act(&self) -> String {
+        let engines = || {
+            let bridges = self.runner.bridges.lock().unwrap();
+            bridges.keys().cloned().collect::<HashSet<_>>()
+        };
+        let before = engines();
+        let sessions = self.f.host.account_sessions(&self.stub.origin()).unwrap();
+        self.f
+            .runtime
+            .spawn(async move { sessions.act(RADIO, "add").await });
+        let new = || engines().difference(&before).next().cloned();
+        self.f.wait_until("its engine", |_| new().is_some());
+        new().unwrap()
     }
 
     fn plays(&self) -> bool {
@@ -295,9 +324,7 @@ fn an_ended_session_stops_it() {
 fn it_plays_over_the_list_of_instances_until_its_own_is_removed() {
     let it = radio();
     it.playing();
-    let engine = it.f.engine();
-    it.f.call(engine, INSTANCES_CHOOSE, Value::Null).unwrap();
-    it.f.wait_until("the list", |f| f.shell.last_start().role == Role::Picker);
+    it.leave();
     assert!(it.plays());
     let request = json!({ "origin": it.stub.origin() });
     it.f.call(it.f.engine(), INSTANCES_REMOVE, request).unwrap();
@@ -326,4 +353,79 @@ fn a_new_session_stops_what_the_old_one_played() {
     assert!(!it.plays());
     // The same user goes on where it stopped.
     assert_eq!(it.places().len(), 1);
+}
+
+/// An action's engine on an account no UI shows is told what the App plays,
+/// and starts nothing.
+#[test]
+fn an_action_without_a_ui_hears_what_plays() {
+    let it = radio();
+    it.playing();
+    it.leave();
+    let action = it.act();
+    let status = it.ask(&action, STATUS, json!({}));
+    assert_eq!(status["playback"]["itemId"], "1");
+    let item = json!({ "id": "2", "path": "/2.mp3", "title": "Two" });
+    let answer = it.ask(&action, PLAY, json!({ "items": [item] }));
+    assert_eq!(answer["code"], "not_in_front");
+    it.player
+        .run(Box::new(|center| center.command(Move::Pause)));
+    it.f.wait_until("it hears", |_| {
+        it.heard(&action)
+            .is_some_and(|state| state["status"] == "paused")
+    });
+
+    // A UI that starts takes over the engine: it hears on.
+    let to = json!({ "origin": it.stub.origin() });
+    it.f.call(it.f.engine(), INSTANCES_SELECT, to).unwrap();
+    it.f.wait_until("the UI", |f| f.shell.last_start().role != Role::Picker);
+    it.player
+        .run(Box::new(|center| center.command(Move::Resume)));
+    it.f.wait_until("it hears on", |_| {
+        it.heard(&action)
+            .is_some_and(|state| state["status"] != "paused")
+    });
+    assert!(it.plays());
+}
+
+/// What was saved for an instance goes once neither an engine nor the player
+/// writes there any more.
+#[test]
+fn a_removal_waits_for_the_engines_and_for_the_player() {
+    let it = radio();
+    it.playing();
+    it.leave();
+    it.act();
+    it.runner.hold.store(true, Ordering::SeqCst);
+    let (release, held) = mpsc::channel::<()>();
+    it.player.run(Box::new(move |_| held.recv().unwrap()));
+    let request = json!({ "origin": it.stub.origin() });
+    it.f.call(it.f.engine(), INSTANCES_REMOVE, request).unwrap();
+    it.f.wait_until("the engines stop", |_| {
+        it.runner.held.lock().unwrap().is_some()
+    });
+    it.runner.held.lock().unwrap().take().unwrap()();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(it.places().len(), 1);
+    release.send(()).unwrap();
+    it.f.wait_until("its place is gone", |_| it.places().is_empty());
+    assert!(!it.plays());
+}
+
+/// The session ends while no UI shows its account: the player and the action
+/// stop.
+#[test]
+fn an_ended_session_without_a_ui_stops_both() {
+    let it = radio();
+    it.playing();
+    it.leave();
+    let action = it.act();
+    let refusal = Answer::json(401, json!({ "code": "unauthenticated" }));
+    it.stub.route(super::STATUS, refusal);
+    it.f.host.ask_session(&it.stub.origin(), "t1");
+    it.f.wait_until("it stops", |_| !it.plays());
+    it.f.wait_until("the action stops", |_| {
+        it.runner.stopped.lock().unwrap().contains(&action)
+    });
+    it.f.wait_until("its place is gone", |_| it.places().is_empty());
 }

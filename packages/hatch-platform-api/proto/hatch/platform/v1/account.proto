@@ -19,6 +19,22 @@ service AccountService {
   // Signs one of them out. An ID the user has no active session for changes
   // nothing. The session that authenticates the call is refused.
   rpc RevokeLoginSession(RevokeLoginSessionRequest) returns (RevokeLoginSessionResponse);
+  // Replaces the password and signs out every other login session. API keys
+  // keep working.
+  rpc ChangePassword(ChangePasswordRequest) returns (ChangePasswordResponse);
+  // The user's API keys, never with the key itself.
+  rpc ListApiKeys(ListApiKeysRequest) returns (ListApiKeysResponse);
+  // The only answer that holds the key; the platform stores its hash.
+  rpc CreateApiKey(CreateApiKeyRequest) returns (CreateApiKeyResponse);
+  // For good, and at once. An ID the user has no key for changes nothing. The
+  // key that authenticates the call can be revoked too.
+  rpc RevokeApiKey(RevokeApiKeyRequest) returns (RevokeApiKeyResponse);
+  // The user's passkeys. A browser adds one, in the Web UI.
+  rpc ListPasskeys(ListPasskeysRequest) returns (ListPasskeysResponse);
+  // Surrounding whitespace is removed; a blank name is refused.
+  rpc RenamePasskey(RenamePasskeyRequest) returns (RenamePasskeyResponse);
+  // It no longer signs in. An ID the user has no passkey for changes nothing.
+  rpc DeletePasskey(DeletePasskeyRequest) returns (DeletePasskeyResponse);
 }
 
 message GetNameRequest {}
@@ -111,4 +127,138 @@ message RevokeLoginSessionRequest {
 message RevokeLoginSessionResponse {
   // Whether an active session of the user was signed out.
   bool revoked = 1;
+}
+
+message ChangePasswordRequest {
+  string current_password = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+  // 8 to 128 characters.
+  string new_password = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 128
+  }];
+}
+
+message ChangePasswordResponse {
+  // Active login sessions that were signed out: all but the one that
+  // authenticates the call, so all of them for an API key or a Run credential.
+  int32 signed_out_sessions = 1;
+}
+
+message ApiKey {
+  string id = 1;
+  string name = 2;
+  // Its first characters, to tell keys apart.
+  string start = 3;
+  string created_at = 4;
+  // Absent when it never expires. A key that has expired no longer works, and
+  // may be listed until the platform deletes it.
+  optional string expires_at = 5;
+  // Absent until it is used.
+  optional string last_used_at = 6;
+  // The key that authenticates this call.
+  bool current = 7;
+}
+
+message ListApiKeysRequest {
+  // 0 returns every entry from the cursor on.
+  int32 limit = 1 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 100
+  }];
+  // The next_cursor of the previous page.
+  optional string cursor = 2 [(buf.validate.field).string.pattern = "^[0-9]{1,9}$"];
+}
+
+message ListApiKeysResponse {
+  // Newest first.
+  repeated ApiKey api_keys = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2;
+}
+
+message CreateApiKeyRequest {
+  // Surrounding whitespace is removed; a blank name is refused.
+  string name = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
+  // How long it works, up to 3650 days. Absent: until it is revoked.
+  optional int32 expires_in_seconds = 2 [(buf.validate.field).int32 = {
+    gte: 1
+    lte: 315360000
+  }];
+}
+
+message CreateApiKeyResponse {
+  ApiKey api_key = 1;
+  // The key itself, which no other call returns.
+  string key = 2;
+}
+
+message RevokeApiKeyRequest {
+  string api_key_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+}
+
+message RevokeApiKeyResponse {
+  // Whether the user had this key.
+  bool revoked = 1;
+}
+
+message Passkey {
+  string id = 1;
+  // Absent until it is given one.
+  optional string name = 2;
+  optional string created_at = 3;
+  // What keeps it, such as "iCloud Keychain", where that is known.
+  optional string authenticator = 4;
+}
+
+message ListPasskeysRequest {
+  // 0 returns every entry from the cursor on.
+  int32 limit = 1 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 100
+  }];
+  // The next_cursor of the previous page.
+  optional string cursor = 2 [(buf.validate.field).string.pattern = "^[0-9]{1,9}$"];
+}
+
+message ListPasskeysResponse {
+  // Newest first.
+  repeated Passkey passkeys = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2;
+}
+
+message RenamePasskeyRequest {
+  string passkey_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+  string name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
+}
+
+message RenamePasskeyResponse {
+  Passkey passkey = 1;
+}
+
+message DeletePasskeyRequest {
+  string passkey_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+}
+
+message DeletePasskeyResponse {
+  // Whether the user had this passkey.
+  bool deleted = 1;
 }

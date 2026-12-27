@@ -300,7 +300,7 @@ test('renames and deletes a chat from its menu, keeping the open chat', async ()
   await app.waitFor('text:Chat 3');
   await app.press('text:Chat 3');
   await app.waitFor('text:Ask the Agent');
-  await app.rightClick('label:Chat 1');
+  await app.rightClick('label:/^Chat 1,/');
   await app.press('label:Rename');
   await app.waitFor('text:Rename chat');
   await app.clear('label:Title');
@@ -312,7 +312,7 @@ test('renames and deletes a chat from its menu, keeping the open chat', async ()
   expect(app.shows('text:Ask the Agent')).toBe(true);
   // The first row menu has finished closing.
   await app.waitUntil(() => !app.shows('text:Rename'));
-  await app.rightClick('label:Chat 2');
+  await app.rightClick('label:/^Chat 2,/');
   await app.press('label:Delete');
   await app.waitFor('text:Delete “Chat 2”?');
   // The row menu closes as the confirmation opens.
@@ -347,7 +347,7 @@ test('says so when the instance cannot delete chats yet', async () => {
     host: host(),
   });
   await app.waitFor('text:Chat 2');
-  await app.rightClick('label:Chat 2');
+  await app.rightClick('label:/^Chat 2,/');
   await app.press('label:Delete');
   await app.waitFor('text:Delete “Chat 2”?');
   await app.waitUntil(() => !app.shows('text:Rename'));
@@ -371,7 +371,7 @@ test('keeps a renamed chat read, unless a reply came in meanwhile', async () => 
   });
   await app.waitFor('text:Chat 2');
   const rename = async (from: string, to: string) => {
-    await app.rightClick(`label:${from}`);
+    await app.rightClick(`label:/^${from},/`);
     await app.press('label:Rename');
     await app.waitFor('text:Rename chat');
     await app.clear('label:Title');
@@ -2169,7 +2169,12 @@ test('gives the Agent the environment values it asks for, and keeps them nowhere
   });
   await openChat(app);
   await app.waitFor('text:Deploying needs the seed vendor key.');
-  await app.type('label:SEED_API_KEY', KEY);
+  await app.type('label:SEED_API_KEY', KEY.slice(0, -1));
+  await app.press('label:Show SEED_API_KEY');
+  await app.waitFor('label:Hide SEED_API_KEY');
+  // The field has the keyboard again, where the user was typing.
+  await app.keyboard.press(KEY.slice(-1));
+  await app.press('label:Hide SEED_API_KEY');
   await app.type('label:SEED_REGION', REGION);
   // The Agent asked for the region in plain text: it would be shared.
   await app.waitFor(
@@ -3436,10 +3441,10 @@ test('mentions an App in a message, and keeps it while the waiting message is ed
         ];
         tray.messages = [
           {
-            ...waiting('p1', 'Ask @Seed Shelf now.'),
+            ...waiting('p1', 'Ask @Old Shelf now.'),
             content: [
               { type: 'text', text: 'Ask ' },
-              { type: 'app', id: 'app1', name: 'Seed Shelf', slug: 'seeds' },
+              { type: 'app', id: 'app9', name: 'Old Shelf', slug: 'old' },
               { type: 'text', text: ' now.' },
             ],
           },
@@ -3480,19 +3485,25 @@ test('mentions an App in a message, and keeps it while the waiting message is ed
   ]);
   expect(second).toEqual(first);
   await app.waitFor('text:Check @Watering plan today');
-  // The words around a waiting message's mention change, the mention stays.
+  // A waiting message takes more mentions, and keeps the one it has, also of
+  // an App that is not in the list (any more).
   await app.press('label:Message actions');
   await app.press('text:Edit message');
-  expect(app.value('label:Message text')).toBe('Ask @Seed Shelf now.');
-  await app.type('label:Message text', ' Please.');
-  await app.press('text:Save');
+  expect(app.value('label:Message text')).toBe('Ask @Old Shelf now.');
+  await app.type('label:Message text', ' Please @see');
+  await app.waitFor('text:/seeds');
+  await app.submit('label:Message text');
+  await app.type('label:Message text', 'too.');
+  await app.submit('label:Message text');
   const path = '/api/agent/sessions/c1/pending/p1';
   await app.waitUntil(() => requestsTo(app, 'PATCH', path).length === 1);
   expect(requestsTo(app, 'PATCH', path)[0]).toEqual({
     content: [
       { type: 'text', text: 'Ask ' },
+      { type: 'app', id: 'app9', name: 'Old Shelf', slug: 'old' },
+      { type: 'text', text: ' now. Please ' },
       { type: 'app', id: 'app1', name: 'Seed Shelf', slug: 'seeds' },
-      { type: 'text', text: ' now. Please.' },
+      { type: 'text', text: ' too.' },
     ],
   });
 });
@@ -3733,6 +3744,9 @@ for (const platform of ['macos', 'windows', 'web', 'ios', 'android'] as const) {
     });
     await app.waitFor('text:Watering plan');
     await app.press('text:Watering plan');
+    await app.waitFor('label:Worked, 3 steps');
+    expect(app.shows('label:Edit file, app/plan.ts')).toBe(false);
+    await app.press('label:Worked, 3 steps');
     await app.waitFor('label:Edit file, app/plan.ts');
     const holds = (part: string) =>
       app.texts().some((text) => text.includes(part));
@@ -3848,6 +3862,300 @@ test('a call opened while it runs stays open in the saved reply', async () => {
   expect(app.shows('label:Water the beds, water')).toBe(true);
 });
 
+for (const platform of ['web', 'macos', 'ios', 'android'] as const)
+  test(`${platform}: a reply counts its seconds, then folds its work away under its answer`, async () => {
+    const user = (text: string) => ({
+      role: 'user',
+      content: [{ type: 'text', text }],
+    });
+    const began = Date.now() - 65_000;
+    const run = {
+      id: 'r1',
+      status: 'running',
+      startedAt: new Date(began).toISOString(),
+      userTurn: 20,
+    };
+    const asked = Array.from({ length: 21 }, (_, index) =>
+      user(`Note ${index}`),
+    );
+    const chat: Chat = {
+      id: 'c1',
+      title: 'Beds',
+      updatedAt: at(5),
+      activity: 'working',
+      messages: asked,
+      activeRun: run,
+      runs: [run],
+    };
+    // More steps than the thread has room for.
+    const calls = Array.from({ length: 30 }, (_, index) => ({
+      id: `t${index}`,
+      name: 'run_command',
+    }));
+    const last = calls[calls.length - 1];
+    const args = { purpose: 'Water the beds', command: 'water' };
+    const ended = calls.slice(0, -1).flatMap((call) => [
+      { type: 'tool_start', ...call, args },
+      { type: 'tool_end', ...call, isError: false },
+    ]);
+    const working = [
+      { type: 'assistant_start' },
+      { type: 'thinking', delta: 'Dry beds first.' },
+      ...ended,
+      { type: 'tool_start', ...last, args },
+    ].map((event, index) => ({ seq: index + 1, event }));
+    let finish: () => void = () => undefined;
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const server = instance([chat], {
+      r1: (after) =>
+        after < working.length
+          ? sse(working)
+          : finished.then(() => {
+              chat.activeRun = undefined;
+              chat.activity = 'idle';
+              chat.runs = [
+                {
+                  ...run,
+                  status: 'completed',
+                  completedAt: new Date(began + 72_000).toISOString(),
+                },
+              ];
+              chat.messages = [
+                ...asked,
+                {
+                  role: 'assistant',
+                  content: [
+                    { type: 'thinking', thinking: 'Dry beds first.' },
+                    ...calls.map((call) => ({
+                      type: 'toolCall',
+                      ...call,
+                      arguments: args,
+                    })),
+                  ],
+                },
+                ...calls.map((call) => ({
+                  role: 'toolResult',
+                  toolCallId: call.id,
+                  isError: false,
+                  content: [{ type: 'text', text: 'every bed' }],
+                })),
+                {
+                  role: 'assistant',
+                  content: [{ type: 'text', text: 'All watered.' }],
+                },
+              ];
+              return sse(
+                [
+                  { type: 'tool_end', ...last, isError: false },
+                  { type: 'text', delta: 'All watered.' },
+                  { type: 'done' },
+                ].map((event, index) => ({
+                  seq: working.length + index + 1,
+                  event,
+                })),
+              );
+            }),
+    });
+    const app = await open('./main.tsx', {
+      platform,
+      network: server.network,
+      host: host(),
+      clock: {},
+    });
+    await app.waitFor('text:Beds');
+    await app.press('text:Beds');
+    // Its name holds no time: it would be read out with each second.
+    await app.waitFor('label:Working, Water the beds');
+    const seconds = () =>
+      Number(
+        app
+          .texts()
+          .map((text) => /^Working for 1m (\d+)s$/.exec(text)?.[1])
+          .find(Boolean) ?? Number.NaN,
+      );
+    const before = seconds();
+    expect(before).toBeGreaterThanOrEqual(5);
+    await app.clock?.runFor(2_000);
+    expect(seconds() - before).toBe(2);
+    expect(app.shows('label:Water the beds, water, running')).toBe(true);
+
+    finish();
+    const worked = 'label:Worked for 1m 12s, 30 steps';
+    await app.waitUntil(() => app.shows(worked));
+    await app.waitFor('text:All watered.');
+    expect(app.shows('label:Water the beds, water')).toBe(false);
+    // The end of the thread stays in view, for all that folded above it.
+    const inThread = (what: string) => {
+      const thread = app.layout('label:Conversation')!;
+      const row = app.layout(what);
+      return (
+        row !== null &&
+        row.y >= thread.y &&
+        row.y + row.height <= thread.y + thread.height
+      );
+    };
+    await app.waitUntil(() => inThread('text:All watered.'));
+    expect(inThread(worked)).toBe(true);
+    // The line keeps its place as it opens there.
+    const place = app.layout(worked)!.y;
+    await app.press(worked);
+    await app.waitFor('label:Water the beds, water');
+    expect(app.layout(worked)!.y).toBe(place);
+    // Its steps take more than the thread's height: they did fold.
+    expect(inThread('text:All watered.')).toBe(false);
+  });
+
+for (const platform of ['web', 'macos', 'ios', 'android'] as const)
+  test(`${platform}: a compaction is a step that says how much there was and what it kept`, async () => {
+    const run = {
+      id: 'r1',
+      status: 'completed',
+      startedAt: at(5),
+      completedAt: at(6),
+      userTurn: 0,
+    };
+    const chat: Chat = {
+      id: 'c1',
+      title: 'Beds',
+      updatedAt: at(6),
+      runs: [run],
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: 'Water the beds.' }] },
+        {
+          role: 'compactionSummary',
+          summary: 'Two beds, both dry.',
+          tokensBefore: 182_400,
+        },
+        { role: 'assistant', content: [{ type: 'text', text: 'Watered.' }] },
+      ],
+    };
+    const app = await open('./main.tsx', {
+      platform,
+      network: instance([chat]).network,
+      host: host(),
+    });
+    await app.waitFor('text:Beds');
+    await app.press('text:Beds');
+    await app.press('label:/^Worked for 1m 0s, 1 step$/');
+    await app.waitFor('text:~182K tokens');
+    expect(app.shows('text:Two beds, both dry.')).toBe(false);
+    await app.press('text:~182K tokens');
+    await app.waitFor('text:Two beds, both dry.');
+  });
+
+for (const before of ['nothing', 'a command'] as const)
+  test(`a compaction after ${before} says so while it goes on`, async () => {
+    const run = { id: 'r1', status: 'running', startedAt: at(5), userTurn: 0 };
+    const chat: Chat = {
+      id: 'c1',
+      title: 'Seed swap',
+      updatedAt: at(5),
+      activity: 'working',
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: 'Water the beds.' }] },
+      ],
+      activeRun: run,
+      runs: [run],
+    };
+    const call = { id: 't1', name: 'run_command' };
+    const args = { purpose: 'Water the beds', command: 'water' };
+    const stages = [
+      before === 'nothing'
+        ? []
+        : [
+            { type: 'assistant_start' },
+            { type: 'tool_start', ...call, args },
+            { type: 'tool_end', ...call, isError: false },
+          ],
+      [
+        {
+          type: 'compact',
+          reason: 'threshold',
+          phase: 'start',
+          tokensBefore: 182_400,
+        },
+      ],
+      [
+        {
+          type: 'compact',
+          reason: 'threshold',
+          phase: 'done',
+          tokensAfter: 41_000,
+        },
+      ],
+    ];
+    const events = stages.flat().map((event, index) => ({
+      seq: index + 1,
+      event,
+    }));
+    /** How many events went out by the end of each stage. */
+    const ends = stages.map((_, index) => stages.slice(0, index + 1).flat());
+    const next: (() => void)[] = [];
+    const gates = stages.map((_, index) =>
+      index === 0
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            next[index] = resolve;
+          }),
+    );
+    let stage = 0;
+    const app = await open('./main.tsx', {
+      platform: 'web',
+      width: 1100,
+      height: 760,
+      network: instance([chat], {
+        r1: async (after) => {
+          const now = stage;
+          stage += 1;
+          await (gates[now] ?? new Promise(() => undefined));
+          return sse(
+            events.slice(0, ends[now].length).filter(({ seq }) => seq > after),
+          );
+        },
+      }).network,
+      host: host(),
+    });
+    await openChat(app);
+    // What it says until then, in the place the compaction takes.
+    await app.waitFor('text:Thinking');
+    next[1]();
+    await app.waitFor('text:~182K tokens');
+    expect(app.shows('text:Thinking')).toBe(false);
+    next[2]();
+    await app.waitFor('text:~182K → ~41K tokens');
+  });
+
+test('a long message of the user shows in part, and stays open once opened', async () => {
+  const chat = quietChat();
+  const long = Array.from({ length: 24 }, (_, bed) => `Bed ${bed}`).join('\n');
+  chat.messages = [
+    ...Array.from({ length: 60 }, (_, index) => ({
+      role: 'user',
+      content: [{ type: 'text', text: `Note ${index}` }],
+    })),
+    { role: 'user', content: [{ type: 'text', text: long }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'Swapped.' }] },
+  ];
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    network: instance([chat]).network,
+    host: host(),
+  });
+  await openChat(app);
+  await app.press('label:Show all');
+  await app.waitFor('label:Show less');
+  // Far away its row goes; made again, it is as the user left it.
+  await app.scroll('label:Conversation', -4000);
+  await app.waitFor('text:Note 0');
+  await app.waitUntil(() => app.layout('label:Show less') === null);
+  await app.scroll('label:Conversation', 4000);
+  await app.waitFor('text:Swapped.');
+  await app.waitFor('label:Show less');
+  expect(app.shows('label:Show all')).toBe(false);
+});
+
 /** A chat of some notes, and a reply whose one step prints a lot. */
 const watered = (notes: number): Chat => ({
   id: 'c1',
@@ -3890,7 +4198,12 @@ for (const platform of ['ios', 'macos'] as const)
       await app.waitFor('text:Beds');
       await app.press('text:Beds');
       const step = 'label:Water the beds, water';
+      const line = 'label:Worked, 1 step';
+      await app.waitFor(line);
+      const place = app.layout(line)!.y;
+      await app.press(line);
       await app.waitFor(step);
+      expect(app.layout(line)!.y).toBe(place);
       const before = app.layout(step)!.y;
       // Again, for what the first time leaves behind.
       for (let round = 0; round < 2; round += 1) {
@@ -3912,6 +4225,8 @@ test('a short thread lets go of the blank space scrolled out of view', async () 
   await app.waitFor('text:Beds');
   await app.press('text:Beds');
   const step = 'label:Water the beds, water';
+  await app.waitFor('label:Worked, 1 step');
+  await app.press('label:Worked, 1 step');
   await app.waitFor(step);
   await app.press(step);
   await app.waitFor('text:Output');
@@ -4745,4 +5060,289 @@ test('starts a chat with the Agent from the Apps', async () => {
   await app.waitFor('text:What do you want to build?');
   expect(app.shows('text:Swapped.')).toBe(false);
   expect(server.made).toEqual([]);
+});
+
+for (const [chosen, other] of [
+  ['steer', 'queue'],
+  ['queue', 'steer'],
+] as const)
+  test(`Command+Return sends the other way than "${chosen}" while the Agent works`, async () => {
+    const user = { role: 'user', content: [{ type: 'text', text: 'Sort.' }] };
+    const tray: { messages: ReturnType<typeof waiting>[] } = { messages: [] };
+    const run = {
+      id: 'r1',
+      status: 'running',
+      startedAt: at(5),
+      userTurn: 0,
+    } as const;
+    const chat: Chat & { pending: typeof tray } = {
+      id: 'c1',
+      title: 'Seed swap',
+      updatedAt: at(5),
+      activity: 'working',
+      providerId: 'p1',
+      modelId: 'm1',
+      messages: [user],
+      activeRun: run,
+      runs: [run],
+      pending: tray,
+    };
+    const PENDING = '/api/agent/sessions/c1/pending';
+    let refuse = true;
+    const server = chatServer(
+      chat,
+      {
+        r1: (after) =>
+          sse(
+            after < 1
+              ? [{ seq: 1, event: { type: 'text', delta: 'Sorting.' } }]
+              : [],
+          ),
+      },
+      {
+        'POST /api/rpc/hatch.platform.v1.PreferenceService/GetAgentPreferences':
+          () => ({ body: { preferences: { messageMode: chosen } } }),
+        [`POST ${PENDING}`]: (body) => {
+          if (refuse) {
+            refuse = false;
+            return { status: 400, body: { code: 'invalid_argument' } };
+          }
+          const [{ text }] = body.content as { text: string }[];
+          tray.messages.push(waiting(`p${tray.messages.length}`, text));
+          return { body: { pending: tray, startedRunId: null } };
+        },
+      },
+    );
+    const app = await open('./main.tsx', {
+      platform: 'macos',
+      width: 1100,
+      height: 760,
+      network: server.network,
+      host: host(),
+    });
+    await openChat(app);
+    await app.waitUntil(() =>
+      app.texts().some((text) => text.startsWith('Sorting.')),
+    );
+    const sent = () => requestsTo(app, 'POST', PENDING);
+    await app.type('label:Message', 'Water them.');
+    await app.keyboard.press('mod+enter');
+    await app.waitUntil(() => sent().length === 1);
+    // Refused: the draft stays, and Return sends it the user's own way.
+    await app.waitUntil(() => app.enabled('label:Send'));
+    expect(app.value('label:Message')).toBe('Water them.');
+    await app.submit('label:Message');
+    await app.waitUntil(() => app.value('label:Message') === '');
+    await app.type('label:Message', 'Then rest.');
+    await app.keyboard.press('mod+enter');
+    await app.waitUntil(() => app.value('label:Message') === '');
+    expect(sent().map((body) => body.mode)).toEqual([other, undefined, other]);
+  });
+
+test('finds a model by its name, and leads to the page of the models', async () => {
+  const chat = { ...quietChat(), providerId: 'p1', modelId: 'm1' };
+  const server = chatServer(
+    chat,
+    {},
+    {},
+    {
+      providers: [
+        {
+          id: 'p1',
+          name: 'Open Lab',
+          models: [
+            { modelId: 'm1', name: 'Sprout' },
+            { modelId: 'm2', name: 'Bloom' },
+          ],
+        },
+      ],
+      defaultModel: { providerId: 'p1', modelId: 'm1' },
+    },
+  );
+  const { handlers, params } = host();
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: {
+      handlers: { ...handlers, 'hatch.host.url.open': { opened: true } },
+      params,
+    },
+    network: server.network,
+  });
+  await openChat(app);
+  await app.press('label:Sprout');
+  await app.type('label:Search models', 'blo');
+  await app.waitUntil(() => !app.shows('text:Open Lab · Sprout'));
+  await app.type('label:Search models', 'x');
+  await app.waitFor('text:No matching models');
+  await app.clear('label:Search models');
+  await app.type('label:Search models', 'lab bloom');
+  await app.keyboard.press('down');
+  await app.keyboard.press('enter');
+  await app.waitFor('label:Bloom');
+  await app.press('label:Bloom');
+  await app.press('text:Manage models');
+  await app.waitUntil(() =>
+    app.host
+      .calls()
+      .some(
+        (call) =>
+          call.name === 'hatch.host.url.open' &&
+          JSON.stringify(call.data).includes('/settings/providers'),
+      ),
+  );
+});
+
+test('the menu of the models follows a change of the language', async () => {
+  const model = { providerId: 'p1', modelId: 'm1' };
+  const server = chatServer(
+    { ...quietChat(), ...model },
+    {},
+    {},
+    {
+      providers: [
+        {
+          id: 'p1',
+          name: 'Open Lab',
+          models: [{ modelId: 'm1', name: 'Sprout' }],
+        },
+      ],
+      defaultModel: model,
+    },
+  );
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+  });
+  await openChat(app);
+  await app.waitFor('label:Sprout');
+  await app.setLocaleSettings({ languages: ['zh-Hans-CN'] });
+  await app.waitFor('label:发送');
+  await app.press('label:Sprout');
+  await app.waitFor('label:搜索模型');
+  expect(app.shows('text:管理模型')).toBe(true);
+});
+
+test('Command+Return sends the other way while a retry is starting too', async () => {
+  const PENDING = '/api/agent/sessions/c1/pending';
+  const tray: { messages: ReturnType<typeof waiting>[] } = { messages: [] };
+  const chat = {
+    ...quietChat(),
+    providerId: 'p1',
+    modelId: 'm1',
+    pending: tray,
+    runs: [
+      {
+        id: 'r1',
+        status: 'failed',
+        startedAt: at(5),
+        userTurn: 0,
+        error: 'The provider is overloaded.',
+      } as const,
+    ],
+    retry: { runId: 'r1', attempt: 1, maxAttempts: 3 },
+  };
+  const server = chatServer(
+    chat,
+    {},
+    {
+      'POST /api/agent/runs': () => ({
+        delay: 60_000,
+        body: { runId: 'r2', startedAt: at(6), userTurn: 0 },
+      }),
+      'POST /api/rpc/hatch.platform.v1.PreferenceService/GetAgentPreferences':
+        () => ({ body: { preferences: { messageMode: 'steer' } } }),
+      [`POST ${PENDING}`]: () => {
+        tray.messages.push(waiting('p1', 'Water them.'));
+        return { body: { pending: tray, startedRunId: null } };
+      },
+    },
+    THREE_MODELS,
+  );
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+    clock: {},
+  });
+  await openChat(app);
+  await app.press('text:Retry');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  await app.type('label:Message', 'Water them.');
+  await app.keyboard.press('mod+enter');
+  await app.waitUntil(() => requestsTo(app, 'POST', PENDING).length === 1);
+  expect(requestsTo(app, 'POST', PENDING)[0]).toMatchObject({ mode: 'queue' });
+});
+
+test('the send button names the way a message goes after the user changes it', async () => {
+  let messageMode = 'steer';
+  const run = {
+    id: 'r1',
+    status: 'running',
+    startedAt: at(5),
+    userTurn: 0,
+  } as const;
+  const server = chatServer(
+    { ...quietChat(), activity: 'working', activeRun: run, runs: [run] },
+    { r1: () => sse([]) },
+    {
+      'POST /api/rpc/hatch.platform.v1.PreferenceService/GetAgentPreferences':
+        () => ({ body: { preferences: { messageMode } } }),
+      'POST /api/rpc/hatch.platform.v1.PreferenceService/UpdateAgentPreferences':
+        (body) => {
+          messageMode = String(body.messageMode);
+          return { body: { preferences: { messageMode } } };
+        },
+    },
+  );
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+  });
+  await openChat(app);
+  await app.type('label:Message', 'Water them.');
+  await app.hover('label:Send');
+  await app.waitFor('text:/to queue as the next message/');
+  await app.press('text:Me');
+  await app.press('text:Steer');
+  await app.press('text:Queue');
+  await app.waitUntil(() => messageMode === 'queue');
+  await app.press('text:Agent');
+  await app.hover('label:Message');
+  await app.hover('label:Send');
+  await app.waitFor('text:/to steer/');
+});
+
+test('Return saves a waiting message whose words are only a mention, when it has a photo', async () => {
+  const photo = {
+    ...waiting('p1', 'Water them.'),
+    images: [{ mimeType: 'image/png' }],
+  };
+  const tray = { paused: false, messages: [photo] };
+  const chat = { ...quietChat(), pending: tray };
+  const PATCH = '/api/agent/sessions/c1/pending/p1';
+  const server = chatServer(
+    chat,
+    {},
+    {
+      [LIST_APPS]: () => ({ body: APPS }),
+      [`PATCH ${PATCH}`]: () => ({ body: { pending: tray } }),
+    },
+  );
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+  });
+  await openChat(app);
+  await app.press('label:Message actions');
+  await app.press('text:Edit message');
+  await app.clear('label:Message text');
+  await app.type('label:Message text', '@Seed');
+  await app.waitFor('text:/^Seed Shelf/');
+  await app.keyboard.press('enter');
+  await app.waitUntil(() => app.value('label:Message text') === '@Seed Shelf ');
+  await app.keyboard.press('enter');
+  await app.waitUntil(() => requestsTo(app, 'PATCH', PATCH).length === 1);
 });

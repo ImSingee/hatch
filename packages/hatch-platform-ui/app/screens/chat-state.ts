@@ -5,6 +5,7 @@
  * works), the tray's messages and replaying a failed turn.
  */
 import { batch, cleanup, computed, effect, signal, untracked } from 'nsh';
+import type { Signal } from 'nsh';
 import {
   REFUSED_RETRY_MS,
   UiError,
@@ -12,6 +13,7 @@ import {
 } from '../core/errors';
 import type { AskDraft, ComposerMention } from '@hatch/ui';
 import type { EnvEntry, PendingResult, RunCreated } from '../core/instance';
+import { otherMode } from '../core/account';
 import type { MessageMode } from '../core/account';
 import type { MessageText } from '../core/mentions';
 import type {
@@ -19,18 +21,19 @@ import type {
   PendingMessage,
   PendingMessages,
 } from '../core/types';
+import { keepSameRows } from '../core/same-rows';
 import { initialStreamState, reduceStreamEvent } from '../core/stream';
 import type { StreamState } from '../core/stream';
 import { newestAnswers } from '../core/promises';
 import {
-  askKey,
-  envKey,
   liveItems,
   replySaved,
+  runTiming,
   storedItems,
   userMessageIndex,
 } from '../core/transcript';
 import type { ChatItem } from '../core/transcript';
+import type { WorkChoices } from '../core/work';
 import { withoutRefusedLevel } from '../core/types';
 import type { AskAnswer, SessionDetail } from '../core/types';
 import type { LocalFile } from '../host/api';
@@ -125,6 +128,19 @@ export function createProblem() {
  * is followed, reads the chat again.
  */
 
+function toggleIn(keys: Signal<ReadonlySet<string>>, key: string): void {
+  const next = new Set(untracked(keys));
+  if (!next.delete(key)) next.add(key);
+  keys.set(next);
+}
+
+type LiveRun = {
+  runId: string;
+  state: StreamState;
+  since: number;
+  endedAt: number | null;
+};
+
 export function createChat(
   ctx: Ctx,
   sessionId: string,
@@ -142,8 +158,9 @@ export function createChat(
   });
   const detail = signal<SessionDetail | null>(null);
   const loadError = signal<unknown>(null);
-  /** The run followed live and what its stream showed. */
-  const live = signal<{ runId: string; state: StreamState } | null>(null);
+  /** The run followed live and what its stream showed; when this chat began
+   * to follow it and saw it end, on the instance's clock. */
+  const live = signal<LiveRun | null>(null);
   const reconnecting = signal(false);
   /** Answers this device sent, by question. */
   const answers = signal<Record<string, AskAnswer[]>>({});
@@ -151,6 +168,10 @@ export function createChat(
   const sending = signal(false);
   /** The steps the user opened, by key. */
   const openSteps = signal<ReadonlySet<string>>(new Set());
+  /** The replies' work the user opened and closed (`WorkItem.choice`). */
+  const workChoices = signal<WorkChoices>({});
+  /** The long messages of the user's own that are open, by `choice`. */
+  const openMessages = signal<ReadonlySet<string>>(new Set());
   /** A change to the tray is out: one at a time. */
   const trayBusy = signal(false);
   /** The environment values typed, by request: see `EnvDraft`. */
@@ -168,6 +189,7 @@ export function createChat(
   /** The instance's clock minus this device's, from the chat's last read:
    * the automatic retry's time is the instance's. */
   const clockOffset = signal(0);
+  const instanceNow = () => Date.now() + untracked(clockOffset);
   let alive = true;
   let following: string | null = null;
   /** The run whose requests take typed values: the one followed, until
@@ -291,7 +313,8 @@ export function createChat(
     )
       return;
     live.set({
-      runId: current.runId,
+      ...current,
+      endedAt: current.endedAt ?? instanceNow(),
       state: {
         ...current.state,
         terminal:
@@ -411,7 +434,14 @@ export function createChat(
     const own = new AbortController();
     controller = own;
     let state = initialStreamState();
-    live.set({ runId, state });
+    const since = instanceNow();
+    let endedAt: number | null = null;
+    const show = () => {
+      if (following !== runId) return;
+      if (state.terminal) endedAt ??= instanceNow();
+      live.set({ runId, state, since, endedAt });
+    };
+    show();
     /** The last event shown before the stream started over from the run's
      * start: the chat reconnects until the replay is back there. */
     let replayTo = 0;
@@ -438,7 +468,7 @@ export function createChat(
               const taken = packet.event.requestId;
               forgetEnvDrafts((_draft, requestId) => requestId === taken);
             }
-            if (following === runId) live.set({ runId, state });
+            show();
           },
         });
         reconnecting.set(false);
@@ -453,7 +483,13 @@ export function createChat(
           const now = await reload();
           if (!alive || own.signal.aborted) return;
           if (now && now.activeRun?.id !== runId) break;
-          live.set({ runId, state: { ...state, terminal: null, error: null } });
+          endedAt = null;
+          live.set({
+            runId,
+            state: { ...state, terminal: null, error: null },
+            since,
+            endedAt,
+          });
           // Shown up to the event before the error.
           replayTo = Math.max(replayTo, state.lastSeq - 1);
           state = initialStreamState();
@@ -578,54 +614,74 @@ export function createChat(
       : retry;
   });
 
+  let shownRows: ChatItem[] = [];
   /** The rows the thread shows. */
   const items = computed<ChatItem[]>(() => {
     const current = detail();
     if (!current) return [];
-    const shown = live();
-    // The run followed live tells how it ended itself.
+    const active = current.activeRun;
+    // A run that works shows so before its stream is open.
+    const shown =
+      live() ??
+      (active && {
+        runId: active.id,
+        state: initialStreamState(),
+        since: Date.parse(active.startedAt),
+        endedAt: null,
+      });
+    const choices = workChoices();
     const rows = storedItems(
       current.messages,
       current.runs,
       shown?.runId ?? null,
+      choices,
     );
-    const answered = new Set(Object.keys(answers()));
-    const active = current.activeRun;
-    if (active?.answeredAskId) answered.add(active.answeredAskId);
     if (shown) {
-      // A run that ended without taking a steered message hands it back
-      // to the tray: it shows there, not in the run's reply as well.
-      const back =
-        active?.id === shown.runId
-          ? new Set<string>()
-          : new Set(current.pending.messages.map((message) => message.id));
-      const state = back.size
-        ? {
-            ...shown.state,
-            blocks: shown.state.blocks.filter(
-              (block) => block.kind !== 'steer' || !back.has(block.id),
-            ),
-          }
-        : shown.state;
-      rows.push(...liveItems(shown.runId, state, answered));
+      const answered = new Set(Object.keys(answers()));
+      if (active?.answeredAskId) answered.add(active.answeredAskId);
+      let { state } = shown;
+      if (active?.id === shown.runId) {
+        // Before the replay reaches them, the open question and environment
+        // request come from the chat.
+        if (state.lastSeq === 0)
+          state = {
+            ...state,
+            pendingAsk: active.pendingAsk,
+            pendingEnv: active.pendingEnvRequest,
+          };
+      } else if (current.pending.messages.length) {
+        // A run that ended without taking a steered message hands it back
+        // to the tray: it shows there, not in the run's reply as well.
+        const back = new Set(
+          current.pending.messages.map((message) => message.id),
+        );
+        state = {
+          ...state,
+          blocks: state.blocks.filter(
+            (block) => block.kind !== 'steer' || !back.has(block.id),
+          ),
+        };
+      }
+      const known = runTiming(
+        current.runs.find((run) => run.id === shown.runId),
+      );
+      rows.push(
+        ...liveItems(
+          shown.runId,
+          state,
+          answered,
+          {
+            startedAt:
+              known?.startedAt ??
+              (active?.id === shown.runId
+                ? Date.parse(active.startedAt)
+                : shown.since),
+            endedAt: state.terminal ? (known?.endedAt ?? shown.endedAt) : null,
+          },
+          choices,
+        ),
+      );
     }
-    // Before the replay reaches them, the open question and environment
-    // request come from the chat.
-    if ((!shown || shown.state.lastSeq === 0) && active?.pendingAsk)
-      rows.push({
-        kind: 'ask',
-        key: askKey(active.id, active.pendingAsk.askId),
-        askId: active.pendingAsk.askId,
-        questions: active.pendingAsk.questions,
-        answered: answered.has(active.pendingAsk.askId),
-      });
-    if ((!shown || shown.state.lastSeq === 0) && active?.pendingEnvRequest)
-      rows.push({
-        kind: 'env',
-        key: envKey(active.id, active.pendingEnvRequest.requestId),
-        runId: active.id,
-        ...active.pendingEnvRequest,
-      });
     const retry = retryable();
     if (retry) rows.push({ kind: 'retry', key: `retry/${retry.runId}`, retry });
     for (const appId of current.appIds)
@@ -637,7 +693,8 @@ export function createChat(
         notice: 'reconnecting',
         detail: null,
       });
-    return rows;
+    shownRows = keepSameRows(shownRows, rows);
+    return shownRows;
   });
 
   /** The tray as it shows: a message the live reply already took in
@@ -763,11 +820,13 @@ export function createChat(
    * Sends a message. `false` keeps the draft (the Composer's contract):
    * the message did not go, or may have and the chat is read first.
    * While a run works it waits in the chat's tray and is delivered in the
-   * user's queue or steer mode, as on the Web and Mobile.
+   * user's queue or steer mode, as on the Web and Mobile; `other`: in the
+   * one of the two the user did not choose.
    */
   async function send(
     message: string,
     mentioned: readonly ComposerMention[] = [],
+    other = false,
   ): Promise<boolean> {
     if (sending()) return false;
     sending.set(true);
@@ -776,16 +835,18 @@ export function createChat(
       // the tray (as on the Web); an idle chat takes it at once. Every
       // send of the draft goes the same way.
       let queue: boolean | null = null;
+      let mode: MessageMode | undefined;
       let result: RunCreated | PendingResult | null;
       try {
         result = await sender.deliver<RunCreated | PendingResult | null>(
           message,
           mentioned,
-          (next) => {
+          async (next) => {
             queue ??= untracked(busy);
-            return queue
-              ? ctx.instance.enqueueMessage(sessionId, next)
-              : ctx.instance.createRun(sessionId, next);
+            if (!queue) return ctx.instance.createRun(sessionId, next);
+            // Read now: it may have been changed elsewhere.
+            if (other) mode ??= otherMode(await ctx.instance.messageMode());
+            return ctx.instance.enqueueMessage(sessionId, next, mode);
           },
         );
       } catch (error) {
@@ -1018,11 +1079,12 @@ export function createChat(
     mentions,
     askDrafts,
     openSteps,
-    toggleStep: (key: string) => {
-      const next = new Set(untracked(openSteps));
-      if (!next.delete(key)) next.add(key);
-      openSteps.set(next);
-    },
+    toggleStep: (key: string) => toggleIn(openSteps, key),
+    openMessages,
+    toggleMessage: (key: string) => toggleIn(openMessages, key),
+    /** Opens a reply's work, or folds it away. */
+    openWork: (choice: string, open: boolean) =>
+      workChoices.set({ ...untracked(workChoices), [choice]: open }),
     reload: open,
     answer,
     stop,

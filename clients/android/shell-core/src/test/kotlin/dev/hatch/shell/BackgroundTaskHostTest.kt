@@ -576,4 +576,14 @@ class BackgroundTaskHostTest {
         const val HOUR = 3_600_000L
         const val WINDOW = 120_000L
     }
+
+    /** The read of the glances that would follow ends a session that is refused, which a task never does. */
+    @Test
+    fun aCallRefusedForItsSessionHasNoGlancesReadAgain() {
+        for (call in listOf("hatch.rpc", "hatch.files.upload")) assertTrue(OpenAppCall.mayHaveActed(call, mapOf("ok" to true)))
+        assertTrue(OpenAppCall.mayHaveActed("hatch.files.upload", mapOf("ok" to true, "status" to 500)))
+        assertFalse(OpenAppCall.mayHaveActed("hatch.rpc", mapOf("ok" to false, "code" to "unauthenticated")))
+        assertFalse(OpenAppCall.mayHaveActed("hatch.files.upload", mapOf("ok" to true, "status" to 401)))
+        assertFalse(OpenAppCall.mayHaveActed("hatch.files.save", mapOf("ok" to true)))
+    }
 }

@@ -4,10 +4,14 @@
  * (`lazy-screens.tsx`). What `Root` imports itself is in the first download
  * of a browser, so it must not import these but for their types.
  */
+import type { AboutHatch } from './AboutHatch';
 import type { AnnouncementTexts } from './AnnouncementTexts';
 import type { Agent } from './Agent';
+import type { AgentRunner } from './AgentRunner';
 import type { Apps } from './Apps';
+import type { Backends } from './Backends';
 import type { BesideApp } from './BesideApp';
+import type { Builder } from './Builder';
 import type { Chat } from './Chat';
 import type { Desk } from './Desk';
 import type { ChooseInstance, Instances } from './Instances';
@@ -16,7 +20,15 @@ import type { NewChat } from './NewChat';
 import type { Notifications } from './Notifications';
 import type { Standalone, StandaloneSignIn } from './Standalone';
 
-export type Screens = {
+/** The pages of the settings, which Me shows. */
+export type SettingsScreens = {
+  AboutHatch: typeof AboutHatch;
+  AgentRunner: typeof AgentRunner;
+  Backends: typeof Backends;
+  Builder: typeof Builder;
+};
+
+export type Screens = SettingsScreens & {
   Agent: typeof Agent;
   AnnouncementTexts: typeof AnnouncementTexts;
   Apps: typeof Apps;

@@ -20,12 +20,14 @@ public struct EngineSetup: Equatable {
     public let storageDirectory: URL
     public let cacheDirectory: URL
 
+    /// `device` is for the App's own session (`HostCalls.deviceNames`).
     public init(
         platform: String, route: String, packageBuild: Int, appId: String, accountDirectory: URL,
-        cacheRoot: URL, grants: NativeGrants = .none, widget: WidgetSurface? = nil, themeJSON: String? = nil
+        cacheRoot: URL, grants: NativeGrants = .none, widget: WidgetSurface? = nil, themeJSON: String? = nil,
+        device: Bool = false
     ) {
         heapMegabytes = widget == nil ? Self.heapMegabytes : Self.widgetHeapMegabytes
-        grant = HostCalls.grant(grants, widget: widget != nil)
+        grant = HostCalls.grant(grants, widget: widget != nil, device: device)
         var params: [String: AnyHashable] = ["platform": platform, "route": route, "packageBuild": packageBuild]
         // An App that asks for it (`hatch.theme.get`) has drawn before it hears.
         if let theme = HostBridge.theme(themeJSON) { params["theme"] = theme }

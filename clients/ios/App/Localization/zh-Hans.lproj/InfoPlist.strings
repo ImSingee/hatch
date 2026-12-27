@@ -4,3 +4,4 @@
 "NSHealthUpdateUsageDescription" = "用于将你在 App 中输入的内容添加到你的健康数据。";
 "NSLocalNetworkUsageDescription" = "用于连接本地网络中的 Hatch 实例。";
 "NSMicrophoneUsageDescription" = "用于为要上传的视频录制声音。";
+"NSPhotoLibraryAddUsageDescription" = "用于将你分享的图片或视频存储到照片。";

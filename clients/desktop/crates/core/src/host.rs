@@ -10,6 +10,7 @@
 //! engine").
 
 mod announcements;
+mod app_sessions;
 mod downloads;
 mod fullscreen;
 mod links;
@@ -21,7 +22,6 @@ mod serving;
 mod standalone;
 mod themes;
 mod updates;
-use downloads::Heard;
 pub use downloads::{Download, Stop};
 pub use links::{Agreed, Question};
 pub use menu::MenuCommand;
@@ -29,17 +29,11 @@ pub use menu_bar::MenuBar;
 pub use serving::ConsentQuestion;
 pub use updates::{Ending, UpdateItem};
 
-use self::media::MediaCall;
-
 use crate::applications::Applications;
-use crate::apps::bridge::{MAX_REQUEST_ID, WidgetReport};
+use crate::apps::bridge::MAX_REQUEST_ID;
 use crate::apps::consent::{Answer, Answered};
-use crate::apps::sessions::{
-    Account, AccountEvents, AppSessions, Asks, Ended, Leaves, Reachable, Runner,
-};
-use crate::apps::{
-    OpenFailure, OpenRequest, Runtime, WidgetUnits, data as app_data, packages::AppPackages,
-};
+use crate::apps::sessions::{ACTION_ENGINES, AppSessions, Ended, Runner};
+use crate::apps::{OpenFailure, OpenRequest, Runtime, WidgetUnits, data as app_data};
 use crate::contract::*;
 use crate::downloads::Folders;
 use crate::ground::Ground;
@@ -59,7 +53,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::Notify;
 
@@ -329,8 +323,7 @@ struct State {
     bar: menu_bar::Bar,
     /// [`notifications::SETTLE`], shorter in tests.
     settle: Duration,
-    /// The App sessions of the signed-in engine, once it opened one.
-    apps: Option<(EngineId, Arc<AppSessions>)>,
+    accounts: app_sessions::Accounts,
     /// An App is full screen: it covers the platform UI.
     covered: bool,
     /// The instance a sign-out is under way for: until it forgot the
@@ -355,6 +348,8 @@ pub struct Host<S: Shell> {
     info: HostInfo,
     packages: Option<UiPackages>,
     apps: OnceLock<HostApps>,
+    /// The room for engines without a window, whatever their account.
+    action_room: Arc<tokio::sync::Semaphore>,
     downloads: OnceLock<Folders>,
     /// The applications of one App, and the turn to change them.
     applications: OnceLock<Arc<dyn Applications>>,
@@ -435,6 +430,7 @@ impl<S: Shell> Host<S> {
             info,
             packages,
             apps: OnceLock::new(),
+            action_room: Arc::new(tokio::sync::Semaphore::new(ACTION_ENGINES)),
             downloads: OnceLock::new(),
             applications: OnceLock::new(),
             changing: Arc::default(),
@@ -471,7 +467,7 @@ impl<S: Shell> Host<S> {
                 followed: HashMap::new(),
                 bar: menu_bar::Bar::default(),
                 settle: notifications::SETTLE,
-                apps: None,
+                accounts: app_sessions::Accounts::default(),
                 covered: false,
                 signing_out: None,
                 sign_out_deadline: SIGN_OUT_DEADLINE,
@@ -652,10 +648,11 @@ impl<S: Shell> Host<S> {
             {
                 checks.cancel.cancel();
             }
-            // Every App session ends with the engine that opened them.
-            if let Some((_, sessions)) = state.apps.take() {
-                sessions.end_all(Ended::SignedOut);
-            }
+            let shows = match &role {
+                Role::SignedIn { origin } => Some(origin.as_str()),
+                Role::Picker => None,
+            };
+            state.accounts.show(id, shows);
             state.running = package.as_ref().map(|chosen| chosen.info.clone());
             state.watch = package.is_some().then_some(id);
             state.listening = None;
@@ -1132,6 +1129,7 @@ impl<S: Shell> Host<S> {
                 self.media_job(move |center| center.ended(&origin, &directory));
             }
             state.refused.push(token.to_owned());
+            state.accounts.end_unshown(origin);
             self.forget_notices(&mut state, origin);
             self.forget_menu_bar(&mut state, origin);
             // Also when what asked is an engine the user left: they may
@@ -1251,7 +1249,7 @@ impl<S: Shell> Host<S> {
             self.forget_notices(&mut state, &origin);
             self.forget_menu_bar(&mut state, &origin);
             let directory = self.account_directory(&mut state, &origin);
-            (state.apps.take().map(|(_, sessions)| sessions), directory)
+            (state.accounts.take(&origin), directory)
         };
         self.stop_downloads(&origin);
         // 2. Every App session of the engine ends (`signed_out`).
@@ -1427,71 +1425,13 @@ impl<S: Shell> Host<S> {
         });
     }
 
-    /// The App sessions of `engine`, made if it has none: while it runs
-    /// signed in to `origin`, with no sign-out under way.
-    fn sessions_for(
-        self: &Arc<Self>,
-        state: &mut State,
-        apps: &HostApps,
-        engine: EngineId,
-        origin: &str,
-    ) -> Option<Arc<AppSessions>> {
-        if state.engine.as_ref().map(|(id, _)| *id) != Some(engine)
-            || state.signing_out.as_deref() == Some(origin)
-        {
-            return None;
-        }
-        if let Some((id, sessions)) = &state.apps
-            && *id == engine
-        {
-            // They may be older than the UI's hello, which tells what it
-            // can do: a menu bar action makes them too.
-            sessions.offer(self.offered(state));
-            return Some(sessions.clone());
-        }
-        let session = state.store.session(origin)?;
-        let storage = state.store.storage(origin)?;
-        let data = state.store.app_storage(origin)?;
-        let cache = self.packages.as_ref()?.cache.clone();
-        let account_dir = app_data::account_dir(&apps.data, &data, &session.user.id);
-        let account = Account {
-            origin: origin.to_owned(),
-            token: session.token.clone(),
-            cache: account_dir.join(app_data::CACHE),
-            storage: account_dir,
-            platform: self.info.platform.clone(),
-            offered: self.offered(state),
-            stays: self.info.app.is_some(),
-        };
-        let events = Arc::new(EngineEvents {
-            host: Arc::downgrade(self),
-            engine,
-            origin: origin.to_owned(),
-            token: session.token,
-        });
-        let sessions = AppSessions::new(
-            account,
-            self.instances.clone(),
-            self.runtime.clone(),
-            Arc::new(AppPackages::new(
-                apps.packages.join(&storage),
-                &storage,
-                cache,
-            )),
-            apps.runner.clone(),
-            events,
-        );
-        state.apps = Some((engine, sessions.clone()));
-        Some(sessions)
-    }
-
     /// The App sessions of `engine`, if it opened any.
     fn apps_of(&self, engine: EngineId) -> Option<Arc<AppSessions>> {
-        self.state()
-            .apps
-            .as_ref()
-            .filter(|(id, _)| *id == engine)
-            .map(|(_, sessions)| sessions.clone())
+        self.state().accounts.of_engine(engine)
+    }
+
+    fn sessions_shown(&self) -> Option<Arc<AppSessions>> {
+        self.state().accounts.shown()
     }
 
     fn apps_attach(&self, engine: EngineId, data: &Value, reply: Reply) {
@@ -1534,16 +1474,15 @@ impl<S: Shell> Host<S> {
     /// The platform ended App session `session` itself (its page crashed,
     /// a web App landed on the sign-in page): the UI hears why. Any thread.
     pub fn app_ended(&self, session: &str, reason: Ended) {
-        let apps = self.state().apps.clone();
-        if let Some((_, sessions)) = apps {
+        let accounts = self.state().accounts.all();
+        if let Some(sessions) = accounts.iter().find(|it| it.runs(session)) {
             sessions.end(session, reason);
         }
     }
 
     /// The page of the instance in `session` moved to `url`. Any thread.
     pub fn page_at(&self, session: &str, url: &str) {
-        let apps = self.state().apps.clone();
-        if let Some((_, sessions)) = apps {
+        if let Some(sessions) = self.sessions_shown() {
             sessions.page_at(session, url);
         }
     }
@@ -1551,8 +1490,7 @@ impl<S: Shell> Host<S> {
     /// The App sessions on screen now, as the platform sees them. Any
     /// thread.
     pub fn apps_visible(&self, visible: &HashSet<String>) {
-        let apps = self.state().apps.clone();
-        if let Some((_, sessions)) = apps {
+        if let Some(sessions) = self.sessions_shown() {
             sessions.set_visible(visible);
         }
     }
@@ -1604,7 +1542,7 @@ impl<S: Shell> Host<S> {
         // Gone from this device first, before any request: while the
         // instance takes its time, no picker can select it or sign in to
         // it, and adding it again starts afresh.
-        let (token, storage, app_storage, directory) = {
+        let (token, storage, app_storage, sessions, directory) = {
             let mut state = self.state();
             if !state.store.contains(&origin) {
                 drop(state);
@@ -1634,9 +1572,13 @@ impl<S: Shell> Host<S> {
             if let Some(storage) = &storage {
                 state.bar.forget(storage);
             }
-            (token, storage, app_storage, directory)
+            let sessions = state.accounts.take(&origin);
+            (token, storage, app_storage, sessions, directory)
         };
         self.stop_downloads(&origin);
+        if let Some(sessions) = &sessions {
+            sessions.end_all(Ended::SignedOut);
+        }
         // Named by no entry now, and never again: an origin saved again
         // gets storage of its own.
         if let Some(storage) = storage {
@@ -1651,7 +1593,11 @@ impl<S: Shell> Host<S> {
                 dirs.extend(app_storage.map(|name| apps.data.join(name)));
                 let (host, origin) = (self.clone(), origin.clone());
                 self.runtime.spawn(async move {
-                    // What plays writes its place there until it stops.
+                    // An engine that stops writes back what it saved, and
+                    // what plays its place until it stops.
+                    if let Some(sessions) = sessions {
+                        sessions.settled().await;
+                    }
                     host.stop_media(&origin, directory).await;
                     let delete = move || dirs.iter().for_each(|dir| app_data::delete(dir));
                     let _ = tokio::task::spawn_blocking(delete).await;
@@ -1944,6 +1890,7 @@ impl<S: Shell> Host<S> {
                 let directory = self.account_directory(&mut state, origin);
                 match state.store.sign_in(origin, &token, user) {
                     Ok(previous) => {
+                        state.accounts.end(origin);
                         state.refused.retain(|refused| *refused != token);
                         Ok((previous, directory))
                     }
@@ -2033,147 +1980,6 @@ fn session_json(session: &Session) -> Value {
         "token": session.token,
         "user": session.user.to_json(),
     })
-}
-
-/// What an engine's App sessions tell it, and ask of it.
-struct EngineEvents<S: Shell> {
-    host: Weak<Host<S>>,
-    engine: EngineId,
-    origin: String,
-    /// The session the Apps run with.
-    token: String,
-}
-
-impl<S: Shell> AccountEvents for EngineEvents<S> {
-    fn closed(&self, session: &str, reason: Ended) {
-        if let Some(host) = self.host.upgrade() {
-            host.shell.send(
-                self.engine,
-                APPS_CLOSED,
-                json!({ "sessionId": session, "reason": reason.as_str() }),
-            );
-        }
-    }
-
-    fn theme_ahead(&self, app_id: &str) {
-        if let Some(host) = self.host.upgrade() {
-            host.app_theme_ahead(self.engine, &self.origin, app_id);
-        }
-    }
-
-    fn ground(&self, app_id: &str, widget: bool) -> Ground {
-        self.host
-            .upgrade()
-            .map(|host| host.app_ground(&self.origin, app_id, widget))
-            .unwrap_or_default()
-    }
-
-    fn known_theme(&self, app_id: &str) -> Option<Value> {
-        let theme = self.host.upgrade()?.app_starts_in(&self.origin, app_id)?;
-        Some(theme.theme().clone())
-    }
-
-    fn theme(&self, app_id: &str, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
-        match self.host.upgrade() {
-            Some(host) => host.theme_of(self.origin.clone(), Some(app_id.to_owned()), reply),
-            None => reply(None),
-        }
-    }
-
-    fn navigate(&self, session: &str, slug: &str, route: &str) {
-        if let Some(host) = self.host.upgrade()
-            && !host.leaves_for(&self.origin, slug, route)
-        {
-            host.uncover(Leaves::If(session));
-            host.shell.send(
-                self.engine,
-                APPS_NAVIGATE,
-                json!({ "sessionId": session, "slug": slug, "route": route }),
-            );
-        }
-    }
-
-    fn widget(&self, session: &str, report: WidgetReport) {
-        let Some(host) = self.host.upgrade() else {
-            return;
-        };
-        let (event, data) = match report {
-            WidgetReport::Started => (WIDGETS_STARTED, json!({ "sessionId": session })),
-            WidgetReport::Refreshable(supported) => (
-                WIDGETS_REFRESHABLE,
-                json!({ "sessionId": session, "supported": supported }),
-            ),
-            WidgetReport::Refreshed { request_id, ok } => (
-                WIDGETS_REFRESHED,
-                json!({ "sessionId": session, "requestId": request_id, "ok": ok }),
-            ),
-        };
-        host.shell.send(self.engine, event, data);
-    }
-
-    fn media(&self, directory: &Path, call: MediaCall, reply: Box<dyn FnOnce(Value) + Send>) {
-        if let Some(host) = self.host.upgrade() {
-            let directory = directory.to_owned();
-            host.media_call(&self.origin, &self.token, directory, call, reply);
-        }
-    }
-
-    fn open_link(&self, url: &str) -> bool {
-        let host = self.host.upgrade();
-        host.is_some_and(|host| host.shell.open_url(url))
-    }
-
-    fn copy(&self, text: &str) -> bool {
-        let host = self.host.upgrade();
-        host.is_some_and(|host| host.shell.copy(text))
-    }
-
-    fn begin_share(&self) -> Option<PathBuf> {
-        self.host.upgrade()?.begin_share(&self.origin)
-    }
-
-    fn begin_save(&self, stop: Stop) -> Option<Download> {
-        self.host.upgrade()?.begin_download(&self.origin, stop)
-    }
-
-    fn end_save(
-        &self,
-        download: Download,
-        name: Option<String>,
-        ended: Result<(), String>,
-        heard: Heard,
-    ) {
-        if let Some(host) = self.host.upgrade() {
-            host.end_download_for(download, name, ended, Some(heard));
-        }
-    }
-
-    fn stop_save(&self, id: u64) {
-        if let Some(host) = self.host.upgrade() {
-            host.stop_download(id);
-        }
-    }
-
-    fn ask(&self, question: u64, asks: Asks, answer: Answered) {
-        self.ask_consent(question, &asks, answer);
-    }
-
-    fn unask(&self, question: u64) {
-        if let Some(host) = self.host.upgrade() {
-            host.shell.unask_consent(question);
-        }
-    }
-
-    fn servers(&self, servers: &[Reachable]) {
-        self.tell_servers(servers);
-    }
-
-    /// A call for an App was refused with 401.
-    fn unauthorized(&self) {
-        if let Some(host) = self.host.upgrade() {
-            host.ask_session(&self.origin, &self.token);
-        }
-    }
 }
 
 #[cfg(test)]

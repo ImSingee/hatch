@@ -12,17 +12,17 @@ object AcceptedFiles {
     /**
      * The media types [accept] names (each entry a type or an ending like
      * `.csv`, or several with commas); none when it takes any file, or an
-     * ending the device has no type for, whose files would never show.
-     * [typeOf] is the device's type for an ending.
+     * ending or a type the device does not know, whose files would never show.
+     * [typeOf] is the device's type for an ending, [isKnown] whether it has an ending for a type.
      */
-    fun types(accept: List<String>, typeOf: (String) -> String?): List<String> {
+    fun types(accept: List<String>, typeOf: (String) -> String?, isKnown: (String) -> Boolean): List<String> {
         val types = linkedSetOf<String>()
         for (entry in accept.flatMap { it.split(',') }) {
             val name = entry.trim().lowercase()
             val type =
                 when {
                     name.startsWith(".") -> typeOf(name.drop(1)) ?: return emptyList()
-                    '/' in name -> name
+                    '/' in name -> if (name.endsWith("/*") || isKnown(name)) name else return emptyList()
                     else -> continue
                 }
             if (type == "*/*") return emptyList()

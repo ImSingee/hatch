@@ -54,6 +54,8 @@ export type AgentStreamEvent =
       attachments?: StoredAttachment[];
       /** The text with its mentions, when it has any. */
       composerContent?: JsonValue[];
+      /** When the run took it in. */
+      injectedAt?: string;
     }
   | {
       type: 'compact';
@@ -82,8 +84,14 @@ export type StreamBlock =
   | { kind: 'text'; text: string }
   | { kind: 'thinking'; text: string }
   | { kind: 'tool'; id: string }
-  /** A context compaction, a step of its own; the newest open one closes. */
-  | { kind: 'compact'; status: 'running' | 'done' | 'failed' }
+  /** A context compaction, a step of its own; the newest open one closes.
+   * `before` and `after`: about how many tokens the context took. */
+  | {
+      kind: 'compact';
+      status: 'running' | 'done' | 'failed';
+      before: number | null;
+      after: number | null;
+    }
   /** A steer message the run took in, where it was injected. */
   | {
       kind: 'steer';
@@ -93,6 +101,8 @@ export type StreamBlock =
       attachments: StoredAttachment[];
       /** The Apps the text mentions. */
       mentions: AppMention[];
+      /** When the run took it in, if the instance says. */
+      at: string | null;
     };
 /** A steer message's text with its mentions, from its parts. */
 function steered(content: readonly JsonValue[]): MessageText {
@@ -235,7 +245,15 @@ export function reduceStreamEvent(
       if (event.phase === 'start') {
         return {
           ...next,
-          blocks: [...state.blocks, { kind: 'compact', status: 'running' }],
+          blocks: [
+            ...state.blocks,
+            {
+              kind: 'compact',
+              status: 'running',
+              before: event.tokensBefore ?? null,
+              after: null,
+            },
+          ],
         };
       }
       let open = state.blocks.length - 1;
@@ -244,11 +262,14 @@ export function reduceStreamEvent(
         if (block.kind === 'compact' && block.status === 'running') break;
         open -= 1;
       }
-      if (open === -1) return next;
+      const started = state.blocks[open];
+      if (started?.kind !== 'compact') return next;
       const blocks = [...state.blocks];
       blocks[open] = {
         kind: 'compact',
         status: event.phase === 'done' ? 'done' : 'failed',
+        before: event.tokensBefore ?? started.before,
+        after: event.tokensAfter ?? null,
       };
       return { ...next, blocks };
     }
@@ -269,6 +290,7 @@ export function reduceStreamEvent(
                   : { text: event.text, mentions: [] }),
                 imageCount: event.images?.length ?? 0,
                 attachments: event.attachments ?? [],
+                at: event.injectedAt ?? null,
               },
             ],
           };
@@ -371,6 +393,8 @@ function validEvent(value: unknown): value is AgentStreamEvent {
         typeof value.pendingId === 'string' &&
         typeof value.text === 'string' &&
         (value.images === undefined || Array.isArray(value.images)) &&
+        (value.injectedAt === undefined ||
+          typeof value.injectedAt === 'string') &&
         (value.composerContent === undefined ||
           Array.isArray(value.composerContent)) &&
         (value.attachments === undefined ||
@@ -400,7 +424,10 @@ function validEvent(value: unknown): value is AgentStreamEvent {
         (value.reason === 'threshold' || value.reason === 'overflow') &&
         (value.phase === 'start' ||
           value.phase === 'done' ||
-          value.phase === 'failed')
+          value.phase === 'failed') &&
+        [value.tokensBefore, value.tokensAfter].every(
+          (tokens) => tokens === undefined || typeof tokens === 'number',
+        )
       );
     default:
       return false;
