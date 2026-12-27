@@ -247,7 +247,7 @@ test('lists only what the App has', async () => {
   server.state.manifest = {};
   server.state.capabilities = [];
   const app = await openDetails(server);
-  await app.waitFor('text:Manage on the web');
+  await app.waitFor('text:Versions and deployments');
   for (const part of [
     'Scheduled jobs',
     'Webhook',

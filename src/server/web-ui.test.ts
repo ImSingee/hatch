@@ -108,6 +108,8 @@ describe('which web UI answers a page', () => {
     '/settings/providers',
     '/settings/tailscale',
     '/settings/users',
+    '/app/notes/manage',
+    '/APP/notes/Manage/',
   ])('%s: the browser’s choice, else the instance’s', async (address) => {
     expect(await shown(address)).toBe('as before');
     expect(await shown(address, chose('nsh'))).toBe(NSH);
@@ -119,7 +121,6 @@ describe('which web UI answers a page', () => {
 
   it.each([
     '/settings/notifications',
-    '/app/notes/manage',
     '/app/notes/tasks',
     '/executions',
     '/no-such-page',

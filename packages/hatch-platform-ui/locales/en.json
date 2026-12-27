@@ -969,8 +969,6 @@
     "actionGone": "%{app} no longer offers “%{action}”",
     "actionsFailed": "The actions could not be read",
     "manage": "Manage",
-    "manageOnWeb": "Manage on the web",
-    "manageDescription": "The API, documents and deployments",
     "manageFailed": "Could not open the web",
     "download": "Download",
     "downloadSource": "Source code",

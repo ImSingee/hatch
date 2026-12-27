@@ -55,8 +55,8 @@ import { appPath } from '../core/apps';
 import type { AppSummary, AppTarget } from '../core/apps';
 import type { DeskChange } from '../core/desk';
 import { Instance } from '../core/instance';
-import { linkTarget } from '../core/links';
-import type { SettingsPage } from '../core/links';
+import { linkTarget, managePath } from '../core/links';
+import type { AppPartPlace, SettingsPage } from '../core/links';
 import { hasMoved, pagePlace, screenPath } from '../core/pages';
 import type { HostApi } from '../host/api';
 import { browser } from '../host/browser';
@@ -363,7 +363,12 @@ function Signed(props: {
     list: boolean;
     at: number;
   } | null>(null);
-  const appDetails = signal<{ appId: string | null; at: number } | null>(null);
+  const appDetails = signal<{
+    appId: string | null;
+    /** The page of a part of them, over them. */
+    place?: AppPartPlace;
+    at: number;
+  } | null>(null);
   const settingsOpening = signal<{ page: SettingsPage | null } | null>(null);
   /** Shows what `path` names. An App without a route in it shows where it is,
    * unless `home` is meant. */
@@ -395,7 +400,7 @@ function Signed(props: {
         openApp({ appId: null, slug: target.slug, route: target.route, home });
         return;
       case 'appDetails':
-        appDetails.set({ appId: target.slug, at });
+        appDetails.set({ appId: target.slug, place: target.place, at });
         section.set('apps');
         return;
       case 'agent':
@@ -462,7 +467,7 @@ function Signed(props: {
   const openFound = (app: AppSummary) => {
     if (app.live && app.hasPage)
       openApp({ appId: app.id, slug: app.slug, route: '' });
-    else openLink(`/app/${encodeURIComponent(app.slug)}/manage`);
+    else openLink(managePath(app.slug));
   };
   /** An app starts at the user's homepage; a page at its address. */
   const startup = page

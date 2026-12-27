@@ -47,7 +47,8 @@ describe('pages of the instance', () => {
       ['/App/Seeds/#Rows/2', '/app/Seeds#Rows/2'],
       ['/Notifications/LOG/N1', '/notifications/log/N1'],
       // React's page.
-      ['/App/Seeds/Manage', '/App/Seeds/Manage'],
+      ['/App/Seeds/Manage', '/app/Seeds/manage'],
+      ['/App/Seeds/Manage/Rows', '/App/Seeds/Manage/Rows'],
     ])
       expect(screenPath(`${vectors.origin}${address}`)).toBe(path);
   });

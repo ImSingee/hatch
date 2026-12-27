@@ -139,11 +139,17 @@ export function pagePlace(value: string, origin: string): PagePlace {
 export function hasMoved(value: string, origin: string): boolean {
   if (pagePlace(value, origin) !== 'page') return false;
   const words = segmentsOf(value, new URL(value)) ?? [];
-  return (
-    words[0]?.toLowerCase() === 'settings' &&
-    (words.length === 1 ||
-      (words.length === 2 && settingsPage(words[1]) !== null))
-  );
+  switch (words[0]?.toLowerCase()) {
+    case 'settings':
+      return (
+        words.length === 1 ||
+        (words.length === 2 && settingsPage(words[1]) !== null)
+      );
+    case 'app':
+      return words.length === 3 && words[2]?.toLowerCase() === 'manage';
+    default:
+      return false;
+  }
 }
 
 /** Whether the platform UI has a screen for `value`. */

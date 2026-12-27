@@ -18,6 +18,7 @@ import {
 } from '@hatch/ui';
 import { manageRequests } from '../core/app-manage';
 import { ACCESS_KINDS } from '../core/app-parts';
+import { managePath } from '../core/links';
 import type { AccessKind, AppLink } from '../core/app-parts';
 import type { Ctx } from './context';
 import { openWebPage } from './manage';
@@ -121,11 +122,7 @@ function LinkCard(props: { ctx: Ctx; link: () => AppLink }) {
               <Button
                 size="sm"
                 label={t('appReach.open')}
-                onPress={() =>
-                  props.ctx.openHere(
-                    `/app/${encodeURIComponent(slug())}/manage`,
-                  )
-                }
+                onPress={() => props.ctx.openHere(managePath(slug()))}
               />
             )}
           </If>

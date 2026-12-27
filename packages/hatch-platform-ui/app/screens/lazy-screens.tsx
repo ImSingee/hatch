@@ -200,12 +200,14 @@ const settings: Record<SettingsPage, Lazy<never>> = {
 
 /** What a page opened at `target` shows first. */
 function firstOf(target: LinkTarget | null): Lazy<never>[] {
-  const { Agent, Apps, Chat, Desk, Me, NewChat, Notifications } = lazyScreens;
+  const { Agent, AppPart, Apps, Chat, Desk, Me, NewChat, Notifications } =
+    lazyScreens;
   switch (target?.kind) {
     case 'agent':
       return [Agent, target.chatId ? Chat : NewChat];
-    case 'app':
     case 'appDetails':
+      return target.place ? [Apps, AppPart] : [Apps];
+    case 'app':
     case 'apps':
       return [Apps];
     case 'notifications':

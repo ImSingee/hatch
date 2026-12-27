@@ -413,10 +413,12 @@ test('cancels a deployment that waits, not one that is releasing', async () => {
   expect(server.asked('CancelAppDeployment')).toEqual([
     { id: 'a2', deploymentId: 'd2' },
   ]);
-  // The rest of the row leads to the App's own page.
+  // The rest of the row leads to the App.
   await app.press('text:Garden desk');
-  await app.waitUntil(() => opened(app).length > 0);
-  expect(opened(app)).toEqual([`${ORIGIN}/app/garden-desk/manage`]);
+  await app.waitUntil(() =>
+    server.asked('GetApp').some(({ id }) => id === 'garden-desk'),
+  );
+  expect(opened(app)).toEqual([]);
 });
 
 test('says when nothing can build', async () => {

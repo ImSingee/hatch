@@ -5023,9 +5023,8 @@ test('starts a chat once a page of the web gave the instance a model', async () 
     clock: {},
   });
   await app.waitFor('text:Connect an AI provider to start');
-  // An App's page of the web leads to the web's page of the providers.
-  await app.host.send('hatch.host.link.open', { path: '/app/garden/manage' });
-  await app.press('text:Manage on the web');
+  // From a page of the web the user can get to its page of the providers.
+  await app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
   await app.waitUntil(() =>
     app.host.calls().some((call) => call.name === 'hatch.host.apps.attach'),
   );

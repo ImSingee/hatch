@@ -12,12 +12,12 @@ import {
   Text,
   Toast,
 } from '@hatch/ui';
+import { managePath } from '../core/links';
 import { canCancel } from '../core/status';
 import type { BuilderOverview, QueuedDeployment } from '../core/status';
 import type { Ctx } from './context';
 import { agoText, errorText, isCancelled } from './context';
 import { deploymentBadge } from './deployment-words';
-import { openManage } from './manage';
 import { createRead } from './read';
 import { ReadPage } from './ReadPage';
 
@@ -101,7 +101,14 @@ export function Builder(props: { ctx: Ctx }) {
                       : `#${entry().position}`
                   }
                   badge={deploymentBadge(entry().status)}
-                  onPress={() => openManage(ctx, entry().appSlug)}
+                  onPress={() =>
+                    ctx.openHere(
+                      managePath(entry().appSlug, {
+                        part: 'deployment-activity',
+                        item: entry().id,
+                      }),
+                    )
+                  }
                   actions={
                     canCancel(entry().status)
                       ? [

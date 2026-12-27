@@ -969,8 +969,6 @@
     "actionGone": "“%{app}”不再提供“%{action}”",
     "actionsFailed": "无法读取操作",
     "manage": "管理",
-    "manageOnWeb": "在网页上管理",
-    "manageDescription": "API、文档和部署",
     "manageFailed": "无法打开网页",
     "download": "下载",
     "downloadSource": "源代码",

@@ -8,12 +8,10 @@ import {
   IconCode,
   IconClock,
   IconDeviceMobile,
-  IconExternalLink,
   IconFileText,
   IconKey,
   IconLink,
   IconRocket,
-  IconSettings,
   IconSparkles,
   List,
   ListItem,
@@ -22,9 +20,9 @@ import {
 import type { IconData } from '@hatch/ui';
 import type { AppManage } from '../core/app-manage';
 import { appPartRequests } from '../core/app-parts';
-import type { AppPart } from './AppDetails';
+import type { AppPart } from '../core/links';
 import type { ManagedApp } from './managed-app';
-import { openManage, openWebPage } from './manage';
+import { openWebPage } from './manage';
 import { numberText } from './provider-parts';
 import { createRead } from './read';
 
@@ -157,13 +155,6 @@ export function AppPartsList(props: {
       parts.docs && !archived
         ? part('docs', IconFileText, t('appDocs.title'), count(parts.docs))
         : null,
-      {
-        id: 'web',
-        icon: ctx.host.apps?.openPage ? IconSettings : IconExternalLink,
-        title: t('appDetails.manageOnWeb'),
-        description: t('appDetails.manageDescription'),
-        onPress: () => openManage(ctx, slug),
-      },
     ].filter((row): row is PartRow => row !== null);
   };
   return (

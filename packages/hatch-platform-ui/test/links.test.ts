@@ -190,6 +190,20 @@ describe('a page a hatch: link opens (link.open)', () => {
         { kind: 'app', slug: 'seeds', route: '/x', appId: 'a1' },
       ],
       ['/app/seeds/manage', { kind: 'appDetails', slug: 'seeds' }],
+      [
+        '/app/seeds/manage#schedules',
+        { kind: 'appDetails', slug: 'seeds', place: { part: 'schedules' } },
+      ],
+      [
+        '/app/seeds/manage#api/v1.Beds%2FAdd',
+        {
+          kind: 'appDetails',
+          slug: 'seeds',
+          place: { part: 'api', item: 'v1.Beds/Add' },
+        },
+      ],
+      // An anchor of the web's page that has no page of its own here.
+      ['/app/seeds/manage#overview', { kind: 'appDetails', slug: 'seeds' }],
       ['/agent', { kind: 'agent' }],
       [
         '/agent?prompt=Water+the%20beds&appId=a1&x=1',

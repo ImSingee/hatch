@@ -1,7 +1,12 @@
 /** The pages under an App's details, each about one part of it. */
 import { untracked } from 'nsh';
 import type { JSX } from 'nsh';
-import type { AppPart, PartTarget } from './AppDetails';
+import { If } from '@hatch/ui';
+import { t } from 'nsh/i18n';
+import { manageRequests } from '../core/app-manage';
+import { managePath } from '../core/links';
+import type { AppPart } from '../core/links';
+import type { PartTarget } from './AppDetails';
 import { AppAiPage } from './app-ai';
 import { AppApi, AppApiItem } from './app-api';
 import { AppCapabilities } from './app-capabilities';
@@ -15,6 +20,8 @@ import { AppRelease } from './app-release';
 import { AppWebhook } from './app-webhook';
 import type { Ctx } from './context';
 import { DataTables } from './DataTables';
+import { createRead } from './read';
+import { ReadPage } from './ReadPage';
 
 export type PartPageProps = {
   ctx: Ctx;
@@ -49,18 +56,55 @@ const ITEMS: Partial<
   docs: AppDocument,
 };
 
-export function AppPartPage(props: {
+type AppPartProps = {
   ctx: Ctx;
   target: PartTarget;
   onPart: (target: PartTarget) => void;
-}) {
+};
+
+export function AppPartPage(props: AppPartProps) {
   const { ctx } = props;
   const { appId, slug, part, item } = untracked(() => props.target);
-  // The web's page names each part so.
   ctx.showsAt(() => ({
-    path: `/app/${encodeURIComponent(slug)}/manage#${part}`,
-    of: [part, appId, ...(item ? [item] : [])].join(':'),
+    path: managePath(slug, { part, item }),
+    of: [part, appId, item ?? ''].join(':'),
   }));
+  if (appId !== slug)
+    return <Part ctx={ctx} target={props.target} onPart={props.onPart} />;
+  // From a link, which has one name for both: the parts ask by the id.
+  const app = createRead(ctx, (stop) =>
+    manageRequests(ctx.instance).read(appId, stop),
+  );
+  return (
+    <If
+      when={app.value()}
+      else={
+        <ReadPage
+          title={t('appDetails.title')}
+          read={app}
+          failedTitle={t('appDetails.loadFailed')}
+        >
+          {() => null}
+        </ReadPage>
+      }
+    >
+      {(found) => {
+        const { id, slug: now } = untracked(found);
+        return (
+          <Part
+            ctx={ctx}
+            target={{ appId: id, slug: now, part, item }}
+            onPart={props.onPart}
+          />
+        );
+      }}
+    </If>
+  );
+}
+
+function Part(props: AppPartProps) {
+  const { ctx } = props;
+  const { appId, slug, part, item } = untracked(() => props.target);
   const page: PartPageProps = {
     ctx,
     appId,

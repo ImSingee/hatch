@@ -65,6 +65,7 @@ import { appPath, canOpen, shownApps, targetApp } from '../core/apps';
 import type { AppOrder, AppSummary, AppTarget } from '../core/apps';
 import { periodOf } from '../core/days';
 import type { DeskChange } from '../core/desk';
+import type { AppPartPlace } from '../core/links';
 import { AppDetails } from './AppDetails';
 import type { DetailsTarget, PartTarget } from './AppDetails';
 import type { Screens } from './screens';
@@ -377,9 +378,14 @@ export function Apps(props: {
   /** An App another screen asked to open, newest first; `at` tells one
    * request from the next, and orders it with `details`. */
   request?: () => (AppTarget & { at: number }) | null;
-  /** An App's details to show, from a link (its id or slug, as `GetApp`
-   * takes either): kept until Apps takes it; `at` as `request`'s. */
-  details?: () => { appId: string | null; at: number } | null;
+  /** An App's details to show, and the page of a part over them, from a link
+   * (its id or slug, as `GetApp` takes either): kept until Apps takes it;
+   * `at` as `request`'s. */
+  details?: () => {
+    appId: string | null;
+    place?: AppPartPlace;
+    at: number;
+  } | null;
   onDetails?: () => void;
   /** Starts a chat with the Agent, which builds Apps: about the App
    * `appId`, or for a new one. */
@@ -435,9 +441,12 @@ export function Apps(props: {
       // not open once it is.
       wanted.set(null);
       nav.popToRoot();
-      if (request.appId !== null)
-        nav.push({ name: 'app', appId: request.appId, slug: request.appId });
-      else home.set(request.at);
+      if (request.appId !== null) {
+        const app = { appId: request.appId, slug: request.appId };
+        nav.push({ name: 'app', ...app });
+        if (request.place)
+          nav.push({ name: 'appPart', ...app, ...request.place });
+      } else home.set(request.at);
       props.onDetails?.();
     });
   });

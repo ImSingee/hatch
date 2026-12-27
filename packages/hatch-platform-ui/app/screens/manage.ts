@@ -1,4 +1,4 @@
-/** An App's management page, which is one of the web's. */
+/** The pages of an App only the web has. */
 import { t } from 'nsh/i18n';
 import { Toast } from '@hatch/ui';
 import type { Ctx } from './context';
@@ -11,6 +11,3 @@ export function openWebPage(ctx: Ctx, path: string) {
       Toast.error(t('appDetails.manageFailed'), errorText(error));
   });
 }
-
-export const openManage = (ctx: Ctx, slug: string) =>
-  openWebPage(ctx, `/app/${encodeURIComponent(slug)}/manage`);

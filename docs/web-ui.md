@@ -19,8 +19,8 @@ fits wins:
    to the same address without the parameter. When another site leads there,
    the parameter goes as well but nothing is kept. An address a page asks for
    as a picture, a frame or data is no page the user opened: it has no effect.
-3. A page the platform UI has no screen for (most of Settings, an App's
-   Manage) is React's. `nshShows` in `src/web-ui.ts` says which, through the
+3. A page the platform UI has no screen for (an App's tasks, the
+   notification settings) is React's. `nshShows` in `src/web-ui.ts` says which, through the
    platform UI's own `hasScreen`: there is no second list.
 4. The browser's choice.
 5. `HATCH_WEB_UI`: `react` or `nsh`, read when the server starts. Unset or

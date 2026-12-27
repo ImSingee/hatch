@@ -156,10 +156,9 @@ function instance() {
   return { state, network, sent };
 }
 
-async function openPart(
+async function openAt(
   server: ReturnType<typeof instance>,
-  row: string,
-  shows: string,
+  path: string,
 ): Promise<{ app: App; opened: string[] }> {
   const opened: string[] = [];
   const app = await open('./main.tsx', {
@@ -187,11 +186,20 @@ async function openPart(
     },
   });
   await app.waitFor('label:Apps');
-  await app.host.send('hatch.host.link.open', { path: '/app/garden/manage' });
-  await app.waitFor(`text:${row}`);
-  await app.press(`text:${row}`);
-  await app.waitFor(shows);
+  await app.host.send('hatch.host.link.open', { path });
   return { app, opened };
+}
+
+async function openPart(
+  server: ReturnType<typeof instance>,
+  row: string,
+  shows: string,
+) {
+  const page = await openAt(server, '/app/garden/manage');
+  await page.app.waitFor(`text:${row}`);
+  await page.app.press(`text:${row}`);
+  await page.app.waitFor(shows);
+  return page;
 }
 
 const VERSIONS = 'Versions and deployments';
@@ -358,4 +366,16 @@ test('shows a document and opens its links', async () => {
   await app.press('text:More');
   await app.waitUntil(() => opened.length === 1);
   expect(opened).toEqual(['https://docs.example.test/a']);
+});
+
+test('opens the part a link names, over the details of the App', async () => {
+  const server = instance();
+  const { app } = await openAt(server, '/app/garden/manage#deployments/d2');
+  await app.waitFor('text:vite build\ndone');
+  // The link has the App's slug; its parts are asked for by its id.
+  expect(server.sent('GetAppReleaseBuildLog')).toEqual([
+    { id: 'a1', deploymentId: 'd2' },
+  ]);
+  await app.press('label:Back');
+  await app.waitFor('text:At a glance');
 });

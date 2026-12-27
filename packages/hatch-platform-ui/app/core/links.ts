@@ -177,6 +177,49 @@ export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 export const settingsPage = (word: string): SettingsPage | null =>
   SETTINGS_PAGES.find((page) => page === word.toLowerCase()) ?? null;
 
+/** The parts of an App's details with a page of their own, each by the
+ * anchor the web's one page gives it (`/app/<slug>/manage#<part>`). */
+export const APP_PARTS = [
+  'deployments',
+  'deployment-activity',
+  'api',
+  'docs',
+  'data-tables',
+  'schedules',
+  'webhook',
+  'kv',
+  'notifications',
+  'ai',
+  'native-capabilities',
+  'app-access',
+] as const;
+export type AppPart = (typeof APP_PARTS)[number];
+
+/** A part of an App's details; `item`: one thing of it, such as a version. */
+export type AppPartPlace = { part: AppPart; item?: string };
+
+/** The address of an App's details, or of a part of them. */
+export function managePath(slug: string, place?: AppPartPlace): string {
+  const path = `/app/${encodeURIComponent(slug)}/manage`;
+  if (!place) return path;
+  const { part, item } = place;
+  return `${path}#${part}${item === undefined ? '' : `/${encodeURIComponent(item)}`}`;
+}
+
+/** What the fragment of such an address names; `null`: no page of its own,
+ * as other anchors of the web's page. */
+export function appPartPlace(fragment: string): AppPartPlace | null {
+  const [word, item, ...rest] = fragment.split('/');
+  const part = APP_PARTS.find((one) => one === word);
+  if (!part) return null;
+  if (!item || rest.length > 0) return { part };
+  try {
+    return { part, item: decodeURIComponent(item) };
+  } catch {
+    return { part };
+  }
+}
+
 /** The page a `link.open` path names, on the instance the UI shows. */
 export type LinkTarget =
   /** The Desk; `dashboardId`: that dashboard; `list`: the page of all of
@@ -187,8 +230,8 @@ export type LinkTarget =
    * `appId`: the link names it by id too, as the widgets of an application
    * of one App do. */
   | { kind: 'app'; slug: string; route: string; appId?: string }
-  /** The App's details: the web's management page. */
-  | { kind: 'appDetails'; slug: string }
+  /** The App's details, or the page of one part of them. */
+  | { kind: 'appDetails'; slug: string; place?: AppPartPlace }
   /** The Agent; `chatId`: that chat. `prompt` and `appId`: a new chat
    * with these words in its message, and that App mentioned before them. */
   | { kind: 'agent'; chatId?: string; prompt?: string; appId?: string }
@@ -208,7 +251,7 @@ export const ID = /^[A-Za-z0-9_-]{1,256}$/;
  * The page `path` names on `origin`, by the `hatch:` link grammar the Web
  * and the Mobile app share (`platformTarget` in
  * `mobile/src/core/deep-link.ts`): `/` the Desk, `/dashboard/<id>`,
- * `/app/<slug>[#route]`, `/app/<slug>/manage`, `/agent/<id>`,
+ * `/app/<slug>[#route]`, `/app/<slug>/manage[#part]`, `/agent/<id>`,
  * `/agent?prompt=<words>&appId=<id>`,
  * `/notifications/log[/<id>]`, the sections at `/apps`, `/agent`,
  * `/notifications`, the settings (`/settings[/<page>]`), the phone's
@@ -263,8 +306,14 @@ export function linkTarget(path: string, origin: string): LinkTarget | null {
           ...(appId && ID.test(appId) ? { appId } : {}),
         };
       }
-      if (count === 3 && third === 'manage')
-        return { kind: 'appDetails', slug: second };
+      if (count === 3 && third === 'manage') {
+        const place = appPartPlace(hash);
+        return {
+          kind: 'appDetails',
+          slug: second,
+          ...(place ? { place } : {}),
+        };
+      }
       return outside();
     case 'agent':
       if (count === 1) {

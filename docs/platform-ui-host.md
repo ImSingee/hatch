@@ -583,10 +583,10 @@ from it.
 a bar with the UI's back button, which always leaves it (Android's system
 back goes back inside the page first). The UI draws opening, failing and
 closing in its own words and theme; a host draws nothing. It opens the pages
-of the settings the UI does not have (Me → Account), an App's Manage on the
-web, and the links of chats, notifications and `hatch:` that lead to such a
-page. The rule still calls the settings the UI has a `page`: what is on
-screen in a view goes on to them in place. The UI itself shows its own
+of the settings the UI does not have, an App's tasks, and the links of chats,
+notifications and `hatch:` that lead to such a page. The rule still calls the
+settings the UI has and an App's Manage a `page`: what is on screen in a view
+goes on to them in place. The UI itself shows its own
 (`hasMoved` in `app/core/pages.ts`). A link, a push or an
 App that takes the screen closes the page.
 Leaving a page reads again what it may have changed: the theme (with
@@ -1239,7 +1239,7 @@ The UI shows these pages, as the app of 0.1.7 does:
 | `/mobile/dashboard/<id>`                                     | the Desk on that dashboard (the phone's dashboard canvas; its other `/mobile` pages open nothing)                                                                                               |
 | `/apps`, `/app`                                              | Apps                                                                                                                                                                                            |
 | `/app/<slug>`, `/app/<slug>/embed`, with `#<route>`          | the App in Apps, at its route, as a pinned App opens: one that runs there is shown as it is; on a host without Apps, its page offers Open in browser; a slug the instance does not list says so |
-| `/app/<slug>/manage`                                         | the App's details                                                                                                                                                                               |
+| `/app/<slug>/manage[#<part>[/<item>]]`                       | the App's details; with `#<part>`, the page of that part over them, as `#deployments`                                                                                                           |
 | `/agent`                                                     | the Agent                                                                                                                                                                                       |
 | `/agent?prompt=<words>&appId=<App id>`                       | the page a new chat starts on, with that App mentioned and the words in its message, for the user to send; an App the instance does not list is left out                                        |
 | `/agent/<chat id>`                                           | that chat, read on through the list until it shows, then the first page again for a chat made since; the list alone if none has it, and a chat the user picks or starts meanwhile stays         |
@@ -2479,10 +2479,13 @@ App's row menu: its icon, name and description, a Pinned mark, Open, its
 status and dates, its address, theme, backend, database and files, and
 renaming, pinning, archiving and deleting it. What else the App has is a page
 of its own from there, each named by its part of the Web's management page
-(`/app/<slug>/manage#schedules`): its data tables, scheduled jobs, webhook,
-keys and values, AI roles, notifications, device features and the Apps it
-works with. An App without one of them has no row for it. Manage on the web
-leads to the rest: the API, the documents and the deployments. Below are its
+(`/app/<slug>/manage#schedules`): its versions and deployments, data tables,
+scheduled jobs, webhook, keys and values, AI roles, notifications, device
+features, the Apps it works with, its API and its documents. An App without
+one of them has no row for it. A version, a deployment, a method and a
+document have a page each (`#deployments/<id>`, `#deployment-activity/<id>`),
+where a version is restored or built again and a deployment's log is followed
+as it grows. Other anchors of the Web's page lead to the details. Below are its
 source and Git repository to download on a host with `downloads`, and its
 slug and id. The webhook's secret is never shown again: New secret makes
 another one and shows the address with it once.
