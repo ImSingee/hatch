@@ -63,6 +63,11 @@
 //! - `credentials(service)`: the system's credential store.
 //! - `quit(code)`: ends the run loop; `run` returns `code`.
 //! - `fatal(message)`: tells the person the app cannot start.
+//! - `begin_quietly()`, `is_quiet()`: this run shows nothing until the user
+//!   brings the app out ([`hatch_desktop_core::host::Host::start_quietly`]),
+//!   and whether that is yet to come; both on the UI thread. `in_use(used)`,
+//!   `unused(host)`: the core's calls of these names, from any thread (macOS
+//!   alone, whose Shortcuts start apps).
 //! - `apps_runner(host)`: what runs App sessions, where the platform shows
 //!   them (`None`: the host lists no App capability).
 
@@ -93,6 +98,8 @@ mod macos_menu_bar;
 #[cfg(target_os = "macos")]
 mod macos_notices;
 #[cfg(target_os = "macos")]
+mod macos_quiet;
+#[cfg(target_os = "macos")]
 mod macos_serving;
 #[cfg(target_os = "macos")]
 mod macos_standalone;
@@ -110,6 +117,8 @@ pub use macos_media::serve_media;
 pub use macos_menu_bar::{menu_bar, show_menu_bar};
 #[cfg(target_os = "macos")]
 pub use macos_notices::{notifications, notify, withdraw};
+#[cfg(target_os = "macos")]
+pub use macos_quiet::{begin_quietly, in_use, is_quiet, unused};
 #[cfg(target_os = "macos")]
 pub use macos_serving::{ask_consent, languages, unask_consent};
 #[cfg(target_os = "macos")]
