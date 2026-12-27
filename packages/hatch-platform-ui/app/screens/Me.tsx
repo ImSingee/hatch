@@ -50,6 +50,7 @@ import type {
   ThemeSettings,
 } from '../core/account';
 import type { HostConsents } from '../host/api';
+import { browser } from '../host/browser';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
 import type { LanguageState } from './language-state';
@@ -293,6 +294,9 @@ function Overview(props: {
 
   const origin = instance.origin;
   const address = origin.replace(/^https?:\/\//, '');
+  /** On a row that leaves the installed app; in a browser it is one more page
+   * of the site. */
+  const onWeb = () => (browser ? undefined : t('me.onWeb'));
   const openWeb = (path: string) =>
     void ctx.openUrl(`${origin}${path}`).catch((error) => {
       if (!isCancelled(error))
@@ -393,6 +397,7 @@ function Overview(props: {
               icon={IconUser}
               title={t('me.account')}
               description={t('me.accountDescription')}
+              value={onWeb()}
               onPress={() => openWeb('/settings/account')}
             />
             {languages.item()}
@@ -453,22 +458,26 @@ function Overview(props: {
             <ListItem
               icon={IconSparkles}
               title={t('me.providers')}
+              value={onWeb()}
               onPress={() => openWeb('/settings/providers')}
             />
             <ListItem
               icon={IconUsers}
               title={t('me.users')}
+              value={onWeb()}
               onPress={() => openWeb('/settings/users')}
             />
             <ListItem
               icon={IconSend}
               title={t('me.delivery')}
               description={t('me.deliveryDescription')}
+              value={onWeb()}
               onPress={() => openWeb('/settings/notifications')}
             />
             <ListItem
               icon={IconCloud}
               title={t('me.tailscale')}
+              value={onWeb()}
               onPress={() => openWeb('/settings/tailscale')}
             />
           </List>

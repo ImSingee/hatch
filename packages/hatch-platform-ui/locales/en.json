@@ -788,6 +788,7 @@
     },
     "account": "Account",
     "accountDescription": "Your name, picture, password and sign-in methods",
+    "onWeb": "On the web",
     "space": "Space",
     "providers": "AI providers",
     "users": "Users",

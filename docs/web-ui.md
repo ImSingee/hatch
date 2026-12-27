@@ -40,7 +40,10 @@ neither has a setting, a database field or a CLI command.
   address of what is on screen: a dashboard, a chat, an App with its own route
   (`/app/<slug>#<route>`), a section (`app/screens/page-address.ts`). Another
   screen adds an entry to the history; an App's own steps already have theirs
-  in the tab's history, and an App that is renamed keeps its entry. Two
+  in the tab's history, and an App that is renamed keeps its entry. A page
+  whose screen is loaded when it is shown says its address where it is
+  pushed, not in that screen (`Me.tsx`): said later, it adds a second entry
+  and Forward leads nowhere. Two
   limits: `/` always shows the Desk, whatever the homepage setting says, and
   Forward does not lead again to a page that was opened from a menu.
 - **Only the section on screen is made**, so a page opened at a chat starts no
