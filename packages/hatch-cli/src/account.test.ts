@@ -121,7 +121,6 @@ describe('hatch account', () => {
     [['passkey', 'rename', 'p1'], /id and one name/],
     [['passkey', 'rename', 'p1', ' '], /not blank/],
     [['passkey', 'delete', 'p1'], /--yes/],
-    [['passkey', 'add'], /browser/],
   ])('rejects %j', (args, message) => {
     expect(() => account(...args)).toThrow(message);
   });

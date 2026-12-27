@@ -245,10 +245,6 @@ export function parseAccountCommand(
       );
     return { command: { kind: 'passkey-delete', id }, flags };
   }
-  if (args[offset + 1] === 'passkey' && args[offset + 2] === 'add')
-    throw invalid(
-      'Only a browser can add a passkey: open Settings, Account in the Web UI.',
-    );
   throw invalid(USAGE);
 }
 
