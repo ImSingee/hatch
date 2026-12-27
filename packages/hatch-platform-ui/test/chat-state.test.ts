@@ -7,7 +7,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Instance } from '../app/core/instance';
 import type { HandedFile, LocalFile } from '../app/host/api';
-import { createChat, ready } from '../app/screens/chat-state';
+import { createChat } from '../app/screens/chat-state';
+import { ready } from '../app/screens/uploads-state';
 import type { Ctx } from '../app/screens/context';
 
 const disposers = vi.hoisted(() => [] as (() => void)[]);

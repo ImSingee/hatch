@@ -29,8 +29,13 @@ final class InstancePagesTests: XCTestCase {
                 }
             XCTAssertEqual(name, vector["place"], address)
             XCTAssertEqual(link, vector["link"], address)
-            // The app opens the link: the platform UI has its screen.
-            if let link { XCTAssertTrue(HatchLinks.parse(link).map { HatchLinks.hasScreen($0.path) } == true, link) }
+            // The app opens the link, with all it asks for: the platform UI
+            // has its screen.
+            if let link {
+                let path = try XCTUnwrap(HatchLinks.parse(link), link).path
+                XCTAssertTrue(HatchLinks.hasScreen(path), link)
+                XCTAssertEqual(path, "/" + link.dropFirst("hatch:".count))
+            }
         }
         for vector in json["paths"] as! [[String: Any]] {
             let path = vector["path"] as! String

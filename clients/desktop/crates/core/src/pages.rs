@@ -6,6 +6,7 @@
 //! must agree on.
 
 use crate::apps::web::{decode_once, normalize_path};
+use crate::links;
 use url::Url;
 
 /// Added to the user agent of a page's view, and of no App's: the web draws
@@ -82,15 +83,12 @@ pub fn place(value: &str, origin: &str) -> Place {
             ["manage" | "tasks", ..] => Place::Page,
             _ => Place::Refused,
         },
-        // A new chat with words or an App in it: only the web's page takes
-        // them from its address.
-        ["agent"] => {
-            let mut names = url.query_pairs().map(|(name, _)| name);
-            match names.any(|name| name == "prompt" || name == "appId") {
-                true => Place::Page,
-                false => screen("agent".into()),
-            }
-        }
+        // Words no link can carry, as too many: the web's page takes them
+        // whole.
+        ["agent"] => match screen(format!("agent{}", new_chat(&url))) {
+            Place::Screen(link) if links::parse(&link).is_none() => Place::Page,
+            place => place,
+        },
         ["agent", _] if is_name(&segments[1], 256) => screen(format!("agent/{}", segments[1])),
         ["notifications"] | ["notifications", "log"] => screen("notifications".into()),
         ["notifications", "log", _] if is_name(&segments[2], 256) => {
@@ -101,6 +99,25 @@ pub fn place(value: &str, origin: &str) -> Place {
             ..,
         ] => Place::Refused,
         _ => Place::Page,
+    }
+}
+
+/// What the address asks a new chat to start with, as the link's query:
+/// words and an App. Nothing else of the query goes along, as a link names
+/// another instance there (`instance`).
+fn new_chat(url: &Url) -> String {
+    let pairs: Vec<&str> = url
+        .query()
+        .unwrap_or_default()
+        .split('&')
+        .filter(|pair| {
+            url::form_urlencoded::parse(pair.as_bytes())
+                .any(|(name, _)| name == "prompt" || name == "appId")
+        })
+        .collect();
+    match pairs.is_empty() {
+        true => String::new(),
+        false => format!("?{}", pairs.join("&")),
     }
 }
 
@@ -221,6 +238,12 @@ mod tests {
                 other => panic!("a place this host does not know: {other}"),
             };
             assert_eq!(place(address, origin), expected, "{address}");
+            // The app opens the link, with all it asks for.
+            if let Place::Screen(link) = expected {
+                let path = links::parse(&link).unwrap().path;
+                assert!(links::has_screen(&path), "{link}");
+                assert_eq!(path, link.replacen("hatch:", "/", 1));
+            }
         }
         for case in paths {
             let path = case["path"].as_str().unwrap();

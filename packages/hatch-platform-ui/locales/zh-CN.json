@@ -184,6 +184,21 @@
     "deleteUnsupported": "这个实例还不能删除对话，请先更新实例再试。",
     "createFailed": "无法新建对话"
   },
+  "newChat": {
+    "title": "你想构建什么？",
+    "lead": "用日常语言描述一个 App。Agent 会编写代码、配置数据库并完成部署。",
+    "placeholder": "描述你想构建的 App…",
+    "noModelsTitle": "连接 AI 服务商后即可开始",
+    "noModelsDescription": "请在设置中添加服务商并启用模型，然后回来开始构建。",
+    "openSettings": "打开设置",
+    "ideas": {
+      "title": "试试这些",
+      "habits": "每日习惯打卡",
+      "bookmarks": "个人书签管理器",
+      "workouts": "带图表的健身记录",
+      "expenses": "简单的记账本"
+    }
+  },
   "chat": {
     "error": {
       "notFound": "此对话已不存在。",
