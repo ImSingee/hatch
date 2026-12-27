@@ -19,6 +19,7 @@ import dev.hatch.app.core.NativeConsentStore
 import dev.hatch.app.core.NativeGrants
 import dev.hatch.app.core.OpenAppResult
 import dev.hatch.shell.AppHold
+import dev.hatch.shell.BackgroundTaskCalls
 import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.DeviceHttp
 import dev.hatch.shell.DeviceHttpServed
@@ -116,7 +117,10 @@ class ServersTest {
             try {
                 scenario.onActivity { activity ->
                     val device =
-                        NativeAppRunner.Device(emptySet(), { app.shell.questions.Run(account.origin, it) }, consents, { emptyMap() }, { error("no tasks") }, app.shell.media)
+                        NativeAppRunner.Device(
+                            emptySet(), { app.shell.questions.Run(account.origin, it) }, consents, { emptyMap() },
+                            { open -> BackgroundTaskCalls(app.shell.tasks.host, app.shell.scope, account, "s1", open) }, app.shell.media,
+                        )
                     val calls =
                         NativeAppRunner.Shell(
                             { null }, {}, { null }, { _, _ -> OpenAppResult.Unavailable }, {}, {}, device,
