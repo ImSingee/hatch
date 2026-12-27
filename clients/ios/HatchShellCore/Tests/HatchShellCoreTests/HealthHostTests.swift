@@ -64,6 +64,7 @@ final class HealthHostTests: XCTestCase {
     private var inFront = true
     private var isRunning = true
     private var isConsented = true
+    private var isSignedIn = true
     private var time: Date!
 
     override func setUp() async throws { time = now }
@@ -72,7 +73,7 @@ final class HealthHostTests: XCTestCase {
         nonisolated(unsafe) let test = self
         return HealthCalls(
             store: store, isConsented: { scope in MainActor.assumeIsolated { test.isConsented && scope.appId == "garden" } },
-            asking: { [unowned self] in self.inFront }, isRunning: { [unowned self] in self.isRunning },
+            isSignedIn: { [unowned self] in self.isSignedIn }, asking: { [unowned self] in self.inFront }, isRunning: { [unowned self] in self.isRunning },
             now: { MainActor.assumeIsolated { test.time } })
     }
 
@@ -168,6 +169,22 @@ final class HealthHostTests: XCTestCase {
         let answer = await calls().call("write", ["type": "weight", "samples": [sample]], scope: scope())
         XCTAssertNil(code(answer))
         XCTAssertEqual(store.written.count, 1)
+    }
+
+    /// The instance refuses the token as the App's write begins: the consent
+    /// still stands, and nobody was asked.
+    func testNothingIsUsedAfterTheSessionEnded() async {
+        store.asked = true
+        isSignedIn = false
+        let sample: [String: Any] = ["at": 1_799_999_000_000, "value": 71.5]
+        for (method, args) in [
+            ("write", ["type": "weight", "samples": [sample]]), ("remove", ["type": "weight", "ids": ["a"]]),
+            ("latest", ["type": "steps"]),
+        ] as [(String, [String: Any])] {
+            let answer = await calls().call(method, args, scope: scope())
+            XCTAssertEqual(code(answer), "unavailable", method)
+        }
+        XCTAssertTrue(store.written.isEmpty)
     }
 
     func testASheetPutOffIsNoAnswer() async {

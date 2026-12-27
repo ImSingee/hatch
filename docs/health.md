@@ -163,8 +163,10 @@ type, its grant and the arguments are checked before the system's sheet, but
 after the App's consent, which covers the whole grant and not one call.
 
 The user may take any time over the sheet. Right before the store is used the
-consent is checked again, and after a sheet also that the App still runs; the
-consent once more before what was read goes to the App.
+session and the consent are checked again, and after a sheet also that the App
+still runs; session and consent once more before what was read goes to the App.
+A write that needed no sheet goes on when the user closes the App, but none
+starts after a sign-out or once the instance refused the session.
 
 ## Between Apps
 

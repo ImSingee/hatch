@@ -21,6 +21,7 @@ final class AppLauncher: AppSessionLauncher {
     private let accountDirectory: URL
     private let cacheRoot: URL
     private let unauthorized: () -> Void
+    private let isSignedIn: () -> Bool
     /// Opens a `hatch:` link in the app; false for any other URL.
     private let openLink: (URL) -> Bool
     private let downloads: Downloads
@@ -55,9 +56,11 @@ final class AppLauncher: AppSessionLauncher {
         }
     }
 
-    /// `unauthorized` runs when the instance refused the session's token.
+    /// `unauthorized` runs when the instance refused the session's token;
+    /// `isSignedIn`: whether that token is still the session's.
     init(
         apps: HatchHost.Apps, transport: HTTPTransport, unauthorized: @escaping () -> Void,
+        isSignedIn: @escaping () -> Bool,
         openLink: @escaping (URL) -> Bool, downloads: Downloads, offered: @escaping () -> Set<String>,
         glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, media: AppMedia,
         taps: GlanceTaps,
@@ -88,6 +91,7 @@ final class AppLauncher: AppSessionLauncher {
         accountDirectory = apps.accountDirectory
         cacheRoot = apps.cacheRoot
         self.unauthorized = unauthorized
+        self.isSignedIn = isSignedIn
     }
 
     /// The user's background minutes (`GetDeskPreferences`), nil without an
@@ -184,10 +188,10 @@ final class AppLauncher: AppSessionLauncher {
             AlarmCalls(host: $0, account: account, slug: opened.app.slug) { questions?.onScreen() ?? false }
         }
         let health = questions.flatMap { questions in
-            health.map { [consents] store in
+            health.map { [consents, isSignedIn] store in
                 HealthCalls(
-                    store: store, isConsented: { Health.isConsented($0, consents) }, asking: { questions.mayAsk },
-                    isRunning: { !questions.ended })
+                    store: store, isConsented: { Health.isConsented($0, consents) }, isSignedIn: { isSignedIn() },
+                    asking: { questions.mayAsk }, isRunning: { !questions.ended })
             }
         }
         do {

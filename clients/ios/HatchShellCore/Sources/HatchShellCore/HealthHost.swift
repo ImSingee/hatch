@@ -68,6 +68,9 @@ public final class HealthCalls: NativeCapabilityHandler {
     /// Whether the system's sheet may show: the App has a window, and the
     /// user looks at it.
     private let asking: @MainActor @Sendable () -> Bool
+    /// Whether the account the App runs for is signed in, with the token the
+    /// App was started with.
+    private let isSignedIn: @MainActor @Sendable () -> Bool
     /// Whether this run of the App goes on.
     private let isRunning: @MainActor @Sendable () -> Bool
     private let now: @Sendable () -> Date
@@ -77,11 +80,13 @@ public final class HealthCalls: NativeCapabilityHandler {
 
     public init(
         store: any HealthStore, isConsented: @escaping @Sendable (AppScope) -> Bool,
+        isSignedIn: @escaping @MainActor @Sendable () -> Bool,
         asking: @escaping @MainActor @Sendable () -> Bool, isRunning: @escaping @MainActor @Sendable () -> Bool,
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.store = store
         self.isConsented = isConsented
+        self.isSignedIn = isSignedIn
         self.asking = asking
         self.isRunning = isRunning
         self.now = now
@@ -168,9 +173,12 @@ public final class HealthCalls: NativeCapabilityHandler {
         return (try await store.access(reading: reading, writing: writing), true)
     }
 
-    /// The bridge checked before the call: the user may have withdrawn it
-    /// since.
-    private func checkConsent(_ scope: AppScope) throws {
+    /// The bridge checked the consent before the call. Since then the user may
+    /// have withdrawn it or signed out, or the instance ended the session,
+    /// which leaves the consent as it is.
+    @MainActor
+    private func checkStanding(_ scope: AppScope) throws {
+        guard isSignedIn() else { throw PlatformError(code: "unavailable", message: "The session ended.") }
         guard isConsented(scope) else {
             throw PlatformError(
                 code: "not_consented", message: "The user of this device no longer allows health data for this App.")
@@ -204,12 +212,12 @@ public final class HealthCalls: NativeCapabilityHandler {
         guard !writes || access.writing[type] == .allowed else {
             throw PlatformError(code: "not_allowed", message: "The user does not let Hatch write \(type.rawValue).")
         }
-        try checkConsent(scope)
+        try checkStanding(scope)
         // Without a question a call goes on after the App: the user may have
         // closed it right after they saved in it.
         guard !waited || isRunning() else { throw PlatformError(code: "unavailable", message: "The App stopped.") }
         let answer = try await run()
-        if !writes { try checkConsent(scope) }
+        if !writes { try checkStanding(scope) }
         return answer
     }
 
