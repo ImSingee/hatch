@@ -202,6 +202,10 @@ describe('a page a hatch: link opens (link.open)', () => {
           place: { part: 'api', item: 'v1.Beds/Add' },
         },
       ],
+      [
+        '/app/seeds/manage#schedules/daily',
+        { kind: 'appDetails', slug: 'seeds', place: { part: 'schedules' } },
+      ],
       // An anchor of the web's page that has no page of its own here.
       ['/app/seeds/manage#overview', { kind: 'appDetails', slug: 'seeds' }],
       ['/agent', { kind: 'agent' }],

@@ -376,6 +376,9 @@ test('opens the part a link names, over the details of the App', async () => {
   expect(server.sent('GetAppReleaseBuildLog')).toEqual([
     { id: 'a1', deploymentId: 'd2' },
   ]);
+  // Back leads through the list the thing is in.
+  await app.press('label:Back');
+  await app.waitFor('text:Versions and deployments');
   await app.press('label:Back');
   await app.waitFor('text:At a glance');
 });

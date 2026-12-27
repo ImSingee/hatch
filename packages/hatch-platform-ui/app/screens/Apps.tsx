@@ -65,6 +65,7 @@ import { appPath, canOpen, shownApps, targetApp } from '../core/apps';
 import type { AppOrder, AppSummary, AppTarget } from '../core/apps';
 import { periodOf } from '../core/days';
 import type { DeskChange } from '../core/desk';
+import { partPlace } from '../core/links';
 import type { AppPartPlace } from '../core/links';
 import { AppDetails } from './AppDetails';
 import type { DetailsTarget, PartTarget } from './AppDetails';
@@ -444,12 +445,25 @@ export function Apps(props: {
       if (request.appId !== null) {
         const app = { appId: request.appId, slug: request.appId };
         nav.push({ name: 'app', ...app });
-        if (request.place)
+        if (request.place) {
+          const { part, item } = request.place;
+          if (item !== undefined) nav.push({ name: 'appPart', ...app, part });
           nav.push({ name: 'appPart', ...app, ...request.place });
+        }
       } else home.set(request.at);
       props.onDetails?.();
     });
   });
+  const part = (target: PartTarget) => {
+    props.ctx.showsAt(() => partPlace(target.appId, target.slug, target));
+    return (
+      <props.AppPart
+        ctx={props.ctx}
+        target={target}
+        onPart={(next) => nav.push({ name: 'appPart', ...next })}
+      />
+    );
+  };
   return (
     <NavStack stack={nav}>
       {(route) =>
@@ -463,11 +477,7 @@ export function Apps(props: {
             onOpen={(app) => ask({ appId: app.id, slug: app.slug, route: '' })}
           />
         ) : route.name === 'appPart' ? (
-          <props.AppPart
-            ctx={props.ctx}
-            target={route}
-            onPart={(target) => nav.push({ name: 'appPart', ...target })}
-          />
+          part(route)
         ) : (
           <AppList
             ctx={props.ctx}

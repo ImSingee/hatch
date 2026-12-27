@@ -61,6 +61,7 @@ import { AppDetails } from './AppDetails';
 import { DashboardEditor } from './DashboardEditor';
 import { Dashboards } from './Dashboards';
 import { createDashboardDialogs } from './dashboard-dialogs';
+import { partPlace } from '../core/links';
 import type { DetailsTarget, PartTarget } from './AppDetails';
 import type { Screens } from './screens';
 import { IDEAS } from './ideas';
@@ -585,6 +586,16 @@ export function Desk(props: {
       props.onOpening?.();
     });
   });
+  const part = (target: PartTarget) => {
+    props.ctx.showsAt(() => partPlace(target.appId, target.slug, target));
+    return (
+      <props.AppPart
+        ctx={props.ctx}
+        target={target}
+        onPart={(next) => nav.push({ name: 'appPart', ...next })}
+      />
+    );
+  };
   return (
     <NavStack stack={nav}>
       {(route) =>
@@ -603,11 +614,7 @@ export function Desk(props: {
             }}
           />
         ) : route.name === 'appPart' ? (
-          <props.AppPart
-            ctx={props.ctx}
-            target={route}
-            onPart={(target) => nav.push({ name: 'appPart', ...target })}
-          />
+          part(route)
         ) : route.name === 'dashboards' ? (
           <Dashboards
             ctx={props.ctx}

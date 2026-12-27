@@ -195,6 +195,14 @@ export const APP_PARTS = [
 ] as const;
 export type AppPart = (typeof APP_PARTS)[number];
 
+/** The parts with a page for each of their things too. */
+const WITH_ITEMS: ReadonlySet<AppPart> = new Set([
+  'deployments',
+  'deployment-activity',
+  'api',
+  'docs',
+]);
+
 /** A part of an App's details; `item`: one thing of it, such as a version. */
 export type AppPartPlace = { part: AppPart; item?: string };
 
@@ -206,13 +214,24 @@ export function managePath(slug: string, place?: AppPartPlace): string {
   return `${path}#${part}${item === undefined ? '' : `/${encodeURIComponent(item)}`}`;
 }
 
+/** Where the page of a part is, for `Ctx.showsAt`: `app` is what the screen
+ * knows the App by. */
+export const partPlace = (
+  app: string,
+  slug: string,
+  place: AppPartPlace,
+): { path: string; of: string } => ({
+  path: managePath(slug, place),
+  of: `${place.part}:${app}:${place.item ?? ''}`,
+});
+
 /** What the fragment of such an address names; `null`: no page of its own,
  * as other anchors of the web's page. */
 export function appPartPlace(fragment: string): AppPartPlace | null {
   const [word, item, ...rest] = fragment.split('/');
   const part = APP_PARTS.find((one) => one === word);
   if (!part) return null;
-  if (!item || rest.length > 0) return { part };
+  if (!item || rest.length > 0 || !WITH_ITEMS.has(part)) return { part };
   try {
     return { part, item: decodeURIComponent(item) };
   } catch {
