@@ -112,6 +112,7 @@ beforeEach(async () => {
     manifestNormalized: {
       name: 'Notes',
       app: { url: '/app/notes', routes: [] },
+      keyboard: { reserve: ['mod+k'] },
       widgets: [
         widget('summary'),
         {
@@ -154,10 +155,11 @@ describe('dashboard RPCs', () => {
         widgetId: 'summary',
       });
       expect({ type, status: added.status }).toEqual({ type, status: 200 });
+      // A client that shows the widget leaves these chords to it.
       expect(
         (await call('DashboardService/GetDashboard', { id })).data.detail
           .widgets,
-      ).toHaveLength(1);
+      ).toMatchObject([{ widgetId: 'summary', reservedShortcuts: ['mod+k'] }]);
       expect(
         (await call('DashboardService/DeleteDashboard', { id })).status,
       ).toBe(200);
@@ -199,6 +201,7 @@ describe('dashboard RPCs', () => {
       expect(
         available.data.widgets.map((item: { runtime: string }) => item.runtime),
       ).toEqual(['web', 'native']);
+      expect(available.data.widgets[0].reservedShortcuts).toEqual(['mod+k']);
       const firstPage = await call('DashboardService/ListAvailableWidgets', {
         limit: 1,
       });

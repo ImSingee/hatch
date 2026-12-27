@@ -40,6 +40,9 @@ export type AppSummary = {
   /** Whether the App has a page: with no `runtime` in `GetApp`'s answer,
    * the instance is too old to say how it runs. */
   hasPage: boolean;
+  /** The keyboard chords the live deployment keeps for itself; absent in
+   * `ListApps`' entries. */
+  reserved?: readonly string[];
 };
 
 /** An App another screen asks the Apps screen to open: a pin, a widget's
@@ -81,6 +84,14 @@ function string(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
+/** The chords an App or a widget keeps for itself, as the instance lists
+ * them. */
+export function readReserved(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((chord) => typeof chord === 'string')
+    : [];
+}
+
 function readApp(value: unknown): AppSummary | null {
   if (!record(value)) return null;
   const id = string(value.id);
@@ -88,6 +99,11 @@ function readApp(value: unknown): AppSummary | null {
   if (!id || !ID.test(id) || !slug || !ID.test(slug)) return null;
   const view = record(value.view) ? value.view : {};
   const frontend = record(view.frontend) ? view.frontend : {};
+  const reserved = readReserved(
+    record(view.manifest) && record(view.manifest.keyboard)
+      ? view.manifest.keyboard.reserve
+      : undefined,
+  );
   const iconPath = string(value.iconPath);
   return {
     id,
@@ -108,6 +124,7 @@ function readApp(value: unknown): AppSummary | null {
     hasPage:
       Array.isArray(view.capabilities) &&
       view.capabilities.includes('frontend'),
+    ...(reserved.length > 0 ? { reserved } : {}),
   };
 }
 
@@ -191,6 +208,7 @@ export function openRequest(
     runtime: app.runtime,
     surface: 'app',
     route,
+    ...(app.reserved ? { reserved: app.reserved } : {}),
   };
 }
 

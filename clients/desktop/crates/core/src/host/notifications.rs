@@ -45,7 +45,11 @@ impl<S: Shell> Host<S> {
         engine: EngineId,
         origin: &str,
     ) {
-        if !self.info.notifications && self.menu_bar.get().is_none() && !self.has_servers() {
+        let followed = self.info.notifications
+            || self.menu_bar.get().is_some()
+            || self.has_servers()
+            || self.locale.get().is_some();
+        if !followed {
             return;
         }
         let checks = Arc::new(Checks::default());
@@ -173,6 +177,7 @@ impl<S: Shell> Host<S> {
                     }
                     if new.iter().any(changes_grants) {
                         self.check_grants(engine, origin);
+                        self.app_actions_changed(session);
                     }
                     let mut themes: HashSet<_> = new
                         .iter()

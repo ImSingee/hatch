@@ -75,6 +75,7 @@ import type {
   TilePlace,
 } from '../core/desk';
 import type { Ctx } from './context';
+import { titleSearch } from './Search';
 import { errorText } from './context';
 import { createDesk } from './desk-state';
 import type { DeskState } from './desk-state';
@@ -800,6 +801,7 @@ function DeskHome(props: {
       day: 'numeric',
     }).format(desk.now());
 
+  const findButton = titleSearch();
   return (
     <Page
       title={greeting(desk.now().getHours())}
@@ -808,6 +810,7 @@ function DeskHome(props: {
       onRefresh={refreshAll}
       actions={
         <>
+          {findButton()}
           <IconButton
             icon={IconRefresh}
             label={t('desk.refresh')}

@@ -2726,3 +2726,68 @@ describe('notification content over the RPC', () => {
     expect(await get(card)).not.toHaveProperty('summary');
   });
 });
+
+describe('the session that changes the password', () => {
+  const email = `${randomUUID()}@mobile.test`;
+  let password = 'Mobile-test-password-93';
+  const signedIn = async (credential: Record<string, string>) =>
+    (await auth.api.getSession({ headers: new Headers(credential) }))?.session
+      .id;
+  const change = async (credential: Record<string, string>, next: string) => {
+    const response = await call('AccountService/ChangePassword', {
+      cookieOnly: true,
+      headers: { origin, ...credential },
+      body: { currentPassword: password, newPassword: next },
+    });
+    if (response.ok) password = next;
+    return response;
+  };
+  const signIn = async () => {
+    const response = await authCall('sign-in/email', { email, password });
+    expect(response.status).toBe(200);
+    const { token: bearer } = (await response.json()) as { token: string };
+    return { cookie: cookies(response), bearer };
+  };
+  beforeAll(async () => {
+    const response = await authCall('sign-up/email', {
+      name: 'Browser',
+      email,
+      password,
+    });
+    if (!response.ok) throw new Error('Test sign-up failed');
+  });
+
+  it('gets a new cookie in a browser, so a copy of the old one is worthless', async () => {
+    const { cookie: old, bearer } = await signIn();
+    const id = (await signedIn({ cookie: old }))!;
+    const refused = await change({ cookie: old }, 'short');
+    expect(refused.status).toBe(400);
+    expect(refused.headers.has('set-cookie')).toBe(false);
+    expect(await signedIn({ cookie: old })).toBe(id);
+
+    const response = await change({ cookie: old }, 'Browser-password-94');
+    expect(response.status).toBe(200);
+    const renewed = cookies(response);
+    // It replaces the one the sign-in set: the same name, path and flags.
+    expect(renewed.split('=')[0]).toBe(old.split('=')[0]);
+    expect(response.headers.get('set-cookie')).toMatch(
+      /; Path=\/; HttpOnly; SameSite=Lax; Max-Age=\d+; Secure$/,
+    );
+    // The same session, with what is registered for it.
+    expect(await signedIn({ cookie: renewed })).toBe(id);
+    expect(await signedIn({ cookie: old })).toBeUndefined();
+    expect(await signedIn({ authorization: `Bearer ${bearer}` })).toBe(
+      undefined,
+    );
+  });
+
+  it('keeps its token in an app and the CLI, which have no cookie', async () => {
+    const { bearer } = await signIn();
+    const credential = { authorization: `Bearer ${bearer}` };
+    const id = await signedIn(credential);
+    const response = await change(credential, 'Native-password-95');
+    expect(response.status).toBe(200);
+    expect(response.headers.has('set-cookie')).toBe(false);
+    expect(await signedIn(credential)).toBe(id);
+  });
+});

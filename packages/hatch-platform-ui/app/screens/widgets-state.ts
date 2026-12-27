@@ -65,6 +65,9 @@ type Early = { started: boolean; refreshable: boolean | null };
 
 export type WidgetsState = ReturnType<typeof createWidgets>;
 
+const keysOf = ({ widget }: WantedWidget): string =>
+  (widget.reserved ?? []).join('\n');
+
 export function createWidgets(host: {
   apps: HostApps | null;
   widgets: HostWidgets | null;
@@ -94,6 +97,8 @@ export function createWidgets(host: {
   const early = new Map<string, Early>();
   /** The units each running session was last given. */
   const units = new Map<string, WidgetUnits>();
+  /** The keys the host was told each running session's App keeps. */
+  const kept = new Map<string, string>();
   const startTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const refreshTimers = new Map<string, ReturnType<typeof setTimeout>>();
   /** Opens and closes still out, by placement: an open waits for them, as
@@ -123,6 +128,7 @@ export function createWidgets(host: {
     refreshing.set(withoutKey(untracked(refreshing), sessionId));
     unattached.set(without(untracked(unattached), sessionId));
     units.delete(sessionId);
+    kept.delete(sessionId);
     clearTimeout(startTimers.get(sessionId));
     startTimers.delete(sessionId);
     clearTimeout(refreshTimers.get(sessionId));
@@ -228,9 +234,11 @@ export function createWidgets(host: {
           ended.set({ ...untracked(ended), [placement]: end.reason });
           return;
         }
-        // The units may have changed while the open was out.
+        // The units and the keys may have changed while the open was out.
         began(placement, answer.sessionId, request.widget?.units ?? want.units);
+        kept.set(answer.sessionId, keysOf(want));
         pushUnits(placement);
+        pushKeys(placement);
       })
       .catch((error) => {
         if (disposed) return;
@@ -253,6 +261,29 @@ export function createWidgets(host: {
     if (last && last.w === want.units.w && last.h === want.units.h) return;
     units.set(session.sessionId, want.units);
     hostWidgets.units(session.sessionId, want.units);
+  };
+
+  /** Tells the host which keys the App of the placement's running session
+   * keeps now, if they changed: it opens it again, which answers the session
+   * that runs and replaces its `reserved`. */
+  const pushKeys = (placement: string) => {
+    const session = sessionOf(untracked(sessions), placement);
+    const want = wanted.get(placement);
+    if (session?.kind !== 'running' || !want || !hostApps) return;
+    const { sessionId } = session;
+    if (kept.get(sessionId) === keysOf(want)) return;
+    kept.set(sessionId, keysOf(want));
+    const told = hostApps
+      .open(widgetOpenRequest(want.widget, want.units, want.dashboardId))
+      .then((answer) =>
+        // It had ended: the one that started instead is nobody's.
+        'error' in answer || answer.sessionId === sessionId
+          ? undefined
+          : hostApps.close(answer.sessionId),
+      )
+      .catch(() => undefined);
+    outstanding.track(placement, told);
+    void outstanding.after(placement).then(forgetIfIdle);
   };
 
   const stop = (placement: string) => {
@@ -393,7 +424,10 @@ export function createWidgets(host: {
         if (session === null) {
           if (!Object.hasOwn(untracked(ended), placement))
             open(placement, want);
-        } else pushUnits(placement);
+        } else {
+          pushUnits(placement);
+          pushKeys(placement);
+        }
       }
     },
 

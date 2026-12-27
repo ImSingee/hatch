@@ -64,6 +64,7 @@ import type { AppActions, BesideControl } from './app-actions';
 import type { AppThemes } from './app-themes-state';
 import type { AppsState } from './apps-state';
 import type { Ctx } from './context';
+import { titleSearch } from './Search';
 import { errorText } from './context';
 
 function stateBadge(app: AppSummary): BadgeProps | undefined {
@@ -713,6 +714,7 @@ function AppList(props: {
   });
 
   const { appThemes } = props.ctx;
+  const findButton = titleSearch();
   return (
     <DetailThemeContext.Provider
       // With an App beside the sections, no App has the whole window.
@@ -722,6 +724,7 @@ function AppList(props: {
         title={t('apps.title')}
         actions={
           <Row gap="xs">
+            {findButton()}
             <IconButton
               icon={IconRefresh}
               label={t('apps.refresh')}

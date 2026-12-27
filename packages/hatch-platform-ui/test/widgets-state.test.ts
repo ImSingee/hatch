@@ -223,6 +223,41 @@ describe('Desk widgets', () => {
     expect(host.state.view('p1')).toMatchObject({ sessionId: 's3' });
   });
 
+  it('tells the host the keys a running widget keeps since it opened', async () => {
+    const host = widgetHost();
+    const units = { w: 4, h: 2 };
+    const at = (reserved?: readonly string[]) =>
+      wanted([{ ...WEATHER, reserved }, units]);
+    const told = () => host.opens.map(({ reserved }) => reserved);
+    // They change while the open is out.
+    const answer = held<AppsOpenResponse>();
+    host.answers.push(answer.promise);
+    host.state.sync(at());
+    await settle();
+    host.state.sync(at(['mod+k']));
+    const same = { sessionId: 's9', presentation: 'embedded' } as const;
+    host.answers.push(Promise.resolve(same));
+    answer.resolve(same);
+    await drain();
+    expect(told()).toEqual([undefined, ['mod+k']]);
+    // Once each, and while it runs.
+    host.state.sync(at(['mod+k']));
+    host.answers.push(Promise.resolve(same));
+    host.state.sync(at());
+    await drain();
+    expect(told()).toEqual([undefined, ['mod+k'], undefined]);
+    expect(host.closes).toEqual([]);
+
+    // It ended as the host was told: the one it started instead is nobody's.
+    host.answers.push(
+      Promise.resolve({ sessionId: 's10', presentation: 'embedded' }),
+    );
+    host.state.sync(at(['mod+j']));
+    await drain();
+    expect(host.closes).toEqual(['s10']);
+    expect(host.state.view('p1')).toMatchObject({ sessionId: 's9' });
+  });
+
   it('closes the session an open the Desk no longer wants answers with', async () => {
     const host = widgetHost();
     const answer = held<AppsOpenResponse>();

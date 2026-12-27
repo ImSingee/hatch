@@ -57,6 +57,8 @@ export type Homepage = {
   /** False while its dashboard or App cannot open: the default dashboard
    * does. */
   available: boolean;
+  /** Where Hatch opens now. */
+  path: string;
 };
 
 export type HomepageSettings = Homepage & {
@@ -173,6 +175,7 @@ export function readHomepage(value: unknown): Homepage {
   return {
     target: target(homepage.target),
     available: homepage.available === true,
+    path: text(homepage.path) ?? '/dashboard',
   };
 }
 

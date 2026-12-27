@@ -42,7 +42,10 @@ const DASHBOARDS: Record<string, unknown> = {
     },
     revision: 2,
     widgets: [
-      widget('p1', 'counter', 'Counter', 'native'),
+      {
+        ...widget('p1', 'counter', 'Counter', 'native'),
+        reservedShortcuts: ['mod+k'],
+      },
       widget('p2', 'harvest', 'Harvest', 'web'),
     ],
     layouts: {
@@ -379,6 +382,7 @@ test('runs native widgets as host sessions at their units, refreshes them, and s
       runtime: 'native',
       surface: 'widget:counter',
       route: '',
+      reserved: ['mod+k'],
       widget: { instanceId: 'p1', units: { w: 6, h: 3 } },
     },
   ]);
