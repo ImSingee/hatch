@@ -88,8 +88,10 @@ export function Chat(props: {
   });
 
   const renderRow = (item: () => ChatItem) => {
-    // A row keeps its kind; the props read `item()` as a reply streams.
-    const kind = item().kind;
+    // A row keeps its kind; the props read `item()` as a reply streams. A
+    // browser tracks what is read here: it would make the row again with
+    // each change, and the focus in it would be lost.
+    const { kind } = untracked(item);
     if (kind === 'user') {
       const user = item() as Extract<ChatItem, { kind: 'user' }>;
       // A file is a button where the host can save it.

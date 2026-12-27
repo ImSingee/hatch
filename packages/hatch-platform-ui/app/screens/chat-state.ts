@@ -20,6 +20,7 @@ import type {
   PendingMessage,
   PendingMessages,
 } from '../core/types';
+import { keepSameRows } from '../core/same-rows';
 import { initialStreamState, reduceStreamEvent } from '../core/stream';
 import type { StreamState } from '../core/stream';
 import { newestAnswers } from '../core/promises';
@@ -612,6 +613,7 @@ export function createChat(
       : retry;
   });
 
+  let shownRows: ChatItem[] = [];
   /** The rows the thread shows. */
   const items = computed<ChatItem[]>(() => {
     const current = detail();
@@ -690,7 +692,8 @@ export function createChat(
         notice: 'reconnecting',
         detail: null,
       });
-    return rows;
+    shownRows = keepSameRows(shownRows, rows);
+    return shownRows;
   });
 
   /** The tray as it shows: a message the live reply already took in
