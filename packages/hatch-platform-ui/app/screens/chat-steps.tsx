@@ -440,6 +440,7 @@ const WORK_MARK = {
 /** The line over a reply's work. While the reply goes on it counts the
  * seconds, on the instance's clock. */
 export function ChatWork(props: { chat: ChatState; item: () => WorkItem }) {
+  // oxlint-disable-next-line react/purity -- a component runs once in NSH: this is its signal's first value.
   const now = signal(Date.now());
   effect(() => {
     const { phase, timing } = props.item();
