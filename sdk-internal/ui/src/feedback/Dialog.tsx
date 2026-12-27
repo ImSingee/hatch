@@ -89,7 +89,8 @@ const WINDOW = byLook({
   web: {
     window:
       'overflow-hidden rounded-(--radius-window) bg-card shadow-window max-h-[92%] max-sm:m-0 max-sm:h-full max-sm:max-h-full max-sm:max-w-none max-sm:rounded-none',
-    head: 'px-6 pt-5 max-sm:pt-[env(safe-area-inset-top)]',
+    safe: 'max-sm:pt-[env(safe-area-inset-top)]',
+    head: 'px-6 pt-5',
     body: 'gap-4 px-6 pb-6 pt-4',
     footer:
       'border-t border-hairline bg-muted pb-[env(safe-area-inset-bottom)]',
@@ -98,7 +99,8 @@ const WINDOW = byLook({
   ios: {
     window:
       'overflow-hidden rounded-(--radius-window) bg-card shadow-window max-h-[92%] max-sm:m-0 max-sm:h-full max-sm:max-h-full max-sm:max-w-none max-sm:rounded-none',
-    head: 'px-6 pt-5 max-sm:pt-[env(safe-area-inset-top)]',
+    safe: 'max-sm:pt-[env(safe-area-inset-top)]',
+    head: 'px-6 pt-5',
     body: 'gap-4 px-6 pb-6 pt-4',
     footer:
       'border-t border-hairline bg-muted pb-[env(safe-area-inset-bottom)]',
@@ -107,7 +109,8 @@ const WINDOW = byLook({
   android: {
     window:
       'overflow-hidden rounded-(--radius-window) bg-card shadow-window max-h-[92%] max-sm:m-0 max-sm:h-full max-sm:max-h-full max-sm:max-w-none max-sm:rounded-none',
-    head: 'px-6 pt-5 max-sm:pt-[env(safe-area-inset-top)]',
+    safe: 'max-sm:pt-[env(safe-area-inset-top)]',
+    head: 'px-6 pt-5',
     body: 'gap-4 px-6 pb-6 pt-4',
     footer:
       'border-t border-hairline bg-muted pb-[env(safe-area-inset-bottom)]',
@@ -116,6 +119,7 @@ const WINDOW = byLook({
   macos: {
     window:
       'overflow-hidden rounded-(--radius-lg) border border-hairline bg-card shadow-window max-h-[92%] max-sm:m-0 max-sm:h-full max-sm:max-h-full max-sm:max-w-none max-sm:rounded-none',
+    safe: '',
     head: 'px-5 pt-4',
     body: 'gap-3 px-5 pb-4 pt-3',
     footer: '',
@@ -124,6 +128,7 @@ const WINDOW = byLook({
   windows: {
     window:
       'overflow-hidden rounded-(--radius-sm) border border-hairline bg-card shadow-window max-h-[92%] max-sm:m-0 max-sm:h-full max-sm:max-h-full max-sm:max-w-none max-sm:rounded-none',
+    safe: '',
     head: 'px-6 pt-6',
     body: 'gap-4 px-6 pb-6 pt-4',
     footer: 'border-t border-hairline bg-muted',
@@ -204,11 +209,12 @@ export function Dialog(props: DialogProps): JSX.Element {
   const open = staysOpen(props);
   countOverlay(open);
   const close = () => props.onOpenChange(false);
-  /** Filling a narrow iPad window, the dialog starts below its controls. */
-  const clear = () => {
-    const corner = windowSize().width < DIALOG_FILLS ? windowCorner() : null;
-    return corner ? { paddingTop: corner.bottom } : undefined;
-  };
+  /** Filling a narrow iPad window, the dialog starts below its controls,
+   * which are below the safe area already. */
+  const corner = () =>
+    windowSize().width < DIALOG_FILLS ? windowCorner() : null;
+  const below = (top: number | undefined) =>
+    top === undefined ? undefined : { paddingTop: top };
   return (
     <BaseDialog
       open={open()}
@@ -224,13 +230,15 @@ export function Dialog(props: DialogProps): JSX.Element {
       <InOverlayContext.Provider value>
         <OverlayBody
           head={
-            <View class={WINDOW.head} style={clear()}>
-              <OverlayHeader
-                title={props.title}
-                description={props.description}
-                locked={props.locked}
-                onClose={close}
-              />
+            <View class={WINDOW.safe} style={below(corner() ? 0 : undefined)}>
+              <View class={WINDOW.head} style={below(corner()?.bottom)}>
+                <OverlayHeader
+                  title={props.title}
+                  description={props.description}
+                  locked={props.locked}
+                  onClose={close}
+                />
+              </View>
             </View>
           }
           class={WINDOW.body}
