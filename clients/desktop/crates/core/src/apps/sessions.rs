@@ -2065,8 +2065,8 @@ mod tests {
         assert!(fx.places(&["notes".into()]).is_empty());
     }
 
-    /// A session that ended before its engine started starts none: the stop
-    /// it had is over, and another account's session may use its storage.
+    /// A session that ended before its engine started starts none: its stop
+    /// is over, and the account's next sessions use the same storage.
     #[test]
     fn what_ended_before_its_engine_started_starts_none() {
         let fx = fixture();
