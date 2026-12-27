@@ -337,6 +337,22 @@ test('uploads a picture and removes it', async () => {
   expect(server.asked('ClearAvatar')).toHaveLength(1);
 });
 
+// The name and email come with the one, the picture with the other.
+for (const method of ['GetStatus', 'GetAvatar'])
+  test(`says that ${method} failed, and reads the profile again`, async () => {
+    const server = instance();
+    server.state.picture = '/api/users/u1/avatar?v=01old';
+    server.state.fails.set(method, DOWN);
+    const app = await openAccount(server);
+    await app.waitFor('text:Could not load your profile');
+    await app.type('label:Nickname', ' the second');
+    server.state.fails.clear();
+    await app.press('text:Try again');
+    await app.waitUntil(() => !app.shows('text:Could not load your profile'));
+    await app.waitFor('text:Replace the picture');
+    expect(app.value('label:Nickname')).toContain('the second');
+  });
+
 test('says so when the picture is none the instance takes', async () => {
   const server = instance();
   server.state.fails.set('SetAvatar', {

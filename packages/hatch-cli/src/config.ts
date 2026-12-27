@@ -258,3 +258,14 @@ export async function saveProfile(
     await rm(lock, { recursive: true, force: true });
   }
 }
+
+/** The flags, for a shell, that make another command use the same profile. */
+export function selectionFlags(config?: string, profile?: string): string {
+  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+  return [
+    config && `--config ${quote(config)}`,
+    profile && `--profile ${quote(profile)}`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
