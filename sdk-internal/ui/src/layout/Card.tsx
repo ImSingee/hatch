@@ -4,6 +4,7 @@ import { Button as BaseButton } from 'nsh/base';
 import { byLook } from '../core/env';
 import { FOCUS_RING, GAP } from '../core/styles';
 import { SurfaceContext } from '../core/surface';
+import { usePaint } from '../core/theme-scope';
 import { BODY, HeadingText, TITLE } from '../display/Text';
 import type { Space } from '../core/types';
 
@@ -13,6 +14,7 @@ function Header(props: {
   description?: string;
   actions?: JSX.Element;
 }): JSX.Element {
+  const paint = usePaint();
   return (
     <View class="flex-row items-start gap-3">
       <View class="flex-1 gap-0.5">
@@ -22,7 +24,7 @@ function Header(props: {
           </HeadingText>
         ) : null}
         {props.description ? (
-          <Text class={`${BODY.body} text-muted-foreground text-pretty`}>
+          <Text class={paint(`${BODY.body} text-muted-foreground text-pretty`)}>
             {props.description}
           </Text>
         ) : null}
@@ -83,6 +85,7 @@ const PRESS = byLook({
  * windows.
  */
 export function Card(props: CardProps): JSX.Element {
+  const paint = usePaint();
   // Made once: a new title or description changes the header, not the
   // content. The header's actions sit on the card too.
   const header = computed(() =>
@@ -107,13 +110,13 @@ export function Card(props: CardProps): JSX.Element {
       <BaseButton
         onPress={props.onPress}
         accessibilityLabel={props.title}
-        class={`${layout()} items-stretch ${PRESS} ${FOCUS_RING}`}
+        class={paint(`${layout()} items-stretch ${PRESS} ${FOCUS_RING}`)}
       >
         {body()}
       </BaseButton>
     );
   }
-  return <View class={layout()}>{body()}</View>;
+  return <View class={paint(layout())}>{body()}</View>;
 }
 
 export type SectionProps = {

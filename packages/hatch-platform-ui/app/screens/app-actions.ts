@@ -127,4 +127,6 @@ export type BesideControl = {
   clear: () => void;
   /** Whether the window has room for an App beside the sections now. */
   room: () => boolean;
+  /** Whether one is there now: chosen, and with room for it. */
+  shown: () => boolean;
 };

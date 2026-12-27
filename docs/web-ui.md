@@ -45,9 +45,8 @@ neither has a setting, a database field or a CLI command.
   Forward does not lead again to a page that was opened from a menu.
 - **Only the section on screen is made**, so a page opened at a chat starts no
   widgets.
-- **The theme** follows the user's, also when it is changed in another tab. One
-  limit: a theme or accent given to a single App reaches it when the App opens
-  next, not while it runs.
+- **The theme** follows the user's, and that of an App they gave one, also when
+  it is changed in another tab or while the App runs.
 - **The model picked last** in this browser is one entry of the local storage
   for both UIs (`hatch.agent.last-selected-model`).
 - **Answers** to notifications are recorded as given on the web.

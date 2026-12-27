@@ -5,12 +5,14 @@ import { sessionOf } from '../core/app-sessions';
 import type { AppSummary } from '../core/apps';
 import { Detail } from './Apps';
 import type { AppActions } from './app-actions';
+import type { AppThemes } from './app-themes-state';
 
 /** The App beside the sections: its name, Hide (it keeps running) and
  * Close, over what Apps shows of it (`Detail`). */
 export function BesideApp(props: {
   app: () => AppSummary | null;
   actions: AppActions;
+  themes: AppThemes;
   hide: () => void;
 }) {
   const { actions } = props;
@@ -52,7 +54,12 @@ export function BesideApp(props: {
                   onPress={close}
                 />
               </Row>
-              <Detail app={app} actions={actions} bare />
+              <Detail
+                app={app}
+                actions={actions}
+                bare
+                theme={() => props.themes.of(app().id)}
+              />
             </View>
           );
         })

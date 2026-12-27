@@ -8,6 +8,7 @@ import { look } from './env';
 import { followLanguage } from './language';
 import { platformTheme } from './platform';
 import { followTitle } from './shell';
+import { keepTheme, scopedTokens } from './theme-scope';
 
 type ThemeVars = Record<string, string | number>;
 type ThemeDocument = { cssVars?: { theme?: ThemeVars; light?: ThemeVars } };
@@ -33,9 +34,38 @@ function themeIn(value: unknown): ThemeDocument | null {
   return isThemeDocument(message.theme) ? message.theme : null;
 }
 
-/** Sets `theme` with the platform's font where it names none of its own. */
-function applyTheme(theme: Theme & { cssVars: { theme: ThemeVars } }): void {
-  setTheme(platformTheme(theme, look));
+type EngineTheme = Theme & { cssVars: { theme: ThemeVars } };
+
+/** The engine's own theme, without the kept ones. */
+let shownTheme: EngineTheme = builtInTheme;
+
+/** Sets `theme` with the platform's font where it names none of its own, and
+ * with the colours of the themes kept for parts of the UI. */
+function applyTheme(theme: EngineTheme): void {
+  const { cssVars } = platformTheme(theme, look);
+  setTheme({
+    cssVars: { ...cssVars, light: { ...cssVars.light, ...scopedTokens() } },
+  });
+  shownTheme = theme;
+}
+
+/**
+ * Keeps `value`, a theme as a host sends one, under `name` for the parts of a
+ * shell UI drawn in it (`ThemeScope`); one kept before by that name changes
+ * where it is drawn. Whether NSH could read it.
+ */
+export function defineTheme(name: string, value: unknown): boolean {
+  const theme = themeIn(value);
+  if (!theme) return false;
+  const restore = keepTheme(name, theme.cssVars?.light ?? {});
+  try {
+    applyTheme(shownTheme);
+    return true;
+  } catch (error) {
+    restore();
+    console.warn(`@hatch/ui: a theme was not kept: ${String(error)}`);
+    return false;
+  }
 }
 
 /**

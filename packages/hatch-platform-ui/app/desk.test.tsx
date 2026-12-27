@@ -935,3 +935,34 @@ test('shows the dashboard a link names', async () => {
     ),
   ).toBe(true);
 });
+
+test("draws a native widget's card in its App's own theme, not a web one's", async () => {
+  const { network } = instance();
+  const usual = network as Record<
+    string,
+    (request: StubRequest) => StubResponse
+  >;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    host: host([...ALL, 'theme', 'appThemes'], {
+      'hatch.host.theme.shown': null,
+    }),
+    network: {
+      [`GET ${ORIGIN}/api/theme/native*`]: {
+        body: { theme: { cssVars: { light: { foreground: '#F0E0D0' } } } },
+      },
+      ...usual,
+      [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse =>
+        request.url.endsWith('/ListAppThemes')
+          ? { body: { themes: [{ appId: 'a1' }] } }
+          : usual[`POST ${ORIGIN}/*`](request),
+    },
+  });
+  const ink = (text: string) =>
+    app.spanStyle(text).color.slice(0, 7).toUpperCase();
+  await app.waitFor('text:Counter');
+  await app.waitUntil(() => ink('text:Counter') === '#F0E0D0');
+  expect(ink('text:Harvest')).not.toBe('#F0E0D0');
+});

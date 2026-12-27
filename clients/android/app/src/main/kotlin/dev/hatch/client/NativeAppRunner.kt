@@ -22,6 +22,7 @@ import dev.hatch.app.core.HostEvents
 import dev.hatch.app.core.HttpCancellation
 import dev.hatch.app.core.HttpRequest
 import dev.hatch.app.core.HttpTransport
+import dev.hatch.app.core.Json
 import dev.hatch.app.core.NativeCapabilityHandler
 import dev.hatch.app.core.NativeConsentGate
 import dev.hatch.app.core.NativeConsentPrompt
@@ -33,9 +34,11 @@ import dev.hatch.shell.BackgroundTaskRequest
 import dev.hatch.shell.BackgroundTaskResult
 import dev.hatch.shell.GlanceTapCalls
 import dev.hatch.shell.HostContract
+import dev.hatch.shell.NativeTheme
 import dev.hatch.shell.OpenAppTask
 import dev.hatch.shell.OpenAppTaps
 import dev.hatch.shell.RunningPackage
+import dev.hatch.shell.ThemeGround
 import dev.hatch.shell.WidgetReport
 import dev.hatch.shell.WidgetUnits
 import dev.hatch.shell.hostCallExecutor
@@ -75,10 +78,13 @@ class NativeAppRunner(
     accountDirectory: File,
     cacheRoot: File,
     private val shell: Shell,
+    /** What shows until the App draws. */
+    /** What it starts in; the built-in theme without one. */
+    theme: NativeTheme? = null,
 ) : ShownRunner {
     /** What the App's calls change outside it; called off the main thread. */
     class Shell(
-        /** The NSH theme (JSON text) native Apps read (`hatch.theme.get`). */
+        /** The App's theme as NSH reads it (JSON text, `hatch.theme.get`); may wait for its first read. Off the main thread. */
         val themeJson: () -> String?,
         /** The instance refused the session's token; on the main thread. */
         val unauthorized: () -> Unit,
@@ -108,6 +114,9 @@ class NativeAppRunner(
     private val engine = NshView(context)
     override val view: View
         get() = engine
+
+    /** Behind what the App draws; a widget's card is the platform UI's. */
+    private fun draw(ground: ThemeGround) = engine.setBackgroundColor(ground.argb)
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -174,7 +183,7 @@ class NativeAppRunner(
             )
         val glances = shown.any(app.nativeGrants::holds)
         try {
-            engine.apply(EngineSetup.of("android", route, build, app.appId, accountDirectory, cacheRoot, app.nativeGrants, widget, shell.themeJson()))
+            engine.apply(EngineSetup.of("android", route, build, app.appId, accountDirectory, cacheRoot, app.nativeGrants, widget, theme?.let { Json.stringify(it.nsh) }))
             val appId = app.appId
             // An error the App did not catch: the engine goes on.
             engine.setErrorListener { message -> Log.e(TAG, "App $appId: $message") }
@@ -211,7 +220,7 @@ class NativeAppRunner(
                     }
                 }
             }
-            if (widget != null) handleWidgetPosts()
+            if (widget == null) draw(theme?.ground ?: ThemeGround.BUILT_IN) else handleWidgetPosts()
             engine.runPackage(pkg)
         } catch (error: Exception) {
             engine.destroy()
@@ -310,8 +319,10 @@ class NativeAppRunner(
         capabilities.shutdown()
     }
 
-    override fun theme(theme: Any) {
-        if (token != null) engine.send(HostEvents.THEME, mapOf("theme" to theme))
+    override fun theme(theme: NativeTheme) {
+        if (token == null) return
+        engine.send(HostEvents.THEME, mapOf("theme" to theme.nsh))
+        if (widget == null) draw(theme.ground)
     }
 
     override fun visibilityChanged(visible: Boolean) {
