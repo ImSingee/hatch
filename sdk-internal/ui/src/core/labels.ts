@@ -47,6 +47,11 @@ export type LibraryLabels = {
    * picker's own label goes ("{field} time"). Left out while `time` is
    * given, it is the picker's label and that word. */
   fieldTime?: string;
+  /** Shows what a hidden `TextField` holds (`revealable`), with `{field}`
+   * where the field's own label goes ("Show {field}"). */
+  showValue?: string;
+  /** Hides it again. */
+  hideValue?: string;
   /** A `Select` with nothing chosen and no `placeholder`. */
   choose?: string;
   /** A `DatePicker` with no date and no `placeholder`. */
@@ -82,6 +87,8 @@ export const DEFAULT_LABELS: Required<LibraryLabels> = {
   nextMonth: 'Next month',
   time: 'Time',
   fieldTime: '{field} time',
+  showValue: 'Show {field}',
+  hideValue: 'Hide {field}',
   choose: 'Choose',
   pickDate: 'Pick a date',
   empty: 'Nothing here yet.',
@@ -107,6 +114,15 @@ export function setLabels(labels: () => LibraryLabels): void {
 /** The label the library shows for `key`, as the App gave it. */
 export function label(key: keyof LibraryLabels): string {
   return given()()[key] ?? DEFAULT_LABELS[key];
+}
+
+/** The label for `key` with the name of the field it is about. */
+export function fieldLabel(
+  key: 'showValue' | 'hideValue',
+  field: string,
+): string {
+  // A function, so a `$` in the label stays as written.
+  return label(key).replace('{field}', () => field);
 }
 
 /** A `DatePicker` time field's name for screen readers, for the picker

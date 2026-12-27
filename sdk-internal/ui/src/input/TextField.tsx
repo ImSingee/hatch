@@ -1,10 +1,12 @@
-import { Text, View } from 'nsh';
+import { Text, View, signal } from 'nsh';
 import type { JSX } from 'nsh';
 import { Input, NumberInput } from 'nsh/base';
 import type { IconData } from '../core/types';
 import { Glyph } from '../icons/Icon';
-import { IconMinus, IconPlus } from '../icons/icons.gen';
+import { IconEye, IconEyeOff, IconMinus, IconPlus } from '../icons/icons.gen';
+import { If } from '../core/control';
 import { look, touch } from '../core/env';
+import { fieldLabel } from '../core/labels';
 import {
   Field,
   SEARCH_WELL,
@@ -15,7 +17,9 @@ import {
   wellState,
 } from './Field';
 import type { FieldProps } from './Field';
+import { IconButton } from './Button';
 import { FormContext, bindField } from './form-context';
+import { typingPlace } from './typing-place';
 
 /** What a text field holds, which sets its keyboard and autofill. */
 export type TextFieldKind =
@@ -104,6 +108,10 @@ export type TextFieldProps = FieldProps & {
    * first field of a `Dialog`, so typing starts there. Not on phones, where
    * a keyboard nobody asked for covers half the screen. */
   autoFocus?: boolean;
+  /** Adds a button that shows what a hidden field (`password`,
+   * `new-password`, `secret`) holds, and hides it again. Not on iOS: a
+   * field hidden again there loses its value to the next character. */
+  revealable?: boolean;
   /** Shows no label above the field; screen readers still read it. Only
    * for `kind="search"` at the top of a list, where the magnifier and the
    * placeholder say what the field does. */
@@ -117,6 +125,8 @@ export function TextField(props: TextFieldProps): JSX.Element {
   // `text` to show or hide what was typed.
   const kind = () => props.kind ?? 'text';
   const behaviour = () => KIND[kind()];
+  const revealed = signal(false);
+  const typing = typingPlace();
   const field = bindField<string>(form, props, '', {
     secret: () =>
       kind() === 'password' || kind() === 'new-password' || kind() === 'secret',
@@ -165,9 +175,36 @@ export function TextField(props: TextFieldProps): JSX.Element {
           autoComplete={behaviour().autoComplete}
           autoCapitalize={behaviour().autoCapitalize ?? 'sentences'}
           autoCorrect={behaviour().autoCorrect ?? true}
-          masked={behaviour().masked ?? false}
+          masked={behaviour().masked === true && !revealed()}
+          ref={(ref) => typing.bind(ref)}
+          onFocus={typing.focused}
+          onBlur={typing.blurred}
+          onSelectionChange={typing.selected}
           returnKeyType={behaviour().returnKeyType ?? 'default'}
         />
+        <If
+          when={
+            props.revealable === true &&
+            behaviour().masked === true &&
+            look !== 'ios'
+          }
+        >
+          <View onTouchStart={typing.hold}>
+            <IconButton
+              icon={revealed() ? IconEyeOff : IconEye}
+              label={fieldLabel(
+                revealed() ? 'hideValue' : 'showValue',
+                props.label,
+              )}
+              size="sm"
+              disabled={disabled()}
+              onPress={() => {
+                revealed.set(!revealed());
+                typing.restore();
+              }}
+            />
+          </View>
+        </If>
       </View>
     </Field>
   );

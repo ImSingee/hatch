@@ -13,6 +13,7 @@ import {
 } from '../core/errors';
 import type { AskDraft, ComposerMention } from '@hatch/ui';
 import type { EnvEntry, PendingResult, RunCreated } from '../core/instance';
+import { otherMode } from '../core/account';
 import type { MessageMode } from '../core/account';
 import type { MessageText } from '../core/mentions';
 import type {
@@ -819,11 +820,13 @@ export function createChat(
    * Sends a message. `false` keeps the draft (the Composer's contract):
    * the message did not go, or may have and the chat is read first.
    * While a run works it waits in the chat's tray and is delivered in the
-   * user's queue or steer mode, as on the Web and Mobile.
+   * user's queue or steer mode, as on the Web and Mobile; `other`: in the
+   * one of the two the user did not choose.
    */
   async function send(
     message: string,
     mentioned: readonly ComposerMention[] = [],
+    other = false,
   ): Promise<boolean> {
     if (sending()) return false;
     sending.set(true);
@@ -832,16 +835,18 @@ export function createChat(
       // the tray (as on the Web); an idle chat takes it at once. Every
       // send of the draft goes the same way.
       let queue: boolean | null = null;
+      let mode: MessageMode | undefined;
       let result: RunCreated | PendingResult | null;
       try {
         result = await sender.deliver<RunCreated | PendingResult | null>(
           message,
           mentioned,
-          (next) => {
+          async (next) => {
             queue ??= untracked(busy);
-            return queue
-              ? ctx.instance.enqueueMessage(sessionId, next)
-              : ctx.instance.createRun(sessionId, next);
+            if (!queue) return ctx.instance.createRun(sessionId, next);
+            // Read now: it may have been changed elsewhere.
+            if (other) mode ??= otherMode(await ctx.instance.messageMode());
+            return ctx.instance.enqueueMessage(sessionId, next, mode);
           },
         );
       } catch (error) {

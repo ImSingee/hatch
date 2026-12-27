@@ -5,7 +5,7 @@ import {
   LAST_SELECTED_MODEL_STORAGE_KEY,
   readRememberedModel,
 } from '../app/core/remembered-model';
-import { browserPick } from '../app/screens/models-state';
+import { browserPick, searchModels } from '../app/screens/models-state';
 
 vi.mock('nsh', () => ({ Storage: {}, signal: () => () => null }));
 
@@ -34,4 +34,32 @@ it('shares the picked model with the React UI', async () => {
     stored.set(LAST_SELECTED_MODEL_STORAGE_KEY, JSON.stringify(entry));
     expect(await picked.read()).toEqual(model);
   }
+});
+
+it('finds a model by words of its name, provider and id, in any order', () => {
+  const models = [
+    {
+      providerId: 'p1',
+      providerName: 'Open Lab',
+      modelId: 'sprout-5',
+      name: 'Sprout',
+    },
+    {
+      providerId: 'p2',
+      providerName: 'Garden AI',
+      modelId: 'sprout',
+      name: 'Sprout Mini',
+    },
+  ].map((model) => ({
+    ...model,
+    thinkingLevels: [],
+    defaultThinkingLevel: null,
+  }));
+  const found = (query: string) =>
+    searchModels(models, query).map((model) => model.providerId);
+  expect(found('  ')).toEqual(['p1', 'p2']);
+  expect(found('sprout')).toEqual(['p1', 'p2']);
+  expect(found('mini garden')).toEqual(['p2']);
+  expect(found('LAB sprout-5')).toEqual(['p1']);
+  expect(found('garden lab')).toEqual([]);
 });

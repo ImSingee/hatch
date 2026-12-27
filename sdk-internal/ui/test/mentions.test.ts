@@ -99,6 +99,9 @@ it('finds the caret after typing, deleting and pasting', () => {
   expect(caretAfterEdit('ab', 'aXYb')).toBe(3);
   expect(caretAfterEdit('aXYb', 'ab')).toBe(1);
   expect(caretAfterEdit('', '@')).toBe(1);
+  // A letter typed after its like.
+  expect(caretAfterEdit('@se', '@see')).toBe(4);
+  expect(caretAfterEdit('@see', '@se')).toBe(3);
 });
 
 it('matches a name or a detail, in the order given', () => {
