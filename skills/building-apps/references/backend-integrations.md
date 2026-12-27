@@ -258,6 +258,38 @@ hatch app invoke webhook my-app --path photos --file photo.jpg --streamed \
   --timeout 600 --json
 ```
 
+A native frontend sends such a request with `file.upload('/photos')`, with the
+file as the body and its type as `Content-Type`; the name comes only if the App
+puts it in the query (`/photos?name=…`). A web frontend does it with `fetch`:
+the file itself as `body`, no `FormData`, and the header `x-hatch-body:
+streamed`.
+
+## Giving the user a file
+
+`device.saveFile({ path: '/exports/beds.csv' })` in a native frontend saves the
+answer of `GET /__webhook/exports/beds.csv` on the user's device:
+
+```ts
+import { verifyPlatformRequest } from '@hatch/app/apps';
+
+async function exportBeds(request: Request): Promise<Response> {
+  if (!(await verifyPlatformRequest(request)))
+    return new Response('Forbidden', { status: 403 });
+  return new Response(await bedsAsCsv(), {
+    headers: {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="beds.csv"; filename*=UTF-8''${encodeURIComponent('Gemüsebeete.csv')}`,
+    },
+  });
+}
+```
+
+- The file is named by the call's `name`, else by `Content-Disposition`, else
+  by the end of the path.
+- Answer with the file itself. A redirect is refused.
+- An answer outside 2xx reaches the App as an error with `status` and `body`.
+- Stream a large file from `STORAGE_DIR`; nothing in between limits its size.
+
 ## Serving media from a webhook
 
 A webhook response is streamed back to the caller, so the App can serve files

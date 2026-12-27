@@ -21,6 +21,21 @@ pub struct Folders {
     pub downloads: PathBuf,
     /// The host's own directory for files under way: emptied at launch.
     pub staging: PathBuf,
+    /// And the one for files an App has the user share, which are deleted
+    /// after a while, and at launch.
+    pub shared: PathBuf,
+}
+
+/// Stops a download under way.
+pub type Stop = Box<dyn FnOnce() + Send>;
+
+/// A download under way: what fetches it writes `staged`, a file that does
+/// not exist yet, and then says that it ended
+/// ([`crate::host::Host::end_download`]).
+#[derive(Debug)]
+pub struct Download {
+    pub(crate) id: u64,
+    pub staged: PathBuf,
 }
 
 /// The name a file called `suggested` is saved under: its last component,
@@ -318,7 +333,7 @@ fn parameters(header: &str) -> Vec<&str> {
     parts
 }
 
-fn percent_decoded(value: &str) -> String {
+pub(crate) fn percent_decoded(value: &str) -> String {
     let bytes = value.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;
@@ -501,6 +516,7 @@ mod tests {
         let folders = Folders {
             downloads: root.path().join("Downloads"),
             staging: root.path().join("staging"),
+            shared: root.path().join("shared"),
         };
         assert_eq!(stopped(&folders), [""; 0].map(PathBuf::from));
         for dir in [&folders.downloads, &folders.staging] {

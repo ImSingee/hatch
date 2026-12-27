@@ -174,7 +174,8 @@ describe('a page a hatch: link opens (link.open)', () => {
   it('opens the pages the UI has, as the Mobile app reads their paths', () => {
     const cases: [string, unknown][] = [
       ['/', { kind: 'desk' }],
-      ['/dashboards', { kind: 'desk' }],
+      ['/dashboard', { kind: 'desk' }],
+      ['/dashboards', { kind: 'desk', list: true }],
       ['/dashboard/d1', { kind: 'desk', dashboardId: 'd1' }],
       // The phone's dashboard canvas.
       ['/mobile/dashboard/d1', { kind: 'desk', dashboardId: 'd1' }],
@@ -192,7 +193,7 @@ describe('a page a hatch: link opens (link.open)', () => {
       ['/agent/c1', { kind: 'agent', chatId: 'c1' }],
       ['/more', { kind: 'me' }],
       ['/notifications', { kind: 'notifications' }],
-      ['/notifications/log', { kind: 'notifications' }],
+      ['/notifications/log', { kind: 'notifications', log: true }],
       [
         '/notifications/log/n1',
         { kind: 'notifications', notificationId: 'n1' },

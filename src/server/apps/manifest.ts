@@ -17,6 +17,10 @@ import {
   type AppAction,
 } from '../../../packages/hatch-manifest/src/app-actions.js';
 import type { NativeCapabilityEntry } from '../../../packages/hatch-manifest/src/native-capabilities.js';
+import {
+  snapToSupportedSize,
+  type GridSize,
+} from '../../../packages/hatch-platform-api/dashboard-layout.js';
 import type { JsonObject } from '~/db/schema';
 import {
   AppManifestValidationError,
@@ -24,8 +28,7 @@ import {
 } from './manifest-validation';
 export * from '../../../packages/hatch-manifest/src/app-schema.js';
 
-/** A grid footprint in dashboard column/row units. */
-export type GridSize = { w: number; h: number };
+export type { GridSize };
 
 export type NormalizedWidget = {
   id: string;
@@ -51,30 +54,6 @@ export type NormalizedWidget = {
 /** How a deployed widget runs: deployments record only `native`. */
 export function widgetRuntime(widget: { runtime?: string }): 'web' | 'native' {
   return widget.runtime === 'native' ? 'native' : 'web';
-}
-
-/**
- * Nearest declared size to a target footprint, by Euclidean distance in grid
- * units (first entry wins ties). Returns `undefined` only for an empty list, so
- * callers can fall back to free-form behavior. Shared by manifest normalization
- * (to keep `defaultSize` valid) and the dashboard grid (to snap on resize).
- */
-export function snapToSupportedSize<T extends GridSize>(
-  sizes: readonly T[],
-  target: GridSize,
-): T | undefined {
-  let best: T | undefined;
-  let bestScore = Infinity;
-  for (const size of sizes) {
-    const dw = size.w - target.w;
-    const dh = size.h - target.h;
-    const score = dw * dw + dh * dh;
-    if (score < bestScore) {
-      bestScore = score;
-      best = size;
-    }
-  }
-  return best;
 }
 
 /** A single RPC method parsed from the app's compiled proto descriptor. */

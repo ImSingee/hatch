@@ -26,11 +26,6 @@ public enum GlanceActionSource: Equatable, Sendable {
 /// A glance button's tap, to run in the App without opening it
 /// (`docs/glance.md`, Taps).
 public struct GlanceActionRequest: Equatable, Sendable {
-    public static let surface = "glance-action"
-    /// The event that brings an action to an App that is open.
-    public static let event = "hatch.glance-action"
-    public static let doneMethod = "actionDone"
-
     public let appId: String
     public let actionId: String
     public let source: GlanceActionSource
@@ -45,21 +40,12 @@ public struct GlanceActionRequest: Equatable, Sendable {
         self.instance = instance
     }
 
-    /// The host call the App answers with: `hatch.native.widget.actionDone`
-    /// or `hatch.native.live-activity.actionDone`. The engine started for
-    /// the tap is granted this one name.
-    public var doneCall: String { "hatch.native.\(source.capability).\(Self.doneMethod)" }
-
-    /// What the engine's `host.params` add for the tap: the App reads them,
-    /// not `lifecycle()`, to know it runs headless.
-    public func engineParams(requestId: String) -> [String: Any] {
-        ["surface": Self.surface, "glanceAction": payload(requestId: requestId)]
-    }
-
-    /// The action as the App reads it, from its engine's `host.params` or
-    /// from `event`.
-    public func payload(requestId: String) -> [String: Any] {
-        ["requestId": requestId, "actionId": actionId, "source": source.params]
+    /// The tap as any shell brings it to its App.
+    public var request: AppRequest {
+        AppRequest(
+            instance: instance, appId: appId, capability: source.capability, surface: "glance-action",
+            param: "glanceAction", event: "hatch.glance-action"
+        ) { ["requestId": $0, "actionId": actionId, "source": source.params] }
     }
 }
 
@@ -83,10 +69,19 @@ public enum GlanceActionOutcome: Equatable, Sendable {
     case failed
     /// The App did not answer in time.
     case timedOut
+
+    public init(_ outcome: AppRequestOutcome) {
+        switch outcome {
+        case .answered(let answer, _): self = answer.ok ? .ok : .failed
+        case .timedOut: self = .timedOut
+        case .refused, .failed: self = .failed
+        }
+    }
 }
 
-/// Runs glance taps, each in a headless run of its own (`HeadlessRuns`,
-/// whose bounds a host's taps share with its Apps' background tasks).
+/// Runs what the user has Apps do without opening them, each in a headless
+/// run of its own (`HeadlessRuns`, whose bounds a host's taps and actions
+/// share with its Apps' background tasks).
 public final class GlanceActionDispatcher: Sendable {
     let runs: HeadlessRuns
     private let timeout: TimeInterval
@@ -106,15 +101,12 @@ public final class GlanceActionDispatcher: Sendable {
             timeout: timeout)
     }
 
+    public func run(_ tap: GlanceActionRequest) async -> GlanceActionOutcome {
+        GlanceActionOutcome(await run(tap.request))
+    }
+
     /// `untilStopped` as in `HeadlessRuns.run`.
-    public func run(_ request: GlanceActionRequest, untilStopped: Bool = false) async -> GlanceActionOutcome {
-        let run = HeadlessRun(
-            instance: request.instance, appId: request.appId, capability: request.source.capability,
-            doneCall: request.doneCall, params: { request.engineParams(requestId: $0) })
-        switch await runs.run(run, timeout: timeout, untilStopped: untilStopped) {
-        case .answered(true): return .ok
-        case .timedOut: return .timedOut
-        case .answered(false), .failed, .refused, .cancelled, .busy: return .failed
-        }
+    public func run(_ request: AppRequest, untilStopped: Bool = false) async -> AppRequestOutcome {
+        AppRequestOutcome(await runs.run(request.run, timeout: timeout, untilStopped: untilStopped))
     }
 }

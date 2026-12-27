@@ -242,8 +242,11 @@ function Signed(props: {
     ) ?? (() => undefined);
   cleanup(unlisten);
   /** The notification of a push the user opened, until the section shows
-   * it; `null`: the section's own page, from a link. */
-  const pushOpened = signal<{ notificationId: string | null } | null>(null);
+   * it; `null`: the section's own page, or its delivery log, from a link. */
+  const pushOpened = signal<{
+    notificationId: string | null;
+    log?: true;
+  } | null>(null);
   if (host.push)
     cleanup(
       host.push.onOpened((event) => {
@@ -258,6 +261,8 @@ function Signed(props: {
   const chatOpening = signal<ChatRequest | null>(null);
   const dashboardOpening = signal<{
     dashboardId: string | null;
+    /** The page of all dashboards. */
+    list: boolean;
     at: number;
   } | null>(null);
   const appDetails = signal<{ appId: string | null; at: number } | null>(null);
@@ -275,6 +280,7 @@ function Signed(props: {
       case 'desk':
         dashboardOpening.set({
           dashboardId: target.dashboardId ?? null,
+          list: target.list === true,
           at,
         });
         section.set('desk');
@@ -295,7 +301,10 @@ function Signed(props: {
         section.set('agent');
         return;
       case 'notifications':
-        pushOpened.set({ notificationId: target.notificationId ?? null });
+        pushOpened.set({
+          notificationId: target.notificationId ?? null,
+          log: target.log,
+        });
         section.set('notifications');
         return;
       case 'me':

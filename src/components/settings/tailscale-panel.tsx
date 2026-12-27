@@ -123,13 +123,14 @@ const HTTPS_PROBLEMS: Partial<
 };
 
 /**
- * The helper reports problems as English sentences. Its typed HTTPS phase and
- * DNS flags identify which sentence it sent, so those translate through their
- * `error.<code>` keys; any other message keeps the helper's English text in
- * English and a generic translated sentence in other languages.
+ * A problem translates through its `error.<code>` key. The typed HTTPS phase
+ * and DNS flags identify theirs; every other one carries its code. A message
+ * without either, from another version of the helper, stays English in English
+ * and becomes a generic translated sentence in other languages.
  */
 function statusMessageCode(status: TailscaleStatus): string | undefined {
   if (status.state !== 'error') return undefined;
+  if (status.code) return status.code;
   switch (status.https?.phase) {
     case 'certificate-delayed':
       return 'tailscale.status.certificateDelayed';
