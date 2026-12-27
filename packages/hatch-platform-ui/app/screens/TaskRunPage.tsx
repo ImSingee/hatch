@@ -18,7 +18,6 @@ import {
   Toast,
 } from '@hatch/ui';
 import { StepRow, StepText } from '@hatch/ui/surfaces';
-import { tasksPath } from '../core/links';
 import { boundedText } from '../core/steps';
 import { isActiveRun, runDuration } from '../core/tasks';
 import type { TaskRunStep } from '../core/tasks';
@@ -30,6 +29,7 @@ import {
   readTasksOf,
   runBadge,
   runErrorText,
+  showsTasksAt,
   titleIn,
   triggerText,
 } from './task-parts';
@@ -78,10 +78,11 @@ export function TaskRunPage(props: TaskPageProps & { runId: string }) {
     },
   );
   const app = () => read.value()?.app ?? of.value()?.app ?? null;
-  ctx.showsAt(() => ({
-    path: tasksPath(app()?.slug ?? props.app.slug, { name: 'run', runId }),
-    of: `run:${runId}`,
-  }));
+  showsTasksAt(
+    props,
+    () => app()?.slug,
+    () => ({ name: 'run', runId }),
+  );
 
   const canceling = signal(false);
   const cancel = async (appId: string) => {

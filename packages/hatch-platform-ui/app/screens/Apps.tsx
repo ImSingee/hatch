@@ -65,6 +65,7 @@ import { appPath, canOpen, shownApps, targetApp } from '../core/apps';
 import type { AppOrder, AppSummary, AppTarget } from '../core/apps';
 import { periodOf } from '../core/days';
 import type { DeskChange } from '../core/desk';
+import { tasksPlace } from '../core/links';
 import type { TasksPage } from '../core/links';
 import { AppDetails } from './AppDetails';
 import type { DetailsTarget } from './AppDetails';
@@ -456,6 +457,21 @@ export function Apps(props: {
       props.onDetails?.();
     });
   });
+  const tasks = (app: DetailsTarget, page: TasksPage) => {
+    // Here too, not in the page alone: its file may still be on its way, and
+    // the address would name the list meanwhile.
+    props.ctx.showsAt(() => tasksPlace(app.appId, app.slug, page));
+    return (
+      <props.Tasks
+        ctx={props.ctx}
+        app={app}
+        page={page}
+        open={(next) => show(app, next)}
+        details={() => show(app)}
+        askAgent={props.askAgent}
+      />
+    );
+  };
   return (
     <NavStack stack={nav}>
       {(route) =>
@@ -468,14 +484,7 @@ export function Apps(props: {
             onTasks={() => show(targetOf(route), { name: 'tasks' })}
           />
         ) : route.name === 'tasks' ? (
-          <props.Tasks
-            ctx={props.ctx}
-            app={targetOf(route)}
-            page={route.page}
-            open={(page) => show(targetOf(route), page)}
-            details={() => show(targetOf(route))}
-            askAgent={props.askAgent}
-          />
+          tasks(targetOf(route), route.page)
         ) : (
           <AppList
             ctx={props.ctx}

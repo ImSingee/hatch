@@ -14,12 +14,17 @@ import {
   Text,
   Toast,
 } from '@hatch/ui';
-import { tasksPath } from '../core/links';
 import { errorText } from './context';
 import { ReadPage } from './ReadPage';
 import { TaskInput } from './TaskInput';
 import { TaskTriggers } from './TaskTriggers';
-import { NoTasks, RecentRuns, readTasksOf, titleIn } from './task-parts';
+import {
+  NoTasks,
+  RecentRuns,
+  readTasksOf,
+  showsTasksAt,
+  titleIn,
+} from './task-parts';
 import type { TaskPageProps } from './task-parts';
 
 export function TaskPage(props: TaskPageProps & { task: string }) {
@@ -28,13 +33,11 @@ export function TaskPage(props: TaskPageProps & { task: string }) {
   const read = readTasksOf(ctx, props.app, true);
   const task = () =>
     read.value()?.tasks.tasks.find((one) => one.name === name) ?? null;
-  ctx.showsAt(() => ({
-    path: tasksPath(read.value()?.app.slug ?? props.app.slug, {
-      name: 'task',
-      task: name,
-    }),
-    of: `task:${props.app.appId}:${name}`,
-  }));
+  showsTasksAt(
+    props,
+    () => read.value()?.app.slug,
+    () => ({ name: 'task', task: name }),
+  );
 
   const started = new Set<() => void>();
   const starting = signal(false);

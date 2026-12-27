@@ -11,7 +11,6 @@ import {
   Select,
   Toast,
 } from '@hatch/ui';
-import { tasksPath } from '../core/links';
 import { isActiveRun } from '../core/tasks';
 import { errorText } from './context';
 import { createPaged } from './paged';
@@ -22,6 +21,7 @@ import {
   appIdOf,
   readAgainIn,
   readTasksOf,
+  showsTasksAt,
   titleIn,
 } from './task-parts';
 import type { TaskPageProps } from './task-parts';
@@ -49,13 +49,14 @@ export function TaskRuns(props: TaskPageProps & { task?: string }) {
   /** What the App is called, and its tasks for the filter. */
   const of = readTasksOf(ctx, props.app, false);
   const app = () => of.value()?.app ?? null;
-  ctx.showsAt(() => ({
-    path: tasksPath(app()?.slug ?? props.app.slug, {
-      name: 'runs',
-      ...(task() === null ? {} : { task: task()! }),
-    }),
-    of: `runs:${props.app.appId}`,
-  }));
+  showsTasksAt(
+    props,
+    () => app()?.slug,
+    () => {
+      const chosen = task();
+      return { name: 'runs', ...(chosen === null ? {} : { task: chosen }) };
+    },
+  );
   const options = () => {
     const known = of.value()?.tasks.tasks ?? [];
     const chosen = task();

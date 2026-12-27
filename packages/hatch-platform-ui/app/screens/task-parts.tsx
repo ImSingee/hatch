@@ -5,6 +5,7 @@ import { t } from 'nsh/i18n';
 import { Button, EmptyState, If, List, ListItem } from '@hatch/ui';
 import type { BadgeProps } from '@hatch/ui';
 import type { AppSummary } from '../core/apps';
+import { tasksPlace } from '../core/links';
 import type { TasksPage } from '../core/links';
 import { isActiveRun, platformRunError, runDuration } from '../core/tasks';
 import type { AppTasks, RunStatus, TaskRun } from '../core/tasks';
@@ -27,6 +28,14 @@ export type TaskPageProps = {
   /** Starts a chat with the Agent about the App `appId`. */
   askAgent: (appId: string) => void;
 };
+
+/** Says where the page is, with the App's address of now (`slug`) once that
+ * is known. */
+export const showsTasksAt = (
+  { ctx, app }: TaskPageProps,
+  slug: () => string | undefined,
+  page: () => TasksPage,
+): void => ctx.showsAt(() => tasksPlace(app.appId, slug() ?? app.slug, page()));
 
 /** Runs start by themselves, and no event says so: as often as the web's
  * pages read them. */

@@ -198,6 +198,17 @@ export function tasksPath(slug: string, page: TasksPage): string {
   }
 }
 
+/** Where the page is, for `Ctx.showsAt`: the same one while the App, known by
+ * `app` here, is renamed and while the runs of another task are listed. */
+export const tasksPlace = (
+  app: string,
+  slug: string,
+  page: TasksPage,
+): { path: string; of: string } => ({
+  path: tasksPath(slug, page),
+  of: `tasks:${app}:${tasksPath(app, page).split('?')[0]}`,
+});
+
 /** The page the words after `/app/<slug>/tasks` name; `null`: none has them.
  * `runs` is the list, whatever the App's tasks are called. */
 export function tasksPage(

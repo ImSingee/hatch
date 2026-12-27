@@ -74,8 +74,8 @@ describe('tasks and their runs', () => {
   });
 
   it('are refused when the answer has none', () => {
-    expect(() => readTaskRun({})).toThrow();
-    expect(() => readStartedRun({})).toThrow();
+    expect(() => readTaskRun({})).toThrow('sent no run');
+    expect(() => readStartedRun({})).toThrow('sent no run');
     expect(readTaskRuns({ runs: [{ task: 'water' }] })).toEqual({
       items: [],
       nextCursor: null,

@@ -15,7 +15,6 @@ import {
   Row,
   Section,
 } from '@hatch/ui';
-import { tasksPath } from '../core/links';
 import type { TasksPage } from '../core/links';
 import type { AppTask } from '../core/tasks';
 import { agoText } from './context';
@@ -28,6 +27,7 @@ import {
   RecentRuns,
   readTasksOf,
   runBadge,
+  showsTasksAt,
   titleIn,
   triggerText,
 } from './task-parts';
@@ -73,10 +73,11 @@ function TaskList(props: TaskPageProps) {
   const { ctx } = props;
   const read = readTasksOf(ctx, props.app, true);
   const app = () => read.value()?.app ?? null;
-  ctx.showsAt(() => ({
-    path: tasksPath(app()?.slug ?? props.app.slug, { name: 'tasks' }),
-    of: `tasks:${props.app.appId}`,
-  }));
+  showsTasksAt(
+    props,
+    () => app()?.slug,
+    () => ({ name: 'tasks' }),
+  );
   return (
     <ReadPage
       title={
