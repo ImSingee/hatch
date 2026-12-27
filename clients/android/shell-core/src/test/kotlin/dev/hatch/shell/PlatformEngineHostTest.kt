@@ -71,6 +71,12 @@ class PlatformEngineHostTest {
             return true
         }
 
+        val stoppedServers = mutableListOf<String>()
+
+        override fun stopServer(session: String) {
+            stoppedServers += session
+        }
+
         override fun languageChanged(language: String?) {
             languages.add(language)
         }
@@ -295,6 +301,42 @@ class PlatformEngineHostTest {
         assertEquals(mapOf("opened" to true), with.answer(HostCall.PushOpenSettings, null))
         with.pushChanged(PushState(true, PushPermission.Denied))
         assertEquals("hatch.host.push.changed" to mapOf("enabled" to true, "permission" to "denied"), events.sent.last())
+    }
+
+    /** A UI that cannot show which Apps others reach, or end that, gets no Apps with a server. */
+    @Test
+    fun onlyAUiThatShowsTheServersHearsOfThem() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        val account = DeviceAccount(origin, "u1")
+        val served =
+            listOf(
+                DeviceHttpServed(account, "s1", "garden", "Garden", DeviceHttpState(running = true, port = 8421, addresses = listOf("http://192.168.1.7:8421"))),
+                DeviceHttpServed(account, "s2", "tea", "Tea", DeviceHttpState(running = true, reason = DeviceHttpState.Reason.NO_NETWORK, inBackground = true)),
+                DeviceHttpServed(account, "s3", "notes", "Notes", DeviceHttpState(running = true, reason = DeviceHttpState.Reason.OFF_SCREEN)),
+            )
+        engine.start()
+        for ((minor, offers) in listOf(22 to false, 23 to true)) {
+            events.sent.clear()
+            val hello = engine.obj(HostCall.Hello, mapOf("contract" to mapOf("major" to 1, "minor" to minor)))
+            assertEquals(offers, engine.offersServers, "minor $minor")
+            assertEquals(offers, "servers" in (hello["capabilities"] as List<*>), "minor $minor")
+            engine.serversChanged(served)
+            assertEquals(if (offers) 1 else 0, events.names().count { it == "hatch.host.servers.changed" })
+        }
+        assertEquals(
+            mapOf(
+                "servers" to
+                    listOf(
+                        mapOf("sessionId" to "s1", "appId" to "garden", "reachable" to true, "reason" to null),
+                        mapOf("sessionId" to "s2", "appId" to "tea", "reachable" to false, "reason" to "no-network"),
+                    )
+            ),
+            events.sent.last().second,
+        )
+        assertNull(engine.answer(HostCall.ServersStop, mapOf("sessionId" to "s1")))
+        assertEquals(listOf("s1"), services.stoppedServers)
+        assertFailsWith<PlatformEngineHost.Refusal> { engine.answer(HostCall.ServersStop, emptyMap<String, Any?>()) }
     }
 
     @Test

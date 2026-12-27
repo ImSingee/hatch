@@ -11,6 +11,9 @@ object HostContract {
     /** The first minor whose UI knows that an App may cover it (`hatch.host.covered`). */
     const val COVERED_MINOR = 20
 
+    /** The first minor whose UI shows which Apps have a server, and can end one (`hatch.host.servers.*`). */
+    const val SERVERS_MINOR = 23
+
     /** The longest route `apps.navigate` carries: the platform UI drops the event with a longer one. */
     const val APPS_NAVIGATE_MAX_ROUTE = 2048
 
@@ -110,7 +113,7 @@ enum class Capability(val wire: String) {
     Licenses("licenses"),
     /** 1.17: what the device's user allowed the Apps ([NativeStanding]). */
     Consents("consents"),
-    /** The Apps' HTTP servers on the device. This host has none yet. */
+    /** The Apps' HTTP servers on the device (`docs/device-http.md`), for a UI that shows them ([HostContract.SERVERS_MINOR]). */
     Servers("servers"),
     Instances("instances"),
     InstancesChoose("instances.choose"),
@@ -161,7 +164,7 @@ enum class HostCall(val wire: String, val capability: Capability?) {
     LicensesShow("hatch.host.licenses.show", Capability.Licenses),
     ConsentsList("hatch.host.consents.list", Capability.Consents),
     ConsentsWithdraw("hatch.host.consents.withdraw", Capability.Consents),
-    // An App's HTTP server on the device: the macOS app's alone yet.
+    // An App's HTTP server on the device.
     ServersStop("hatch.host.servers.stop", Capability.Servers),
     InstancesChoose("hatch.host.instances.choose", Capability.InstancesChoose),
     InstancesList("hatch.host.instances.list", Capability.Instances),
@@ -209,6 +212,8 @@ enum class HostEvent(val wire: String) {
     Command("hatch.host.command"),
     /** An App fills the screen over the UI, or no longer does. */
     Covered("hatch.host.covered"),
+    /** The App sessions that other devices can reach ([Capability.Servers]). */
+    ServersChanged("hatch.host.servers.changed"),
     /** `@hatch/ui`'s theme event, as every App gets it. */
     Theme("hatch.theme"),
 }

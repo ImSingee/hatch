@@ -57,12 +57,12 @@ data class StandaloneApp(
 
         /**
          * What this app implements, out of what Hatch does: nothing that
-         * shows another App, a page of the instance or another instance, and
-         * the commands of its icon's shortcuts.
+         * shows another App, a page of the instance, a list of Apps or
+         * another instance, and the commands of its icon's shortcuts.
          */
         internal fun capabilities(implemented: Set<Capability>): Set<Capability> =
             implemented -
-                setOf(Capability.InstancesChoose, Capability.Pages, Capability.Widgets, Capability.NotificationsDeleted, Capability.AppThemes) +
+                setOf(Capability.InstancesChoose, Capability.Pages, Capability.Widgets, Capability.NotificationsDeleted, Capability.AppThemes, Capability.Servers) +
                 Capability.Commands
     }
 }

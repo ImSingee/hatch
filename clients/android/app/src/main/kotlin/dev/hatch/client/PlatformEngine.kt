@@ -265,6 +265,9 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                         shell.media,
                     )
                 },
+                serves = { app, events, onScreen, send ->
+                    if (host.offersServers) shell.servers.run(account, app, events, onScreen, send) else null
+                },
                 opens = {
                     shell.tasks.host.userOpens(origin, it)
                     shell.glances.taps.userOpens(origin, it)

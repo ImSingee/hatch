@@ -47,7 +47,7 @@ class DeviceHttpHostTest {
         }
     }
 
-    private class Hold(var room: Boolean = true) : DeviceHttpHold {
+    private class Hold(var room: Boolean = true) : AppHold {
         var held = false
 
         override fun may() = held || room

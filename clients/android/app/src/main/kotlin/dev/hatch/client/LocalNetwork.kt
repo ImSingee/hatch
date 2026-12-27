@@ -15,8 +15,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Android 17's local network permission: asked when the app is about to
- * reach an instance whose address is on the local network, never at launch.
- * Declining it is the user's choice: the instance then does not answer.
+ * reach an instance whose address is on the local network, or an App starts
+ * a server there ([Servers]), never at launch. Declining it is the user's
+ * choice: the instance then does not answer, and the App has no server.
  */
 class LocalNetwork {
     private var screen: ShellActivity? = null
@@ -45,12 +46,17 @@ class LocalNetwork {
         if (!mayAsk) return
         val host = InstanceOrigin.parts(origin)?.host?.removePrefix("[")?.removeSuffix("]") ?: return
         if (!LocalAddresses.isMulticastDnsName(host) && !resolvesLocal(host)) return
-        val screen = screen ?: return
+        ask()
+    }
+
+    /** Asks for the permission; whether the user gave it. */
+    suspend fun ask(): Boolean {
+        val screen = screen ?: return false
         val answer = asking ?: CompletableDeferred<Boolean>().also {
             asking = it
             screen.requestLocalNetwork()
         }
-        Log.i(TAG, "local network permission: ${answer.await()}")
+        return answer.await().also { Log.i(TAG, "local network permission: $it") }
     }
 
     /** The user answered the system's request. */

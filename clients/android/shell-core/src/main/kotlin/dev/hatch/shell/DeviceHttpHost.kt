@@ -43,15 +43,6 @@ data class DeviceHttpPatience(
         get() = unconfirmed / 60
 }
 
-/** Whether an App may go on off screen for its server ([AppSessions]). */
-interface DeviceHttpHold {
-    /** There is room for one more, or it does already. */
-    fun may(): Boolean
-
-    /** It does from now on, or no longer. False when as many as may be do. */
-    fun hold(held: Boolean): Boolean
-}
-
 /** A server an open App has, also one that waits. */
 data class DeviceHttpServed(
     val account: DeviceAccount,
@@ -95,6 +86,8 @@ class DeviceHttpHost internal constructor(
         val busy: (Boolean) -> Unit,
         /** Milliseconds of a clock that also counts while the device sleeps. */
         val now: () -> Long,
+        /** The system lets this app take connections, after it asked the user where it has to. */
+        val mayListen: suspend () -> Boolean = { true },
         val log: (String) -> Unit = {},
         /** Where a call waits for the user. */
         val waiting: CoroutineContext = Dispatchers.IO,
@@ -114,7 +107,7 @@ class DeviceHttpHost internal constructor(
         account: DeviceAccount,
         app: AppDescription,
         session: String,
-        hold: DeviceHttpHold,
+        hold: AppHold,
         onScreen: () -> Boolean,
         send: (event: String, data: Map<String, Any?>) -> Unit,
     ): DeviceHttpRun? {
@@ -253,7 +246,7 @@ class DeviceHttpRun internal constructor(
     /** What its grant allows now. */
     private var access: DeviceHttp.Access?,
     val session: String,
-    private val hold: DeviceHttpHold,
+    private val hold: AppHold,
     private val onScreen: () -> Boolean,
     private val send: (String, Map<String, Any?>) -> Unit,
 ) : NativeCapabilityHandler {
@@ -382,6 +375,7 @@ class DeviceHttpRun internal constructor(
         if (!isShown()) throw if (ended) over() else unseen()
         mayStart(wish)
         if (!account.allows(app, wish.access)) ask(wish.access)
+        if (!host.shell.mayListen()) throw PlatformException("system_denied", message = "The user of this device did not let this app reach the local network.")
         // From here to the server's start nothing else runs: none begins by
         // a grant or a consent that is over.
         mayStart(wish)

@@ -190,13 +190,13 @@ The Apps' alarms (`docs/alarms.md`, with what Android allows from version to
 version). `AlarmHost` in `shell-core` keeps them and says when they go;
 `NativeStanding` there learns that an App may not have them any more.
 
-| File                  | What it is                                                                                  |
-| --------------------- | ------------------------------------------------------------------------------------------- |
-| `Alarms.kt`           | Setting them in the system, the ringing notification, what the phone's settings allow       |
-| `AlarmService.kt`     | Keeps the process while one rings                                                           |
-| `AlarmSound.kt`       | The sound and vibration of all that ring                                                    |
-| `AlarmActivity.kt`    | The ring screen over the lock, and opening an App from its alarm                            |
-| `ConsentQuestions.kt` | Asks the phone's user before an App first uses a sensitive capability; alarms are the first |
+| File                  | What it is                                                                            |
+| --------------------- | ------------------------------------------------------------------------------------- |
+| `Alarms.kt`           | Setting them in the system, the ringing notification, what the phone's settings allow |
+| `AlarmService.kt`     | Keeps the process while one rings                                                     |
+| `AlarmSound.kt`       | The sound and vibration of all that ring                                              |
+| `AlarmActivity.kt`    | The ring screen over the lock, and opening an App from its alarm                      |
+| `ConsentQuestions.kt` | Asks the phone's user before an App first uses a sensitive capability                 |
 
 In a Debug build, this prints what is kept, and what the system has:
 
@@ -216,6 +216,27 @@ What the Apps play (`docs/media.md`): one queue for the whole device.
 | `AppMedia.kt`                            | Puts it together for the app; `HatchMediaView`                                                 |
 | `ExoMediaDevice.kt`                      | The sound and the picture (Media3 ExoPlayer)                                                   |
 | `MediaService.kt`                        | The notification, the lock screen and the headphones, and the service that keeps Hatch playing |
+
+## The Apps' HTTP servers
+
+An App with `device-http` answers other devices on the network
+(`docs/device-http.md`, "On Android").
+
+| File                              | What it is                                                                                       |
+| --------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `DeviceHttpHost` (`shell-core`)   | Which App may have one, by grant and consent, and what ends it                                   |
+| `DeviceHttpServer` (`shell-core`) | When it listens, and what the App hears; `DeviceHttpConnection` and `DeviceHttpSockets` below it |
+| `DeviceHttp`, `DeviceHttpHead`    | What a request has to be, run against the cases every client shares                              |
+| `Servers.kt`                      | The networks the device is in, the system's permission, what keeps it awake                      |
+| `ServerService.kt`                | The service and the notification of those that go on off screen                                  |
+| `app/src/servers`                 | Their part of the manifest: not in the app of an App that has no server                          |
+
+In a Debug build, on a network that reaches the device:
+
+```sh
+adb shell dumpsys activity services ServerService | grep -E 'isForeground|types'
+adb logcat -s HatchServers
+```
 
 ## Files, links, the clipboard and sharing
 
@@ -368,6 +389,8 @@ foldable with its fold in the middle). Still to check on real devices:
   and unfolded with Apps open, and a tablet;
 - an instance on the local network from Android 17 (the nearby devices
   permission) and over a VPN;
+- an App's HTTP server from another device on the same Wi-Fi, also while the
+  phone sleeps, with a VPN on and with its hotspot on;
 - a device from another maker than Google, whose WebView may be older;
 - a Release signed with the Release key installed beside the Expo app:
   both open, Android asks which one opens a `hatch:` link, and signing out

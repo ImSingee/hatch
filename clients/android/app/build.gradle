@@ -153,6 +153,14 @@ android {
     }
 }
 
+// The Apps' HTTP servers: not in the app of an App that has none. `Servers`
+// offers them only with this service.
+if (!madeApp || madeApp.deviceHttp) {
+    androidComponents {
+        onVariants(selector().all()) { variant -> variant.sources.manifests.addStaticManifestFile('src/servers/AndroidManifest.xml') }
+    }
+}
+
 // Its name and icon, over those of every other source set.
 if (madeApp) {
     androidComponents {

@@ -78,6 +78,13 @@ it('keeps an app of a plain http instance to Debug builds', () => {
   expect(made({ app }).build.debugOnly).toBe(true);
 });
 
+it('takes the permissions of a server only where the App has one', () => {
+  expect(made({}).build.deviceHttp).toBe(false);
+  expect(made({ native: ['alarm', 'device-http'] }).build.deviceHttp).toBe(
+    true,
+  );
+});
+
 it('refuses a folder made for an iPhone alone, and writes nothing', () => {
   const ios = { bundleId: 'com.example.todo' };
   expect(() => made({ android: undefined, ios })).toThrow('--android-app-id');

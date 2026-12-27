@@ -21,6 +21,7 @@ import dev.hatch.app.core.StrictJson
 import dev.hatch.app.core.UrlConnectionTransport
 import dev.hatch.shell.AppEngine
 import dev.hatch.shell.DeviceAccount
+import dev.hatch.shell.DeviceHttpServed
 import dev.hatch.shell.WaitingAlert
 import dev.hatch.shell.WidgetWebDataOwner
 import dev.hatch.shell.AnnouncementClient
@@ -128,7 +129,10 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     /** The Apps' sound and video: one player, whichever instance is on screen. */
     val media = AppMedia(app, this)
-    private val localNetwork = LocalNetwork()
+
+    /** The Apps' HTTP servers on this device, of every instance. */
+    val servers = Servers(app, this)
+    val localNetwork = LocalNetwork()
     private val main = Handler(Looper.getMainLooper())
 
     private var screen: ShellActivity? = null
@@ -426,6 +430,11 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         engine.send(open.event.wire, open.data)
     }
 
+    /** The Apps' servers changed: the platform UI marks them in its list of Apps. */
+    fun serversChanged(served: List<DeviceHttpServed>) {
+        engine?.let { engine -> engine.host.serversChanged(served.filter { it.account.origin == (engine.role as? Role.SignedIn)?.origin }) }
+    }
+
     /** An App lies over the platform UI in full screen, or no longer does. */
     fun covered(covered: Boolean) {
         engine?.host?.covered(covered)
@@ -705,6 +714,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         dropShared(origin)
         // Here too: [appsSignedOut] does not run where the start of the sign-out could not be saved.
         glances.headless.stop(origin)
+        servers.host.end(origin)
         tasks.host.signedOut(origin)
         alarms.host.signedOut(origin)
         media.center.signedOut(origin)
@@ -732,6 +742,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         downloads.stopAll(origin)
         dropShared(origin)
         glances.expired(origin)
+        servers.host.end(origin)
         // Not after the tasks, which may take a while to end: by then another sign-in may play.
         scope.launch { media.center.signedOut(origin) }
         scope.launch { tasks.host.expired(origin) }
@@ -742,6 +753,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         dropShared(origin)
         // A check or App load under way is given up first, so nothing writes the files back.
         glances.headless.stop(origin)
+        servers.host.end(origin)
         tasks.host.signedOut(origin)
         media.center.signedOut(origin)
         packages?.remove(origin)
@@ -790,6 +802,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     override suspend fun withdraw(account: DeviceAccount, appId: String, capability: String) =
         alarms.standing.withdraw(account, appId, capability)
 
+    override fun stopServer(session: String) = servers.host.stop(session)
+
     override val language: String?
         get() = HostText.language
 
@@ -804,6 +818,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     override suspend fun appsSignedOut(origin: String) {
         // An App running with no window ends like those on screen.
         glances.headless.stop(origin)
+        servers.host.end(origin)
         tasks.host.signedOut(origin)
         // While their record is where they look for it.
         alarms.host.signedOut(origin)

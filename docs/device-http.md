@@ -19,10 +19,11 @@ and sends the App's answer back.
 | Grant, consent, sessions, Apps kept running          | `apps/sessions/serving.rs`, `apps/consent.rs`, `apps/ledger.rs`, `host/serving.rs` there                         |
 | The question, App Nap                                | `platform/macos_serving.rs` in `clients/desktop/app/src`                                                         |
 | The same on iOS                                      | `DeviceHttp*.swift` and `CLLHTTP` in `clients/ios/HatchShellCore/Sources`                                        |
+| The same on Android                                  | `DeviceHttp*.kt` in `clients/android/shell-core/src/main`; `Servers.kt`, `ServerService.kt` in the app           |
 
-Hatch for Mac and the iOS app offer it. What follows holds for both, and
-[On iOS](#on-ios) says where the iOS app differs. `device-http` is sensitive: besides the
-platform's grant, the user allows it per App on each device
+Hatch for Mac, the iOS app and the Android app offer it. What follows holds for
+all of them, and [On iOS](#on-ios) and [On Android](#on-android) say where those
+two differ. `device-http` is sensitive: besides the platform's grant, the user allows it per App on each device
 ([Device consent](app-native-runtime.md)), and takes it back in Me, "App
 permissions".
 
@@ -132,7 +133,8 @@ or `null`.
   what only those who have the link should read.
 - `start` asks the user when they have not allowed that access yet, and so
   has no time limit. It fails with `permission_denied` (`open` without the
-  grant for it), `not_consented`, `not_in_front`, `too_many` or
+  grant for it), `not_consented`, `not_in_front`, `too_many`, `system_denied`
+  (Android 17: the user did not let Hatch reach the local network) or
   `invalid_argument`. It needs the App on screen, also when nothing is asked:
   an App whose server the user just stopped does not start it again behind
   them. An App that was just opened calls it before the UI shows it: the call
@@ -167,8 +169,9 @@ or `null`.
 | An answer that is taken too slowly        | 2 minutes in all     |
 | Protocol                                  | HTTP/1.1             |
 
-`hyper` reads the requests on the Mac, `llhttp` on iOS, which is stricter. The
-Mac takes these, and iOS answers 400:
+`hyper` reads the requests on the Mac, `llhttp` on iOS and a reader of its own
+(`DeviceHttpHead.kt`) on Android; both are stricter. The Mac takes these, and
+the phones answer 400:
 
 - An address with raw UTF-8 bytes, which RFC 3986 does not allow. Browsers
   encode such an address. `curl` encodes only the path, so write `%E4%B8%AD` in
@@ -189,7 +192,8 @@ answer, and Hatch does not keep it awake; it only asks the system not to slow
 it down (App Nap) while a server listens.
 
 An App with a `background` server is **held**: it is not ended for being off
-screen or to make room for another App. At most 6 Apps are held; the next
+screen or to make room for another App. At most 6 Apps are held (2 on
+Android); the next
 `start` with `background` fails with `too_many`.
 
 After a change of network the server listens on the new addresses, and links
@@ -293,15 +297,41 @@ neither.
 - iOS asks for no local network permission for connections it only takes, and
   has no firewall of its own.
 
+## On Android
+
+- **Which interfaces.** The app goes by the networks the system names: Wi-Fi and
+  Ethernet, not a VPN over them, and not the device's own hotspot. A network
+  that is back after a moment without one is another to Android, so an `open`
+  server off screen waits (`network-changed`) then, also at home.
+- **The system's own permission.** From Android 17 on an app may take
+  connections from the local network only once the user allowed it ("nearby
+  devices"). `start` asks for it after the user allowed the App, and fails with
+  `system_denied` if they say no. The Android app of an instance on the local
+  network has it already.
+- **With `background`** the server goes on off screen, for at most 2 Apps, while
+  Hatch's screen is among the recent apps: swiping it away ends the App and its
+  server, and so does the system when it takes that screen away for memory. A
+  service in the foreground (`connectedDevice`) keeps the process meanwhile.
+  Its notification names the App and its address, never the link, and "Stop"
+  ends every such server. The first time, Hatch asks for the notification
+  permission; without it the server goes on, and only the list of Apps shows it.
+- **A device that sleeps** takes a request as its Wi-Fi wakes it, which not
+  every one does at once. While someone is connected Hatch keeps it awake.
+- **Without `background`** the server pauses off screen, and the screen stays on
+  while the App is before the user, as on iOS.
+- **Nothing starts again** with Hatch or the device: `restarts` is always `null`.
+- **The grant is asked for**, and **the key goes before the question**, as on iOS.
+- The app of one App has it where that App declared `device-http` as the app was
+  made. Elsewhere its manifest has neither the service nor its permissions.
+
 ## Where it is not offered
 
 - Under a platform UI older than contract minor 23, which can neither show
   which Apps have a server nor take the consent back
   ([platform-ui-host.md](platform-ui-host.md)).
 - In the application of one App on a Mac, which has no way to that page yet.
-  The iOS app of one App has it.
-- On Windows, whose firewall asks for an administrator, and on Android: not
-  built yet.
+  The iOS app and the Android app of one App have it.
+- On Windows, whose firewall asks for an administrator: not built yet.
 - In a widget, and in an engine without a window.
 
 ## Firewall
