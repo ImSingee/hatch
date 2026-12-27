@@ -330,9 +330,10 @@ one change, like the web editor's Save, through the same domain service.
 `expected_revision` is the `revision` of the `GetDashboard` answer the draft
 started from; when the dashboard has moved on, nothing is saved and the call
 fails with `DASHBOARD_CHANGED` (`aborted`, logical HTTP 409). At the expected
-revision, a widget its App no longer offers fails the call with
-`DASHBOARD_WIDGET_UNAVAILABLE` (`aborted`, logical HTTP 409), whose message
-names the widget: the draft can be saved without it. New widgets carry
+revision, widgets their Apps no longer offer fail the call with
+`DASHBOARD_WIDGET_UNAVAILABLE` (`aborted`, logical HTTP 409). Its message and a
+`DashboardWidgetsUnavailable` detail name all of them: the draft can be saved
+without them. New widgets carry
 an id of the client's choice and come back with a placement id. A placement
 the request neither lists nor removes stays as it is, because it can be one
 `GetDashboard` leaves out. Without `exact` the platform moves and resizes what

@@ -337,13 +337,18 @@ describe('instance requests', () => {
                 value: '',
                 debug: { code, httpStatus: 409 },
               },
+              {
+                type: 'hatch.platform.v1.DashboardWidgetsUnavailable',
+                value: '',
+                debug: { widgetIds: ['p2', 'new-1'] },
+              },
             ],
           },
           { status: 409 },
         ),
       ).client.dashboard('d1');
     await expect(refused('DASHBOARD_WIDGET_UNAVAILABLE')).rejects.toMatchObject(
-      { code: 'widget_unavailable' },
+      { code: 'widget_unavailable', widgets: ['p2', 'new-1'] },
     );
     await expect(refused('DASHBOARD_CHANGED')).rejects.toMatchObject({
       code: 'conflict',

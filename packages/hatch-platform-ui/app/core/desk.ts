@@ -99,8 +99,9 @@ export const REFRESH_PRESETS: readonly number[] = [
 ];
 
 const ID = /^[A-Za-z0-9_-]{1,191}$/;
-/** A widget id, as an App manifest allows one (`widgetSchema`). */
-const WIDGET_ID = /^[A-Za-z0-9_-]{1,191}$/;
+/** A widget id, as an App manifest allows one (`widgetSchema`), and no longer
+ * than one that can be saved (`DashboardDraftWidget.widget_id`). */
+const WIDGET_ID = /^[A-Za-z0-9_-]{1,200}$/;
 
 function string(value: unknown): string | null {
   return typeof value === 'string' ? value : null;

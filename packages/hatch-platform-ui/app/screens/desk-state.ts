@@ -161,9 +161,9 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
   /** The widgets the Apps offer; `null` until they are read. */
   const available = signal<AvailableWidget[] | null>(null);
   const availableFailed = signal<unknown>(null);
-  /** Counts what the editors read and save: a read of the dashboard from
-   * before it is left out. */
-  let edits = 0;
+  /** Counts what the editor of each dashboard reads and saves: a read of that
+   * dashboard from before it is left out. */
+  const edits = new Map<string, number>();
 
   const detailOf = newestAnswers(() => {
     const id = untracked(current)?.id ?? null;
@@ -174,14 +174,18 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
   const readDetail = async () => {
     const id = untracked(current)?.id ?? null;
     const before = changes;
-    const beforeEdits = edits;
+    const beforeEdit = id === null ? undefined : edits.get(id);
     try {
       const answer = await detailOf();
       if (disposed || answer === null) {
         if (!disposed && id === null) detail.set(null);
         return;
       }
-      if (beforeEdits !== edits && untracked(detail)?.id === answer.id) return;
+      if (
+        beforeEdit !== edits.get(answer.id) &&
+        untracked(detail)?.id === answer.id
+      )
+        return;
       detail.set(answer);
       // A late answer for another dashboard leaves this one's failure.
       if (untracked(detailFailed)?.id === answer.id) detailFailed.set(null);
@@ -282,11 +286,12 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
      * have read it long ago. */
     async edit(id: string, signal: AbortSignal): Promise<DashboardEditor> {
       const keep = (now: DashboardDetail) => {
-        edits += 1;
+        edits.set(id, (edits.get(id) ?? 0) + 1);
         if (disposed) return;
         // Also the one on its way back on show, still as it was read before.
         if ([untracked(current)?.id, untracked(detail)?.id].includes(id))
           detail.set({ id, detail: now });
+        if (untracked(detailFailed)?.id === id) detailFailed.set(null);
       };
       const read = await instance.dashboard(id, signal);
       // Another page may edit it by now.
