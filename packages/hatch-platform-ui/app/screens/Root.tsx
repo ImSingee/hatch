@@ -480,18 +480,27 @@ function Signed(props: {
         if (kind !== 'url' || host.apps?.openPage) openLink(path);
       });
   if (host.links) cleanup(host.links.onOpen((event) => openLink(event.path)));
+  /** What the section on screen is still asked to show. What another one is
+   * asked for does not count: its file may be long in coming, and the user is
+   * elsewhere. */
+  const awaited = () => {
+    switch (section()) {
+      case 'desk':
+        return dashboardOpening() !== null;
+      case 'agent':
+        return chatOpening() !== null;
+      case 'apps':
+        return requested() || appDetails() !== null;
+      case 'notifications':
+        return pushOpened() !== null;
+      default:
+        return settingsOpening() !== null;
+    }
+  };
   /** The path of the section or of the page in it on screen; `undefined`
    * while something is still asked to show. */
   const shown = () => {
-    if (
-      requested() ||
-      chatOpening() ||
-      dashboardOpening() ||
-      appDetails() ||
-      pushOpened() ||
-      settingsOpening()
-    )
-      return undefined;
+    if (awaited()) return undefined;
     const path = address.shown();
     return path === null ? SECTION_PATHS[section()] : path;
   };

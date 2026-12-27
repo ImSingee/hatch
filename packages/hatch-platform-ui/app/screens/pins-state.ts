@@ -66,6 +66,14 @@ export function createPins(instance: Instance) {
       }),
   );
 
+  /** Reads the Apps when a pin that shows names one not read yet: it has no
+   * icon else. */
+  const readNamed = async () => {
+    const known = new Set(untracked(apps).map((app) => app.id));
+    if (!disposed && untracked(pins)?.some((entry) => !known.has(entry.appId)))
+      await readApps();
+  };
+
   const pin = (appId: string, again: boolean) =>
     allPins.change(() => instance.pinApp(appId, { again }), {
       answered: (list, made) => [
@@ -88,7 +96,7 @@ export function createPins(instance: Instance) {
     async start() {
       if (started) return;
       await readPins();
-      if (!disposed && untracked(pins)?.length) await readApps();
+      await readNamed();
     },
 
     /** Reads the icons of all Apps from now on, not only of the pinned. */
@@ -141,8 +149,8 @@ export function createPins(instance: Instance) {
     /** Reads again what changed elsewhere, as the platform's events say. */
     changed(what: DeskChange) {
       if (what === 'dashboards') return;
-      void readPins();
-      if (what !== 'pins') void readApps();
+      const read = readPins();
+      void (what === 'pins' ? read.then(readNamed) : readApps());
     },
 
     /** Signed out, or another user or instance. */

@@ -74,6 +74,20 @@ it('starts once, but again after a read that failed', async () => {
   ]);
 });
 
+it('reads the icon of an App pinned elsewhere, also when none was pinned', async () => {
+  const listPins = vi.fn<() => Promise<PinnedApp[]>>(async () => []);
+  const state = createPins({
+    listPins,
+    listApps: async () => [{ id: 'app-a', iconPath: '/icons/a' }],
+    appIcon: async (path: string) => path,
+  } as unknown as Instance);
+  await state.start();
+  listPins.mockResolvedValue([pin('a')]);
+  state.changed('pins');
+  await settled();
+  expect(state.icons()).toEqual({ '/icons/a': '/icons/a' });
+});
+
 describe('the pinned Apps', () => {
   it('keeps an order while the instance takes it, whatever a read says', async () => {
     const { state, instance, shown } = await pinned([pin('a'), pin('b')]);
