@@ -55,8 +55,16 @@ links copied from the browser use the address you are currently visiting.
 it settles. When it says `needs-login`, open its `loginUrl`, or connect with
 `--auth-key-file <path|->`. A command that itself uses the Tailscale address is
 refused unless `--yes` is given, because the address closes first. In `error`,
-`problem` names what `message` tells of, for a script or a UI to act on; the
-list is in `tailscale.proto`.
+`problem` names what `message` tells of, for a script or a UI to act on. It is
+left out for a problem without a name:
+
+- signing in: `auth-key-unreadable`, `auth-key-rejected`, `signed-out`
+- the connection: `start-failed`, `status-unreadable`, `listener-stopped`,
+  `unavailable`, `settings-not-sent`, `invalid-status`, `helper-not-started`,
+  `stopped`, `not-responding`
+- the certificate: `certificate-delayed`, `rate-limited`, `listener-error`
+- the network's DNS settings: `magic-dns-unknown`, `dns-settings-disabled`,
+  `magic-dns-disabled`, `https-certificates-disabled`
 
 ## Passkeys
 

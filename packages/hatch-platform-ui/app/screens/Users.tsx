@@ -48,9 +48,14 @@ export function Users(props: { ctx: Ctx }) {
   const setOpen = async (open: boolean) => {
     opening.set(open);
     await work.run('', t('users.signUpFailed'), async () => {
-      await requests.setOpen(open);
-      const now = untracked(read.value);
-      if (now) read.put({ ...now, open });
+      try {
+        await requests.setOpen(open);
+        const now = untracked(read.value);
+        if (now) read.put({ ...now, open });
+      } finally {
+        // One whose answer was lost may have opened it.
+        await read.follow();
+      }
     });
     opening.set(null);
   };
