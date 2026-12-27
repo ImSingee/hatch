@@ -224,8 +224,8 @@ fn accounts_run_side_by_side() {
     assert!(!it.stopped(&shown));
     assert_eq!(color(&action.session), "#222222");
     // Read for the one, it is not the other's.
+    assert_eq!(color(&shown), "#111111");
     let origin = it.home.origin();
-    assert!(it.f.host.app_starts_in(&origin, WATER).is_some());
     let home = it.f.host.account_sessions(&origin).unwrap();
     assert!(home.sessions() == [&*shown]);
 
