@@ -849,7 +849,7 @@ export class Instance {
     );
   }
 
-  /** How long a minimised App keeps running. */
+  /** How long an App left in the background keeps running. */
   async backgroundMinutes(signal?: AbortSignal): Promise<number> {
     return readBackgroundMinutes(
       await this.rpc('PreferenceService', 'GetDeskPreferences', {}, signal),

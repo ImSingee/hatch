@@ -1,4 +1,4 @@
-/** What Hatch opens on, and how long a minimised App keeps running. */
+/** What Hatch opens on, and how long an App left keeps running. */
 import { cleanup, effect, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {

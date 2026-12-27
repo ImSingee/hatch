@@ -1,8 +1,8 @@
 /**
  * What the account page reads of the instance: the user's login sessions, API
- * keys and passkeys (`AccountService`), the page Hatch opens on and how long a
- * minimised App keeps running (`PreferenceService`). Pure readers of the
- * Connect JSON answers.
+ * keys and passkeys (`AccountService`), the page Hatch opens on and how long an
+ * App left in the background keeps running (`PreferenceService`). Pure readers
+ * of the Connect JSON answers.
  */
 import { UiError } from './errors';
 import { record } from './types';

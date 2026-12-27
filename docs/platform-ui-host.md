@@ -2445,8 +2445,8 @@ Apps' backends, the Builders with the deployment queue, the Agent Runners and
 what the instance runs each have a page (`/settings/backends`, `builder`,
 `agent-runner`, `about`), the first three read again every few seconds while
 on screen. The account has one too (`/settings/account`): the picture and
-nickname, the homepage, how long a minimised App keeps running in the Web's
-Desk, the password, the passkeys, the API keys and the active sessions, each
+nickname, the homepage, the user's background minutes, the
+password, the passkeys, the API keys and the active sessions, each
 read, saved and failing on its own. Two of its steps are bound to a browser:
 adding a passkey opens the Web's `/passkeys/add` in the system's browser (a
 page inside the app has no passkeys), and the list is read again when the user

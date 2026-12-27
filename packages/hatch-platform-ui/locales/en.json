@@ -1153,8 +1153,8 @@
       }
     },
     "background": {
-      "title": "Minimised Apps",
-      "description": "A minimised App keeps running in the background for this long, then it is closed. Opening it again reloads it on the page you left.",
+      "title": "Apps in the background",
+      "description": "An App you leave keeps running in the background for this long, then it is closed. Opening it again reloads it.",
       "label": "Keep running for",
       "unit": "min",
       "range": "Enter a whole number of minutes from %{min} to %{max}.",

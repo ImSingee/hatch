@@ -1,8 +1,8 @@
 /**
  * Settings, Account: the user's picture and name, the page Hatch opens on, how
- * long a minimised App keeps running, and how they sign in. The web's page of
- * the same address, but for how messages reach a working Agent, which Me shows
- * itself.
+ * long an App left in the background keeps running, and how they sign in. The
+ * web's page of the same address, but for how messages reach a working Agent,
+ * which Me shows itself.
  */
 import { t } from 'nsh/i18n';
 import { Page, Stack } from '@hatch/ui';

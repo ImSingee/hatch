@@ -1,7 +1,7 @@
 /**
  * The account page of the settings (`main.tsx`) on a host that plays the
  * contract and an instance stubbed here: the user's picture and name, which Me
- * shows too, the homepage, how long minimised Apps keep running, the password,
+ * shows too, the homepage, how long Apps left keep running, the password,
  * passkeys, API keys and sessions. Each part reads, saves and fails on its
  * own; what the user typed outlives a failure and a read; a new key's value
  * shows once and only the page's own button closes it.
