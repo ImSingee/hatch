@@ -79,18 +79,6 @@
       "place": "page"
     },
     {
-      "address": "https://hatch.example/agent?appId=a1",
-      "place": "page"
-    },
-    {
-      "address": "https://hatch.example/agent?prompt=Water%20the%20beds",
-      "place": "page"
-    },
-    {
-      "address": "https://hatch.example/agent/?appId=a1&x=1",
-      "place": "page"
-    },
-    {
       "address": "HTTPS://HATCH.example:443/settings",
       "place": "page"
     },
@@ -199,6 +187,26 @@
       "address": "https://hatch.example/agent",
       "place": "screen",
       "link": "hatch:agent"
+    },
+    {
+      "address": "https://hatch.example/agent?appId=a1",
+      "place": "screen",
+      "link": "hatch:agent?appId=a1"
+    },
+    {
+      "address": "https://hatch.example/agent?prompt=Water%20the%20beds",
+      "place": "screen",
+      "link": "hatch:agent?prompt=Water%20the%20beds"
+    },
+    {
+      "address": "https://hatch.example/agent/?appId=a1&x=1",
+      "place": "screen",
+      "link": "hatch:agent?appId=a1"
+    },
+    {
+      "address": "https://hatch.example/agent?prompt=Water+it&instance=https://other.example&appId=a1#top",
+      "place": "screen",
+      "link": "hatch:agent?prompt=Water+it&appId=a1"
     },
     {
       "address": "https://hatch.example/agent?x=1",
@@ -534,7 +542,7 @@
     },
     {
       "path": "/agent?appId=a1",
-      "opens": true
+      "opens": false
     },
     {
       "path": "/Settings",

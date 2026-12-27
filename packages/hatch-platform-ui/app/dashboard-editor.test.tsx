@@ -249,7 +249,9 @@ const arrived = (app: App) =>
 async function choose(app: App, widget: string, ...items: string[]) {
   await app.press(`label:Options for ${widget}`);
   for (const item of items) await app.press(`text:${item}`);
-  await app.waitUntil(() => !app.shows('text:Move left'));
+  // The items of a menu inside another stand in for its own, so the last one
+  // pressed tells when the menu, which covers the page, is gone.
+  await app.waitUntil(() => !app.shows(`text:${items.at(-1)}`));
 }
 
 const place = (layout: Place[], id: string) => {

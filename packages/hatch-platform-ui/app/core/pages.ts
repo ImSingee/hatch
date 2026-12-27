@@ -113,7 +113,8 @@ export function pagePlace(value: string, origin: string): PagePlace {
 
 /** The path, query and fragment of an address of the instance, with the fixed
  * words of a screen's path as links write them (`linkTarget`): the routes
- * match those in any case, and an id or a slug as it is. */
+ * match those in any case, and an id or a slug as it is. An address is on its
+ * instance: `instance`, by which a link names another, says nothing in it. */
 export function screenPath(value: string): string {
   const url = new URL(value);
   const { pathname, search, hash } = url;
@@ -128,7 +129,12 @@ export function screenPath(value: string): string {
     .map((segment, index) =>
       fixed.includes(index) ? words[index].toLowerCase() : segment,
     );
-  return `/${path.join('/')}${search}${hash}`;
+  const query = search
+    .slice(1)
+    .split('&')
+    .filter((pair) => pair && pair.split('=')[0] !== 'instance')
+    .join('&');
+  return `/${path.join('/')}${query && `?${query}`}${hash}`;
 }
 
 /** Whether `apps.open` may name `path` as a page's first address. */

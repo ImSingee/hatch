@@ -4,6 +4,7 @@
  * a page is decided in `src/server/web-ui.ts`; the React UI uses this module
  * to leave for the other one.
  */
+import { MAX_DEEP_LINK_LENGTH } from '../packages/hatch-platform-api/deep-link';
 import { pagePlace } from '../packages/hatch-platform-ui/app/core/pages';
 
 /** The first word of a path as the routes match it. */
@@ -23,6 +24,10 @@ function firstWord(url: URL): string {
  */
 export function nshShows(url: URL): boolean {
   if (pagePlace(url.href, url.origin) !== 'screen') return false;
+  // The platform UI reads an address as a link, and none is longer: the words
+  // of a new chat would be lost, which React's page reads whole.
+  const link = `hatch:${url.pathname.slice(1)}${url.search}`;
+  if (link.length > MAX_DEEP_LINK_LENGTH) return false;
   // `/app/<slug>/embed` is the App itself, which its frames load.
   const depth = url.pathname.split('/').filter(Boolean).length;
   return !(depth === 3 && firstWord(url) === 'app');
