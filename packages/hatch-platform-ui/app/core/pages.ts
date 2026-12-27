@@ -5,7 +5,7 @@
  * (`InstancePages` in each host's core); `page-vectors.json` holds the
  * cases all of them agree on.
  */
-import { ID, SLUG } from './links';
+import { ID, SLUG, settingsPage } from './links';
 import { parseHatchLink } from './shared/deep-link.gen';
 
 /** The longest path `apps.open` takes for a page. */
@@ -131,17 +131,42 @@ export function pagePlace(value: string, origin: string): PagePlace {
   }
 }
 
+/**
+ * Whether `value` is a `page` that moved here since the hosts' rule was
+ * written: the platform UI has a screen for it. A host's page may still go
+ * there: what shows is the React UI's page, as before.
+ */
+export function hasMoved(value: string, origin: string): boolean {
+  if (pagePlace(value, origin) !== 'page') return false;
+  const words = segmentsOf(value, new URL(value)) ?? [];
+  return (
+    words[0]?.toLowerCase() === 'settings' &&
+    (words.length === 1 ||
+      (words.length === 2 && settingsPage(words[1]) !== null))
+  );
+}
+
+/** Whether the platform UI has a screen for `value`. */
+export const hasScreen = (value: string, origin: string): boolean =>
+  pagePlace(value, origin) === 'screen' || hasMoved(value, origin);
+
 /** The path, query and fragment of an address of the instance, with the fixed
  * words of a screen's path as links write them (`linkTarget`): the routes
  * match those in any case, and an id or a slug as it is. */
 export function screenPath(value: string): string {
   const url = new URL(value);
   const { pathname, search, hash } = url;
-  const words =
-    pagePlace(value, url.origin) === 'screen' ? segmentsOf(value, url) : null;
+  const words = hasScreen(value, url.origin) ? segmentsOf(value, url) : null;
   if (!words) return `${pathname}${search}${hash}`;
   const first = words[0]?.toLowerCase();
-  const fixed = [0, first === 'app' ? 2 : first === 'notifications' ? 1 : 0];
+  const fixed = [
+    0,
+    first === 'app'
+      ? 2
+      : first === 'notifications' || first === 'settings'
+        ? 1
+        : 0,
+  ];
   const path = pathname
     .split('/')
     .filter(Boolean)
@@ -166,7 +191,7 @@ export function isPagePath(path: string, origin: string): boolean {
 /** The path that shows the web address `url` inside the app, or `null`
  * when it is no page of the instance that only the web has. */
 export function pagePath(url: string, origin: string): string | null {
-  if (pagePlace(url, origin) !== 'page') return null;
+  if (pagePlace(url, origin) !== 'page' || hasMoved(url, origin)) return null;
   const { pathname, search, hash } = new URL(url);
   const path = `${pathname}${search}${hash}`;
   return isPagePath(path, origin) ? path : null;

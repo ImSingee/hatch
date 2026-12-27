@@ -1,5 +1,5 @@
 /** What the screens share: a failure's copy, short times and random ids. */
-import { locale } from 'nsh';
+import { locale, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import { dayOf } from '../core/days';
 import { UiError } from '../core/errors';
@@ -83,6 +83,39 @@ export function dayTitle(iso: string, now = new Date()): string {
         ...(day.withYear ? { year: 'numeric' as const } : {}),
       }).format(day.date);
   }
+}
+
+/** A moment in full, in the app's language. */
+export function exactTime(iso: string): string {
+  return new Intl.DateTimeFormat(locale(), {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(iso));
+}
+
+const AGO: readonly [Intl.RelativeTimeFormatUnit, number][] = [
+  ['day', 86_400_000],
+  ['hour', 3_600_000],
+  ['minute', 60_000],
+  ['second', 1000],
+];
+
+const reads = signal(0);
+/** A page reads again (`createRead`): what says how long ago something was
+ * counts on, whether or not an answer comes. */
+export const countOn = () => reads.set(untracked(reads) + 1);
+
+/** How long ago `iso` was: "5 minutes ago". A page that reads again on an
+ * interval counts on with it. */
+export function agoText(iso: string): string {
+  reads();
+  const past = Math.max(0, Date.now() - Date.parse(iso));
+  if (!Number.isFinite(past)) return '';
+  const [unit, size] = AGO.find(([, ms]) => past >= ms) ?? AGO[3];
+  return new Intl.RelativeTimeFormat(locale(), { numeric: 'always' }).format(
+    -Math.floor(past / size),
+    unit,
+  );
 }
 
 /** A random id for an attachment or a message. */

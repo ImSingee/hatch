@@ -1,4 +1,4 @@
-import { Text, View } from 'nsh';
+import { Text, View, computed } from 'nsh';
 import type { JSX } from 'nsh';
 import { Menu as BaseMenu, MenuItem, MenuSeparator, Submenu } from 'nsh/base';
 import { Each } from '../core/control';
@@ -163,51 +163,71 @@ export function MenuEntries(props: {
   items: readonly MenuEntry[];
 }): JSX.Element {
   return (
-    <Each of={props.items}>
+    // By position: an App that makes its entries anew, as for each answer of
+    // a poll, keeps the item the keyboard is on.
+    <Each of={props.items} key="index">
       {(entry) => {
-        const item = entry();
-        if (item === 'separator') {
-          return <MenuSeparator class="mx-1 my-1 h-px bg-hairline" />;
-        }
-        if ('items' in item) return <SubmenuEntry entry={item} />;
+        const kind = computed(() => {
+          const now = entry();
+          if (now === 'separator') return now;
+          return 'items' in now ? 'menu' : 'action';
+        });
         return (
-          <MenuItem
-            onSelect={item.onSelect}
-            disabled={item.disabled}
-            checked={item.checked ?? null}
-            accessibilityLabel={spoken(item)}
-            class={POPUP_ITEM}
-          >
-            {/* iOS puts a menu item's icon at its end. */}
-            {item.icon && look !== 'ios' ? (
-              <Glyph
-                icon={item.icon}
-                size="md"
-                color={item.destructive ? 'danger-strong' : 'muted-foreground'}
-              />
-            ) : null}
-            <Text
-              class={`flex-1 ${POPUP_ITEM_TEXT} ${item.destructive ? 'text-danger-strong' : 'text-popover-foreground'}`}
-            >
-              {item.label}
-            </Text>
-            <Note text={item.note} />
-            {item.icon && look === 'ios' ? (
-              <Glyph
-                icon={item.icon}
-                size="lg"
-                color={item.destructive ? 'danger-strong' : 'foreground'}
-              />
-            ) : null}
-            {item.checked ? (
-              <Glyph icon={IconCheck} size="md" color="primary-strong" />
-            ) : null}
-          </MenuItem>
+          <>
+            {kind() === 'separator' ? (
+              <MenuSeparator class="mx-1 my-1 h-px bg-hairline" />
+            ) : kind() === 'menu' ? (
+              <SubmenuEntry entry={entry() as MenuGroup} />
+            ) : (
+              <ActionEntry entry={entry() as MenuAction} />
+            )}
+          </>
         );
       }}
     </Each>
   );
 }
+
+/** An entry that does something. */
+function ActionEntry(props: { entry: MenuAction }): JSX.Element {
+  return (
+    <MenuItem
+      onSelect={() => props.entry.onSelect()}
+      disabled={props.entry.disabled}
+      checked={props.entry.checked ?? null}
+      accessibilityLabel={spoken(props.entry)}
+      class={POPUP_ITEM}
+    >
+      {/* iOS puts a menu item's icon at its end. */}
+      {props.entry.icon && look !== 'ios' ? (
+        <Glyph
+          icon={props.entry.icon}
+          size="md"
+          color={props.entry.destructive ? 'danger-strong' : 'muted-foreground'}
+        />
+      ) : null}
+      <Text
+        class={`flex-1 ${POPUP_ITEM_TEXT} ${props.entry.destructive ? 'text-danger-strong' : 'text-popover-foreground'}`}
+      >
+        {props.entry.label}
+      </Text>
+      <Note text={props.entry.note} />
+      {props.entry.icon && look === 'ios' ? (
+        <Glyph
+          icon={props.entry.icon}
+          size="lg"
+          color={props.entry.destructive ? 'danger-strong' : 'foreground'}
+        />
+      ) : null}
+      {props.entry.checked ? (
+        <Glyph icon={IconCheck} size="md" color="primary-strong" />
+      ) : null}
+    </MenuItem>
+  );
+}
+
+type MenuGroup = Extract<MenuEntry, { items: readonly MenuEntry[] }>;
+type MenuAction = Exclude<MenuEntry, MenuGroup | 'separator'>;
 
 /** An entry's name for screen readers: its label, and its note. */
 const spoken = (entry: { label: string; note?: string }) =>
@@ -222,27 +242,24 @@ function Note(props: { text?: string }): JSX.Element {
 }
 
 /** An entry that opens a menu of its own. */
-function SubmenuEntry(props: {
-  entry: Extract<MenuEntry, { items: readonly MenuEntry[] }>;
-}): JSX.Element {
-  const { entry } = props;
+function SubmenuEntry(props: { entry: MenuGroup }): JSX.Element {
   return (
     <Submenu
       offset={2}
-      disabled={entry.disabled}
+      disabled={props.entry.disabled}
       trigger={
         <MenuItem
-          disabled={entry.disabled}
-          accessibilityLabel={spoken(entry)}
+          disabled={props.entry.disabled}
+          accessibilityLabel={spoken(props.entry)}
           class={POPUP_ITEM}
         >
-          {entry.icon ? (
-            <Glyph icon={entry.icon} size="md" color="muted-foreground" />
+          {props.entry.icon ? (
+            <Glyph icon={props.entry.icon} size="md" color="muted-foreground" />
           ) : null}
           <Text class={`flex-1 ${POPUP_ITEM_TEXT} text-popover-foreground`}>
-            {entry.label}
+            {props.entry.label}
           </Text>
-          <Note text={entry.note} />
+          <Note text={props.entry.note} />
           <Glyph icon={IconChevronRight} size="md" color="muted-foreground" />
         </MenuItem>
       }
@@ -251,16 +268,16 @@ function SubmenuEntry(props: {
         <View
           class={POPUP_ITEM}
           accessible
-          accessibilityLabel={`${label('back')}, ${entry.label}`}
+          accessibilityLabel={`${label('back')}, ${props.entry.label}`}
         >
           <Glyph icon={IconChevronLeft} size="md" color="muted-foreground" />
           <Text class={`flex-1 ${POPUP_ITEM_TEXT} text-muted-foreground`}>
-            {entry.label}
+            {props.entry.label}
           </Text>
         </View>
       }
     >
-      <MenuEntries items={entry.items} />
+      <MenuEntries items={props.entry.items} />
     </Submenu>
   );
 }

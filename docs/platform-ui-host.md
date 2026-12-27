@@ -497,7 +497,7 @@ The UI listens for `hatch.host.apps.closed` before its first `apps.open`.
 
 #### Pages of the instance: `apps.open` with `surface: 'page'`
 
-Capability `pages`. Some pages only the web has: Settings, an App's
+Capability `pages`. Some pages only the web has: most of Settings, an App's
 management, executions. A host that lists `pages` (with `apps.attach`) shows
 them inside the app, signed in as the user, in a web view it opens with a
 sign-in handoff of its own, as it opens a `web` App
@@ -570,9 +570,12 @@ from it.
 **In the UI** a page takes the place of the sections, one at a time, under
 a bar with the UI's back button, which always leaves it (Android's system
 back goes back inside the page first). The UI draws opening, failing and
-closing in its own words and theme; a host draws nothing. It opens Me →
-Account settings, an App's Manage on the web, and the links of chats,
-notifications and `hatch:` that lead to such a page. A link, a push or an
+closing in its own words and theme; a host draws nothing. It opens the pages
+of the settings the UI does not have (Me → Account), an App's Manage on the
+web, and the links of chats, notifications and `hatch:` that lead to such a
+page. The rule still calls the settings the UI has a `page`: what is on
+screen in a view goes on to them in place. The UI itself shows its own
+(`hasMoved` in `app/core/pages.ts`). A link, a push or an
 App that takes the screen closes the page.
 Leaving a page reads again what it may have changed: the theme (with
 `theme.changed`, so the host draws it), the language, the account in Me, the
@@ -1226,12 +1229,14 @@ The UI shows these pages, as the app of 0.1.7 does:
 | `/agent`                                                     | the Agent                                                                                                                                                                                       |
 | `/agent?prompt=<words>&appId=<App id>`                       | the page a new chat starts on, with that App mentioned and the words in its message, for the user to send; an App the instance does not list is left out                                        |
 | `/agent/<chat id>`                                           | that chat, read on through the list until it shows, then the first page again for a chat made since; the list alone if none has it, and a chat the user picks or starts meanwhile stays         |
-| `/more`                                                      | Me (the Mobile app's own page for it)                                                                                                                                                           |
+| `/more`, `/settings`                                         | Me (the first is the Mobile app's own page for it)                                                                                                                                              |
+| `/settings/<page>`                                           | that page of the settings, over Me: the ones the UI has (`SETTINGS_PAGES` in `app/core/links.ts`)                                                                                               |
 | `/notifications`                                             | Notifications                                                                                                                                                                                   |
 | `/notifications/log`                                         | Notifications' delivery log                                                                                                                                                                     |
 | `/notifications/log/<id>`, `/more/notification-history/<id>` | that notification's detail, as an opened push shows it                                                                                                                                          |
 
-Any other page of the instance (settings, an App's task runs) opens as a
+Any other page of the instance (the rest of the settings, an App's task
+runs) opens as a
 chat's link to it does: inside the app where the host shows pages
 ("Pages of the instance"), else with `url.open` in the browser.
 Nothing opens for a reserved root (`/api`, `/cli`, `/login`, in any
@@ -2435,15 +2440,19 @@ details with Try again.
 
 Me follows the Mobile app's settings and the Web's account menu: the
 user's picture, name and email; the instance's address and the commit it
-runs, with the account settings on the web; the language (English or
+runs; the account, on the web; the language (English or
 简体中文, every client's), how a message sent while the Agent works is
 delivered (steer or queue), the theme and accent (only on a host with
 `theme`), and this device's notification settings; this app's name,
 version and the platform UI's version, with the host's open source
-notices; and Sign out (`session.signOut`). The account itself (name,
-picture, password, passkeys, API keys, sessions, users) is managed on the
-web: the public API has no calls for it, and Me says so. The Web's dock
-labels and background App minutes belong to the Web Desk and are left out.
+notices; and Sign out (`session.signOut`). It is the Web's Settings too: the
+Apps' backends, the Builders with the deployment queue, the Agent Runners and
+what the instance runs each have a page (`/settings/backends`, `builder`,
+`agent-runner`, `about`), the first three read again every few seconds while
+on screen;
+the account, the AI providers, the users, the delivery of notifications and
+Tailscale open the Web's page. The Web's dock labels and background App
+minutes belong to the Web Desk and are left out.
 
 The Desk follows the Web Desk and the Mobile home: a greeting and the
 date, the widgets of one dashboard at a time on the grid of the width on
