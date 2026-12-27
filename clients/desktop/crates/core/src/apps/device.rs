@@ -28,6 +28,7 @@ use super::addresses;
 use super::bridge::{Bridge, Refusal};
 use crate::downloads;
 use crate::instance::{Body, body_up_to};
+use crate::media;
 
 /// The calls every App's own session may make, and no widget and no engine
 /// without a window: the platform's list (`NATIVE_DEVICE_CALLS` in
@@ -530,7 +531,8 @@ impl Bridge {
     /// Answers call `name` of an App's engine as [`Bridge::call`] does. Where
     /// what the user sees decides, `on_ui` first has the platform layer look
     /// again, on its UI thread. A cancel waits its turn there too: it would
-    /// find nothing if it came before the call it ends.
+    /// find nothing if it came before the call it ends. So do the player's
+    /// calls, of which `play` alone needs the screen.
     pub fn call_from_app(
         self: &Arc<Self>,
         name: &str,
@@ -538,7 +540,8 @@ impl Bridge {
         reply: Reply,
         on_ui: impl FnOnce(Box<dyn FnOnce() + Send>),
     ) {
-        if !needs_screen(name) && name != "hatch.files.cancel" {
+        let waits = name == "hatch.files.cancel" || media::CALLS.contains(&name);
+        if !needs_screen(name) && !waits {
             return self.call(name, &args, reply);
         }
         let (bridge, name) = (self.clone(), name.to_owned());

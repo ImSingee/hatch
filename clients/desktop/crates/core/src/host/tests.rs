@@ -12,6 +12,7 @@ use std::sync::mpsc;
 
 mod announcements;
 mod fullscreen;
+mod media;
 mod menu_bar;
 mod serving;
 mod themes;
@@ -2150,7 +2151,7 @@ mod apps {
         app: Option<StandaloneApp>,
         saved: InstanceStore,
         root: &std::path::Path,
-        prepare: impl FnOnce(&Host<FakeShell>, &FakeRunner),
+        prepare: impl FnOnce(&Arc<Host<FakeShell>>, &FakeRunner),
     ) -> (Fixture, Arc<FakeRunner>) {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)

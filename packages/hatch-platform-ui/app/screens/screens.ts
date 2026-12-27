@@ -12,6 +12,7 @@ import type { Chat } from './Chat';
 import type { Desk } from './Desk';
 import type { ChooseInstance, Instances } from './Instances';
 import type { Me } from './Me';
+import type { NewChat } from './NewChat';
 import type { Notifications } from './Notifications';
 import type { Standalone, StandaloneSignIn } from './Standalone';
 
@@ -25,6 +26,7 @@ export type Screens = {
   Desk: typeof Desk;
   Instances: typeof Instances;
   Me: typeof Me;
+  NewChat: typeof NewChat;
   Notifications: typeof Notifications;
   Standalone: typeof Standalone;
   StandaloneSignIn: typeof StandaloneSignIn;

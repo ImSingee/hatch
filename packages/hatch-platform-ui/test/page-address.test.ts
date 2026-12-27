@@ -104,6 +104,15 @@ it('reads the address in any case, as the instance does', async () => {
   expect(history()).toEqual(['/agent/C1']);
 });
 
+// A reload would fill the message again, over what the user made of it.
+it('takes the words for a new chat out of the address it was opened at', async () => {
+  const { first } = await start('/agent?prompt=Water+it&instance=x', '/agent');
+  expect(first).toBe('/agent?prompt=Water+it');
+  expect(history()).toEqual(['/agent']);
+  await show('/agent/c1');
+  expect(history()).toEqual(['/agent', '/agent/c1']);
+});
+
 it('adds no entry where Back led, even when the page there has another address', async () => {
   await start('/apps', '/apps');
   await show('/app/a');
