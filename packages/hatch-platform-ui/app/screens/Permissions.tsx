@@ -28,25 +28,11 @@ import { healthTypeName } from '../core/health-types';
 import { oneAtATime } from '../core/promises';
 import type { HostConsents } from '../host/api';
 import type { HostConsent } from '../host/contract';
+import { capabilityName } from './capability-words';
 import { errorText, isCancelled } from './context';
 import type { Ctx } from './context';
 import { createIcons } from './icons';
 import { RetryNote } from './RetryNote';
-
-/** A capability in the user's words; one this UI does not know (a newer
- * host's) by its id, so it can be taken back all the same. */
-function capabilityName(capability: string): string {
-  switch (capability) {
-    case 'alarm':
-      return t('me.permissions.alarm');
-    case 'device-http':
-      return t('me.permissions.deviceHttp');
-    case 'health':
-      return t('me.permissions.health');
-    default:
-      return capability;
-  }
-}
 
 /** What of the capability was allowed, where the host says it and this UI
  * knows its words. */

@@ -63,13 +63,9 @@ type Place = {
 /** A row to change, or with no `id` one to add. */
 type Opened = { table: string; fields: DataField[]; id: string | null };
 
-export function DataTables(props: { ctx: Ctx; appId: string; slug: string }) {
-  const { ctx, appId } = untracked(() => ({ ...props }));
+export function DataTables(props: { ctx: Ctx; appId: string }) {
+  const { ctx, appId } = props;
   const requests = dataTableRequests(ctx.instance, appId);
-  ctx.showsAt(() => ({
-    path: `/app/${encodeURIComponent(props.slug)}/manage#data-tables`,
-    of: `data-tables:${appId}`,
-  }));
   const tables = createRead(ctx, requests.tables);
   return (
     <ReadPage

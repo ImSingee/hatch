@@ -65,8 +65,9 @@ import { appPath, canOpen, shownApps, targetApp } from '../core/apps';
 import type { AppOrder, AppSummary, AppTarget } from '../core/apps';
 import { periodOf } from '../core/days';
 import type { DeskChange } from '../core/desk';
-import { AppDetails, AppPartPage } from './AppDetails';
+import { AppDetails } from './AppDetails';
 import type { DetailsTarget, PartTarget } from './AppDetails';
+import type { Screens } from './screens';
 import { AttachedSurface } from './surface';
 import { openErrorText } from './app-actions';
 import type { AppActions, BesideControl } from './app-actions';
@@ -366,6 +367,7 @@ type Route =
 
 export function Apps(props: {
   ctx: Ctx;
+  AppPart: Screens['AppPart'];
   /** The Apps' state and what the screen does with them, shared with the
    * App beside the sections; made when Apps first shows. */
   apps: () => { state: AppsState; actions: AppActions };
@@ -452,7 +454,7 @@ export function Apps(props: {
             onOpen={(app) => ask({ appId: app.id, slug: app.slug, route: '' })}
           />
         ) : route.name === 'appPart' ? (
-          <AppPartPage ctx={props.ctx} target={route} />
+          <props.AppPart ctx={props.ctx} target={route} />
         ) : (
           <AppList
             ctx={props.ctx}

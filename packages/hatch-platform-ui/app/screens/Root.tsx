@@ -671,6 +671,7 @@ function Signed(props: {
                     content: () => (
                       <Desk
                         ctx={ctx}
+                        AppPart={props.screens.AppPart}
                         openApp={openApp}
                         askAgent={(prompt) => newChat({ prompt })}
                         browseApps={() => openLink(SECTION_PATHS.apps)}
@@ -704,6 +705,7 @@ function Signed(props: {
                     content: () => (
                       <Apps
                         ctx={ctx}
+                        AppPart={props.screens.AppPart}
                         apps={appsOf}
                         beside={beside}
                         onAppShown={(shown) => appShown.set(shown)}

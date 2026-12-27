@@ -3,6 +3,7 @@
  * scheduled jobs, the webhook, keys and values, AI roles, device features and
  * the Apps it works with, each with what its page reads and changes.
  */
+import { utf8Length } from './bytes';
 import { UiError } from './errors';
 import type { Instance } from './instance';
 import { record } from './types';
@@ -40,7 +41,13 @@ export type Webhook = {
 
 /** What of an App another one may use; `there`: its live version has it. */
 export type AccessItem = { name: string; there: boolean };
-export const ACCESS_KINDS = ['rpc', 'read', 'write', 'tasks', 'webhook'] as const;
+export const ACCESS_KINDS = [
+  'rpc',
+  'read',
+  'write',
+  'tasks',
+  'webhook',
+] as const;
 export type AccessKind = (typeof ACCESS_KINDS)[number];
 
 export type AppLink = {
@@ -271,7 +278,7 @@ function readAi(answer: unknown): AppAi {
 }
 
 /** What a capability is limited to: `read: sleep, steps`. */
-type Limits = { name: string; values: string[] }[];
+export type Limits = { name: string; values: string[] }[];
 
 const LIMIT = { key: 512, bytes: 64 * 1024 };
 export type KeyProblem = 'key' | 'keyLong' | 'keyLetters' | 'valueLong';
@@ -280,7 +287,7 @@ export function keyProblem(key: string, value: string): KeyProblem | null {
   const name = key.trim();
   if (!name) return 'key';
   if (name.length > LIMIT.key) return 'keyLong';
-  if (/[\u0000-\u001f\u007f]/.test(name)) return 'keyLetters';
+  if (/\p{Cc}/u.test(name)) return 'keyLetters';
   return utf8Length(value) > LIMIT.bytes ? 'valueLong' : null;
 }
 
@@ -348,9 +355,6 @@ export function readCapabilities(answer: unknown): Capability[] {
     };
   });
 }
-
-export const limitsText = (limits: Limits): string =>
-  limits.map(({ name, values }) => `${name}: ${values.join(', ')}`).join('; ');
 
 /** The largest page the instance sends of keys. */
 const KEYS_PAGE = 100;
@@ -435,6 +439,9 @@ export function appPartRequests(
         next: text(result.nextCursor),
       };
     },
+    async hasKey(key: string): Promise<boolean> {
+      return record((await keys({ action: 'get', key })).record);
+    },
     async setKey(key: string, value: string, secret: boolean): Promise<void> {
       await keys({ action: 'set', key, value, secret });
     },
@@ -451,10 +458,7 @@ export function appPartRequests(
         ...(model === null ? {} : { model }),
       });
     },
-    async usage(
-      cursor: string | null,
-      signal?: AbortSignal,
-    ): Promise<AiUsage> {
+    async usage(cursor: string | null, signal?: AbortSignal): Promise<AiUsage> {
       const answer = await call(
         'ListAppAiUsage',
         cursor ? { cursor } : {},

@@ -57,11 +57,12 @@ import {
 import { ThemeScope } from '@hatch/ui/surfaces';
 import type { MenuEntry } from '@hatch/ui';
 import type { AppSummary, AppTarget } from '../core/apps';
-import { AppDetails, AppPartPage } from './AppDetails';
+import { AppDetails } from './AppDetails';
 import { DashboardEditor } from './DashboardEditor';
 import { Dashboards } from './Dashboards';
 import { createDashboardDialogs } from './dashboard-dialogs';
 import type { DetailsTarget, PartTarget } from './AppDetails';
+import type { Screens } from './screens';
 import { IDEAS } from './ideas';
 import {
   COLUMNS,
@@ -546,6 +547,7 @@ type Route =
 
 export function Desk(props: {
   ctx: Ctx;
+  AppPart: Screens['AppPart'];
   openApp: (target: AppTarget) => void;
   /** Starts a chat with the Agent, with this in the message. */
   askAgent: (prompt?: string) => void;
@@ -601,7 +603,7 @@ export function Desk(props: {
             }}
           />
         ) : route.name === 'appPart' ? (
-          <AppPartPage ctx={props.ctx} target={route} />
+          <props.AppPart ctx={props.ctx} target={route} />
         ) : route.name === 'dashboards' ? (
           <Dashboards
             ctx={props.ctx}

@@ -1,8 +1,9 @@
 /**
  * An App's page: its icon, name and description, Open, its address and icon,
  * its page for a phone's home screen, its theme, backend, database and files,
- * and pinning, archiving and deleting it. The rest of the web's management
- * page (its data, schedules, webhooks, API and deployments) is a link there.
+ * and pinning, archiving and deleting it. Its data, schedules, webhook, AI and
+ * grants are pages of their own (`AppPart.tsx`). The rest of the web's
+ * management page (its API and deployments) is a link there.
  * Reached from a Desk pin, from the Apps list and by `/app/<slug>/manage`.
  * Open works for an App with nothing deployed too: Apps then says why it does
  * not run.
@@ -20,12 +21,10 @@ import {
   IconArchive,
   IconButton,
   IconDownload,
-  IconExternalLink,
   IconHistory,
   IconPin,
   IconPlayerPlay,
   IconRefresh,
-  IconSettings,
   IconSparkles,
   IconTrash,
   If,
@@ -52,12 +51,11 @@ import {
 } from './app-backend';
 import { AppFacts, AppIcon } from './app-basics';
 import { AppHomeActions } from './app-home-actions';
+import { AppPartsList } from './app-parts-list';
 import { AppShortcutPart } from './app-shortcut';
 import { AppThemeSection } from './AppTheme';
 import type { Ctx } from './context';
-import { DataTables } from './DataTables';
 import { errorText, isCancelled } from './context';
-import { openManage } from './manage';
 import type { ManagedApp } from './managed-app';
 import { createPicture } from './picture';
 import { createRead } from './read';
@@ -68,7 +66,15 @@ import { RetryNote } from './RetryNote';
 export type DetailsTarget = { appId: string; slug: string };
 
 /** A page of its own under the details. */
-export type AppPart = 'data-tables';
+export type AppPart =
+  | 'data-tables'
+  | 'schedules'
+  | 'webhook'
+  | 'kv'
+  | 'notifications'
+  | 'ai'
+  | 'native-capabilities'
+  | 'app-access';
 export type PartTarget = DetailsTarget & { part: AppPart };
 
 export function AppDetails(props: {
@@ -373,18 +379,17 @@ export function AppDetails(props: {
             <If when={current().storage}>
               <AppStoragePart />
             </If>
-            <Section title={t('appDetails.manage')}>
-              <List>
-                <ListItem
-                  icon={
-                    ctx.host.apps?.openPage ? IconSettings : IconExternalLink
-                  }
-                  title={t('appDetails.manageOnWeb')}
-                  description={t('appDetails.manageDescription')}
-                  onPress={() => openManage(ctx, current().slug)}
-                />
-              </List>
-            </Section>
+            <AppPartsList
+              managed={managed}
+              app={current}
+              onOpen={(part) =>
+                props.onPart({
+                  appId: untracked(current).id,
+                  slug: untracked(current).slug,
+                  part,
+                })
+              }
+            />
             {ctx.host.standalone ? (
               <ApplicationSection host={ctx.host.standalone} app={current()} />
             ) : null}
@@ -411,15 +416,6 @@ export function AppDetails(props: {
       </If>
     </Page>
   );
-}
-
-/** The page of one `AppPart`. */
-export function AppPartPage(props: { ctx: Ctx; target: PartTarget }) {
-  const { appId, slug, part } = untracked(() => props.target);
-  switch (part) {
-    case 'data-tables':
-      return <DataTables ctx={props.ctx} appId={appId} slug={slug} />;
-  }
 }
 
 /** Why the App's version does not run on this platform, or soon may not. */
