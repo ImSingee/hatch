@@ -94,8 +94,8 @@ pub struct NativeStart {
     pub grant: Value,
     /// The calls its bridge answers ([`catalog::host_calls`]).
     pub calls: Vec<&'static str>,
-    /// `host.params`: `platform`, `route`, `packageBuild`, a widget's
-    /// `surface` and `units`, and what an engine that shows nothing is for:
+    /// `host.params`: `platform`, `route`, `packageBuild`, the `theme` its
+    /// first frame draws in, a widget's `surface` and `units`, and what an engine that shows nothing is for:
     /// `surface` and `glanceAction`.
     pub params: Map<String, Value>,
     /// The App's or the placement's own storage (NSH's data directory).
@@ -182,7 +182,9 @@ pub trait Runner: Send + Sync + 'static {
 pub trait AccountEvents: Send + Sync + 'static {
     /// The host ended `session` (`apps.closed`).
     fn closed(&self, session: &str, reason: Ended);
-    /// The signed-in user's theme.
+    /// The signed-in user's theme, if it was read already.
+    fn known_theme(&self) -> Option<Value>;
+    /// The signed-in user's theme, read now if it was not yet.
     fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>);
     /// A call was refused the session: it may have ended.
     fn unauthorized(&self);
@@ -727,6 +729,10 @@ impl AppSessions {
             }
         }
         params.insert("route".into(), json!(route));
+        // An App that asks for it (`hatch.theme.get`) has drawn before it hears.
+        if let Some(theme) = self.events.known_theme() {
+            params.insert("theme".into(), theme);
+        }
         let start = NativeStart {
             session: session.clone(),
             nsh_app_id: nsh_app_id(&live.app_id),
@@ -1441,6 +1447,9 @@ mod tests {
         fn closed(&self, session: &str, reason: Ended) {
             let mut closed = self.closed.lock().unwrap();
             closed.push((session.to_owned(), reason));
+        }
+        fn known_theme(&self) -> Option<Value> {
+            None
         }
         fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
             reply(None);

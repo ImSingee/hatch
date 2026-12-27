@@ -58,6 +58,9 @@ object HostEvents {
     const val VISIBILITY = "hatch.visibility"
     const val UPDATE = "hatch.update"
 
+    /** The App entered or left full screen (`{ active }`), whoever ended it. */
+    const val FULLSCREEN = "hatch.fullscreen"
+
     /** A widget engine's card spans other grid units (`{ w, h }`). */
     const val WIDGET_UNITS = "hatch.widget.units"
 
@@ -173,6 +176,9 @@ class HostBridge(
             }
 
     companion object {
+        /** The theme in the JSON text a shell keeps it as; null without one. */
+        internal fun theme(json: String?): Map<*, *>? = json?.let { runCatching { Json.parse(it) as? Map<*, *> }.getOrNull() }
+
         const val NATIVE_PREFIX = "hatch.native."
 
         const val MAX_TITLE_LENGTH = 256
@@ -216,8 +222,7 @@ class HostBridge(
             "hatch.data.mutate" -> data("mutate", input)
             "hatch.data.events" -> events(input)
             "hatch.theme.get" -> {
-                val theme = shell?.themeJson()?.let { runCatching { Json.toJava(JSONObject(it)) }.getOrNull() }
-                mapOf("ok" to true, "theme" to theme)
+                mapOf("ok" to true, "theme" to theme(shell?.themeJson()))
             }
             "hatch.nav.setTitle" -> {
                 val title = input["title"]

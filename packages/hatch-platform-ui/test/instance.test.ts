@@ -40,8 +40,8 @@ function stalled(
 function instance(
   answer: (signal: AbortSignal) => Response | Promise<Response>,
   options: {
-    token?: () => string;
-    onUnauthenticated?: (token: string) => void;
+    token?: () => string | null;
+    onUnauthenticated?: (token: string | null) => void;
   } = {},
 ) {
   const seen: {
@@ -100,6 +100,92 @@ describe('instance requests', () => {
     reset();
     await expect(sending).rejects.toMatchObject({ code: 'ambiguous_run' });
   });
+
+  it('sends a file whole from a page, where a request cannot stream', async () => {
+    let body: unknown;
+    const client = new Instance({
+      origin: ORIGIN,
+      token: () => null,
+      wholeUploads: true,
+      fetch: async (_input, init) => {
+        body = init?.body;
+        return Response.json({ attachment: { id: 'f1', name: 'notes.txt' } });
+      },
+    });
+    await client.uploadAttachment('c1', 'a1', {
+      name: 'notes.txt',
+      type: 'text/plain',
+      size: 4,
+      stream: () =>
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array([104, 105]));
+            controller.enqueue(new Uint8Array([33, 10]));
+            controller.close();
+          },
+        }),
+    });
+    expect(body).toBeInstanceOf(Blob);
+    expect(await (body as Blob).text()).toBe('hi!\n');
+  });
+
+  it('stops reading such a file once its upload is stopped or late', async () => {
+    vi.useFakeTimers();
+    try {
+      const sent = vi.fn<() => void>();
+      const upload = (stop?: AbortSignal) => {
+        const client = new Instance({
+          origin: ORIGIN,
+          token: () => null,
+          wholeUploads: true,
+          fetch: async (_input, init) => {
+            init?.signal?.throwIfAborted();
+            sent();
+            return Response.json({ attachment: { id: 'f1', name: 'a' } });
+          },
+        });
+        const cancel = vi.fn<() => void>();
+        const outcome = client
+          .uploadAttachment(
+            'c1',
+            'a1',
+            {
+              name: 'notes.txt',
+              type: 'text/plain',
+              size: 4,
+              // As a file on a drive that does not answer.
+              stream: () =>
+                new ReadableStream<Uint8Array>({
+                  start: (controller) =>
+                    controller.enqueue(new Uint8Array([104, 105])),
+                  cancel,
+                }),
+            },
+            undefined,
+            stop,
+          )
+          .catch((error: unknown) => error);
+        return { client, cancel, outcome };
+      };
+      const stop = new AbortController();
+      const removed = upload(stop.signal);
+      const left = upload();
+      const late = upload();
+      await vi.advanceTimersByTimeAsync(10);
+      stop.abort();
+      left.client.dispose();
+      expect(await removed.outcome).toMatchObject({ code: 'cancelled' });
+      expect(await left.outcome).toMatchObject({ code: 'cancelled' });
+      expect(late.cancel).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(uploadDeadlineMs(4));
+      expect(await late.outcome).toMatchObject({ code: 'network' });
+      for (const { cancel } of [removed, left, late])
+        expect(cancel).toHaveBeenCalledOnce();
+      expect(sent).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 5_000);
 
   it('gives up a stalled upload, as a failure, after the time its size takes', async () => {
     vi.useFakeTimers();
@@ -197,7 +283,7 @@ describe('instance requests', () => {
 
   it('reports the token the refused request carried', async () => {
     let token = 'old';
-    const refused: string[] = [];
+    const refused: (string | null)[] = [];
     const { client, seen } = instance(
       async () => {
         // The host replaces the token while the request is out.
@@ -215,6 +301,27 @@ describe('instance requests', () => {
     });
     expect(seen[0]?.authorization).toBe('Bearer old');
     expect(refused).toEqual(['old']);
+  });
+
+  it('leaves the session to the browser in a page of the instance', async () => {
+    const refused: (string | null)[] = [];
+    const { client, seen } = instance(
+      () =>
+        new Response(JSON.stringify({ code: 'unauthenticated' }), {
+          status: 401,
+          headers: { 'content-type': 'application/json' },
+        }),
+      { token: () => null, onUnauthenticated: (token) => refused.push(token) },
+    );
+    await expect(client.listSessions({ limit: 30 })).rejects.toMatchObject({
+      code: 'unauthenticated',
+    });
+    expect(seen[0]).toMatchObject({
+      authorization: null,
+      credentials: 'same-origin',
+      redirect: 'error',
+    });
+    expect(refused).toEqual([null]);
   });
 
   it('tells a deleted run from a broken stream', async () => {

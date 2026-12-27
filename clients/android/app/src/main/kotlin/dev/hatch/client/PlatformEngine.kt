@@ -6,6 +6,7 @@ import com.longbridge.nsh.NshCacheOptions
 import com.longbridge.nsh.NshPackage
 import com.longbridge.nsh.NshTrust
 import com.longbridge.nsh.NshView
+import dev.hatch.app.core.FullscreenRule
 import dev.hatch.app.core.PackageRefusedException
 import dev.hatch.app.core.PlatformUiPackageInfo
 import dev.hatch.app.core.AppStorage
@@ -250,7 +251,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                 glancesChanged = { shell.glances.appCalled(origin) },
                 device = { slug ->
                     NativeAppRunner.Device(
-                        Alarms.offered(activity),
+                        Alarms.offered(activity) + setOf(FullscreenRule.CAPABILITY).filter { host.mayBeCovered },
                         { onScreen -> shell.questions.Run(origin, onScreen) },
                         shell.alarms.consents(account),
                         { onScreen -> mapOf(AlarmHost.CAPABILITY to shell.alarms.calls(account, slug, onScreen)) },
@@ -279,7 +280,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
             )
         launcher.sessions = sessions
         sessions.setAppActive(shell.inForeground)
-        view.registerComponent(AppSurfaceComponent.NAME) { context -> AppSurfaceComponent(context.context, sessions) }
+        view.registerComponent(AppSurfaceComponent.NAME) { context -> AppSurfaceComponent(context.context, sessions, activity::attaching) }
         host.apps = sessions
         this.apps = sessions
         this.launcher = launcher
