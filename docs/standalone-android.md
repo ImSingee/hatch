@@ -34,6 +34,8 @@ platform holds no signing key and signs for nobody.
 - The App keeps running in the background until Android stops the app; then it
   starts anew.
 - With one widget the App offers, a placed "App widget" shows it without asking.
+- [Sound and video](media.md) play on behind other apps and with the phone locked,
+  under this app's icon. This app and Hatch each have a player of their own.
 - [Alarms](alarms.md) the App sets ring under this app's name and icon. The user
   allows them here, apart from Hatch.
 - Its [background tasks](background-tasks.md) run here too, apart from those in
@@ -70,7 +72,7 @@ It writes `hatch-app.json` and `icon.png` and changes nothing on the platform:
 
 `native` lists the native capabilities the App declares now. The Android build
 needs it in the file and changes nothing by it: the app can do what Hatch can on
-Android, which is not [sound and video](media.md) yet.
+Android.
 
 With `--ios-bundle-id` as well, one folder serves both builds. The two ids may be
 the same, but not every bundle id can be an application id: that one has at least

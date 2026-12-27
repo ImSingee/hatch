@@ -168,8 +168,11 @@ storage/key management or durable operation service is part of this feature.
 Me in the platform UI (`packages/hatch-platform-ui`) reads and sets only
 what the CLI already covers: the account (`auth status`), the instance's commit
 (`server info`), the language and how messages reach a working Agent
-(`preferences get` / `set`), and the theme and accent (`theme get` / `set` /
-`list`). App details read what `app get` and `pin list` print. Two of its
+(`preferences get` / `set`), the theme and accent (`theme get` / `set` /
+`list`), the Apps' backends (`app backend list` / `start` / `stop` /
+`restart`), the Builders and the deployment queue (`server info`,
+`app deployments queue` / `cancel`) and the Agent Runner
+(`server agent-runner`). App details read what `app get` and `pin list` print. Two of its
 actions belong to the native host and have no CLI command:
 
 - Sign out (`hatch.host.session.signOut`) ends the host's own login on the

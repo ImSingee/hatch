@@ -368,6 +368,9 @@ export type ListItemProps = {
   title: string;
   /** One meta line under the title. */
   description?: string;
+  /** The description goes on to further lines, up to six, instead of being
+   * cut to one: for a row whose description says what nothing else shows. */
+  wrap?: boolean;
   /** A 34-point tile with this icon at the start. */
   icon?: IconData;
   /** An avatar at the start: a person's (a circle), or a thing's such as an
@@ -415,9 +418,15 @@ function rowMenu(props: ListItemProps): readonly MenuEntry[] {
   return props.menu ?? rowActionEntries(props.swipeActions ?? []);
 }
 
-/** The name a row's button reads: its title, status and description. */
+/** The name a row's button reads: all the row says. */
 function rowLabel(props: ListItemProps): string {
-  return [props.title, props.status?.label, props.description]
+  return [
+    props.title,
+    props.status?.label,
+    props.badge?.label,
+    props.description,
+    props.value,
+  ]
     .filter((part) => part)
     .join(', ');
 }
@@ -524,7 +533,7 @@ function DeskListItem(props: ListItemProps): JSX.Element {
           </TitleLine>
           {props.description ? (
             <Text
-              class={`${style.description} text-muted-foreground ${lineLimit()}`}
+              class={`${style.description} text-muted-foreground ${props.wrap ? 'line-clamp-6' : lineLimit()}`}
             >
               {props.description}
             </Text>
@@ -577,7 +586,7 @@ function DeskListItem(props: ListItemProps): JSX.Element {
           buttons, and lose the focused one, when the App passes a new list. */}
       <If when={(props.actions?.length ?? 0) > 0}>
         <View class="flex-row gap-0.5 pr-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100">
-          <Each of={props.actions}>
+          <Each of={props.actions} key="index">
             {(action) => (
               <IconButton
                 icon={action().icon ?? IconChevronRight}
@@ -717,7 +726,7 @@ function PlatformListItem(
       {props.control ? <View>{props.control}</View> : null}
       <If when={(props.actions?.length ?? 0) > 0}>
         <View class="flex-row gap-0.5">
-          <Each of={props.actions}>
+          <Each of={props.actions} key="index">
             {(action) => (
               <IconButton
                 icon={action().icon ?? IconChevronRight}
@@ -777,7 +786,9 @@ function PlatformListItem(
               </Text>
             </TitleLine>
             {props.description ? (
-              <Text class={`${style.description} ${lineLimit()}`}>
+              <Text
+                class={`${style.description} ${props.wrap ? 'line-clamp-6' : lineLimit()}`}
+              >
                 {props.description}
               </Text>
             ) : null}

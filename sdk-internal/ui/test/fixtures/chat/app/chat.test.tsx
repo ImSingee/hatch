@@ -539,3 +539,52 @@ test('Markdown nested past reading shows as it is written', async () => {
     expect(shown(`${'- '.repeat(150)}${word}`)).toBe(true);
   expect(shown('read')).toBe(true);
 });
+
+for (const platform of ['web', 'macos', 'windows', 'ios', 'android'] as const)
+  test(`${platform}: a long message shows in part until it is opened, in its place`, async () => {
+    const app = await open('./fold.tsx', { platform });
+    await app.waitFor('label:Show all');
+    // Only the long one has the button.
+    expect(app.shows('label:Show all >> nth=1')).toBe(false);
+    const first = `text:${Array.from({ length: 30 }, (_, index) => `Line ${index}`).join('\n')}`;
+    const top = app.layout(first)!.y;
+    const room = () => app.layout('text:And the pots.')!.y - top;
+    const folded = room();
+    expect(folded).toBeLessThan(320);
+
+    await app.press('label:Show all');
+    await app.waitFor('label:Show less');
+    expect(app.layout(first)!.y).toBe(top);
+    await app.press('label:Show less');
+    await app.waitFor('label:Show all');
+    expect(app.layout(first)!.y).toBe(top);
+    expect(room()).toBe(folded);
+  });
+
+for (const platform of ['web', 'macos', 'windows', 'ios', 'android'] as const)
+  test(`${platform}: a message folded at its end shows its beginning`, async () => {
+    const app = await open('./fold.tsx', {
+      platform,
+      width: 600,
+      height: 420,
+    });
+    await app.press('label:Show all');
+    await app.waitFor('label:Show less');
+    await app.press('label:Go on');
+    await app.waitFor('text:Later 0');
+    const thread = () => app.layout('label:Messages')!;
+    const message = `text:${Array.from({ length: 30 }, (_, index) => `Line ${index}`).join('\n')}`;
+    // To its end, with its beginning far above the thread.
+    await app.scroll('label:Messages', -9000);
+    await app.waitFor(message);
+    const { y, height } = app.layout(message)!;
+    await app.scroll('label:Messages', y + height - thread().y - 200);
+    expect(app.layout(message)!.y).toBeLessThan(thread().y - 200);
+
+    await app.press('label:Show less');
+    await app.waitFor('label:Show all');
+    await app.wait(100);
+    const from = app.layout(message)!.y - thread().y;
+    expect(from).toBeGreaterThanOrEqual(0);
+    expect(from).toBeLessThan(60);
+  });

@@ -147,8 +147,8 @@ impl<S: Shell> center::Host for MediaHost<S> {
         let Some(host) = self.0.upgrade() else {
             return;
         };
-        let sessions = host.state().apps.as_ref().map(|(_, its)| its.clone());
-        if let Some(sessions) = sessions {
+        let all = host.state().accounts.all();
+        for sessions in all {
             sessions.media_changed(owner, state, each_second);
         }
     }
