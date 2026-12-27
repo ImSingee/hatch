@@ -162,6 +162,9 @@ it clears it) and `app` shows them.
 | `GlanceNotifications.kt` | A Live Activity as an ongoing notification, which Android 16 and later may promote       |
 | `HeadlessApps.kt`        | The work a tapped button starts, and the engine with no window for a tap or a task       |
 
+An App that is open runs its taps in its own engine (`GlanceTaps` in
+`shell-core`, which has them take turns).
+
 What the Apps sent is in `files/glances/<instance>/glances.json`. In a Debug
 build,
 this prints it:
@@ -200,6 +203,21 @@ In a Debug build, this prints what is kept, and what the system has:
 ```sh
 adb shell "run-as app.hatch.mobile.next.dev sh -c 'cat files/apps/*/accounts/*/alarms.json'"
 adb shell dumpsys alarm | grep -A3 ALARM_DUE
+```
+
+## Full screen
+
+An App with `fullscreen` fills the screen (`docs/app-native-runtime.md`,
+"Full screen"). `FullscreenRule` in the shared core decides when it may
+enter; `ShellRoot` holds the App in a `FullscreenLayer` above the platform UI
+and gives back to it alone; `FullscreenCalls` answers the App; `AppWindows`
+hears a press in the App's own dialogs and menus. `ShellRootTest` covers the
+order of back and what counts as a press on a device.
+
+The system's own explanation comes once per install. To see it again:
+
+```sh
+adb shell settings delete secure immersive_mode_confirmations
 ```
 
 ## Announcements

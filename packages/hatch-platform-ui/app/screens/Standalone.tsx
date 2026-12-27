@@ -261,10 +261,10 @@ function createStandalone(
 export function Standalone(props: {
   host: HostApi;
   session: NonNullable<HostSession>;
-  token: () => string;
+  token: () => string | null;
   app: StandaloneApp;
   /** The host's `session.expired`, once per token. */
-  expired: (token: string) => void;
+  expired: (token: string | null) => void;
   showIn: (language: Language | null) => void;
   /** The language shown already, when the host kept one. */
   kept: Language | null | undefined;

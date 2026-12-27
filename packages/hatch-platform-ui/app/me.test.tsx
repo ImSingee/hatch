@@ -1516,6 +1516,53 @@ test("does what the app's menu asks about the page on screen", async () => {
   await app.waitFor('label:Hide sidebar');
 });
 
+test('opens an App in the browser from the menu, also one that failed or is looked for', async () => {
+  const { network } = instance();
+  let looking = false;
+  const usual = network as Record<
+    string,
+    (request: StubRequest) => StubResponse
+  >;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    network: {
+      ...usual,
+      [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => ({
+        ...usual[`POST ${ORIGIN}/*`](request),
+        ...(looking && request.url.endsWith('/ListApps') && { delay: 5000 }),
+      }),
+    },
+    host: pagesHost(
+      {
+        'hatch.host.apps.open': {
+          error: { code: 'package_unavailable', message: '' },
+        },
+      },
+      ['links', 'commands'],
+    ),
+  });
+  const opened = () =>
+    calls(app, 'url.open').map((call) => (call.data as { url: string }).url);
+  const browser = async () => {
+    const before = opened().length;
+    await app.host.send('hatch.host.command', { command: 'openInBrowser' });
+    await app.waitUntil(() => opened().length > before);
+    return opened().at(-1)?.slice(ORIGIN.length);
+  };
+  await app.waitFor('label:Garden beds');
+  await app.host.send('hatch.host.link.open', {
+    path: '/app/seed-swap#beds/3',
+  });
+  await app.waitFor('text:Could not open Seed swap');
+  expect(await browser()).toBe('/app/seed-swap#beds/3');
+  looking = true;
+  await app.host.send('hatch.host.link.open', { path: '/app/new-app#/3' });
+  expect(await browser()).toBe('/app/new-app#/3');
+  expect(app.shows('text:Could not open new-app')).toBe(false);
+});
+
 test('goes back from the page that covers a screen, not from the screen', async () => {
   const { network } = instance();
   const app = await open('./main.tsx', {

@@ -85,6 +85,7 @@ class ConsentQuestions(private val shell: Shell, private val now: () -> Long = S
         }
         val question = Question(run, dialog, answer)
         open = question
+        screen.exitFullscreen()
         dialog.show()
         dialog.window?.decorView?.let {
             // No tap counts while another app draws over it.
