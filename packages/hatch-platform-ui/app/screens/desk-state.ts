@@ -14,7 +14,7 @@ import type {
   DashboardSummary,
   PinnedApp,
 } from '../core/desk';
-import { isCancelled } from '../core/errors';
+import { abortError, isCancelled } from '../core/errors';
 import { newestAnswers, oneAtATime } from '../core/promises';
 import type { Ctx } from './ctx';
 import { createDashboardEditor } from './dashboard-editor-state';
@@ -154,6 +154,10 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
   /** The dashboards being edited, by id: a draft stays until it is saved or
    * let go, wherever the user goes meanwhile. */
   const editors = signal<Readonly<Record<string, DashboardEditor>>>({});
+  const unsaved = (id: string): DashboardEditor | null => {
+    const editor = editors()[id];
+    return editor && (editor.dirty() || !editor.takes()) ? editor : null;
+  };
   /** The widgets the Apps offer; `null` until they are read. */
   const available = signal<AvailableWidget[] | null>(null);
   const availableFailed = signal<unknown>(null);
@@ -270,25 +274,26 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
     /** Reads the widgets to add and the Apps that have none. */
     readToAdd: () => Promise.all([readAvailable(), readApps()]),
 
-    /** The draft of the dashboard `id`, if it is being edited. */
-    editor: (id: string): DashboardEditor | null => editors()[id] ?? null,
+    /** The draft of the dashboard `id` to go on with: one with changes, or
+     * whose save is not over. */
+    unsaved,
 
-    /** Edits the dashboard on show, going on with a draft it has; `null`
-     * before it is read. One saved after its page was left has none. */
-    edit(): DashboardEditor | null {
-      const id = untracked(current)?.id;
-      const open = id === undefined ? undefined : untracked(editors)[id];
-      if (open && untracked(() => open.dirty() || !open.takes())) return open;
-      const read = untracked(detail);
-      if (read === null || read.id !== id) return null;
-      const editor = createDashboardEditor(instance, read.detail, (now) => {
+    /** Edits the dashboard `id`, as the instance has it now: the Desk may
+     * have read it long ago. */
+    async edit(id: string, signal: AbortSignal): Promise<DashboardEditor> {
+      const keep = (now: DashboardDetail) => {
         edits += 1;
         if (disposed) return;
         // Also the one on its way back on show, still as it was read before.
-        if ([untracked(current)?.id, untracked(detail)?.id].includes(read.id))
-          detail.set({ id: read.id, detail: now });
-      });
-      editors.set({ ...untracked(editors), [read.id]: editor });
+        if ([untracked(current)?.id, untracked(detail)?.id].includes(id))
+          detail.set({ id, detail: now });
+      };
+      const read = await instance.dashboard(id, signal);
+      // Another page may edit it by now.
+      if (disposed || signal.aborted) throw abortError();
+      keep(read);
+      const editor = createDashboardEditor(instance, read, keep);
+      editors.set({ ...untracked(editors), [id]: editor });
       return editor;
     },
 

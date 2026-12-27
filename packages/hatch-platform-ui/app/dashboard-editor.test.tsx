@@ -57,6 +57,19 @@ function offered(
   };
 }
 
+/** How the instance names an error of its own (`PublicError`). */
+const refusal = (code: string) => ({
+  code: 'aborted',
+  message: 'Refused.',
+  details: [
+    {
+      type: 'hatch.platform.v1.PublicError',
+      value: '',
+      debug: { code, httpStatus: 409 },
+    },
+  ],
+});
+
 function instance() {
   const row = (w: number): Place[] => [
     { id: 'p1', x: 0, y: 0, w, h: 2 },
@@ -70,6 +83,10 @@ function instance() {
     ],
     layouts: { desktop: row(3), tablet: row(3), mobile: row(2) } as Layouts,
     saves: [] as Save[],
+    /** The ids of widgets no App offers any more. */
+    gone: [] as string[],
+    /** `GetDashboard` fails. */
+    unreadable: false,
     /** What happens to a save: the answer is lost before or after it. */
     save: 'answer' as 'answer' | 'lostAfter' | 'lostBefore',
     /** How late a save is answered. */
@@ -86,10 +103,13 @@ function instance() {
     pinned: true,
     autoRefreshSeconds: 0,
   };
+  const offeredNow = (widget: { widgetId: string }) =>
+    !state.gone.includes(widget.widgetId);
   const detail = () => ({
     detail: {
       dashboard: summary,
-      widgets: state.widgets,
+      // Like the instance, without the widgets that are gone.
+      widgets: state.widgets.filter(offeredNow),
       layouts: state.layouts,
       revision: state.revision,
     },
@@ -101,8 +121,10 @@ function instance() {
     if (request.expectedRevision !== state.revision)
       return {
         status: 409,
-        body: { code: 'aborted', message: 'DASHBOARD_CHANGED' },
+        body: refusal('DASHBOARD_CHANGED'),
       };
+    if (!request.widgets.every(offeredNow))
+      return { status: 409, body: refusal('DASHBOARD_WIDGET_UNAVAILABLE') };
     // The instance gives an added widget an id of its own.
     const idOf = (id: string) => (id.startsWith('new-') ? `made-${id}` : id);
     state.widgets = request.widgets.flatMap((entry) => {
@@ -126,9 +148,9 @@ function instance() {
       case 'ListDashboards':
         return { body: { dashboards: [summary] } };
       case 'GetDashboard':
-        return { body: detail() };
+        return state.unreadable ? lost : { body: detail() };
       case 'ListAvailableWidgets':
-        return { body: { widgets: OFFERED } };
+        return { body: { widgets: OFFERED.filter(offeredNow) } };
       case 'SaveDashboardLayout':
         return { ...save(body as Save), delay: state.saveDelay };
       case 'ListApps':
@@ -188,7 +210,14 @@ async function edit(app: App) {
   await app.press('label:Garden');
   await app.press('text:Edit widgets');
   await app.waitFor('label:Options for Today');
+  await arrived(app);
 }
+
+/** The Desk and its menu have made way for the editor. */
+const arrived = (app: App) =>
+  app.waitUntil(
+    () => !app.shows('text:Edit widgets') && !app.shows('text:Pinned Apps'),
+  );
 
 /** Picks `items` one inside the other from the menu of `widget`. */
 async function choose(app: App, widget: string, ...items: string[]) {
@@ -317,10 +346,9 @@ test('keeps an editor that was opened again while it saved', async () => {
   await app.waitUntil(
     () => !app.shows('text:Unsaved changes to this dashboard'),
   );
+  // Without a refresh of the Desk.
   state.revision += 1;
   state.saveDelay = 0;
-  await app.press('label:Refresh widgets');
-  await app.wait(200);
   await edit(app);
   await choose(app, 'Today', 'Move right');
   await app.press('text:Done');
@@ -343,6 +371,62 @@ test('does not save over a change made elsewhere', async () => {
   await app.waitUntil(() => !app.shows('text:Done'));
   expect(state.saves.map((save) => save.expectedRevision)).toEqual([4, 5]);
   expect(state.widgets.map((widget) => widget.id)).toEqual(['p1']);
+});
+
+test('keeps the draft when a widget is no longer offered, and saves it without', async () => {
+  const { state, network } = instance();
+  const app = await openEditor(network);
+  await app.press('text:Add widgets');
+  await app.waitFor('text:Add');
+  await app.press('text:Add');
+  await app.keyboard.press('escape');
+  await choose(app, 'Today', 'Size', 'Taller');
+  state.gone = ['harvest', 'tank'];
+  await app.press('text:Done');
+  await app.waitFor('text:Some widgets are no longer available');
+  expect(app.shows('text:This dashboard changed elsewhere')).toBe(false);
+  // One the dashboard had, and one added here.
+  expect(app.count('text:No longer available')).toBe(2);
+  await choose(app, 'Harvest', 'Remove');
+  // The mark outlives the page, as the draft does.
+  await app.press('label:Back');
+  await app.press('text:Continue editing');
+  await app.waitFor('text:Some widgets are no longer available');
+  expect(app.count('text:No longer available')).toBe(1);
+  await choose(app, 'Tank', 'Remove');
+  expect(app.shows('text:Some widgets are no longer available')).toBe(false);
+  await app.press('text:Done');
+  await app.waitUntil(() => !app.shows('text:Done'));
+  const save = state.saves[1];
+  expect(save.expectedRevision).toBe(4);
+  expect(save.widgets.map((entry) => entry.id)).toEqual(['p1']);
+  expect(save.removedPlacementIds).toEqual(['p2']);
+  expect(place(save.layouts.desktop, 'p1')[3]).toBe(3);
+});
+
+test('starts from the dashboard as it is, not as the Desk last read it', async () => {
+  const { state, network } = instance();
+  const app = await openEditor(network);
+  await app.press('label:Back');
+  await app.waitUntil(() => !app.shows('label:Options for Harvest'));
+  state.revision += 1;
+  state.widgets = [state.widgets[0]];
+  await edit(app);
+  expect(app.shows('label:Options for Harvest')).toBe(false);
+  await choose(app, 'Today', 'Size', 'Taller');
+  await app.press('text:Done');
+  await app.waitUntil(() => !app.shows('text:Done'));
+  expect(state.saves.map((entry) => entry.expectedRevision)).toEqual([5]);
+
+  // One that cannot be read is not edited from the copy there is.
+  state.unreadable = true;
+  await app.press('label:Garden');
+  await app.press('text:Edit widgets');
+  await app.waitFor('text:Try again');
+  expect(app.shows('label:Options for Today')).toBe(false);
+  state.unreadable = false;
+  await app.press('text:Try again');
+  await app.waitFor('label:Options for Today');
 });
 
 test('finds out that a save whose answer was lost went through', async () => {

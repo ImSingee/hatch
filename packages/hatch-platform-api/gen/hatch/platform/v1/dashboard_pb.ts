@@ -1034,7 +1034,8 @@ export const DashboardService: GenService<{
   /**
    * Saves the widgets and every breakpoint's layout as one change, the way a
    * layout editor does. DASHBOARD_CHANGED (409) when the dashboard is no
-   * longer at the expected revision; nothing is saved then.
+   * longer at the expected revision, DASHBOARD_WIDGET_UNAVAILABLE (409) when
+   * it is but no App offers one of the widgets any more; nothing is saved then.
    *
    * @generated from rpc hatch.platform.v1.DashboardService.SaveDashboardLayout
    */

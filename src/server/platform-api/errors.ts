@@ -25,6 +25,11 @@ const definitions = {
     409,
     'The dashboard changed since this revision. Read it again and redo the change.',
   ],
+  DASHBOARD_WIDGET_UNAVAILABLE: [
+    Code.Aborted,
+    409,
+    'A dashboard widget is no longer available. Leave it out and try again.',
+  ],
   RESOURCE_GENERATION_CONFLICT: [
     Code.Aborted,
     409,
@@ -170,6 +175,7 @@ export type PublicErrorCode = keyof typeof definitions;
 /** `AppError.code`s that are public codes too. */
 const DOMAIN_CODES = {
   'app.slug.taken': 'APP_SLUG_TAKEN',
+  'dashboard.widgetUnavailable': 'DASHBOARD_WIDGET_UNAVAILABLE',
   'deployments.commitNotOnMaster': 'COMMIT_NOT_ON_MASTER',
   'ops.database.notProvisioned': 'APP_DATABASE_NOT_PROVISIONED',
   'nativePackages.appNotDeployed': 'APP_NOT_DEPLOYED',

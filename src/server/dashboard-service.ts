@@ -557,9 +557,11 @@ async function commitDraft(
       (candidate) => candidate.id === draftWidget.widgetId,
     );
     if (!manifest || !appSlug || !widget) {
-      throw new AppError('A dashboard widget is no longer available.', 409, {
-        code: 'dashboard.widgetUnavailable',
-      });
+      throw new AppError(
+        `Widget ${draftWidget.id} (${draftWidget.widgetId} of App ${draftWidget.appId}) is no longer available. Remove it and save again.`,
+        409,
+        { code: 'dashboard.widgetUnavailable' },
+      );
     }
     widgetInfo.set(draftWidget.id, {
       appId: draftWidget.appId,

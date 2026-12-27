@@ -21,6 +21,8 @@ export function errorText(error: unknown): string {
       return t('error.notFound');
     case 'conflict':
       return t('error.conflict');
+    case 'widget_unavailable':
+      return t('error.widgetUnavailable');
     case 'outdated':
       return t('error.outdated');
     case 'no_model':

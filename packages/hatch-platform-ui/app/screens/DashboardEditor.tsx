@@ -17,6 +17,7 @@ import {
 import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
+  Badge,
   Button,
   Card,
   Each,
@@ -56,7 +57,7 @@ import {
 import { COLUMNS, widgetKey } from '../core/desk';
 import type { AvailableWidget, Breakpoint, DeskWidget } from '../core/desk';
 import type { Ctx } from './context';
-import { errorText } from './context';
+import { errorText, isCancelled } from './context';
 import type { DashboardEditor as Editor } from './dashboard-editor-state';
 import type { DeskState } from './desk-state';
 
@@ -78,19 +79,65 @@ const ARROWS = [
 /** Lists longer than this get a search field. */
 const SEARCH_FROM = 8;
 
-export function DashboardEditor(props: {
+type Props = {
   ctx: Ctx;
   desk: DeskState;
-  editor: Editor;
+  /** The dashboard to edit. */
+  id: string;
   /** Starts with the widgets to add. */
   adding?: boolean;
   /** The layout the Desk shows. */
   breakpoint: Breakpoint;
   /** Saved, or let go. */
   onDone: () => void;
-}) {
+};
+
+const nameOf = (desk: DeskState, id: string) =>
+  desk.dashboards().find((entry) => entry.id === id)?.name ||
+  t('desk.untitled');
+
+/** Goes on with the draft there is, or reads the dashboard and starts one. */
+export function DashboardEditor(props: Props) {
+  const { desk, id } = props;
+  props.ctx.showsAt(() => `/dashboard/${encodeURIComponent(id)}`);
+  const editor = signal<Editor | null>(untracked(() => desk.unsaved(id)));
+  const failed = signal<unknown>(null);
+  const page = new AbortController();
+  cleanup(() => page.abort());
+  const read = () => {
+    failed.set(null);
+    desk.edit(id, page.signal).then(
+      (made) => editor.set(made),
+      (error) => {
+        if (!isCancelled(error)) failed.set(error);
+      },
+    );
+  };
+  if (untracked(editor) === null) read();
+  return (
+    <>
+      {editor() ? (
+        <Editing {...props} editor={untracked(editor) as Editor} />
+      ) : (
+        <Page title={nameOf(desk, id)} width="full">
+          {failed() ? (
+            <EmptyState
+              icon={IconAlertTriangle}
+              title={t('desk.dashboardFailed')}
+              description={errorText(failed())}
+              action={{ label: t('app.retry'), onPress: read }}
+            />
+          ) : (
+            <Skeleton lines={3} />
+          )}
+        </Page>
+      )}
+    </>
+  );
+}
+
+function Editing(props: Props & { editor: Editor }) {
   const { desk, editor } = props;
-  props.ctx.showsAt(() => `/dashboard/${encodeURIComponent(editor.id)}`);
   const breakpoint = signal<Breakpoint>(props.breakpoint);
   const adding = signal(props.adding === true);
   /** The room for the layout, once laid out. */
@@ -99,9 +146,6 @@ export function DashboardEditor(props: {
     const { min, max } = WIDTHS[breakpoint()];
     return Math.max(min, Math.min(pane(), max ?? pane()));
   };
-  const name = () =>
-    desk.dashboards().find((entry) => entry.id === editor.id)?.name ||
-    t('desk.untitled');
   /** In the widgets' own order, whatever their places: a card moved among the
    * others would lose the focus the arrow keys need. */
   const tiles = memo(() => {
@@ -204,15 +248,17 @@ export function DashboardEditor(props: {
     ];
   };
 
+  const gone = memo(() => new Set(editor.gone()));
   const problem = memo(() => {
     const status = editor.status();
+    if (editor.takes() && gone().size > 0) return 'gone';
     if (status === 'checking') return 'unknown';
     return status === 'conflict' || status === 'unknown' ? status : null;
   });
 
   return (
     <Page
-      title={name()}
+      title={nameOf(desk, editor.id)}
       description={
         platform.desktop
           ? t('dashboardEditor.hintKeys')
@@ -263,6 +309,12 @@ export function DashboardEditor(props: {
               onPress={() => void editor.check().then(settle)}
             />
           }
+        />
+      ) : problem() === 'gone' ? (
+        <Card
+          title={t('dashboardEditor.goneTitle')}
+          description={t('dashboardEditor.goneDescription')}
+          padding="sm"
         />
       ) : editor.status() === 'notSaved' ? (
         <Text tone="danger">
@@ -332,7 +384,14 @@ export function DashboardEditor(props: {
                           />
                         </ArrowKeys>
                       }
-                    />
+                    >
+                      {gone().has(entry().widget.id) ? (
+                        <Badge
+                          label={t('dashboardEditor.gone')}
+                          tone="danger"
+                        />
+                      ) : null}
+                    </Card>
                   </Tile>
                 )}
               </Each>

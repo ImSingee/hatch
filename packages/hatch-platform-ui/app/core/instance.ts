@@ -191,6 +191,21 @@ function pathId(id: string): string {
   return id;
 }
 
+/** The platform's own code in a Connect error, where it says more than
+ * Connect's (`PublicError`, which rides in a detail's `debug`). */
+function publicCodeOf(body: unknown): string | undefined {
+  if (!record(body) || !Array.isArray(body.details)) return undefined;
+  for (const detail of body.details)
+    if (
+      record(detail) &&
+      detail.type === 'hatch.platform.v1.PublicError' &&
+      record(detail.debug) &&
+      typeof detail.debug.code === 'string'
+    )
+      return detail.debug.code;
+  return undefined;
+}
+
 export class Instance {
   readonly origin: string;
   private readonly token: () => string | null;
@@ -343,7 +358,7 @@ export class Instance {
             ? body.error
             : `HTTP ${response.status}`;
       throw new UiError(
-        errorCodeOf(response.status, code),
+        errorCodeOf(response.status, code, publicCodeOf(body)),
         message,
         response.status,
       );
