@@ -116,14 +116,15 @@ export function DashboardEditor(props: {
   /** Read on its own, so that a change does not draw every card anew. */
   const empty = memo(() => tiles().length === 0);
 
-  /** The page is there: a save may outlast it. */
+  /** The page is there. A save may outlast it, and another page may show
+   * the editor by then: that one is not closed. */
   let here = true;
   const end = () => {
     desk.endEdit(editor.id);
-    if (here) props.onDone();
+    props.onDone();
   };
   const settle = (saved: boolean) => {
-    if (saved) end();
+    if (saved && here) end();
   };
   cleanup(() => {
     here = false;

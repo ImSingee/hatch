@@ -72,6 +72,8 @@ function instance() {
     saves: [] as Save[],
     /** What happens to a save: the answer is lost before or after it. */
     save: 'answer' as 'answer' | 'lostAfter' | 'lostBefore',
+    /** How late a save is answered. */
+    saveDelay: 0,
   };
   // `harvest` is 3 wide at least; on a phone it is under the other.
   state.layouts.mobile = [
@@ -128,7 +130,7 @@ function instance() {
       case 'ListAvailableWidgets':
         return { body: { widgets: OFFERED } };
       case 'SaveDashboardLayout':
-        return save(body as Save);
+        return { ...save(body as Save), delay: state.saveDelay };
       case 'ListApps':
         return { body: { resources: APPS } };
       case 'ListPins':
@@ -288,6 +290,42 @@ test('keeps an unsaved draft when the editor is left, until it is discarded', as
   await app.waitUntil(() => !app.shows('label:Options for Harvest'));
   expect(app.shows('text:Unsaved changes to this dashboard')).toBe(false);
   expect(state.saves).toHaveLength(0);
+});
+
+test('keeps an editor that was opened again while it saved', async () => {
+  const { state, network } = instance();
+  const app = await openEditor(network);
+  await choose(app, 'Harvest', 'Remove');
+  state.saveDelay = 1500;
+  await app.press('text:Done');
+  await app.press('label:Back');
+  await app.press('text:Continue editing');
+  await app.waitFor('label:Options for Today');
+  expect(app.enabled('text:Cancel')).toBe(false);
+  await app.waitUntil(() => app.enabled('text:Cancel'));
+  await choose(app, 'Today', 'Move right');
+  await app.press('label:Back');
+  await app.waitFor('text:Unsaved changes to this dashboard');
+  await app.press('text:Discard');
+  // Saved after its page was left, and changed elsewhere since: the next
+  // edit starts from what there is now.
+  await edit(app);
+  await choose(app, 'Today', 'Move right');
+  await app.press('text:Done');
+  await app.press('label:Back');
+  await app.waitFor('text:Unsaved changes to this dashboard');
+  await app.waitUntil(
+    () => !app.shows('text:Unsaved changes to this dashboard'),
+  );
+  state.revision += 1;
+  state.saveDelay = 0;
+  await app.press('label:Refresh widgets');
+  await app.wait(200);
+  await edit(app);
+  await choose(app, 'Today', 'Move right');
+  await app.press('text:Done');
+  await app.waitUntil(() => !app.shows('text:Done'));
+  expect(state.saves.map((entry) => entry.expectedRevision)).toEqual([4, 5, 7]);
 });
 
 test('does not save over a change made elsewhere', async () => {

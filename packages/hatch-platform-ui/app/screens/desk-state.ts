@@ -274,16 +274,18 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
     editor: (id: string): DashboardEditor | null => editors()[id] ?? null,
 
     /** Edits the dashboard on show, going on with a draft it has; `null`
-     * before it is read. */
+     * before it is read. One saved after its page was left has none. */
     edit(): DashboardEditor | null {
       const id = untracked(current)?.id;
       const open = id === undefined ? undefined : untracked(editors)[id];
-      if (open) return open;
+      if (open && untracked(() => open.dirty() || !open.takes())) return open;
       const read = untracked(detail);
       if (read === null || read.id !== id) return null;
       const editor = createDashboardEditor(instance, read.detail, (now) => {
         edits += 1;
-        if (!disposed && untracked(current)?.id === read.id)
+        if (disposed) return;
+        // Also the one on its way back on show, still as it was read before.
+        if ([untracked(current)?.id, untracked(detail)?.id].includes(read.id))
           detail.set({ id: read.id, detail: now });
       });
       editors.set({ ...untracked(editors), [read.id]: editor });
