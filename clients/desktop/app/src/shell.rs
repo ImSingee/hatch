@@ -173,12 +173,16 @@ impl Shell for DesktopShell {
         }
     }
 
-    fn show_ground(&self, ground: Ground) {
-        platform::on_main(Box::new(move || platform::show_ground(ground)));
+    fn show_ground(&self, window: Ground, content: Ground) {
+        platform::on_main(Box::new(move || platform::show_ground(window, content)));
     }
 
     fn open_url(&self, url: &str) -> bool {
         platform::open_url(url)
+    }
+
+    fn copy(&self, text: &str) -> bool {
+        platform::copy(text)
     }
 
     fn open_in_hatch(&self, link: &str) -> bool {

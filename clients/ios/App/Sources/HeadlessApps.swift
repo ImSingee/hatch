@@ -5,8 +5,8 @@ import NativeShell
 import OSLog
 import UIKit
 
-/// Runs Apps with no window for glance taps (`GlanceActionDispatcher`) and
-/// background tasks (`BackgroundTaskCenter`), on the instance each belongs
+/// Runs Apps with no window for glance taps and their actions
+/// (`GlanceActionDispatcher`) and background tasks (`BackgroundTaskCenter`), on the instance each belongs
 /// to: the same verified package, trust, storage and bridge as a session on
 /// screen.
 @MainActor
@@ -99,7 +99,7 @@ final class HeadlessApps: HeadlessEngineLauncher {
                 shell: HeadlessShell(
                     host: host, origin: origin, token: token,
                     endsSession: !isTask),
-                offered: (isTask ? [] : host.glance.offered).union(own.keys), capabilityHandlers: own,
+                offered: (isTask ? [] : host.offered).union(own.keys), capabilityHandlers: own,
                 consent: NativeConsentGate(
                     store: host.consents(apps.account), prompt: NeverAsks()))
             let setup = EngineSetup(

@@ -21,6 +21,7 @@ public final class AVMediaDevice: MediaDevice {
     private var start: Double?
     private var seeks = 0
     private var retryAfter: TimeInterval = 1
+    private var stillness = MediaLoader.stillness
     #if os(iOS)
         private var before: AVAudioSession.Category?
         private var session: Set<AnyCancellable> = []
@@ -56,14 +57,15 @@ public final class AVMediaDevice: MediaDevice {
         watchPlayer()
     }
 
-    convenience init(retryAfter: TimeInterval) {
+    convenience init(retryAfter: TimeInterval, stillness: TimeInterval) {
         self.init()
         self.retryAfter = retryAfter
+        self.stillness = stillness
     }
 
     public func load(_ load: MediaLoad) {
         unload()
-        let loader = MediaLoader(load, retryAfter: retryAfter) { [weak self] loader, why in
+        let loader = MediaLoader(load, retryAfter: retryAfter, stillness: stillness) { [weak self] loader, why in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.failed(loader, why) } }
         }
         self.loader = loader
@@ -210,12 +212,14 @@ public final class AVMediaDevice: MediaDevice {
             // At its end, on a failure and before it is ready `AVPlayer`
             // stands still by itself, and says so in another way.
             guard plays, start == nil, item.status == .readyToPlay, item.error == nil else { return }
+            // Told to go on right after a pause, it is still paused for a
+            // moment, at the rate it was told.
+            guard player.rate == 0 else { return }
             guard item.currentTime().seconds >= item.duration.seconds - 0.5 else { return paused() }
             // Its end, or a pause just before it: the end is told at once.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
                 MainActor.assumeIsolated {
-                    guard let self, self.plays, self.player.currentItem === item,
-                        self.player.timeControlStatus == .paused
+                    guard let self, self.plays, self.player.currentItem === item, self.player.rate == 0
                     else { return }
                     self.paused()
                 }

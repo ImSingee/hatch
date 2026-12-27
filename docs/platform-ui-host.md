@@ -162,7 +162,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 24** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 25** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -193,7 +193,9 @@ either side may be the older one:
   `language` and shows its general failure for `page_refused`. Minor 15 needs
   none: only the application of one App is sent `settings`, and that always runs
   its built-in UI. Minor 19 needs none: from an older UI a close is never the
-  user's, so what the App plays goes on.
+  user's, so what the App plays goes on. Minor 25 needs none: a UI older than it
+  never says which App is shown, so the bars around an App keep the user's
+  theme.
 
 The first minor after a release adds its own gate in the same change: the
 host sends the new event only to a UI whose minor knows it (an older UI
@@ -221,7 +223,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 23 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 25 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -1211,7 +1213,8 @@ The UI shows these pages, as the app of 0.1.7 does:
 
 | Path                                                         | Shows                                                                                                                                                                                           |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/`, `/dashboard`, `/dashboards`                             | the Desk                                                                                                                                                                                        |
+| `/`, `/dashboard`                                            | the Desk                                                                                                                                                                                        |
+| `/dashboards`                                                | the Dashboards page, over the Desk                                                                                                                                                              |
 | `/dashboard/<id>`                                            | the Desk on that dashboard (the one it opens on when the instance has no such one)                                                                                                              |
 | `/mobile/dashboard/<id>`                                     | the Desk on that dashboard (the phone's dashboard canvas; its other `/mobile` pages open nothing)                                                                                               |
 | `/apps`, `/app`                                              | Apps                                                                                                                                                                                            |
@@ -1275,7 +1278,9 @@ On the desktop, a file of that name stays, and the new one is numbered
 is whole, already marked as one from the network. While its window is out of
 view (closed, in the Dock, covered whole) the failures wait, and are told
 together once it shows. Signing out also stops a file on its way to the
-folder.
+folder. What a native App saves (`docs/app-native-runtime.md`, "Files, links,
+the clipboard and sharing") gets there the same way, but the App hears of a
+failure, not the user.
 
 On a phone, the file waits in the app's own temporary files until it is whole.
 Then the system's file picker asks where it goes, and may rename it: iOS asks
@@ -1792,22 +1797,39 @@ The host then stops the engine and starts the picker once
 it answered; the instance stays saved, signed out.
 
 `hatch.host.theme.changed` (post, capability `theme`). Payload `null`. The
-user picked another theme or accent in Me (`ThemeService.SetTheme`). The host
-reads `/api/theme/native` again with the token and sends `hatch.theme` to this
-engine and to every App session it runs, as when the theme changes elsewhere
+user picked another theme or accent in Me (`ThemeService.SetTheme`), or for one
+App on its page (`SetAppTheme`, `ResetAppTheme`). The host
+reads `/api/theme/native` again with the token, and that of every App it runs
+(`docs/app-native-runtime.md`, "Themes in the native hosts"). It sends
+`hatch.theme` to this engine, and to each App session whose theme is another
+one, as when a theme changes elsewhere
 (the desktop host reads it again when the instance's platform events say so,
 `theme.updated` for this user or `themes.updated`, and each time the app comes
 back to the foreground, and sends one that changed). The phone hosts and the
 page host follow no events of their own, so there the UI also posts it when the
 events it follows (`/api/events`) say so, and each time it connects to them: a theme picked on
 another device, or on a page over the sections, reaches the status bar and the
-Apps while they are on screen. The answer's `appearance` (`light` or
+Apps while they are on screen. The UI of one App (`hello`'s `app`) follows them
+there for this alone. The answer's `appearance` (`light` or
 `dark`) says how the system draws over the UI: iOS and Android give the status
 bar (Android the navigation bar too) light text on a dark theme, on every
 screen, an App's and a page's too, whatever the device's own appearance.
 Without the capability, Me shows the
 theme's name and says to change it on the web: the UI cannot draw a theme the
 host does not apply.
+
+`hatch.host.theme.shown` (post, capability `appThemes`, since 1.25). Payload
+`{ appId: string | null }`: an App with a theme of its own has the top of the
+surface and both its sides, its title bar included, whether it runs, opens or
+could not open. The host draws what lies on it in that App's theme until the
+next post: the status bar, a desktop window's title bar and ground. `null`: in
+the user's again. The UI posts `null` too while something of its own is beside
+the App (its sidebar, its list, another App) or above it (its row of tabs, an
+announcement). What it may still have is its bottom bar, on Android under the
+system's navigation bar, which therefore stays in the user's theme. Without the capability every App is drawn in the
+user's theme, so the UI draws the title bar, the messages and the widget cards
+of every App in it too. The application of one App has no such capability: its
+host draws all of it in that App's theme.
 
 `hatch.host.language.changed` (post, capability `language`). Payload
 `{ language: string | null }`: the user's language as the instance stores
@@ -1838,13 +1860,14 @@ notices could not open. The host shows the open source notices of
 what it bundles: the engine, the platform UI and their dependencies. Me
 offers the row only with the capability.
 
-The mock host (`app/dev/mock-host.tsx`) plays all four. Its sign-out
+The mock host (`app/dev/mock-host.tsx`) plays all of them. Its sign-out
 follows the order above: it ends its App and widget sessions with
 `signed_out`, turns push off (it has no device registration of its own),
 revokes the dev token on the instance, sends `session.changed` with `null`
 and then starts the picker. It draws the user's
 theme from `/api/theme/native` at start and after `theme.changed`, and
-logs the language and the licenses it would show.
+logs the App whose theme it would draw around the UI, the language and the
+licenses it would show.
 
 #### What Apps may use on this device: `hatch.host.consents.list`, `consents.withdraw`
 
@@ -2179,6 +2202,9 @@ its own theme, title and route.
 - `hatch.nav.setRoute`
 - `hatch.nav.open`
 
+In an App it also asks `hatch.native.supports` and opens links outside the App
+with `hatch.links.open`. The platform UI is granted neither.
+
 ## What the UI does with the instance
 
 The UI sends `Authorization: Bearer <token>` to the session's origin. The
@@ -2192,9 +2218,11 @@ known only at run time; the host may narrow it to the signed-in origin.
   once: the method has no paging, so the list does not page) and `GetApp`
   (an App's frontend runtime, read when it opens).
 - For the Desk: `DashboardService.ListDashboards`, `GetDashboard` (the
-  widgets and their layout at each breakpoint) and `UpdateDashboard` (only
-  `autoRefreshSeconds`), `PinService.ListPins`, `PinApp` (with `ifAbsent`)
-  and `UnpinApp`, and `AuthService.CreateHandoff` for each web widget's
+  widgets and their layout at each breakpoint), `CreateDashboard`,
+  `UpdateDashboard`, `DeleteDashboard`, `ListAvailableWidgets` (what the Apps
+  offer to add) and `SaveDashboardLayout` (the widgets and all three layouts
+  as one change), `PinService.ListPins`, `PinApp` (with `ifAbsent`),
+  `UnpinApp`, `SetDashboardPinned` and `ReorderDashboards`, and `AuthService.CreateHandoff` for each web widget's
   view. These are the RPCs `hatch dashboard` and `hatch pin` use.
 - App icons from the authenticated icon route `ListApps` names
   (`/api/app/<id>/icon?v=<key>&size=64`), shown as `data:` URLs because an
@@ -2210,7 +2238,10 @@ known only at run time; the host may narrow it to the signed-in origin.
   `/api/users/<id>/avatar?size=128` (404 while there is none). These are
   the RPCs `hatch preferences` and `hatch theme` use.
 - For an App's details: `AppService.GetApp`, `PinService.ListPins` (to
-  mark it pinned) and its icon at 128 pixels.
+  mark it pinned) and its icon at 128 pixels; for a native App's theme
+  `ThemeService.GetAppTheme`, `SetAppTheme` and `ResetAppTheme`.
+- For what is around Apps with a theme of their own: `ThemeService.
+  ListAppThemes`, and `/api/theme/native?app=<id>` for each.
 - Notifications, as the Mobile app reads them: `NotificationService.
   ListNotifications` (`order: activity`, paged by cursor; a reload reads
   every page loaded again), `GetNotification`, `ListNotificationRevisions`,
@@ -2412,9 +2443,17 @@ lays out Apps), which open in the Apps section (at their route; one that
 runs already, as `apps.navigate` says), and whose menu (a right
 click, or a held finger on touch screens) opens them, shows their
 details or unpins them; Apps can be added (the Apps offered to pin show once both the Apps and the pins are
-read, as only then is it known which are pinned). Making dashboards, adding and removing widgets and
-moving them stay on the Web Desk (or `hatch dashboard`): the Desk here
-shows what they made.
+read, as only then is it known which are pinned). The Dashboards page (from the
+switcher's Manage dashboards) makes, renames, describes, pins, orders and
+deletes dashboards on the Desk's own state, so that the Desk already shows
+a change on the way back; the order is changed with Move up and Move down. The
+description of the dashboard on show is above its widgets. Edit widgets, in the
+same menu, reads the dashboard and opens its editor: widgets are added,
+removed, moved and sized on the desktop, tablet or mobile layout from each
+card's menu (or with the arrow keys), and Done saves it all as one change. The
+draft outlives the editor's page, not the app. When the dashboard changed
+elsewhere it cannot be saved; when an App no longer offers one of its widgets,
+the editor marks the widget, and the rest can be saved once it is removed.
 
 Notifications follow the Mobile app's stream: oldest at the top, opening at
 the newest, with day dividers, the unread ones marked below a divider with
@@ -2984,7 +3023,8 @@ the running App (`apps.route`), as the Expo app did.
 
 Not in this slice:
 
-- editing dashboards and their layout (on the Web, or `hatch dashboard`);
+- dragging a dashboard's widgets to their place and size, and dragging
+  dashboards into order;
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
 - the whole contract in every host: the dev harness's mock host plays

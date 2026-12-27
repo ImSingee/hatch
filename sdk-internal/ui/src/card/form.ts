@@ -17,6 +17,7 @@ import {
   validateAnswers,
 } from './content/reply.gen';
 import type { ReplyAnswers, ReplyForm } from './content/reply.gen';
+import { openOutside } from '../core/shell';
 import { normalizeReplyForm } from './content/reply-form.gen';
 import type { ReplyFieldInput } from './content/reply-form.gen';
 
@@ -45,8 +46,8 @@ export type CardAnswerProps = {
    * Without it a submitted card shows its answers read-only. */
   repeatable?: boolean;
   /** Opens a link of the card (`Link`, `Step href`, `Button href`). Without
-   * it the card opens links to other Apps (`hatch://app/<slug>#route`) and
-   * shows other links as text. */
+   * it the card opens links to other Apps (`hatch://app/<slug>#route`) and,
+   * outside the App, web, mail and phone links; others show as text. */
   onLinkPress?: (href: string) => void;
   /** The card's own words, for a card shown in another language; a key
    * left out keeps its English default. Text: `submit` (the submit button
@@ -424,9 +425,9 @@ function messageOf(caught: unknown, labels: CardLabels): string {
 }
 
 /**
- * How a press opens `href`: the App's `onLinkPress`, else the shell for a
- * link to another App on this instance. Native Apps may not open other
- * links themselves, so without `onLinkPress` they are not pressable.
+ * How a press opens `href`: the App's `onLinkPress`, else the shell, which
+ * opens another App of this instance here and a web, mail or phone link
+ * outside. Another link, or on a shell that opens none, is not pressable.
  */
 export function linkAction(
   href: string,
@@ -447,7 +448,7 @@ export function linkAction(
       void host.call('hatch.nav.open', { slug, route: link.hash ?? '' });
     };
   }
-  return null;
+  return openOutside(href);
 }
 
 /** The field ids a card's compiled form asks, with their options' statuses. */

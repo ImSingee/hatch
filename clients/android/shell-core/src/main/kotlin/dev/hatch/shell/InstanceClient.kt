@@ -6,6 +6,7 @@ import dev.hatch.app.core.Json
 import dev.hatch.app.core.PackageHasher
 import dev.hatch.app.core.PlatformClient
 import dev.hatch.app.core.PlatformUiPackageInfo
+import java.net.URLEncoder
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
@@ -199,19 +200,17 @@ class InstanceClient(private val http: Http) {
     }
 
     /**
-     * The user's theme on an instance: as NSH draws it ([nsh], its
-     * `cssVars`), and whether its background is dark ([isDark]): what the
-     * system draws over the app, its bars, is light then.
+     * The user's theme on an instance, or the one they gave the native App
+     * [appId]; null without a usable answer. An App without one of its own,
+     * and any App on a platform that knows no themes for Apps, gets the user's.
      */
-    class Theme(val nsh: Map<String, Any?>, val isDark: Boolean)
-
-    /** The user's theme, the instance's `/api/theme/native` read with the token; null without a usable answer. */
-    suspend fun theme(origin: String, token: String): Theme? {
+    suspend fun theme(origin: String, token: String, appId: String?): NativeTheme? {
+        val query = if (appId == null) "" else "?app=" + URLEncoder.encode(appId, "UTF-8")
         val response =
             send(
                 HttpRequest(
                     "GET",
-                    "$origin/api/theme/native",
+                    "$origin/api/theme/native$query",
                     bearer(token),
                     null,
                     timeoutMillis = REQUEST_TIMEOUT,
@@ -220,11 +219,7 @@ class InstanceClient(private val http: Http) {
             )
                 ?: return null
         if (response.status !in 200..299) return null
-        val answer = obj(response) ?: return null
-        val theme = answer["theme"] as? Map<*, *> ?: return null
-        if ((theme["cssVars"] as? Map<*, *>)?.get("light") !is Map<*, *>) return null
-        @Suppress("UNCHECKED_CAST")
-        return Theme(theme as Map<String, Any?>, isDark = answer["appearance"] == "dark")
+        return NativeTheme.of(String(response.body))
     }
 
     /** Revokes a session on the instance; whether the instance took it (a 401: it was gone already). */

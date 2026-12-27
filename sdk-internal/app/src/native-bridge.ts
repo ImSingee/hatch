@@ -17,10 +17,34 @@ export class HostCallError extends Error {
     message: string,
     /** A Connect code name (`invalid_argument`), or an NSH code. */
     readonly code: string,
+    /** What the App's backend answered, when it `refused` a file. */
+    backend?: { status: number; body: string },
   ) {
     super(message);
     this.name = 'HostCallError';
+    this.status = backend?.status;
+    this.body = backend?.body;
   }
+
+  /** The backend's HTTP status, with the code `refused`. */
+  readonly status?: number;
+  /** What the backend said, with the code `refused`. */
+  readonly body?: string;
+}
+
+/**
+ * Percent-encodes what an address may not hold as it is: spaces, letters
+ * beyond ASCII and some signs. The device takes the strict form only and
+ * checks it. `%`, `?`, `#`, `/` and `\` keep their meaning, right or wrong.
+ */
+export function encodedAddress(address: string): string {
+  const [, origin = '', rest] = /^(https?:\/\/[^/?#]*)?([^]*)$/i.exec(address)!;
+  return (
+    origin +
+    rest
+      .replace(/[^\x21-\x7e]+|["<>[\]^`{|}]/gu, encodeURIComponent)
+      .replaceAll("'", '%27')
+  );
 }
 
 /**

@@ -28,6 +28,7 @@ use super::bridge::{
     session_over,
 };
 use super::consent::Answered;
+use super::device::{DEVICE_CALLS, Pick, Picked, Share, Unpicked, Wanted};
 use super::device_http::net::Places;
 use super::fullscreen::{Entered, Refused};
 use super::ledger::{LIMIT, RunLedger};
@@ -37,7 +38,9 @@ use super::{
     AppDescription, OpenFailure, OpenRequest, Runtime, WidgetOpen, WidgetUnits, catalog, data,
     nsh_app_id,
 };
-use crate::instance::Instances;
+use crate::downloads::{Download, Stop};
+use crate::ground::Ground;
+use crate::instance::{Instances, NativeTheme};
 use crate::pages::{self, Place};
 
 /// The JS heap of an App's engine, as on iOS (`EngineSetup`).
@@ -109,6 +112,8 @@ pub struct NativeStart {
     pub cache: PathBuf,
     pub heap_bytes: usize,
     pub bridge: Arc<Bridge>,
+    /// What it is drawn on until it draws.
+    pub ground: Ground,
 }
 
 /// A web session to start: a view of its own, signed in with `handoff` and
@@ -164,6 +169,9 @@ pub trait Runner: Send + Sync + 'static {
     fn attach(&self, session: &str, view_id: &str, reply: Box<dyn FnOnce(bool) + Send>);
     /// Sends a native session's engine an event.
     fn send(&self, session: &str, name: &str, data: Value);
+    /// A native session is drawn on another ground: what the system draws in
+    /// it goes dark or light with it.
+    fn set_ground(&self, session: &str, ground: Ground);
     /// Whether an App can be full screen on this platform
     /// ([`super::fullscreen`]).
     fn has_fullscreen(&self) -> bool {
@@ -175,6 +183,27 @@ pub trait Runner: Send + Sync + 'static {
     }
     /// The App that is full screen leaves it, if `which` means that one.
     fn leave_fullscreen(&self, _which: Leaves<'_>) {}
+    /// Has the user pick files for the App in `session`, in a dialog of the
+    /// system's over it. One the user has not answered goes with the session,
+    /// and as the App leaves the screen.
+    fn pick(&self, _session: &str, _pick: Pick, reply: Box<dyn FnOnce(Picked) + Send>) {
+        reply(Err(Unpicked::Failed));
+    }
+    /// Whether the system has a share sheet.
+    fn has_share(&self) -> bool {
+        false
+    }
+    /// Offers something to share in the system's share sheet over the App in
+    /// `session` if it is still `wanted`, and says whether it shows.
+    fn share(
+        &self,
+        _session: &str,
+        _share: Share,
+        _wanted: Wanted,
+        reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>,
+    ) {
+        reply(Err(Unpicked::Failed));
+    }
     /// Tells this device's networks, where Apps may have a server on it
     /// ([`super::device_http`]); `None` where they may not.
     fn networks(&self) -> Option<Places> {
@@ -195,16 +224,37 @@ pub trait Runner: Send + Sync + 'static {
 pub trait AccountEvents: Send + Sync + 'static {
     /// The host ended `session` (`apps.closed`).
     fn closed(&self, session: &str, reason: Ended);
-    /// The signed-in user's theme, if it was read already.
-    fn known_theme(&self) -> Option<Value>;
-    /// The signed-in user's theme, read now if it was not yet.
-    fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>);
+    /// The App `app_id` is about to start, and will ask for its theme.
+    fn theme_ahead(&self, app_id: &str);
+    /// The ground of the App's theme, or of a card in it for a widget, as far
+    /// as it is known.
+    fn ground(&self, app_id: &str, widget: bool) -> Ground;
+    /// The theme the App starts in, as far as it is known.
+    fn known_theme(&self, app_id: &str) -> Option<Value>;
+    /// The App's theme for the signed-in user.
+    fn theme(&self, app_id: &str, reply: Box<dyn FnOnce(Option<Value>) + Send>);
     /// A call was refused the session: it may have ended.
     fn unauthorized(&self);
     /// `session`'s App asked to open the App `slug` (`apps.navigate`).
     fn navigate(&self, session: &str, slug: &str, route: &str);
     /// What a widget session says (`widgets.*`).
     fn widget(&self, session: &str, report: WidgetReport);
+    /// Opens a link outside; `false` when nothing takes it.
+    fn open_link(&self, url: &str) -> bool;
+    /// Puts text on the clipboard; whether it is there.
+    fn copy(&self, text: &str) -> bool;
+    /// A new directory for a file to share; see [`BridgeShell`].
+    fn begin_share(&self) -> Option<PathBuf>;
+    /// Begins a file for the Downloads folder; see [`BridgeShell`].
+    fn begin_save(&self, stop: Stop) -> Option<Download>;
+    fn end_save(
+        &self,
+        download: Download,
+        name: Option<String>,
+        ended: Result<(), String>,
+        heard: Box<dyn FnOnce(Result<(), String>) + Send>,
+    );
+    fn stop_save(&self, id: u64);
     /// Asks the user of this device whether an App may do something, by a
     /// question of a number no other has; not while another one shows.
     fn ask(&self, question: u64, asks: Asks, answer: Answered);
@@ -301,6 +351,14 @@ impl Runs {
 
     fn is_widget(&self) -> bool {
         matches!(self, Self::Widget { .. })
+    }
+
+    /// The App it is of; none for a page of the instance.
+    fn app_id(&self) -> Option<&str> {
+        match self {
+            Self::App(app_id) | Self::Widget { app_id, .. } | Self::Action(app_id) => Some(app_id),
+            Self::Page { .. } => None,
+        }
     }
 }
 
@@ -649,6 +707,7 @@ impl AppSessions {
                 "The platform UI shows a web App's widget itself.",
             )),
             Runtime::Native => {
+                self.events.theme_ahead(&app.app_id);
                 let opened = self.package(&app).await?;
                 let purpose = match widget {
                     None => Purpose::App {
@@ -700,8 +759,15 @@ impl AppSessions {
             .ok_or_else(|| OpenFailure::new(OpenFailure::NOT_FOUND, "Not a plain App id."))?
             .offering(self.state().offered);
         let widget = matches!(purpose, Purpose::Widget { .. });
-        let scope = if widget { scope.for_widget() } else { scope };
+        let scope = match purpose {
+            Purpose::App { .. } => scope.for_app(self.runner.has_share()),
+            Purpose::Widget { .. } => scope.for_widget(),
+            Purpose::Action { .. } => scope,
+        };
         let mut calls: Vec<&'static str> = catalog::host_calls(widget).collect();
+        if scope.device {
+            calls.extend(DEVICE_CALLS);
+        }
         let answers = scope.answers_actions();
         if answers {
             calls.push(catalog::ACTION_DONE);
@@ -805,7 +871,7 @@ impl AppSessions {
         }
         params.insert("route".into(), json!(route));
         // An App that asks for it (`hatch.theme.get`) has drawn before it hears.
-        if let Some(theme) = self.events.known_theme() {
+        if let Some(theme) = self.events.known_theme(&live.app_id) {
             params.insert("theme".into(), theme);
         }
         if let Runs::App(app_id) = runs
@@ -829,6 +895,7 @@ impl AppSessions {
             cache: self.account.cache.clone(),
             heap_bytes,
             bridge,
+            ground: self.events.ground(&live.app_id, widget),
         };
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.runner.start_native(
@@ -1256,18 +1323,30 @@ impl AppSessions {
         self.wake.notify_one();
     }
 
-    /// The user's theme changed: the native sessions hear it.
-    pub fn theme_changed(&self, theme: &Value) {
-        let natives: Vec<String> = self
+    /// The Apps with a native session: each is drawn in a theme.
+    pub fn native_apps(&self) -> HashSet<String> {
+        let state = self.state();
+        let natives = state.running.values();
+        natives
+            .filter(|r| r.runtime == Runtime::Native)
+            .filter_map(|r| r.runs.app_id().map(str::to_owned))
+            .collect()
+    }
+
+    /// The theme of the App `app_id` changed: its native sessions hear it.
+    pub fn theme_changed(&self, app_id: &str, theme: &NativeTheme) {
+        let natives: Vec<(String, bool)> = self
             .state()
             .running
             .iter()
-            .filter(|(_, r)| r.runtime == Runtime::Native)
-            .map(|(id, _)| id.clone())
+            .filter(|(_, r)| r.runtime == Runtime::Native && r.runs.app_id() == Some(app_id))
+            .map(|(id, r)| (id.clone(), r.runs.is_widget()))
             .collect();
-        for session in natives {
+        for (session, widget) in natives {
+            let ground = if widget { theme.card() } else { theme.ground() };
+            self.runner.set_ground(&session, ground);
             self.runner
-                .send(&session, THEME_EVENT, json!({ "theme": theme }));
+                .send(&session, THEME_EVENT, json!({ "theme": theme.theme() }));
         }
     }
 
@@ -1393,7 +1472,7 @@ impl SessionShell {
 impl BridgeShell for SessionShell {
     fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
         match self.sessions.upgrade() {
-            Some(sessions) => sessions.events.theme(reply),
+            Some(sessions) => sessions.events.theme(&self.app_id, reply),
             None => reply(None),
         }
     }
@@ -1449,6 +1528,74 @@ impl BridgeShell for SessionShell {
         }
     }
 
+    /// One the user has not seen yet is not on screen, unlike in
+    /// [`Self::navigate`]: a dialog would come out of nowhere.
+    fn on_screen(&self) -> bool {
+        self.sessions.upgrade().is_some_and(|sessions| {
+            let state = sessions.state();
+            state.running.contains_key(&self.session) && state.visible.contains(&self.session)
+        })
+    }
+
+    fn send(&self, event: &str, data: Value) {
+        self.tell(|sessions| sessions.runner.send(&self.session, event, data));
+    }
+
+    fn pick(&self, pick: Pick, reply: Box<dyn FnOnce(Picked) + Send>) {
+        match self.sessions.upgrade() {
+            Some(sessions) => sessions.runner.pick(&self.session, pick, reply),
+            None => reply(Err(Unpicked::NotInFront)),
+        }
+    }
+
+    fn open_link(&self, url: &str) -> bool {
+        let sessions = self.sessions.upgrade();
+        sessions.is_some_and(|sessions| sessions.events.open_link(url))
+    }
+
+    fn copy(&self, text: &str) -> bool {
+        let sessions = self.sessions.upgrade();
+        sessions.is_some_and(|sessions| sessions.events.copy(text))
+    }
+
+    fn share(
+        &self,
+        share: Share,
+        wanted: Wanted,
+        reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>,
+    ) {
+        match self.sessions.upgrade() {
+            Some(sessions) => sessions.runner.share(&self.session, share, wanted, reply),
+            None => reply(Err(Unpicked::NotInFront)),
+        }
+    }
+
+    fn begin_share(&self) -> Option<PathBuf> {
+        self.sessions.upgrade()?.events.begin_share()
+    }
+
+    fn begin_save(&self, stop: Stop) -> Option<Download> {
+        self.sessions.upgrade()?.events.begin_save(stop)
+    }
+
+    fn end_save(
+        &self,
+        download: Download,
+        name: Option<String>,
+        ended: Result<(), String>,
+        heard: Box<dyn FnOnce(Result<(), String>) + Send>,
+    ) {
+        if let Some(sessions) = self.sessions.upgrade() {
+            sessions.events.end_save(download, name, ended, heard);
+        }
+    }
+
+    fn stop_save(&self, id: u64) {
+        if let Some(sessions) = self.sessions.upgrade() {
+            sessions.events.stop_save(id);
+        }
+    }
+
     fn server(&self, call: ServerCall, reply: Box<dyn FnOnce(Value) + Send>) {
         match self.sessions.upgrade() {
             Some(sessions) => sessions.serve(&self.session, &self.app_id, call, reply),
@@ -1496,6 +1643,7 @@ impl BridgeShell for SessionShell {
 #[cfg(test)]
 mod tests {
     mod actions;
+    mod device;
     mod fullscreen;
     mod serving;
 
@@ -1554,6 +1702,7 @@ mod tests {
         fn attach(&self, _: &str, _: &str, reply: Box<dyn FnOnce(bool) + Send>) {
             reply(true);
         }
+        fn set_ground(&self, _: &str, _: Ground) {}
         fn send(&self, session: &str, name: &str, data: Value) {
             let mut sent = self.sent.lock().unwrap();
             sent.push((session.to_owned(), name.to_owned(), data));
@@ -1577,6 +1726,8 @@ mod tests {
         closed: Mutex<Vec<(String, Ended)>>,
         unauthorized: AtomicBool,
         reports: Mutex<Vec<(String, WidgetReport)>>,
+        /// The links opened and the texts copied.
+        handed: Mutex<Vec<String>>,
         asks: Mutex<Vec<(u64, Asks, Answered)>>,
         unasked: Mutex<Vec<u64>>,
         servers: Mutex<Vec<Reachable>>,
@@ -1587,10 +1738,14 @@ mod tests {
             let mut closed = self.closed.lock().unwrap();
             closed.push((session.to_owned(), reason));
         }
-        fn known_theme(&self) -> Option<Value> {
+        fn theme_ahead(&self, _: &str) {}
+        fn ground(&self, _: &str, _: bool) -> Ground {
+            Ground::default()
+        }
+        fn known_theme(&self, _: &str) -> Option<Value> {
             None
         }
-        fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
+        fn theme(&self, _: &str, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
             reply(None);
         }
         fn unauthorized(&self) {
@@ -1601,6 +1756,29 @@ mod tests {
             let mut reports = self.reports.lock().unwrap();
             reports.push((session.to_owned(), report));
         }
+        fn open_link(&self, url: &str) -> bool {
+            self.handed.lock().unwrap().push(url.to_owned());
+            true
+        }
+        fn copy(&self, text: &str) -> bool {
+            self.handed.lock().unwrap().push(text.to_owned());
+            true
+        }
+        fn begin_share(&self) -> Option<PathBuf> {
+            None
+        }
+        fn begin_save(&self, _: Stop) -> Option<Download> {
+            None
+        }
+        fn end_save(
+            &self,
+            _: Download,
+            _: Option<String>,
+            _: Result<(), String>,
+            _: Box<dyn FnOnce(Result<(), String>) + Send>,
+        ) {
+        }
+        fn stop_save(&self, _: u64) {}
         fn ask(&self, question: u64, asks: Asks, answer: Answered) {
             self.asks.lock().unwrap().push((question, asks, answer));
         }
@@ -2032,7 +2210,10 @@ mod tests {
         assert_eq!(started.heap_bytes, NATIVE_HEAP_BYTES);
         assert_eq!(started.params["route"], "/a");
         assert!(!started.params.contains_key("surface"));
-        assert_eq!(started.calls, catalog::HOST_CALLS);
+        assert_eq!(
+            started.calls,
+            [&catalog::HOST_CALLS[..], &DEVICE_CALLS].concat()
+        );
         let app_storage = started.storage;
 
         // As many as run at once, all asked for together.

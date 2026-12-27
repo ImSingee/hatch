@@ -387,6 +387,36 @@ describe('dashboard RPCs', () => {
       ).toBe(400);
     });
 
+    it('names a widget its App no longer offers, not a changed dashboard', async () => {
+      const saved = (await save(both)).data.detail as Detail;
+      await db
+        .update(schema.apps)
+        .set({ status: 'archived' })
+        .where(eq(schema.apps.id, 'app-notes'));
+      const draft = {
+        expectedRevision: saved.revision,
+        widgets: saved.widgets,
+        layouts: saved.layouts,
+      };
+      const ids = saved.widgets!.map((widget) => widget.id);
+      const refused = await save(draft);
+      expect(refused.status).toBe(409);
+      expect(code(refused)).toContain('"DASHBOARD_WIDGET_UNAVAILABLE"');
+      // Every one of them, so that they can be taken out at once.
+      for (const id of ids) expect(refused.data.message).toContain(id);
+      expect(refused.data.details).toContainEqual(
+        expect.objectContaining({
+          type: 'hatch.platform.v1.DashboardWidgetsUnavailable',
+          debug: { widgetIds: ids },
+        }),
+      );
+      // One that changed as well is read again first.
+      expect(code(await save({ ...draft, expectedRevision: 0 }))).toContain(
+        'DASHBOARD_CHANGED',
+      );
+      expect((await read()).revision).toBe(saved.revision);
+    });
+
     it('fits what the dashboard cannot take, or refuses it when exact', async () => {
       const odd = {
         ...both,

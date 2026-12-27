@@ -45,12 +45,16 @@ final class GlanceTapsTests: XCTestCase {
         var sent: [[String: Any]] = []
         var ids: [String] { sent.compactMap { $0["requestId"] as? String } }
         func stop() { taps.end() }
-        func theme(_ theme: Any) {}
+        func theme(_ theme: NativeTheme) {}
         func visibilityChanged(_ visible: Bool) {}
         var isOnScreen: Bool { false }
-        func takesGlanceActions(from capability: String) -> Bool { capabilities.contains(capability) }
-        func glanceAction(_ action: GlanceActionRequest) async -> GlanceActionOutcome {
-            await taps.run(action) { sent.append($0) }
+        func takesRequests(of capability: String) -> Bool { capabilities.contains(capability) }
+        func request(_ request: AppRequest) async -> AppRequestOutcome {
+            await taps.run(request) { sent.append($1) }
+        }
+        /// Whether something waited for this answer.
+        func done(_ requestId: String, capability: String, ok: Bool) -> Bool {
+            taps.done(["requestId": requestId, "ok": ok], capability: capability)["ok"] as? Bool == true
         }
     }
 
@@ -58,6 +62,8 @@ final class GlanceTapsTests: XCTestCase {
         var engines: [String: AppSessions.Engine] = [:]
         var described = GlanceTapsTests.app(grants: ["widget"])
         var duringDescribe: () -> Void = {}
+        /// The instance does not answer: the read ends as its task does.
+        var describeHangs = false
         /// Resumed by `runs`.
         private var starts: [AsyncStream<Void>.Continuation] = []
 
@@ -69,6 +75,9 @@ final class GlanceTapsTests: XCTestCase {
         }
         func describeApp(_ origin: String, appId: String) async throws -> AppDescription {
             duringDescribe()
+            if describeHangs {
+                do { try await Task.sleep(nanoseconds: 10_000_000_000) } catch { throw URLError(.cancelled) }
+            }
             return described
         }
         func runs(_ engine: AppSessions.Engine) {
@@ -144,12 +153,12 @@ final class GlanceTapsTests: XCTestCase {
         XCTAssertEqual(open.sent[0]["source"] as? [String: String], ["kind": "widget", "widgetId": "today"])
 
         // Only the answer to the request that waits, by its capability.
-        XCTAssertFalse(open.taps.done("another", capability: "widget", ok: true))
-        XCTAssertFalse(open.taps.done(open.ids[0], capability: "live-activity", ok: true))
-        XCTAssertTrue(open.taps.done(open.ids[0], capability: "widget", ok: true))
-        XCTAssertFalse(open.taps.done(open.ids[0], capability: "widget", ok: true))
+        XCTAssertFalse(open.done("another", capability: "widget", ok: true))
+        XCTAssertFalse(open.done(open.ids[0], capability: "live-activity", ok: true))
+        XCTAssertTrue(open.done(open.ids[0], capability: "widget", ok: true))
+        XCTAssertFalse(open.done(open.ids[0], capability: "widget", ok: true))
         try await until { open.sent.count == 2 }
-        XCTAssertTrue(open.taps.done(open.ids[1], capability: "widget", ok: false))
+        XCTAssertTrue(open.done(open.ids[1], capability: "widget", ok: false))
         let outcomes = [await first.value, await second.value]
         XCTAssertEqual(outcomes, [.ok, .failed])
         XCTAssertEqual(launcher.started, [])
@@ -159,7 +168,7 @@ final class GlanceTapsTests: XCTestCase {
         host.engines["app1"] = .open(open)
         let silent = await tap(taps(timeout: 0.05)).value
         XCTAssertEqual(silent, .timedOut)
-        XCTAssertFalse(open.taps.done(open.ids[0], capability: "widget", ok: true), "nothing waits any more")
+        XCTAssertFalse(open.done(open.ids[0], capability: "widget", ok: true), "nothing waits any more")
 
         let taps = taps()
         for (index, end) in [{ self.open.stop() }, { taps.endAll("one") }].enumerated() {
@@ -170,6 +179,25 @@ final class GlanceTapsTests: XCTestCase {
             XCTAssertEqual(outcome, .failed)
         }
         XCTAssertEqual(launcher.started, [], "an action that was sent never runs again")
+    }
+
+    /// The instance is no reason for a tap that ends while its App's grant
+    /// is read.
+    func testATapThatEndsWhileItsGrantIsReadSaysSo() async throws {
+        host.engines["app1"] = .open(open)
+        host.describeHangs = true
+        let silent = await tap(taps(timeout: 0.05)).value
+        XCTAssertEqual(silent, .timedOut)
+
+        var reads = 0
+        host.duringDescribe = { reads += 1 }
+        let taps = taps()
+        let request = GlanceActionRequest(appId: "app1", actionId: "add", source: .widget("today"), instance: "one").request
+        let run = Task { await taps.run(request, on: "one") }
+        try await until { reads == 1 }
+        taps.endAll("one")
+        guard case .failed = await run.value else { return XCTFail("the end of the session is no refusal") }
+        XCTAssertEqual(open.sent.count, 0)
     }
 
     /// The open App keeps the grant it started with, and goes on with the
@@ -188,7 +216,7 @@ final class GlanceTapsTests: XCTestCase {
         host.described = Self.app(grants: ["widget"], deployment: "d2")
         let run = tap(taps)
         try await until { open.sent.count == 1 }
-        XCTAssertTrue(open.taps.done(open.ids[0], capability: "widget", ok: true))
+        XCTAssertTrue(open.done(open.ids[0], capability: "widget", ok: true))
         let outcome = await run.value
         XCTAssertEqual(outcome, .ok)
     }
@@ -217,7 +245,7 @@ final class GlanceTapsTests: XCTestCase {
         XCTAssertEqual(launcher.started, [])
         host.runs(.open(open))
         try await until { open.sent.count == 1 }
-        XCTAssertTrue(open.taps.done(open.ids[0], capability: "widget", ok: true))
+        XCTAssertTrue(open.done(open.ids[0], capability: "widget", ok: true))
         let outcome = await run.value
         XCTAssertEqual(outcome, .ok)
         XCTAssertEqual(launcher.started, [])
@@ -238,7 +266,7 @@ final class GlanceTapsTests: XCTestCase {
         host.runs(.open(open))
         try await until { open.sent.count == 1 }
         XCTAssertEqual(open.sent[0]["actionId"] as? String, "clear")
-        XCTAssertTrue(open.taps.done(open.ids[0], capability: "widget", ok: true))
+        XCTAssertTrue(open.done(open.ids[0], capability: "widget", ok: true))
         let outcome = await second.value
         XCTAssertEqual(outcome, .ok)
         XCTAssertEqual(launcher.started.count, 1)
@@ -267,19 +295,22 @@ final class GlanceTapsTests: XCTestCase {
     func testTheOpenAppsAnswerNeedsARequestAndAFlag() async throws {
         let calls = GlanceTapCalls(capability: "widget", open: open.taps)
         let scope = AppScope(appId: "app1", deploymentId: "d1", rpcMethods: [:], hasData: false)!
-        for args in [["ok": true], ["requestId": "r1"], ["requestId": "r1", "ok": 1]] as [[String: Any]] {
-            let answer = await calls.call("actionDone", args, scope: scope)
-            XCTAssertEqual(answer["code"] as? String, "invalid_argument")
-        }
+        let unnamed = await calls.call("actionDone", ["ok": true], scope: scope)
+        XCTAssertEqual(unnamed["code"] as? String, "invalid_argument")
         let run = Task {
-            await open.glanceAction(GlanceActionRequest(appId: "app1", actionId: "add", source: .widget("today")))
+            await open.request(
+                GlanceActionRequest(appId: "app1", actionId: "add", source: .widget("today")).request)
         }
         try await until { open.sent.count == 1 }
         let stale = await calls.call("actionDone", ["requestId": "r1", "ok": true], scope: scope)
         XCTAssertEqual(stale["code"] as? String, "not_found")
+        for args in [["requestId": open.ids[0]], ["requestId": open.ids[0], "ok": 1]] as [[String: Any]] {
+            let answer = await calls.call("actionDone", args, scope: scope)
+            XCTAssertEqual(answer["code"] as? String, "invalid_argument")
+        }
         let answer = await calls.call("actionDone", ["requestId": open.ids[0], "ok": true], scope: scope)
         XCTAssertEqual(answer["ok"] as? Bool, true)
-        let outcome = await run.value
+        let outcome = GlanceActionOutcome(await run.value)
         XCTAssertEqual(outcome, .ok)
     }
 
@@ -316,5 +347,51 @@ final class GlanceTapsTests: XCTestCase {
             ready: { try? await Task.sleep(nanoseconds: 300_000_000) })
         XCTAssertEqual(outcome, .timedOut)
         XCTAssertEqual(launcher.started, [])
+    }
+
+    /// Actions take turns with the taps of their App, and the whole answer
+    /// comes back, with where it is from.
+    func testAnActionWaitsBehindATapAndBringsItsAnswer() async throws {
+        host.engines["app1"] = .open(open)
+        host.described = Self.app(grants: ["widget", "actions"])
+        open.capabilities = ["widget", "actions"]
+        let taps = taps()
+        let tap = tap(taps)
+        try await until { open.sent.count == 1 }
+        let request = AppAction(name: "log", title: "Log", inputs: []).request("app1", on: "one", values: [:])
+        let action = Task { await taps.run(request, on: "one") }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(open.sent.count, 1)
+        XCTAssertTrue(open.done(open.ids[0], capability: "widget", ok: true))
+        _ = await tap.value
+        try await until { open.sent.count == 2 }
+        XCTAssertEqual(open.sent[1]["name"] as? String, "log")
+        XCTAssertFalse(open.done(open.ids[1], capability: "widget", ok: true))
+        let taken = open.taps.done(["requestId": open.ids[1], "say": "Logged."], capability: "actions")
+        XCTAssertEqual(taken["ok"] as? Bool, true)
+        guard case .answered(let answer, open: true) = await action.value else { return XCTFail("no answer") }
+        XCTAssertEqual(answer.fields["say"] as? String, "Logged.")
+    }
+
+    /// The time a run has left may be less than a tap's.
+    func testAnActionEndsWithTheTimeItHasLeft() async {
+        host.engines["app1"] = .open(open)
+        host.described = Self.app(grants: ["actions"])
+        open.capabilities = ["actions"]
+        let request = AppAction(name: "log", title: "Log", inputs: []).request("app1", on: "one", values: [:])
+        let outcome = await taps(timeout: 5).run(request, on: "one", limit: 0.05)
+        guard case .timedOut = outcome else { return XCTFail("\(outcome)") }
+    }
+
+    func testARefusedActionSaysWhy() async {
+        host.engines["app1"] = .open(open)
+        host.described = Self.app(grants: [])
+        open.capabilities = ["actions"]
+        let request = AppAction(name: "log", title: "Log", inputs: []).request("app1", on: "one", values: [:])
+        guard case .refused(let error as PlatformError) = await taps().run(request, on: "one") else {
+            return XCTFail("it ran")
+        }
+        XCTAssertEqual(error.code, "permission_denied")
+        XCTAssertEqual(open.sent.count, 0)
     }
 }

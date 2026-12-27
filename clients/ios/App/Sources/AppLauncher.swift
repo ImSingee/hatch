@@ -18,7 +18,7 @@ final class AppLauncher: AppSessionLauncher {
     private let transport: HTTPTransport
     private let client: PlatformClient
     private let packages: AppPackages
-    private let accountDirectory: URL
+    let accountDirectory: URL
     private let cacheRoot: URL
     private let unauthorized: () -> Void
     /// Opens a `hatch:` link in the app; false for any other URL.
@@ -38,7 +38,9 @@ final class AppLauncher: AppSessionLauncher {
     private let account: DeviceAccount
     /// The App as the instance described it, as it opens.
     private let described: (AppDescription) async -> Void
-    weak var sessions: AppSessions?
+    /// The user opens the App; a Desk widget of it is none.
+    private let opened: (_ appId: String) -> Void
+    weak var themes: EngineThemes?
 
     struct Source: AppPackageSource {
         let client: PlatformClient
@@ -58,7 +60,7 @@ final class AppLauncher: AppSessionLauncher {
         glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, media: AppMedia,
         taps: GlanceTaps,
         questions: ConsentQuestions, consents: NativeConsentStore, alarms: AlarmHost?,
-        described: @escaping (AppDescription) async -> Void
+        described: @escaping (AppDescription) async -> Void, opened: @escaping (_ appId: String) -> Void
     ) {
         self.downloads = downloads
         self.taps = taps
@@ -69,6 +71,7 @@ final class AppLauncher: AppSessionLauncher {
         self.alarms = alarms
         account = apps.account
         self.described = described
+        self.opened = opened
         self.offered = offered
         self.glanceActed = glanceActed
         self.openLink = openLink
@@ -147,6 +150,7 @@ final class AppLauncher: AppSessionLauncher {
             else { throw AppOpenFailure(AppOpenFailure.unsupportedRuntime, "The platform UI shows a web App's widget itself.") }
             return try await native(request.appId, app, route: "", widget: surface, events: events)
         }
+        opened(app.appId)
         switch runtime {
         case "native": return try await native(request.appId, app, route: request.route, events: events)
         default: return try await web(app, route: request.route, end: events.end)
@@ -156,6 +160,7 @@ final class AppLauncher: AppSessionLauncher {
     private func native(
         _ appId: String, _ app: AppDescription, route: String, widget: WidgetSurface? = nil, events: AppSessionEvents
     ) async throws -> AppSessionRunner {
+        themes?.startsApp(appId)
         let opened = try await packages.open(appId, app, source: Source(client: client))
         guard let package = opened.package.handle as? NshPackage else {
             throw AppOpenFailure(AppOpenFailure.untrustedPackage, "The package was not opened by NSH.")
@@ -165,7 +170,7 @@ final class AppLauncher: AppSessionLauncher {
         try Task.checkCancellation()
         let client = client
         let shell = NativeAppRunner.Shell(
-            themeJSON: { [weak self] in self?.themeJSON },
+            themeJSON: { [weak themes] in await themes?.theme(of: appId)?.json },
             unauthorized: { [weak self] in self?.unauthorized() },
             describe: { try? await client.describeApp(appId) },
             navigate: events.navigate)
@@ -179,7 +184,7 @@ final class AppLauncher: AppSessionLauncher {
             return try NativeAppRunner(
                 package: package, running: opened.running, app: opened.app, route: route, widget: widget, instance: origin,
                 origin: url, token: token, transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot,
-                offered: offered(), consents: consents, shell: shell, report: events.widget,
+                offered: offered(), theme: themes?.starting(appId), consents: consents, shell: shell, report: events.widget,
                 acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil,
                 questions: questions, alarms: alarms, media: media, inFront: events.inFront)
         } catch let failure as AppOpenFailure {
@@ -226,13 +231,5 @@ final class AppLauncher: AppSessionLauncher {
             throw error
         }
         return runner
-    }
-
-    /// The NSH theme native Apps read (`hatch.theme.get`).
-    private var themeJSON: String? {
-        guard let theme = sessions?.theme, JSONSerialization.isValidJSONObject(theme),
-            let data = try? JSONSerialization.data(withJSONObject: theme)
-        else { return nil }
-        return String(data: data, encoding: .utf8)
     }
 }

@@ -57,6 +57,12 @@ interface GlanceSource {
 
     /** The user's theme; null for one a glance cannot be drawn in. */
     suspend fun theme(): GlanceSurface?
+
+    /** The Apps the user gave a theme or an accent of their own. */
+    suspend fun themedApps(): Set<String>
+
+    /** What such an App is drawn in; null for a theme a glance cannot be drawn in, and an App that takes none now. */
+    suspend fun theme(appId: String): GlanceSurface?
 }
 
 /** [GlanceSource] over the public platform RPCs, with the session [token]. */
@@ -125,6 +131,18 @@ class InstanceGlanceSource(
 
     override suspend fun theme(): GlanceSurface? =
         GlanceSurface.of(unary("ThemeService", "GetTheme", mapOf("resolve" to true))["resolved"] as? Map<*, *>)
+
+    // Every one in a single answer.
+    override suspend fun themedApps(): Set<String> =
+        objects(unary("ThemeService", "ListAppThemes")["themes"]).mapNotNullTo(mutableSetOf()) { it["appId"] as? String }
+
+    override suspend fun theme(appId: String): GlanceSurface? =
+        try {
+            GlanceSurface.of(unary("ThemeService", "GetAppTheme", mapOf("app" to appId, "resolve" to true))["resolved"] as? Map<*, *>)
+        } catch (refusal: PlatformException) {
+            // Its live version is no native App any more.
+            if (refusal.says("aborted")) null else throw refusal
+        }
 
     /**
      * Every entry of a list, or those up to the first page whose last entry
