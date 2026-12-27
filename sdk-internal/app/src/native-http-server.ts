@@ -398,8 +398,8 @@ async function begin(
 }
 
 /**
- * Check `native.supports('device-http')` first; no phone and no Windows
- * computer offers it yet.
+ * Check `native.supports('device-http')` first: a Mac, an iPhone and an iPad
+ * offer it, Android and Windows not yet.
  */
 export const deviceServer = {
   /**

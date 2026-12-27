@@ -1881,9 +1881,9 @@ the host asks for and keeps on the device
 ([app-native-runtime.md](app-native-runtime.md), "Device consent"). Me then
 has "App permissions", the list where the user takes one back; without the
 capability it has no such row. A host lists it once it offers Apps a
-sensitive capability: the Android host does, the iOS host on iOS 26 and
-later, and the desktop host on macOS, to a UI of minor 23 or later and not in
-the application of one App.
+sensitive capability: the Android host and the iOS host do, and the desktop
+host on macOS, to a UI of minor 23 or later and not in the application of one
+App.
 
 `consents.list` (request `null`) answers what the signed-in user of this
 engine's instance allowed on this device, and nothing of another account or
@@ -1961,9 +1961,14 @@ and be able to end it, so the UI marks them in the list of Apps and offers
   The App hears that its server ended, and may start it again only while it is
   on screen. The consent stays: that is taken back in "App permissions".
 - **A UI older than minor 23** shows neither, so with it the host offers Apps
-  no server and lists neither `servers` nor `consents`.
-- The application of one App has no list of Apps, and on a Mac no way to "App
-  permissions" yet: the host offers no server there and refuses the calls.
+  no server and does not list `servers`. The desktop host does not list
+  `consents` either; the iOS host does, also before iOS 26, where there is
+  nothing to allow then.
+- The application of one App has no list of Apps, so its host does not list
+  `servers` and refuses the call. On a Mac, where it has no way to "App
+  permissions" yet, it offers the App no server either; on iOS it does.
+- The iOS host has no server that goes on off screen, so its event only ever
+  lists the App on screen.
 
 #### The instance picker
 
@@ -3035,7 +3040,7 @@ Not in this slice:
   capture, the Android host (`clients/android`) all but camera capture
   and push so far (neither has `chat.text`, which only a browser page's host needs, nor lists `commands`, but for the phone app of one
   App, nor makes applications of one App, `standalone`, nor has a menu bar, `menuBar`,
-  nor lets Apps have servers, `servers`; the iOS
+  and the Android host lets no App have a server, `servers`; the iOS
   host shows no App full screen yet), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
   widgets, links, downloads, notifications, pages of the instance,

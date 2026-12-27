@@ -84,8 +84,9 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     /// none there is nothing to show in Me, "App permissions", nor to ask
     /// the instances about.
     static var sensitive: Set<String> {
-        if #available(iOS 26.0, *) { return [Alarm.capability] }
-        return []
+        var out: Set<String> = [DeviceHttp.capability]
+        if #available(iOS 26.0, *) { out.insert(Alarm.capability) }
+        return out
     }
     /// The Apps' alarms; nil where the system has none for other apps.
     private(set) lazy var alarms: AlarmHost? = {
@@ -105,11 +106,19 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
         system.watch { [weak host] in await host?.settle() }
         return host
     }()
+    /// The Apps' HTTP servers on this device (`docs/device-http.md`).
+    private(set) lazy var servers: DeviceHttpHost = .init(
+        shell: .init(
+            store: { [unowned self] in consents($0) }, directory: { [directories] in directories.account($0) },
+            ask: { [unowned self] in await standing.ask($0, $1) },
+            changed: { [unowned self] in shell?.serversChanged($0) },
+            // A device that locks itself answers nobody.
+            listens: { UIApplication.shared.isIdleTimerDisabled = $0 }))
     private static let checkedKey = "hatch.standing.checked"
     /// An App an alarm opens before the screen is there.
     private var waitingOpen: (app: ShortcutAppID, slug: String)?
     private var consentStores: [DeviceAccount: NativeConsentStore] = [:]
-    private(set) lazy var standing = NativeStanding(
+    private(set) lazy var standing: NativeStanding = .init(
         capabilities: Self.sensitive, onlyApp: standalone?.app.id,
         shell: .init(
             store: { [unowned self] in consents($0) }, session: { [instances] in instances.session(for: $0) },
@@ -118,11 +127,18 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
                 return try await PlatformClient(origin: url, credential: { token }, transport: transport)
                     .describeApp(appId)
             },
-            holders: { [unowned self] in await alarms?.apps($0) ?? [] },
+            holders: { [unowned self] in (await alarms?.apps($0) ?? []).union(servers.apps($0)) },
+            ending: { [unowned self] account, appId, capability, granted in
+                if capability == DeviceHttp.capability { servers.ends(account, appId, granted: granted) }
+            },
             withdrawn: { [unowned self] account, appId, capability in
                 if capability == Alarm.capability { await alarms?.withdrawn(account, appId) }
+                if capability == DeviceHttp.capability { servers.withdrawn(account, appId) }
             },
-            described: { [unowned self] in await alarms?.renamed($0, $1.appId, name: $1.name, slug: $1.slug) },
+            described: { [unowned self] in
+                servers.described($0, $1)
+                await alarms?.renamed($0, $1.appId, name: $1.name, slug: $1.slug)
+            },
             refused: { [unowned self] in expire($0, token: $1) },
             failed: {
                 Self.log.error("what Apps may use on this device: \(String(describing: $0), privacy: .public)")
@@ -562,6 +578,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     func instanceHost(willSignOut origin: String, token: String?) async {
         // Here too: `appsSignedOut` does not run for an instance removed.
         shell?.endQuestions(origin)
+        servers.end(origin)
         shell?.sessionEnding(origin, token: token)
         await alarms?.signedOut(origin)
         await glanceEnded(origin)
@@ -597,6 +614,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     }
 
     private func ended(_ origin: String) {
+        servers.end(origin)
         shell?.sessionEnding(origin)
         shortcutsChanged()
         PushController.shared.removeDelivered(for: origin)
@@ -648,6 +666,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     func appsSignedOut(_ origin: String) async {
         // A yes from here on would be kept for an account that is gone.
         shell?.endQuestions(origin)
+        servers.end(origin)
         // Before their record is moved aside.
         await alarms?.signedOut(origin)
         // An App a tap or a task runs would write there again.

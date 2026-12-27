@@ -250,6 +250,8 @@ public enum WidgetReport: Equatable, Sendable {
 
 /// What a running session tells the host, bound to its session.
 public struct AppSessionEvents {
+    /// The session's id, as the platform UI knows it.
+    public let session: String
     /// Ends the session from the runner's side (it crashed, its sign-in
     /// lapsed) with an `apps.closed` reason. Before the launch answers it
     /// does nothing, so a launch that fails throws instead.
@@ -262,10 +264,12 @@ public struct AppSessionEvents {
     public let inFront: @MainActor () -> Bool
 
     public init(
+        session: String,
         end: @escaping @MainActor (String) -> Void, widget: @escaping @MainActor (WidgetReport) -> Void = { _ in },
         navigate: @escaping @MainActor (String, String) -> OpenAppResult = { _, _ in .unavailable },
         inFront: @escaping @MainActor () -> Bool = { false }
     ) {
+        self.session = session
         self.end = end
         self.widget = widget
         self.navigate = navigate
@@ -460,6 +464,7 @@ public final class AppSessions {
         refreshVisibility()
         let runner: AppSessionRunner
         let events = AppSessionEvents(
+            session: id,
             end: { [weak self] reason in self?.ended(id, reason: reason) },
             widget: { [weak self] report in self?.report(id, report) },
             navigate: { [weak self] slug, route in
