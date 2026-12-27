@@ -403,6 +403,56 @@ fn transfers_end_as_the_app_cancels_them_or_closes() {
 }
 
 #[test]
+fn a_cancel_comes_after_the_call_it_ends() {
+    let fx = Fixture::new();
+    fx.session.slow.store(true, Ordering::SeqCst);
+    let mut ui: Vec<Box<dyn FnOnce() + Send>> = Vec::new();
+    let mut call = |name: &str, args: Value| {
+        let (tx, answers) = std_mpsc::channel();
+        let reply = Box::new(move |answer| drop(tx.send(answer)));
+        fx.bridge
+            .call_from_app(name, args, reply, |work| ui.push(work));
+        answers
+    };
+    let file = json!({ "transfer": "t", "name": "a.txt", "content": "w6k=" });
+    let saved = call("hatch.files.save", file);
+    let cancelled = call("hatch.files.cancel", json!({ "transfer": "t" }));
+    // The UI thread has time only now.
+    ui.into_iter().for_each(|work| work());
+    assert_eq!(heard(cancelled)["ok"], true);
+    assert_eq!(heard(saved)["code"], "cancelled");
+}
+
+#[test]
+fn a_shared_file_that_nobody_was_given_is_gone_at_once() {
+    let mut fx = Fixture::new();
+    let gate = Gate::new();
+    let route = format!("GET {HOOK}/a.pdf");
+    fx.stub
+        .route(&route, Answer::json(200, json!({})).gated(&gate));
+    let folders = |fx: &Fixture| std::fs::read_dir(fx.dir.path()).unwrap().count();
+    let under_way = |fx: &Fixture| {
+        let args = json!({ "transfer": "t", "path": "/a.pdf" });
+        let answers = fx.call("hatch.share.open", args);
+        let begun = Instant::now();
+        while folders(fx) == 0 {
+            assert!(begun.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        answers
+    };
+    let answers = under_way(&fx);
+    fx.ask("hatch.files.cancel", json!({ "transfer": "t" }));
+    assert_eq!(heard(answers)["code"], "cancelled");
+    assert_eq!(folders(&fx), 0);
+    let answers = under_way(&fx);
+    fx.alive = None;
+    assert_eq!(heard(answers)["code"], "unavailable");
+    assert_eq!(folders(&fx), 0);
+    gate.open();
+}
+
+#[test]
 fn a_save_can_be_stopped_until_the_file_is_in_the_folder() {
     let mut fx = Fixture::new();
     fx.session.slow.store(true, Ordering::SeqCst);
@@ -508,7 +558,6 @@ fn an_app_off_the_screen_opens_nothing_and_copies_nothing() {
     ];
     fx.session.hidden.store(true, Ordering::SeqCst);
     for (name, args) in calls {
-        assert!(needs_screen(name));
         assert_eq!(fx.ask(name, args)["code"], "not_in_front", "{name}");
     }
     assert!(fx.session.asked.lock().unwrap().is_empty());

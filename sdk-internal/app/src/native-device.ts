@@ -205,8 +205,10 @@ function refused({ status, body }: Answered): HostCallError {
 
 type FileEntry = { id: string; name: string; size: number; type: string };
 
-/** The ids of the picked files, which App code has no use for. */
-const pickedIds = new WeakMap<object, string>();
+/** The id of a picked file, which App code has no use for. A copy of the file,
+ * such as `{ ...file, status }`, keeps it. */
+const FILE_ID = Symbol('picked file');
+type Picked = PickedFile & { [FILE_ID]?: string };
 
 function pickedFile({ id, name, size, type }: FileEntry): PickedFile {
   let preview: Promise<string> | undefined;
@@ -214,7 +216,8 @@ function pickedFile({ id, name, size, type }: FileEntry): PickedFile {
     fromBase64(
       (await waitFor<{ content: string }>('hatch.files.read', { id })).content,
     );
-  const picked: PickedFile = {
+  const picked: Picked = {
+    [FILE_ID]: id,
     name,
     size,
     type,
@@ -257,7 +260,6 @@ function pickedFile({ id, name, size, type }: FileEntry): PickedFile {
       preview = undefined;
     },
   };
-  pickedIds.set(picked, id);
   return picked;
 }
 
@@ -281,6 +283,11 @@ function linkAddress(url: string): string {
 function outgoing(file: OutgoingFile): object {
   if ('path' in file)
     return { path: encodedAddress(file.path), name: file.name };
+  if (typeof file.content !== 'string' && !(file.content instanceof Uint8Array))
+    throw new HostCallError(
+      'A file needs a path or its content, as text or a Uint8Array.',
+      'invalid_argument',
+    );
   const content =
     typeof file.content === 'string'
       ? new TextEncoder().encode(file.content)
@@ -388,7 +395,7 @@ export const device = {
     { signal }: { signal?: AbortSignal } = {},
   ): Promise<void> =>
     saves(signal, async () => {
-      const id = pickedIds.get(file);
+      const id = (file as Picked)[FILE_ID];
       const answer = await transferred<Partial<Answered>>(
         'hatch.share.open',
         id === undefined ? outgoing(file as OutgoingFile) : { id },

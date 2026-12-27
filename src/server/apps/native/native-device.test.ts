@@ -163,11 +163,14 @@ describe('device', () => {
     const [file] = await device.pickFiles();
     await device.share({ text: 'Beds', url: 'https://例え.jp/日' });
     await device.shareFile(file);
+    // An App that keeps more about a file copies it.
+    await device.shareFile({ ...file, status: 'new' } as typeof file);
     await device.shareFile({ path: '/日.pdf', name: 'b.pdf' });
     await device.shareFile({ name: 'a.txt', content: 'é' });
     const transfer = expect.stringMatching(/^t\d+$/) as string;
     expect(sent('hatch.share.open')).toEqual([
       { text: 'Beds', url: 'https://xn--r8jz45g.jp/%E6%97%A5' },
+      { transfer, id: 'f1' },
       { transfer, id: 'f1' },
       { transfer, path: '/%E6%97%A5.pdf', name: 'b.pdf' },
       { transfer, name: 'a.txt', content: 'w6k=' },

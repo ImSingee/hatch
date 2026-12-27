@@ -165,6 +165,10 @@ async function addPhotos() {
   yet. Hide what cannot work: `await device.supports('files')`, also
   `'links'`, `'clipboard'` and `'share'`. Browsers differ about `'share'`:
   offer `copyText` or `saveFile` where it is false. Widgets have none of it.
+- Chrome and Edge share images, audio, video, PDF, CSV, plain text, HTML and CSS
+  files, by the ending of the name. For any other kind (`.zip`, `.docx`,
+  `.xlsx`, `.json`) `shareFile` fails there with
+  `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`: offer `saveFile` instead.
 - On the web `saveFile({ path })` needs an instance served over https, or
   `localhost`. Elsewhere it fails with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`;
   show the message. Saving needs no press of its own there, so it may follow a

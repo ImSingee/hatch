@@ -380,6 +380,17 @@ test('the browser is given what an App shares, in its own terms', async () => {
     userActivation: { isActive: true },
     canShare: ({ files }: ShareData) => !files?.[0].name.endsWith('.exe'),
     share: (data: ShareData) => {
+      // Chromium's `canShare` looks at no type, and its browser process then
+      // refuses all but these (`share_service_impl.cc`; the kinds used here).
+      const [file] = data.files ?? [];
+      const kinds = ['text/csv', 'text/plain', 'application/pdf', 'image/png'];
+      if (
+        file &&
+        !(
+          /\.(?:csv|txt|pdf|png)$/i.test(file.name) && kinds.includes(file.type)
+        )
+      )
+        return Promise.reject(new DOMException('', 'NotAllowedError'));
       shared.push(data);
       return outcome();
     },
@@ -415,15 +426,37 @@ test('the browser is given what an App shares, in its own terms', async () => {
   const real = fetch;
   const asked = vi.fn<typeof fetch>();
   vi.stubGlobal('fetch', asked);
-  const headers = { 'content-disposition': 'attachment; filename="b.pdf"' };
+  const headers = {
+    'content-disposition': 'attachment; filename="b.pdf"',
+    'content-type': 'application/pdf',
+  };
   asked.mockResolvedValueOnce(new Response('one', { headers }));
   await share({ transfer: 't', path: '/files/a' });
+  const typed = { 'content-type': 'Text/CSV; charset=utf-8' };
+  asked.mockResolvedValueOnce(new Response('two', { headers: typed }));
+  await share({ transfer: 't', path: '/beds.csv' });
+  const unknown = { 'content-type': 'application/octet-stream' };
+  asked.mockResolvedValueOnce(new Response('three', { headers: unknown }));
+  await share({ transfer: 't', path: '/plan.PNG' });
   const files = shared.slice(1).map((data) => data.files![0]);
-  expect(files.map(({ name }) => name)).toEqual(['é.txt', 'b.pdf']);
+  expect(files.map(({ name, type }) => [name, type])).toEqual([
+    ['é.txt', 'text/plain'],
+    ['b.pdf', 'application/pdf'],
+    ['beds.csv', 'text/csv'],
+    ['plan.PNG', 'image/png'],
+  ]);
   expect(await Promise.all(files.map((file) => file.text()))).toEqual([
     'é',
     'one',
+    'two',
+    'three',
   ]);
+  // Another press would change nothing for a kind the browser does not share.
+  for (const name of ['a.zip', 'a.json'])
+    expect(await share({ transfer: 't', name, content: '' })).toMatchObject({
+      code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM',
+      message: expect.stringContaining('saveFile()') as string,
+    });
   asked.mockResolvedValueOnce(new Response('No', { status: 404 }));
   expect(await share({ transfer: 't', path: '/a' })).toMatchObject({
     status: 404,
@@ -449,13 +482,19 @@ test('the browser is given what an App shares, in its own terms', async () => {
   outcome = () => new Promise(() => {});
   expect(await share({ text: 'a' })).toEqual({ ok: true });
   for (const [name, code] of [
-    ['NotAllowedError', 'needs_touch'],
+    ['NotAllowedError', 'failed'],
     ['InvalidStateError', 'busy'],
     ['DataError', 'failed'],
   ]) {
     outcome = fails(name);
     expect(await share({ text: 'a' })).toMatchObject({ code });
   }
+  // An older browser does not say whether there was a press.
+  const { userActivation } = navigator;
+  Object.assign(navigator, { userActivation: undefined });
+  outcome = fails('NotAllowedError');
+  expect(await share({ text: 'a' })).toMatchObject({ code: 'needs_touch' });
+  Object.assign(navigator, { userActivation });
   front = false;
   expect(await share({ text: 'a' })).toMatchObject({ code: 'not_in_front' });
   front = true;

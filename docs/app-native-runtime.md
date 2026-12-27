@@ -685,9 +685,9 @@ never hears whether or where the user shared. A file comes from what the user
 picked, from the App's webhook or from what the App made, never from a path.
 A file that comes from the backend is fetched first, and the App must still be
 on screen when it is there. The client writes such a file to a folder of its
-own among the system's temporary files, which no backup takes, and deletes it
-within the hour or when it next starts: whoever gets the file reads it when it
-likes.
+own among the system's temporary files, which no backup takes. One that never
+reached the sheet is deleted at once, any other within the hour or when the
+client next starts: whoever gets the file reads it when it likes.
 
 | What                                                 | Limit                | Beyond it     |
 | ---------------------------------------------------- | -------------------- | ------------- |
@@ -740,7 +740,10 @@ file earlier; an upload of it that runs goes on.
   browser `supports('share')` is true only where the page has
   `navigator.share`: Safari, Chrome and Edge on most systems,
   over https (or on localhost), not Firefox on a computer. Some browsers share
-  no files, or only some types (`ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`). When
+  no files, or only some kinds (`ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`): Chrome
+  and Edge share common images, audio and video, PDF, CSV, plain text, HTML and
+  CSS, and no archive, office document or JSON file. They go by both the ending
+  of the name and the type; the player fills in a type that is missing. When
   fetching a file took longer than the press lasts, `needs_touch` says so: the
   App loads it first, and shares it at the next press.
 - `types` is a help in the picker, not a promise; the App checks what it got.

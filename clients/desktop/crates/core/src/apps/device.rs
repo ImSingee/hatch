@@ -48,9 +48,8 @@ pub const DEVICE_CALLS: [&str; 9] = [
 /// a share sheet.
 pub const DEVICE_FEATURES: [&str; 4] = ["files", "links", "clipboard", "share"];
 
-/// Whether what the user sees at that moment decides over call `name`: the
-/// platform layer looks before it passes one on, on its UI thread.
-pub fn needs_screen(name: &str) -> bool {
+/// Whether what the user sees at that moment decides over call `name`.
+fn needs_screen(name: &str) -> bool {
     matches!(
         name,
         "hatch.nav.open"
@@ -483,6 +482,17 @@ impl Device {
 
 type Reply = Box<dyn FnOnce(Value) + Send>;
 
+/// The folder of a file on its way to a share sheet, deleted with this.
+struct Unshared(Option<PathBuf>);
+
+impl Drop for Unshared {
+    fn drop(&mut self) {
+        if let Some(folder) = &self.0 {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+}
+
 fn unavailable() -> Refusal {
     Refusal::new("unavailable", "No answer from the instance.")
 }
@@ -496,6 +506,24 @@ fn failed(why: impl std::fmt::Display) -> Refusal {
 }
 
 impl Bridge {
+    /// Answers call `name` of an App's engine as [`Bridge::call`] does. Where
+    /// what the user sees decides, `on_ui` first has the platform layer look
+    /// again, on its UI thread. A cancel waits its turn there too: it would
+    /// find nothing if it came before the call it ends.
+    pub fn call_from_app(
+        self: &Arc<Self>,
+        name: &str,
+        args: Value,
+        reply: Reply,
+        on_ui: impl FnOnce(Box<dyn FnOnce() + Send>),
+    ) {
+        if !needs_screen(name) && name != "hatch.files.cancel" {
+            return self.call(name, &args, reply);
+        }
+        let (bridge, name) = (self.clone(), name.to_owned());
+        on_ui(Box::new(move || bridge.call(&name, &args, reply)));
+    }
+
     /// Answers a call of [`DEVICE_CALLS`]. Those that [`needs_screen`] come
     /// on the platform layer's UI thread.
     pub(super) fn device_call(self: &Arc<Self>, call: DeviceCall, reply: Reply) {
@@ -891,25 +919,22 @@ impl Bridge {
             "unavailable",
             "Nothing can be shared: nobody is signed in.",
         ))?;
+        // Deleted however this ends, also as the App cancels it.
+        let mut unshared = Unshared(Some(folder.clone()));
         let staged = folder.join("part");
-        let shared = match self.write(from, staged.clone()).await {
-            Ok(Fetched::Whole(named)) => {
-                let named = name.or(named).unwrap_or_default();
-                let file = folder.join(downloads::file_name(&named));
-                match std::fs::rename(&staged, &file) {
-                    Ok(()) => match self.sheet(file).await {
-                        // Who it goes to may still read it.
-                        Ok(shown) => return Ok(shown),
-                        refused => refused,
-                    },
-                    Err(why) => Err(unsaved(why)),
-                }
-            }
-            Ok(Fetched::Refused(answer)) => Ok(answer),
-            Err(refusal) => Err(refusal),
+        let named = match self.write(from, staged.clone()).await? {
+            Fetched::Whole(named) => name.or(named).unwrap_or_default(),
+            Fetched::Refused(answer) => return Ok(answer),
         };
-        let _ = std::fs::remove_dir_all(&folder);
-        shared
+        let file = folder.join(downloads::file_name(&named));
+        std::fs::rename(&staged, &file).map_err(unsaved)?;
+        // Who it goes to may read it from now on.
+        unshared.0 = None;
+        let shown = self.sheet(file).await;
+        if shown.is_err() {
+            unshared.0 = Some(folder);
+        }
+        shown
     }
 
     async fn sheet(&self, file: PathBuf) -> Result<Value, Refusal> {
