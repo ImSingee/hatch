@@ -67,9 +67,9 @@ if (await native.supports('health')) {
 - `samples(type, { from, to, limit })` gives single records, to draw a day's
   heart rate for example. Go on with `cursor: next` until `next` is null, also
   after a page with no records.
-- Read again when the App becomes visible. Nothing tells it of new data. While
-  it is not on screen Android refuses any read with `not_in_front`: no error to
-  show.
+- Read again when the App becomes visible. Nothing tells it of new data. A few
+  seconds after it left the screen Android refuses any read with
+  `not_in_front`: no error to show.
 - Only the open App reads. A Desk widget, a button on a [glance](glance.md) and
   a background task have no health data, also after the user allowed it:
   `native.supports('health')` is false there. For a widget with today's steps,

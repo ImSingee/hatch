@@ -1,5 +1,6 @@
 package dev.hatch.client
 
+import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.health.connect.HealthConnectException
 import android.health.connect.HealthConnectManager
@@ -39,6 +40,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -162,6 +164,20 @@ class HealthTest {
         get() = kind in setOf(HealthType.Kind.AMOUNT, HealthType.Kind.PERIOD, HealthType.Kind.WORKOUT, HealthType.Kind.SLEEP)
 
     private fun number(value: Double) = HealthValue.Number(value)
+
+    @Test
+    fun whereTheSystemAsksNoMoreItsSettingsOpenUntilTheUserIsBack() {
+        val opened = app.shell.scope.async { activity.openHealthSettings() }
+        fun front() = instrumentation.uiAutomation.rootInActiveWindow?.packageName?.toString()
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
+        while (front()?.contains("healthconnect") != true) {
+            check(System.nanoTime() < end) { "Health Connect did not open, but ${front()}" }
+            Thread.sleep(200)
+        }
+        assertFalse(opened.isCompleted)
+        instrumentation.uiAutomation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        call { opened.await() }
+    }
 
     @Test
     fun everyTypeComesBackAsItWasWrittenAndIsRemovedByItsAppAlone() {

@@ -227,7 +227,7 @@ const milliseconds = (moment: Moment) =>
  * says why: `not_consented` (the user said no: do not ask again until they
  * act; or they withdrew it), `not_in_front` (they were not asked yet, and are
  * only while the App is on screen, or did not answer; Android also refuses any
- * read so while the App is not on screen), `not_allowed` (the user does not let
+ * read so once the App was off it for some seconds), `not_allowed` (the user does not let
  * Hatch write this type, or on Android read it), `type_not_granted`, `type_unsupported`,
  * `device_locked` (nothing can be read while the phone is locked), `busy`
  * (more than 60 calls in a minute), `unavailable`, `invalid_argument`,
