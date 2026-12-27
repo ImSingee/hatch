@@ -430,9 +430,7 @@ fn an_upload_may_be_refused_before_all_of_it_is_sent() {
 
 #[tokio::test(start_paused = true)]
 async fn an_upload_waits_less_for_the_network_than_for_the_rest() {
-    for (reads, sent, seconds) in
-        [(false, false, 120), (true, false, 360), (false, true, 360)]
-    {
+    for (reads, sent, seconds) in [(false, false, 120), (true, false, 360), (false, true, 360)] {
         let (moved, moves) = watch::channel(());
         let moved = (!sent).then_some(moved);
         let begun = tokio::time::Instant::now();

@@ -254,7 +254,8 @@ App starts again, rather than one that should not.
 ### When the disk refuses
 
 When the disk refuses what ends a consent, the consent and the key are over
-until Hatch restarts, and gone for good with the next write that works. Until
+until Hatch restarts, also for the next session of the account, and gone for
+good with the next write that works. Until
 then the App stays in "App permissions", which says that it failed. The consent
 is not deleted before the key: each time Hatch writes the consents it tries the
 key again, and while that fails the App stays in the list and a new yes for its
@@ -281,9 +282,12 @@ neither.
   locks itself answers nobody.
 - **The grant is asked for**, as the app hears no events of the instance:
   every 50 seconds while an App has a server or its question is open, as an App
-  opens and as the app comes to the front. So a revoke ends a server within a
+  opens and as the app comes to the front. An instance has 10 seconds of those
+  to say what the grant is. So a revoke ends a server within a
   minute, and an instance that does not answer for two minutes pauses it
-  (`unconfirmed`), on the Mac only after an event.
+  (`unconfirmed`), on the Mac only after an event. It is asked at once when a
+  network is back after a failure, and by a `start` for which the server would
+  wait as `unconfirmed`.
 - **The key goes before the question.** One that is left from an earlier
   consent is deleted before the user is asked again; if the disk refuses, they
   are not asked.
