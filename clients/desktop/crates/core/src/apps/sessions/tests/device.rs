@@ -1,4 +1,4 @@
-//! Files, links and the clipboard: whose they are, and when.
+//! Files, links, the clipboard and sharing: whose they are, and when.
 
 use super::*;
 use crate::trust::tests::Keys;
