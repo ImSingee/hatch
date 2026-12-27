@@ -403,7 +403,8 @@ return the App's `AppNativeGrants`: the catalog version, whether the live
 deployment has a native frontend, and each capability the live deployment
 declares (in declaration order) or a grant names, with its `state`
 (`granted`, `ungranted`, `lapsed` for a grant whose param values the live
-deployment declares none of, or `undeclared` for a grant kept from a
+deployment declares none of (a capability whose lesser access has no values,
+`device-http`, stays `granted` without them), or `undeclared` for a grant kept from a
 deployment that declared it; neither of the last two is in effect), declared params, `sensitive`, and the grant
 (params, params in effect, time, `granted_by`: a user id or `agent`).
 

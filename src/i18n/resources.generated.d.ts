@@ -1630,7 +1630,7 @@ export type TranslationResource = {
   'ops.native.title': 'Native capabilities';
   'ops.native.summary_one': '{{granted}} of {{count}} granted';
   'ops.native.summary_other': '{{granted}} of {{count}} granted';
-  'ops.native.description': "Device features the App declares. A capability works in the Mobile and Desktop apps only once it is granted here. A change applies when the App next starts there: when it is opened while not running, or reloaded. Sensitive capabilities also ask each device's user.";
+  'ops.native.description': "Device features the App declares. A capability works in the Mobile and Desktop apps only once it is granted here. A change applies when the App next starts there: when it is opened while not running, or reloaded. Only an App's server on the network follows at once, on every Mac that is online: revoking it stops the server, and links given away before never work again. A Mac that is offline follows when it is back, unless the capability is granted again by then. Sensitive capabilities also ask each device's user.";
   'ops.native.sensitive': 'Sensitive';
   'ops.native.state.granted': 'Granted';
   'ops.native.state.ungranted': 'Not granted';
