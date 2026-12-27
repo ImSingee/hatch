@@ -337,6 +337,20 @@ test('uploads a picture and removes it', async () => {
   expect(server.asked('ClearAvatar')).toHaveLength(1);
 });
 
+test('says that the picture could not be read, and reads it again', async () => {
+  const server = instance();
+  server.state.picture = '/api/users/u1/avatar?v=01old';
+  server.state.fails.set('GetAvatar', DOWN);
+  const app = await openAccount(server);
+  await app.waitFor('text:Could not load your profile');
+  await app.type('label:Nickname', ' the second');
+  server.state.fails.clear();
+  await app.press('text:Try again');
+  await app.waitFor('text:Replace the picture');
+  expect(app.shows('text:Could not load your profile')).toBe(false);
+  expect(app.value('label:Nickname')).toContain('the second');
+});
+
 test('says so when the picture is none the instance takes', async () => {
   const server = instance();
   server.state.fails.set('SetAvatar', {
