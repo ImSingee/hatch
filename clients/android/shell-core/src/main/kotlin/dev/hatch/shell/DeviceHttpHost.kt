@@ -85,12 +85,12 @@ class DeviceHttpHost internal constructor(
         val networks: DeviceHttpNetworks,
         /** [served] is another one now. */
         val changed: (List<DeviceHttpServed>) -> Unit,
-        /** Somebody is connected to a server now, or nobody is any more. */
+        /** The device has to stay awake for somebody who is connected to a server, or no longer has to. */
         val busy: (Boolean) -> Unit,
         /** Milliseconds of a clock that also counts while the device sleeps. */
         val now: () -> Long,
-        /** The system lets this app take connections, after it asked the user where it has to. */
-        val mayListen: suspend () -> Boolean = { true },
+        /** Whether the system lets this app take connections, after it asked the user where it has to; null when that question went away unanswered. */
+        val mayListen: suspend () -> Boolean? = { true },
         val log: (String) -> Unit = {},
         /** Where a call waits for the user. */
         val waiting: CoroutineContext = Dispatchers.IO,
@@ -100,6 +100,9 @@ class DeviceHttpHost internal constructor(
 
     private val connections = DeviceHttpConnections(shell.busy)
     private val accounts = mutableMapOf<DeviceAccount, DeviceHttpAccount>()
+
+    /** Longer than [accounts]: their files are the next session's too. */
+    private val owed = mutableMapOf<DeviceAccount, DeviceHttpOwed>()
 
     /** Every server of an open App. */
     var served = emptyList<DeviceHttpServed>()
@@ -121,8 +124,9 @@ class DeviceHttpHost internal constructor(
 
     private fun account(account: DeviceAccount) =
         accounts.getOrPut(account) {
-            val keys = DeviceHttpKeys(shell.directory(account))
-            DeviceHttpAccount(account, shell.store(account), DeviceHttpServers(scope, shell.now, keys, shell.networks, sockets, connections, times, shell.log))
+            val owed = owed.getOrPut(account, ::DeviceHttpOwed)
+            val keys = DeviceHttpKeys(shell.directory(account), owed.keys)
+            DeviceHttpAccount(account, shell.store(account), owed.consents, DeviceHttpServers(scope, shell.now, keys, shell.networks, sockets, connections, times, shell.log))
         }
 
     // What the user sees and asks for
@@ -189,14 +193,34 @@ class DeviceHttpHost internal constructor(
             accounts -= account
         }
     }
+
+    /** What the accounts of [origin] saved is gone, and with it what the disk refused to end. */
+    fun deleted(origin: String) {
+        for (its in owed.filterKeys { it.origin == origin }.values) {
+            its.consents.clear()
+            its.keys.clear()
+        }
+    }
+}
+
+/** What of an account's is over though the disk refused to end it: until this app stops, or a write works. */
+internal class DeviceHttpOwed {
+    /** What the consents on disk count for at most; null: for nothing. */
+    val consents = mutableMapOf<String, DeviceHttp.Access?>()
+
+    /** The Apps whose key on disk is none. */
+    val keys = mutableSetOf<String>()
 }
 
 /** What the servers of one account share. */
-internal class DeviceHttpAccount(val account: DeviceAccount, val store: NativeConsentStore, val servers: DeviceHttpServers) {
+internal class DeviceHttpAccount(
+    val account: DeviceAccount,
+    val store: NativeConsentStore,
+    /** [DeviceHttpOwed.consents]. */
+    private val owed: MutableMap<String, DeviceHttp.Access?>,
+    val servers: DeviceHttpServers,
+) {
     val runs = mutableListOf<DeviceHttpRun>()
-
-    /** What the consents on disk count for at most, where the disk refused to end them; null: for nothing. */
-    private val owed = mutableMapOf<String, DeviceHttp.Access?>()
 
     fun of(app: String) = runs.filter { it.app == app }
 
@@ -385,7 +409,12 @@ class DeviceHttpRun internal constructor(
         if (!isShown()) throw if (ended) over() else unseen()
         mayStart(wish)
         if (!account.allows(app, wish.access)) ask(wish.access)
-        if (!host.shell.mayListen()) throw PlatformException("system_denied", message = "The user of this device did not let this app reach the local network.")
+        when (host.shell.mayListen()) {
+            true -> Unit
+            false -> throw PlatformException("system_denied", message = "The user of this device did not let this app reach the local network.")
+            null -> throw PlatformException("not_in_front", message = "The user was asked whether this app may reach the local network, and did not answer.")
+        }
+        if (!isConfirmed) readOnce()
         // From here to the server's start nothing else runs: none begins by
         // a grant or a consent that is over.
         mayStart(wish)
@@ -484,6 +513,12 @@ class DeviceHttpRun internal constructor(
 
     internal fun networkChanged() {
         server?.networkChanged()
+        // The instance may be in reach again, and the timer of [watch] stands
+        // still while the device sleeps.
+        if (wait > 0 && needsGrant) {
+            wait = 0
+            watch()
+        }
     }
 
     /** The user took back what they allowed; the App may ask again. */
@@ -578,6 +613,11 @@ class DeviceHttpRun internal constructor(
         }
         wait = minOf(if (wait == 0L) patience.first else wait * 2, patience.again)
         return wait
+    }
+
+    /** For a start that would wait for the next look: the failure may be long over. */
+    private suspend fun readOnce() {
+        if (withTimeoutOrNull(patience.answer) { host.shell.ask(account.account, app) } == true && !ended) known()
     }
 
     /**

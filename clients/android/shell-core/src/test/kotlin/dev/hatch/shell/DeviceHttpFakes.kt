@@ -158,11 +158,13 @@ internal class ServedApp(
     beside: ServedApp? = null,
     kept: String? = null,
     times: DeviceHttpTimes = DeviceHttpTimes(),
+    memory: Long = 1L shl 40,
 ) : DeviceHttpOutside {
     var places = listOf(PlayedSockets.HERE)
     val sockets: PlayedSockets = beside?.sockets ?: PlayedSockets()
     val directory = Files.createTempDirectory("device-http").toFile().also { it.deleteOnExit() }
     val busy = mutableListOf<Boolean>()
+    val log = mutableListOf<String>()
     val servers: DeviceHttpServers =
         DeviceHttpServers(
             thread.scope,
@@ -170,8 +172,9 @@ internal class ServedApp(
             DeviceHttpKeys(directory.also { if (kept != null) it.resolve(DeviceHttpKeys.FILE_NAME).writeText(kept) }),
             { places },
             sockets,
-            beside?.servers?.connections ?: DeviceHttpConnections { busy += it },
+            beside?.servers?.connections ?: DeviceHttpConnections({ busy += it }, DeviceHttpMemory(memory)),
             times,
+            { log += it },
         )
 
     override var isOnScreen = true

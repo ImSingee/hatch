@@ -85,6 +85,7 @@ class DeviceHttpHostTest {
     /** How long the device slept, in which no timer moves. */
     private var asleep = 0L
     private var onScreen = true
+    private var mayListen: Boolean? = true
     private var places = listOf(PlayedSockets.HERE)
     private val events = mutableListOf<Pair<String, Map<String, Any?>>>()
     private val changes = mutableListOf<List<DeviceHttpServed>>()
@@ -112,6 +113,7 @@ class DeviceHttpHostTest {
                     changed = { changes += it },
                     busy = {},
                     now = { thread.now + asleep },
+                    mayListen = { mayListen },
                 ),
                 DeviceHttpPatience(),
                 sockets,
@@ -369,10 +371,16 @@ class DeviceHttpHostTest {
             thread.pass(2_000)
         }
         thread.pass(2_000)
-        assertEquals("unconfirmed", start()["reason"])
+        assertEquals("unconfirmed", call("status")["reason"])
         assertEquals(emptyList(), reachable)
-        // One after the other, from 0 to 120 seconds: each has its 10 seconds.
-        assertEquals(13, reads)
+        // One after the other, for 120 seconds: each has its 10 seconds.
+        assertEquals(12, reads)
+        // A start asks once more, and waits no longer for that.
+        val last = begin("start")
+        thread.pass(9_000)
+        assertFalse(last.isCompleted)
+        thread.pass(1_000)
+        assertEquals("unconfirmed", last.end()["reason"])
     }
 
     /** Also one that comes right after the instance looked, and though every answer takes its time. */
@@ -472,6 +480,45 @@ class DeviceHttpHostTest {
         host.stop("s1")
         thread.pass(600_000)
         assertNull(start()["reason"])
+
+        // Not one that lasted either: the App has the link at once.
+        thread.pass(130_000)
+        assertEquals("unconfirmed", call("status")["reason"])
+        host.stop("s1")
+        assertEquals("unconfirmed", start()["reason"])
+        host.stop("s1")
+        grants = Result.success(emptyList())
+        assertNotNull(start()["link"])
+    }
+
+    /** The timer may stand still for long then: nobody can wake a device on which nothing listens. */
+    @Test
+    fun `a network that is back has the grant read at once`() {
+        allow()
+        start(background = true)
+        grants = Result.failure(IOException("offline"))
+        thread.pass(200_000)
+        assertEquals("unconfirmed", call("status")["reason"])
+        grants = Result.success(emptyList())
+        host.networkChanged()
+        thread.settle()
+        assertNotNull(call("status")["link"])
+        // Where nothing failed, nothing is asked.
+        val before = reads
+        host.networkChanged()
+        thread.settle()
+        assertEquals(before, reads)
+    }
+
+    @Test
+    fun `a system's question that went away is no refusal`() {
+        allow()
+        mayListen = false
+        assertEquals("system_denied", start()["code"])
+        mayListen = null
+        assertEquals("not_in_front", start()["code"])
+        mayListen = true
+        assertEquals(true, start()["running"])
     }
 
     @Test
@@ -555,6 +602,33 @@ class DeviceHttpHostTest {
         val asked = user.asked.size
         start("open")
         assertEquals(asked + 1, user.asked.size)
+    }
+
+    /** The session expires, and the same user signs in again. */
+    @Test
+    fun `what the disk refused to end stays over in the next session`() {
+        user.always = NativeConsentAnswer.YES
+        val first = start()
+        directory.setWritable(false)
+        assertFalse(withdraw())
+        host.end(avery.origin)
+        directory.setWritable(true)
+        assertTrue(allows())
+        open(emptyList())
+        val second = start()
+        assertEquals(2, user.asked.size)
+        assertNotEquals(first["link"], second["link"])
+
+        // After a sign-out nothing is left of it.
+        directory.setWritable(false)
+        assertFalse(withdraw())
+        host.end(avery.origin)
+        directory.setWritable(true)
+        host.deleted(avery.origin)
+        allow()
+        open(emptyList())
+        assertEquals(true, start()["running"])
+        assertEquals(2, user.asked.size)
     }
 
     /** The App runs on off screen as long as it has a server there, and as few do as the device has room for. */

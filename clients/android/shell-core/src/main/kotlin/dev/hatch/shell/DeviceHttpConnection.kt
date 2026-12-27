@@ -1,6 +1,5 @@
 package dev.hatch.shell
 
-import java.io.ByteArrayOutputStream
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -10,12 +9,35 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/**
+ * What the bodies and the answers of all connections may take of this app's
+ * memory together. Android gives an app little, and ends the one that needs
+ * more: nobody on the network may bring Hatch there.
+ */
+internal class DeviceHttpMemory(private val most: Long = Runtime.getRuntime().maxMemory() / 4) {
+    private var taken = 0L
+
+    /** Whether there is room for [bytes] more, which are taken then. */
+    fun take(bytes: Int): Boolean {
+        if (taken + bytes > most) return false
+        taken += bytes
+        return true
+    }
+
+    fun give(bytes: Int) {
+        taken -= bytes
+    }
+}
+
 /** The connections open to all servers of this device, whichever account's. One stays until its last answer is out, also when its server ended. */
 internal class DeviceHttpConnections(
-    /** There is one now, or none any more. */
+    /** The device has to stay awake for one now, or for none any more. */
     private val busy: (Boolean) -> Unit = {},
+    val memory: DeviceHttpMemory = DeviceHttpMemory(),
 ) {
     private val open = mutableSetOf<DeviceHttpConnection>()
+    private val awake = mutableSetOf<DeviceHttpConnection>()
+    private var idle = 0
 
     val isEmpty: Boolean
         get() = open.isEmpty()
@@ -25,12 +47,29 @@ internal class DeviceHttpConnections(
 
     fun start(connection: DeviceHttpConnection) {
         open += connection
-        if (open.size == 1) busy(true)
+        wake(connection)
         connection.start()
     }
 
+    /** The device stays awake for [connection]. */
+    fun wake(connection: DeviceHttpConnection) {
+        if (awake.add(connection) && awake.size == 1) busy(true)
+    }
+
+    /** It may sleep, for all of [connection]. */
+    fun doze(connection: DeviceHttpConnection) {
+        if (awake.remove(connection) && awake.isEmpty()) busy(false)
+    }
+
+    /** [connection] ended without a request. The log has one line each time there are twice as many: anyone may make one after another. */
+    fun askedNothing(connection: DeviceHttpConnection, log: (String) -> Unit) {
+        idle++
+        if (idle.countOneBits() == 1) log("$idle connections asked the servers of the Apps nothing, the last one from ${connection.from}")
+    }
+
     fun ended(connection: DeviceHttpConnection) {
-        if (open.remove(connection) && open.isEmpty()) busy(false)
+        open -= connection
+        doze(connection)
     }
 
     fun close(listening: DeviceHttpServer.Listening) {
@@ -53,7 +92,10 @@ internal class DeviceHttpConnection(
     private sealed interface Phase {
         data object Head : Phase
 
-        class Body(val request: DeviceHttp.Judged.LetIn, val letInBy: DeviceHttpServer.LetInBy) : Phase
+        class Body(val request: DeviceHttp.Judged.LetIn, val letInBy: DeviceHttpServer.LetInBy) : Phase {
+            val bytes = ByteArray(request.body)
+            var filled = 0
+        }
 
         /** The App works on it; its id once it is known. */
         class Asks(val id: String?) : Phase
@@ -70,7 +112,6 @@ internal class DeviceHttpConnection(
     private val times = servers.times
     private val scope: CoroutineScope = servers.scope
     private val head = DeviceHttpHead()
-    private val body = ByteArrayOutputStream()
     private var method = ""
     private var phase: Phase = Phase.Head
 
@@ -79,9 +120,18 @@ internal class DeviceHttpConnection(
     private var moved = servers.now()
     private var idle: Job? = null
     private var deadline: Job? = null
+    private var dozing: Job? = null
+
+    /** What it has of [DeviceHttpConnections.memory]. */
+    private var held = 0
 
     fun start() {
         limit(times.idle, ::finish)
+        dozing =
+            scope.launch {
+                delay(times.unknown)
+                servers.connections.doze(this@DeviceHttpConnection)
+            }
         idle =
             scope.launch {
                 while (true) {
@@ -134,6 +184,9 @@ internal class DeviceHttpConnection(
         when (judged) {
             is DeviceHttp.Judged.Remember -> own(303, listOf("location" to judged.location, "set-cookie" to judged.cookie), "")
             is DeviceHttp.Judged.LetIn -> {
+                if (!hold(judged.body)) return refuse(503)
+                dozing?.cancel()
+                servers.connections.wake(this)
                 val body = Phase.Body(judged, letInBy)
                 phase = body
                 limit(times.request) { refuse(408) }
@@ -146,19 +199,23 @@ internal class DeviceHttpConnection(
     }
 
     private fun take(data: ByteArray, by: Phase.Body) {
-        body.write(data, 0, minOf(data.size, by.request.body - body.size()))
-        if (body.size() < by.request.body) return
+        val count = minOf(data.size, by.bytes.size - by.filled)
+        data.copyInto(by.bytes, by.filled, 0, count)
+        by.filled += count
+        if (by.filled < by.bytes.size) return
         phase = Phase.Asks(null)
+        letGo()
         limit(times.request, ::tooLate)
         val id =
             try {
-                server.ask(by.request, body.toByteArray(), from, by.letInBy, listening) { answer ->
+                server.ask(by.request, by.bytes, from, by.letInBy, listening) { answer ->
                     if (phase is Phase.Asks) if (answer == null) refuse(503) else answer(answer)
                 }
             } catch (refused: DeviceHttp.Refused) {
-                return refuse(refused.status)
+                // The server may have ended as it looked, and this with it.
+                if (phase is Phase.Asks) refuse(refused.status)
+                return
             }
-        body.reset()
         if (phase is Phase.Asks) phase = Phase.Asks(id)
     }
 
@@ -189,10 +246,17 @@ internal class DeviceHttpConnection(
         own(status, listOf("content-type" to "text/plain; charset=utf-8"), word)
     }
 
-    private fun own(status: Int, headers: List<Pair<String, String>>, word: String) =
-        answer(DeviceHttp.Answer(status, headers + listOf("cache-control" to "no-store", "referrer-policy" to "same-origin"), word.toByteArray()))
+    private fun own(status: Int, headers: List<Pair<String, String>>, word: String) {
+        letGo()
+        say(DeviceHttp.Answer(status, headers + listOf("cache-control" to "no-store", "referrer-policy" to "same-origin"), word.toByteArray()))
+    }
 
+    /** The App's. */
     private fun answer(answer: DeviceHttp.Answer) {
+        if (hold(answer.body.size)) say(answer) else refuse(503)
+    }
+
+    private fun say(answer: DeviceHttp.Answer) {
         phase = Phase.Answers
         moved = servers.now()
         limit(times.answer, ::finish)
@@ -204,17 +268,18 @@ internal class DeviceHttpConnection(
         if (answer.headers.none { it.first == "date" }) text.append("date: ${DATE.format(ZonedDateTime.now(ZoneOffset.UTC))}\r\n")
         if (hasBody) text.append("content-length: ${answer.body.size}\r\n")
         text.append("connection: close\r\n\r\n")
-        send(text.toString().toByteArray() + if (hasBody && method != "HEAD") answer.body else ByteArray(0), 0)
+        send(text.toString().toByteArray(), if (hasBody && method != "HEAD") answer.body else NOTHING, 0)
     }
 
-    /** Sends the rest of [data] piece by piece, so that one that is taken slowly is told from one that nobody takes. */
-    private fun send(data: ByteArray, start: Int) {
-        val end = minOf(start + PIECE, data.size)
-        stream.send(data.copyOfRange(start, end), last = end == data.size) { sent ->
+    /** Sends [head] and the rest of [body] piece by piece, so that one that is taken slowly is told from one that nobody takes. */
+    private fun send(head: ByteArray, body: ByteArray, start: Int) {
+        val end = minOf(start + PIECE, body.size)
+        stream.send(head + body.copyOfRange(start, end), last = end == body.size) { sent ->
             if (phase != Phase.Answers) return@send
             if (!sent) return@send finish()
             moved = servers.now()
-            if (end < data.size) return@send send(data, end)
+            if (end < body.size) return@send send(NOTHING, body, end)
+            letGo()
             // Closed with something of the sender's unread, the connection
             // would be reset, and the answer may be lost.
             if (hungUp) return@send finish()
@@ -231,9 +296,25 @@ internal class DeviceHttpConnection(
         phase = Phase.Ended
         idle?.cancel()
         deadline?.cancel()
+        dozing?.cancel()
+        letGo()
+        if (was == Phase.Head) servers.connections.askedNothing(this, servers.log)
         (was as? Phase.Asks)?.id?.let(server::leave)
         stream.close()
         servers.connections.ended(this)
+    }
+
+    /** Whether there is memory for [bytes], a body or an answer, instead of what it had. */
+    private fun hold(bytes: Int): Boolean {
+        letGo()
+        if (!servers.connections.memory.take(bytes)) return false
+        held = bytes
+        return true
+    }
+
+    private fun letGo() {
+        servers.connections.memory.give(held)
+        held = 0
     }
 
     /** [late] is called unless the connection moves on within [millis]. */
@@ -248,6 +329,7 @@ internal class DeviceHttpConnection(
 
     companion object {
         private const val PIECE = 64 * 1024
+        private val NOTHING = ByteArray(0)
 
         /** Answers a sender for whom there is no room. */
         fun refuse(stream: DeviceHttpStream) {

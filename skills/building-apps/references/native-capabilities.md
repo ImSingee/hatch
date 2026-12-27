@@ -108,11 +108,12 @@ hatch app native revoke <app> health --json
   server's key there, so links given away before do not work again, also after a
   new grant. Say so before you revoke it. Do not promise it for a device that
   cannot follow: one that cannot read the grant lets others in for up to two
-  minutes more; a Mac that is offline follows when it is back, and a phone or
-  tablet whose server is off when Hatch is next opened there, unless the
-  capability is granted again by then, and its links go on working (for a link
-  that leaked, `renewLink` in the App on that device); one whose disk refuses to delete the key has it again if Hatch
-  restarts before a write works.
+  minutes more; a Mac that is offline follows when it is back, a phone or
+  tablet whose server is off when Hatch is next opened there, and an Android
+  device that sleeps with its server on when it wakes or a request comes, unless
+  the capability is granted again by then, and its links go on working (for a
+  link that leaked, `renewLink` in the App on that device); one whose disk
+  refuses to delete the key has it again if Hatch restarts before a write works.
 
 ## Using a capability
 

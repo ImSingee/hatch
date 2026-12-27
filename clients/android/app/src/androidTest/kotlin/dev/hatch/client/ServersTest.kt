@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationManager
+import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.widget.FrameLayout
@@ -160,6 +161,10 @@ class ServersTest {
                 val text = shown.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
                 assertTrue("$address:$port" in text && key.substringAfter('=') !in text, text)
                 if (Build.VERSION.SDK_INT >= 29) assertEquals(ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE, ServerService.running!!.foregroundServiceType)
+
+                // The screen of an alarm goes, and Hatch's own stays.
+                instrumentation.runOnMainSync { ServerService.running!!.onTaskRemoved(Intent(app, AlarmActivity::class.java)) }
+                assertTrue("asked for /still" in ask(address, port, "/still?$key"))
 
                 shown.actions.single().actionIntent.send()
                 waitUntil("it ended") { served() == null && service() == null && notice() == null }

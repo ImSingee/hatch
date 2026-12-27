@@ -675,7 +675,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         scope.launch { host.checkSession() }
     }
 
-    fun localNetworkAnswered(granted: Boolean) = localNetwork.answered(granted)
+    fun localNetworkAnswered(granted: Boolean?) = localNetwork.answered(granted)
 
     /** Before the picker reaches an instance: the local network permission, if it lives there. */
     suspend fun beforeCall(call: HostCall, data: Any?) {
@@ -776,6 +776,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 if (!directory.deleteRecursively()) throw IOException("Some of the instance's files are still on the device.")
             }
         }
+        servers.host.deleted(origin)
     }
 
     // ShellServices
@@ -855,7 +856,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
             }
         // What could not even be moved stays where only that account's next sign-in opens it,
         // until the next sign-out or the instance's removal.
-        if (!moved) Log.e(TAG, "some of what the Apps saved for an instance is still on the device")
+        if (moved) servers.host.deleted(origin) else Log.e(TAG, "some of what the Apps saved for an instance is still on the device")
         // What is left of it goes at the next launch.
         scope.launch(Dispatchers.IO) {
             if (!AppStorage.deleteForgotten(apps)) Log.e(TAG, "some of what the Apps saved for a signed-out account is still on the device")

@@ -21,7 +21,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 class LocalNetwork {
     private var screen: ShellActivity? = null
-    private var asking: CompletableDeferred<Boolean>? = null
+    private var asking: CompletableDeferred<Boolean?>? = null
 
     fun attach(activity: ShellActivity) {
         screen = activity
@@ -30,7 +30,7 @@ class LocalNetwork {
     fun detach(activity: ShellActivity) {
         if (screen !== activity) return
         screen = null
-        answered(false)
+        answered(null)
     }
 
     /** Whether the system would ask: Android 17 or later, not granted yet. */
@@ -49,18 +49,18 @@ class LocalNetwork {
         ask()
     }
 
-    /** Asks for the permission; whether the user gave it. */
-    suspend fun ask(): Boolean {
-        val screen = screen ?: return false
-        val answer = asking ?: CompletableDeferred<Boolean>().also {
+    /** Asks for the permission; whether the user gave it, or null when the question went away unanswered. */
+    suspend fun ask(): Boolean? {
+        val screen = screen ?: return null
+        val answer = asking ?: CompletableDeferred<Boolean?>().also {
             asking = it
             screen.requestLocalNetwork()
         }
         return answer.await().also { Log.i(TAG, "local network permission: $it") }
     }
 
-    /** The user answered the system's request. */
-    fun answered(granted: Boolean) {
+    /** The system's request is gone: the user's answer, or null for none. */
+    fun answered(granted: Boolean?) {
         asking?.complete(granted)
         asking = null
     }

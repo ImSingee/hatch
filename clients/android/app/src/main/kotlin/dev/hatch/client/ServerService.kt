@@ -75,8 +75,10 @@ class ServerService : Service() {
         show()
     }
 
-    /** Hatch was swiped away, and its Apps go with its screen. */
-    override fun onTaskRemoved(rootIntent: Intent?) = servers.host.stopHeld()
+    /** Hatch was swiped away, and its Apps go with its screen. Not with another one, such as that of an alarm that rings. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (rootIntent?.component?.className == ShellActivity::class.java.name) servers.host.stopHeld()
+    }
 
     override fun onDestroy() {
         if (running === this) running = null

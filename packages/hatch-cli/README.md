@@ -1029,9 +1029,10 @@ device cannot follow:
 - One that cannot read the new grant from the instance asks again, and lets
   nobody in after two minutes without an answer. Until then the server goes on.
 - A Mac that is offline follows when it is back, a phone or tablet whose server
-  is off when Hatch is opened there next, unless the capability is granted again
-  by then: it never hears of the revoke, and the links given away there go on
-  working. For a link that leaked, have the App call `renewLink` on that device.
+  is off when Hatch is opened there next, and an Android device that sleeps with
+  its server on when it wakes or a request comes, unless the capability is
+  granted again by then: it never hears of the revoke, and the links given away
+  there go on working. For a link that leaked, have the App call `renewLink` on that device.
 - One whose disk refuses to delete the key stops the server too, but has the
   consent and the key again if Hatch restarts before a write works.
 

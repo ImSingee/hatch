@@ -155,8 +155,10 @@ class DeviceHttpServerTest {
         // Nor is anything handed to it in the moment before that is seen.
         val sender = app.ask(port, "Content-Length: 1\r\n\r\n")
         app.isOnScreen = false
+        app.log.clear()
         sender.say("a")
-        assertNotEquals(200, sender.answer?.status)
+        assertTrue(sender.closed && sender.sent.isEmpty())
+        assertEquals(emptyList(), app.log)
         assertTrue(app.requests.isEmpty())
         assertFalse(app.server.isOpen)
     }
@@ -349,6 +351,82 @@ class DeviceHttpServerTest {
         assertEquals(503, app.sockets.connect(port, DeviceHttpIp(192, 168, 1, 200))?.answer?.status)
         open.forEach { it.hangUp() }
         assertEquals(200, app.get(port)?.status)
+    }
+
+    /** As many as may connect, from as many addresses as that takes. */
+    private fun ServedApp.crowd(port: Int) = List(DeviceHttp.MAX_CONNECTIONS) { assertNotNull(sockets.connect(port, DeviceHttpIp(192, 168, 1, 100 + it / DeviceHttp.MAX_OF_ONE))) }
+
+    /** They would be more than the memory of many a phone. */
+    @Test
+    fun `answers that are taken slowly fill only so much memory`() {
+        val long = ByteArray(1024 * 1024) { 7 }
+        val app = ServedApp(memory = 10L * long.size)
+        app.answers = { DeviceHttp.Answer(200, emptyList(), long) }
+        val port = app.start()
+        fun slow() =
+            app.crowd(port).onEach {
+                it.takes = false
+                it.say("GET / HTTP/1.1\r\nHost: 192.168.1.7:$port\r\n\r\n")
+            }
+        // Given up, they make room again.
+        slow()
+        app.thread.pass(15_000)
+        assertTrue(app.servers.connections.isEmpty)
+        val taken = slow()
+        taken.forEach { it.takes = true }
+        assertEquals(mapOf<Int?, Int>(200 to 10, 503 to 86), taken.groupingBy { it.answer?.status }.eachCount())
+        assertContentEquals(long, taken.first().answer?.body)
+        // So do those that are out, though nobody hung up yet.
+        taken.last().hangUp()
+        assertEquals(200, app.get(port)?.status)
+    }
+
+    @Test
+    fun `bodies that never end fill only so much memory`() {
+        val app = ServedApp(memory = 10L * DeviceHttp.MAX_BODY)
+        val port = app.start()
+        val most = ByteArray(DeviceHttp.MAX_BODY - 1) { 'a'.code.toByte() }
+        repeat(2) {
+            val slow = app.crowd(port)
+            for (sender in slow) {
+                sender.say("POST / HTTP/1.1\r\nHost: 192.168.1.7:$port\r\nContent-Length: ${DeviceHttp.MAX_BODY}\r\n\r\n")
+                sender.say(most)
+            }
+            assertEquals(mapOf<Int?, Int>(null to 10, 503 to 86), slow.groupingBy { sender -> sender.answer?.status }.eachCount())
+            // The App has this one now, and another may come.
+            slow.first().say("b")
+            assertEquals(DeviceHttp.MAX_BODY, (app.requests.last()["body"] as String).length)
+            slow.drop(10).forEach { sender -> sender.hangUp() }
+            assertNull(app.ask(port, "Content-Length: ${DeviceHttp.MAX_BODY}\r\n\r\n").answer)
+            assertEquals(503, app.ask(port, "Content-Length: 1\r\n\r\n").answer?.status)
+            app.thread.pass(26_000)
+            assertTrue(app.servers.connections.isEmpty)
+        }
+    }
+
+    /** Else one empty connection after another keeps a phone awake for a night, and nobody would know. */
+    @Test
+    fun `the device stays awake for those let in`() {
+        val app = ServedApp()
+        val port = app.start(Wish())
+        val key = app.server.said.link?.substringAfter("/?")
+        val sender = assertNotNull(app.sockets.connect(port))
+        app.thread.pass(2_999)
+        assertEquals(listOf(true), app.busy)
+        app.thread.pass(1)
+        assertEquals(listOf(true, false), app.busy)
+        sender.say("GET /?$key HTTP/1.1\r\nHost: 192.168.1.7:$port\r\n\r\n")
+        app.thread.pass(20_000)
+        assertEquals(listOf(true, false, true), app.busy)
+        assertTrue(app.server.respond(app.id(), yes))
+        sender.hangUp()
+        assertEquals(listOf(true, false, true, false), app.busy)
+        assertEquals(200, sender.answer?.status)
+
+        app.log.clear()
+        repeat(100) { assertNotNull(app.sockets.connect(port)).hangUp() }
+        assertEquals(7, app.log.size)
+        assertEquals("64 connections asked the servers of the Apps nothing, the last one from 192.168.1.40", app.log.last())
     }
 
     /** A sender that says nothing, half a request, or half a body. */

@@ -170,8 +170,11 @@ internal class SystemSockets(
             val closed = CompletableDeferred<Unit>()
             post {
                 resting -= this
-                free(channel)
-                closed.complete(Unit)
+                try {
+                    free(channel)
+                } finally {
+                    closed.complete(Unit)
+                }
             }
             return closed
         }
@@ -248,6 +251,8 @@ internal class SystemSockets(
             writing = null
             interest(SelectionKey.OP_WRITE, false)
             val sent = sent
+            // It may have the whole answer, which is out.
+            this.sent = {}
             tell { sent(done) }
         }
 

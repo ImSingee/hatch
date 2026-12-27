@@ -159,17 +159,18 @@ or `null`.
 
 ## Limits
 
-|                                           |                      |
-| ----------------------------------------- | -------------------- |
-| Body of a request, of an answer           | 1 MiB, 4 MiB         |
-| First line and headers                    | 32 KiB, 100 headers  |
-| Requests an App works on at once          | 8, then 503          |
-| One the App never says it is done with    | counts for 2 minutes |
-| Connections of one sender, of all servers | 32, 96, then 503     |
-| The App's answer                          | 25 s, then 504       |
-| A connection on which nothing moves       | 15 s                 |
-| An answer that is taken too slowly        | 2 minutes in all     |
-| Protocol                                  | HTTP/1.1             |
+|                                           |                                                   |
+| ----------------------------------------- | ------------------------------------------------- |
+| Body of a request, of an answer           | 1 MiB, 4 MiB                                      |
+| First line and headers                    | 32 KiB, 100 headers                               |
+| Requests an App works on at once          | 8, then 503                                       |
+| One the App never says it is done with    | counts for 2 minutes                              |
+| Connections of one sender, of all servers | 32, 96, then 503                                  |
+| Bodies and answers of all, on Android     | a quarter of the memory it gives an app, then 503 |
+| The App's answer                          | 25 s, then 504                                    |
+| A connection on which nothing moves       | 15 s                                              |
+| An answer that is taken too slowly        | 2 minutes in all                                  |
+| Protocol                                  | HTTP/1.1                                          |
 
 `hyper` reads the requests on the Mac, `llhttp` on iOS and a reader of its own
 (`DeviceHttpHead.kt`) on Android; both are stricter. The Mac takes these, and
@@ -181,6 +182,11 @@ the phones answer 400:
 - Lines that end with a line feed alone. A small device has to send `\r\n`.
 - A method that is not registered for HTTP, such as `FOO`.
 - `Content-Length` twice with the same value.
+
+Android gives an app little memory, often 256 MB, and ends one that needs more.
+So the bodies on their way in and the answers on their way out, of all servers
+together, have a quarter of it at most. Beyond that a sender gets 503, also for
+an answer that the App has given; small ones still go out.
 
 There is no limit on wrong keys: 128 random bits need none, and it would lock
 out devices that share an address.
@@ -260,7 +266,8 @@ App starts again, rather than one that should not.
 ### When the disk refuses
 
 When the disk refuses what ends a consent, the consent and the key are over
-until Hatch restarts, and gone for good with the next write that works. Until
+until Hatch restarts (on Android also when the session expires and the same
+user signs in again), and gone for good with the next write that works. Until
 then the App stays in "App permissions", which says that it failed. The consent
 is not deleted before the key: each time Hatch writes the consents it tries the
 key again, and while that fails the App stays in the list and a new yes for its
@@ -308,7 +315,8 @@ neither.
 - **The system's own permission.** From Android 17 on an app may take
   connections from the local network only once the user allowed it ("nearby
   devices"). `start` asks for it after the user allowed the App, and fails with
-  `system_denied` if they say no. The Android app of an instance on the local
+  `system_denied` if they say no, with `not_in_front` if that question went away
+  unanswered. The Android app of an instance on the local
   network has it already.
 - **With `background`** the server goes on off screen, for at most 2 Apps, while
   Hatch's screen is among the recent apps: swiping it away ends the App and its
@@ -317,14 +325,23 @@ neither.
   Its notification names the App and its address, never the link, and "Stop"
   ends every such server. The first time, Hatch asks for the notification
   permission; without it the server goes on, and only the list of Apps shows it.
+  The screen of an alarm that is swiped away ends none.
 - **A device that sleeps** takes a request as its Wi-Fi wakes it, which not
   every one does at once. After more than a few seconds asleep it asks for the
-  grant first, and lets nobody in before the instance answered. While someone is connected Hatch keeps it awake.
+  grant first, and lets nobody in before the instance answered. Hatch keeps it
+  awake while someone who was let in is connected, and at most 3 seconds for
+  anyone else. Its log counts the connections that asked nothing.
+- **A revoke may be missed** by a device that sleeps: it hears of one as it
+  wakes or as a request comes. Granted again before that, the App keeps the
+  consent and the key, and links given away before go on working. For a link
+  that leaked, `renewLink` is the way.
 - **Without `background`** the server pauses off screen, and the screen stays on
   while the App is before the user, as on iOS.
 - **Nothing starts again** with Hatch or the device: `restarts` is always `null`.
 - **The grant is asked for**, and **the key goes before the question**, as on
-  iOS. An instance has 10 seconds to say what the grant is.
+  iOS. An instance has 10 seconds to say what the grant is. It is asked at once
+  when a network is back after a failure, and by a `start` for which the server
+  would wait as `unconfirmed`.
 - The app of one App has it where that App declared `device-http` as the app was
   made. Elsewhere its manifest has neither the service nor its permissions.
 

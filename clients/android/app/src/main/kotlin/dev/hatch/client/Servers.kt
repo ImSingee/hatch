@@ -41,7 +41,7 @@ class Servers(private val app: HatchApplication, private val shell: Shell) {
     private val networks = LanNetworks(app) { host.networkChanged() }
     private val kept = app.getSharedPreferences("servers", Context.MODE_PRIVATE)
 
-    /** While somebody is connected: a device that sleeps would leave them without the answer. */
+    /** While somebody who was let in is connected, and a moment for everyone else: a device that sleeps would leave them without the answer. */
     private val awake =
         app.getSystemService(PowerManager::class.java)?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$TAG:connected")?.apply { setReferenceCounted(false) }
 
@@ -89,11 +89,11 @@ class Servers(private val app: HatchApplication, private val shell: Shell) {
     }
 
     /** Android 17 lets no app take connections from the local network before the user allowed it. */
-    private suspend fun mayListen(): Boolean {
+    private suspend fun mayListen(): Boolean? {
         if (!shell.localNetwork.mayAsk) return true
         val allowed = shell.localNetwork.ask()
         // The system answers before the App is in front of the user again.
-        if (allowed) withTimeoutOrNull(BACK_MILLIS) { shell.shownScreen?.lifecycle?.withResumed {} }
+        if (allowed == true) withTimeoutOrNull(BACK_MILLIS) { shell.shownScreen?.lifecycle?.withResumed {} }
         return allowed
     }
 
