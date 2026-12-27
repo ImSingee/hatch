@@ -58,9 +58,15 @@ Hatch checks each request, in this order, before the App hears of it:
 5. **Size.** `Transfer-Encoding` gets 411, a body over 1 MiB 413.
 
 The App never gets the key: not in the query, the headers, a `Referer` or a
-cookie. No cookie whose name begins with `hatch-` reaches it, and it can set
-none: a browser sends a host's cookies to all its ports, so the servers of two
-Apps would hear each other's.
+cookie.
+
+An App's server gets no cookies and sets none: `Cookie` is taken out of the
+request and `Set-Cookie` out of the answer, whatever the names. A browser sends
+a host's cookies to all its ports, so an App would hear those of other Apps'
+servers and of every other service on the device, and could set ones they read.
+A page that needs a session keeps a token in `localStorage`, which belongs to
+one port, and sends it in a header of its own such as `X-Session`. Not in
+`Authorization`: that is where Hatch looks for its key.
 
 The log has the method, the status and the sender of a request, never its
 path, its body or the key.
@@ -166,7 +172,10 @@ screen or to make room for another App. At most 6 Apps are held; the next
 After a change of network the server listens on the new addresses, and links
 with the old address no longer lead there. The user is not asked again. An
 `open` server off screen waits (`network-changed`) until they see the App
-again: they allowed it in another network.
+again: they allowed it in another network. That one may give the device the
+same address: Hatch goes by what macOS tells networks apart by, the address
+and the hardware address of the router. In a network without a router it knows
+only of a change of address, or of a moment without any network.
 
 | Event                                              | What happens                                                                                                |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
@@ -221,7 +230,8 @@ then the App stays in "App permissions", which says that it failed. Its server
 does not start again with Hatch either way.
 
 A question open as the grant ends goes away, and a yes to it is none, also when
-the grant is back by then.
+the grant is back by then. The same goes for one open as the user takes back
+what they allowed the App.
 
 A device that was offline while a grant ended and was given again knows of
 neither.

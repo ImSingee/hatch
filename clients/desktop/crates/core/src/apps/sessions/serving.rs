@@ -89,6 +89,9 @@ pub(super) struct Serves {
     /// How often the grant ended for each access, by its order: a question
     /// asked before that is none any longer, though the grant returned.
     ends: [u64; 2],
+    /// How often the user took back what they allowed: a yes from before
+    /// counts no more, though the grant stands.
+    taken_back: u64,
     server: Option<Ends>,
     /// The access of the server that went on in the background as Hatch
     /// quit, until the App has started it again.
@@ -112,11 +115,12 @@ impl Serves {
 }
 
 /// What the user is asked for: `access`, by a grant that ended `ends` times
-/// before.
+/// before, and after they took back what they allowed `taken_back` times.
 #[derive(Clone, Copy)]
 struct Asked {
     access: Access,
     ends: u64,
+    taken_back: u64,
 }
 
 /// A server that ends with its session.
@@ -209,6 +213,7 @@ impl Serving {
             gate: Arc::new(Gate::new(app, self.consents.clone())),
             access,
             ends: [0; 2],
+            taken_back: 0,
             server: None,
             restarts: self.restarts.of(app),
         }
@@ -467,6 +472,7 @@ impl AppSessions {
             let asked = Asked {
                 access: wish.access,
                 ends: serves.ends[wish.access as usize],
+                taken_back: serves.taken_back,
             };
             Ok((serves.gate.clone(), plain(&serves.name), asked))
         };
@@ -479,16 +485,17 @@ impl AppSessions {
         let access = wish.access;
         let scope = wish.access.consent();
         let ask = async || self.ask(session, asked, Asks { name, access }).await;
-        let granted = || !self.is_over(session, asked);
-        match gate.decide(DEVICE_HTTP, &scope, ask, granted).await {
+        let stands = || self.over(session, asked).is_none();
+        match gate.decide(DEVICE_HTTP, &scope, ask, stands).await {
             Decision::Allowed => {}
             Decision::Refused => return Err(not_consented()),
-            Decision::NotInFront if !granted() => return Err(not_granted()),
             Decision::NotInFront => {
-                return Err(refused(
-                    "not_in_front",
-                    "The user has to be asked first, and the App is not in front of them.",
-                ));
+                return Err(self.over(session, asked).unwrap_or_else(|| {
+                    refused(
+                        "not_in_front",
+                        "The user has to be asked first, and the App is not in front of them.",
+                    )
+                }));
             }
         }
         let server = {
@@ -571,13 +578,17 @@ impl AppSessions {
         }
     }
 
-    /// Whether the grant by which the App in `session` asks has ended.
-    fn is_over(&self, session: &str, asked: Asked) -> bool {
+    /// Why a yes to what the App in `session` asked counts no more, if so.
+    fn over(&self, session: &str, asked: Asked) -> Option<Refusal> {
         let state = self.state();
-        let serves = state.running.get(session).and_then(|r| r.serves.as_ref());
-        serves.is_some_and(|serves| {
-            Some(asked.access) > serves.access || serves.ends[asked.access as usize] != asked.ends
-        })
+        let serves = state.running.get(session)?.serves.as_ref()?;
+        if Some(asked.access) > serves.access || serves.ends[asked.access as usize] != asked.ends {
+            Some(not_granted())
+        } else if serves.taken_back != asked.taken_back {
+            Some(not_consented())
+        } else {
+            None
+        }
     }
 
     /// Asks the user, as long as they look at the App and its grant stands.
@@ -593,7 +604,7 @@ impl AppSessions {
             left.as_mut().enable();
             if !self.state().visible.contains(session)
                 || self.is_ended()
-                || self.is_over(session, asked)
+                || self.over(session, asked).is_some()
             {
                 if sender.is_none() {
                     self.events.unask(question);
@@ -828,6 +839,17 @@ impl AppSessions {
     /// kept. If not it is over for now, and still in the list.
     pub fn withdraw_consent(&self, app_id: &str, capability: &str) -> bool {
         let _turn = lock(&self.serving.turn);
+        if capability == DEVICE_HTTP {
+            // First: a yes under way is then either seen here or refused.
+            for running in self.state().running.values_mut() {
+                if matches!(&running.runs, Runs::App(id) if id == app_id)
+                    && let Some(serves) = &mut running.serves
+                {
+                    serves.taken_back += 1;
+                }
+            }
+            self.serving.left();
+        }
         self.end_consent(app_id, capability)
     }
 

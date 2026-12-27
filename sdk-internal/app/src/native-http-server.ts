@@ -45,7 +45,7 @@ export type DeviceRequest = {
   /** Starts with `/`, percent-encoded as it was sent. */
   path: string;
   query: URLSearchParams;
-  /** By lower-case name; without what let the sender in. */
+  /** By lower-case name; without cookies and what let the sender in. */
   headers: Record<string, string>;
   /** The sender's address. Others on the network can take the same one. */
   from: string;
@@ -58,8 +58,8 @@ export type DeviceRequest = {
   /**
    * Aborts once nobody waits for the answer: the sender hung up, their 25
    * seconds are over, or the server stopped. The request counts among the 8
-   * an App works on until the handler is done, so give this to what takes
-   * long, such as `fetch`.
+   * an App works on until the handler is done, so check `aborted` between the
+   * steps of what takes long. A call to the App's server under way goes on.
    */
   signal: AbortSignal;
 };
@@ -75,7 +75,9 @@ export type DeviceResponse = {
   /**
    * Hatch sets the length and the connection's headers itself, and drops
    * those that would let pages of other sites read the answer
-   * (`Access-Control-*`).
+   * (`Access-Control-*`), and `Set-Cookie`: a browser would send the cookie
+   * to every server on this device. A page keeps a token in `localStorage`
+   * and sends it in a header of its own, such as `X-Session`.
    */
   headers?: Record<string, string | string[]>;
 };
@@ -245,6 +247,17 @@ function readRequest(sent: SentRequest, signal: AbortSignal): DeviceRequest {
   };
 }
 
+let warned = false;
+/** Once a run: an App's author would look for the cookie in vain. */
+function warnOfCookies(headers: object): void {
+  if (warned) return;
+  warned = Object.keys(headers).some((it) => it.toLowerCase() === 'set-cookie');
+  if (warned)
+    console.warn(
+      'A device server sets no cookies: Set-Cookie is not sent. Keep a token in localStorage and send it in a header such as X-Session.',
+    );
+}
+
 type Answer = {
   status: number;
   headers: Record<string, string | string[]>;
@@ -254,6 +267,7 @@ type Answer = {
 
 function writeAnswer(response: DeviceResponse): Answer {
   const { html, text, json, bytes, status = 200, headers = {} } = response;
+  warnOfCookies(headers);
   const given = { html, text, json, bytes };
   const kinds = Object.entries(given).filter(([, it]) => it !== undefined);
   if (kinds.length > 1)
@@ -352,6 +366,8 @@ function server(): DeviceServer {
         'renewLink',
       );
       if (events === before) hear({ ...state(), link });
+      // What was said meanwhile may be of before the new key, or later.
+      else await askState();
       return link;
     },
   };

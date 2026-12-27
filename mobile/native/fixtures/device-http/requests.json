@@ -98,11 +98,12 @@
       }
     },
     {
-      "name": "the key as a cookie, and the App's own cookies",
+      "name": "the key as a cookie, of which the App hears no more than of the others",
       "head": [
         "GET / HTTP/1.1",
         "Host: 192.168.1.7:8421",
-        "Cookie: theme=dark; hatch-8421=Zm9vYmFyMTIzNDU2Nzg5MA; hatch-9000=other"
+        "Cookie: theme=dark; hatch-8421=Zm9vYmFyMTIzNDU2Nzg5MA; hatch-8421-theme=dark; hatch-9000=other; session=of-another-port",
+        "X-Session: the-page's-own"
       ],
       "expect": {
         "status": 200,
@@ -112,7 +113,7 @@
           "query": "",
           "headers": {
             "host": "192.168.1.7:8421",
-            "cookie": "theme=dark"
+            "x-session": "the-page's-own"
           },
           "body": "",
           "encoding": "utf8"
@@ -133,8 +134,7 @@
           "path": "/",
           "query": "",
           "headers": {
-            "host": "192.168.1.7:8421",
-            "cookie": "name=José; theme=dark"
+            "host": "192.168.1.7:8421"
           },
           "body": "",
           "encoding": "utf8"
@@ -444,8 +444,7 @@
           "path": "/a",
           "query": "b=1",
           "headers": {
-            "host": "192.168.1.7:8421",
-            "cookie": "a=1"
+            "host": "192.168.1.7:8421"
           },
           "body": "",
           "encoding": "utf8"

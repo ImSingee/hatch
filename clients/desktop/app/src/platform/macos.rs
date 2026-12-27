@@ -7,6 +7,7 @@ use crate::builtin;
 use crate::paths::Paths;
 use crate::shell::DesktopHost;
 use block2::RcBlock;
+use hatch_desktop_core::apps::device_http::net;
 use hatch_desktop_core::ground::Ground;
 use hatch_desktop_core::host::{Agreed, EngineStart, MenuCommand, Question, Role};
 use hatch_desktop_core::links;
@@ -914,7 +915,8 @@ pub fn run(
 
 /// Tells the host of every change of the network, and has it check the
 /// packages and the trust again when the network comes back
-/// (Network.framework's path monitor). The monitor lives as long as the app.
+/// (Network.framework's path monitor), and which networks macOS says it is
+/// in. Both are watched as long as the app runs.
 fn watch_network(host: Arc<DesktopHost>) {
     #[link(name = "Network", kind = "framework")]
     unsafe extern "C" {
@@ -930,6 +932,10 @@ fn watch_network(host: Arc<DesktopHost>) {
     const SATISFIED: i32 = 1;
     // 0: no path seen yet; 1: none; 2: one that reaches the network.
     let last = AtomicU8::new(0);
+    let watching = host.clone();
+    if let Err(error) = net::watch(move || watching.path_changed(false)) {
+        log::warn!("hatch: cannot watch which networks this device is in: {error}");
+    }
     let handler = RcBlock::new(move |path: *mut c_void| {
         // SAFETY: the path the monitor hands its handler.
         let up = unsafe { nw_path_get_status(path) } == SATISFIED;

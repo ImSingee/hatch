@@ -444,6 +444,22 @@ fn a_question_does_not_outlive_a_grant_that_ends_and_returns() {
     allowed(&fx, &app, json!({}));
 }
 
+/// Nor what the user takes back meanwhile, though its grant stands.
+#[test]
+fn a_question_does_not_outlive_the_consent_it_adds_to() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", everyone());
+    allowed(&fx, &app, json!({}));
+    let started = begin(&app, START, json!({ "access": "open" }));
+    let (_, late) = asked(&fx);
+    assert!(fx.sessions.withdraw_consent("garden", catalog::DEVICE_HTTP));
+    late(Said::Yes);
+    assert_eq!(answer(&started)["code"], "not_consented");
+    assert!(fx.sessions.consents().unwrap().is_empty());
+    // They are asked again, for both.
+    allowed(&fx, &app, json!({ "access": "open" }));
+}
+
 /// The App was described before its grant changed, and starts after.
 #[test]
 fn a_grant_that_changes_while_the_app_opens_is_read_again() {

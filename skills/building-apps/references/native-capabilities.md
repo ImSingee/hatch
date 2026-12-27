@@ -89,8 +89,8 @@ hatch app native revoke <app> health --json
 - `list` shows each declared capability with its state: `granted`,
   `ungranted`, `lapsed` (granted, but the live deployment declares none of
   the param values the grant names; not in effect, so grant again;
-  `device-http` goes on without them, for who has the server's link) or
-  `undeclared` (a grant kept from a deployment that declared it; not in
+  `device-http` stays `granted` then, with empty `effectiveParams`, for who has
+  the server's link) or `undeclared` (a grant kept from a deployment that declared it; not in
   effect). A grant applies only to what the live deployment
   declares, so deploy the declaration first, then grant.
 - `grant` without `--param` grants every declared value; `--param` grants a
@@ -100,11 +100,14 @@ hatch app native revoke <app> health --json
 - A shell applies a grant or revoke when it next starts the App: when the
   user opens it while it is not running, or reloads it. An App already
   running keeps the grant it started with. `device-http` is the exception: a
-  revoke stops the App's server at once on every Mac that is online and deletes
-  the user's consent and the server's key there, so links given away before
-  never work again, also after a new grant. Say so before you revoke it. A Mac
-  that is offline follows when it is back, unless the capability is granted
-  again by then: its links go on working.
+  revoke stops the App's server on every Mac that is online and deletes the
+  user's consent and the server's key there, so links given away before do not
+  work again, also after a new grant. Say so before you revoke it. Do not
+  promise it for a Mac that cannot follow: one that cannot read the grant lets
+  others in for up to two minutes more; one that is offline follows when it is
+  back, unless the capability is granted again by then, and its links go on
+  working; one whose disk refuses to delete the key has it again if Hatch
+  restarts before a write works.
 
 ## Using a capability
 

@@ -8,7 +8,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hyper::header::{
     AUTHORIZATION, CONTENT_LENGTH, COOKIE, HOST, HeaderName, HeaderValue, ORIGIN, REFERER,
-    TRANSFER_ENCODING,
+    SET_COOKIE, TRANSFER_ENCODING,
 };
 use hyper::http::request::Parts;
 use hyper::{HeaderMap, Method, StatusCode};
@@ -220,12 +220,6 @@ fn cookie_name(port: u16) -> String {
     format!("{COOKIES}{port}")
 }
 
-/// Whether a cookie has a name that is Hatch's, however it is written.
-fn is_own_cookie(cookie: &[u8]) -> bool {
-    let name = cookie.trim_ascii_start().get(..COOKIES.len());
-    name.is_some_and(|name| name.eq_ignore_ascii_case(COOKIES.as_bytes()))
-}
-
 /// As bytes: a page may have set one that is not ASCII, and a browser sends
 /// them all in one line.
 fn cookies(headers: &HeaderMap) -> impl Iterator<Item = &[u8]> {
@@ -257,7 +251,8 @@ fn shows_pages(headers: &HeaderMap) -> bool {
 }
 
 /// The headers the App hears: by name in small letters, without those of the
-/// connection and without what let the sender in.
+/// connection and without what let the sender in. No cookies: a browser sends
+/// those of every server on this device.
 fn heard(headers: &HeaderMap, key: &str) -> Map<String, Value> {
     let mut found = Map::new();
     for name in headers.keys() {
@@ -274,13 +269,6 @@ fn heard(headers: &HeaderMap, key: &str) -> Map<String, Value> {
         if !values.is_empty() {
             found.insert(name.as_str().to_owned(), values.join(", ").into());
         }
-    }
-    let kept: Vec<_> = cookies(headers)
-        .filter(|cookie| !is_own_cookie(cookie))
-        .map(String::from_utf8_lossy)
-        .collect();
-    if !kept.is_empty() {
-        found.insert(COOKIE.as_str().to_owned(), kept.join("; ").into());
     }
     found
 }
@@ -299,7 +287,7 @@ pub fn told(given: &Map<String, Value>) -> Result<HeaderMap, String> {
         for value in values {
             let text = value.as_str().ok_or_else(wrong)?;
             let value = HeaderValue::from_str(text).map_err(|_| wrong())?;
-            if !is_hatchs(&known, text) {
+            if !is_hatchs(&known) {
                 headers.append(&known, value);
             }
         }
@@ -333,12 +321,13 @@ fn names_frames(policies: &HeaderValue) -> bool {
         .any(|name| name.eq_ignore_ascii_case(b"frame-ancestors"))
 }
 
-/// Whether the header is one that only Hatch sets, or nobody.
-fn is_hatchs(name: &HeaderName, value: &str) -> bool {
+/// Whether the header is one that only Hatch sets, or nobody. A cookie would
+/// go to every server on this device.
+fn is_hatchs(name: &HeaderName) -> bool {
     HOP_BY_HOP.contains(&name.as_str())
         || *name == CONTENT_LENGTH
         || name.as_str().starts_with("access-control-")
-        || (*name == hyper::header::SET_COOKIE && is_own_cookie(value.as_bytes()))
+        || *name == SET_COOKIE
 }
 
 impl DeviceAnswer {

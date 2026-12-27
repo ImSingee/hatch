@@ -105,19 +105,18 @@
       }
     },
     {
-      "name": "the App's cookies, and none of Hatch's",
+      "name": "no cookies, which every server on the device would hear",
       "given": {
         "status": 200,
         "headers": {
-          "Set-Cookie": ["a=1", " hatch-8421=x", "HATCH-8421=x", "b=2"]
+          "Set-Cookie": ["a=1; Path=/a", " hatch-8421=x"],
+          "set-cookie": "b=2"
         },
         "body": ""
       },
       "expect": {
         "status": 200,
-        "headers": {
-          "set-cookie": ["a=1", "b=2"]
-        },
+        "without": ["set-cookie"],
         "body": ""
       }
     },

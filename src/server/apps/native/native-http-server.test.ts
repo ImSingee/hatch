@@ -139,6 +139,15 @@ describe('deviceServer', () => {
     expect(log).toHaveBeenCalledTimes(2);
   });
 
+  it('says once that a cookie is not sent', async () => {
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { deviceServer, request } = await load({ start: started });
+    await deviceServer.start(() => ({ headers: { 'set-cookie': 'a=1' } }));
+    expect(await request()).toMatchObject({ status: 200 });
+    await request();
+    expect(log).toHaveBeenCalledOnce();
+  });
+
   it('tells the handler that nobody waits any more, and the shell when it is done', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { deviceServer, calls, request, leave } = await load({
@@ -295,5 +304,25 @@ describe('deviceServer', () => {
     expect(state().link).toBe(`${link}2`);
     await server.stop();
     expect(state()).toMatchObject({ running: false, link: null });
+  });
+
+  it('has the new link also when something else changed meanwhile', async () => {
+    let now: object = started();
+    const { deviceServer, useDeviceServer, change } = await load({
+      start: started,
+      status: () => now,
+      renewLink: () => {
+        // Said before the shell made the key.
+        change({ ...started(), inBackground: true });
+        now = { ...started(), link: `${link}2`, inBackground: true };
+        return { link: `${link}2` };
+      },
+    });
+    const server = await deviceServer.start(() => ({}));
+    expect(await server.renewLink()).toBe(`${link}2`);
+    expect(useDeviceServer()()).toMatchObject({
+      link: `${link}2`,
+      inBackground: true,
+    });
   });
 });

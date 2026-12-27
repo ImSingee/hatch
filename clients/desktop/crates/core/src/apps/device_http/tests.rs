@@ -461,6 +461,42 @@ async fn one_everyone_may_ask_waits_for_the_user_in_a_network_they_did_not_see()
     fx.server.set_on_screen(true);
     assert_eq!(fx.changed().await["reason"], Value::Null);
 
+    // So does one the device goes to without being without any between them.
+    let there = |network| vec![Place::new(HERE, Ipv4Addr::BROADCAST).in_network(network)];
+    let go = |network| {
+        *fx.places.lock().unwrap() = there(network);
+        fx.server.network_changed(false);
+    };
+    fx.server.set_on_screen(false);
+    // Which one it is may be known only later, and the same one is no other.
+    go(Some(1));
+    go(Some(1));
+    assert_eq!(fx.server.said()["reason"], Value::Null);
+    assert!(fx.server.is_open());
+    go(Some(2));
+    assert_eq!(fx.server.said()["reason"], "network-changed");
+    assert!(!fx.server.is_open());
+    fx.server.set_on_screen(true);
+    fx.server.settled().await.unwrap();
+    fx.server.set_on_screen(false);
+    go(None);
+    assert_eq!(fx.server.said()["reason"], "network-changed");
+    fx.server.set_on_screen(true);
+    fx.server.settled().await.unwrap();
+    // Nor does the App's own next start hide it, heard of before the change.
+    fx.server.network_changed(false);
+    fx.server.set_on_screen(false);
+    *fx.places.lock().unwrap() = there(Some(3));
+    assert_eq!(
+        fx.server.start(background).await.unwrap()["reason"],
+        Value::Null
+    );
+    *fx.places.lock().unwrap() = there(Some(4));
+    let state = fx.server.start(background).await.unwrap();
+    assert_eq!(state["reason"], "network-changed");
+    fx.server.set_on_screen(true);
+    fx.server.settled().await.unwrap();
+
     // One with a key goes on there, after a while without any network.
     let background = Wish {
         background: true,
@@ -552,20 +588,29 @@ async fn a_sender_who_left_makes_no_room_for_another_request() {
 /// nothing at all.
 #[tokio::test]
 async fn an_app_that_says_nothing_is_told_from_a_slow_one() {
-    for (speaks, moves) in [(true, false), (false, false), (true, true), (false, true)] {
+    /// Why nobody waits any more.
+    enum Gone {
+        TimeUp,
+        NetworkLeft,
+        OtherAccess,
+    }
+    let ways = [Gone::TimeUp, Gone::NetworkLeft, Gone::OtherAccess];
+    for (gone, speaks) in ways.iter().flat_map(|gone| [(gone, true), (gone, false)]) {
         let mut fx = fixture();
         fx.server.start(OPEN).await.unwrap();
         tokio::time::pause();
         let (mut client, at, _open) = pipe(&fx);
         let request = format!("GET / HTTP/1.1\r\nHost: {at}\r\n\r\n");
         client.write_all(request.as_bytes()).await.unwrap();
-        if moves {
-            // The device leaves the network under it.
-            fx.request().await;
-            fx.places.lock().unwrap().clear();
-            fx.server.network_changed(true);
+        fx.request().await;
+        match gone {
+            Gone::TimeUp => {}
+            Gone::NetworkLeft => {
+                fx.places.lock().unwrap().clear();
+                fx.server.network_changed(true);
+            }
+            Gone::OtherAccess => fx.server.begin(LINK).unwrap(),
         }
-        // Else it waited as long as it does.
         client.read_to_end(&mut Vec::new()).await.unwrap();
         if speaks {
             fx.server.heard();
