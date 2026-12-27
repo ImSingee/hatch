@@ -68,7 +68,10 @@ class Downloads(
     /** Why a file did not come; [status] is what the instance answered, if it did. */
     class Failure(val name: String?, val status: Int?) : IOException("status $status")
 
-    /** [page] started it, if one did; [hidden] while that page has not been on screen since. */
+    /**
+     * [page] started it, if one did; [hidden] while that page has not been on
+     * screen since, or for one of [hand] while it is not on screen now.
+     */
     private class Item(
         val origin: String,
         val page: Page?,
@@ -79,6 +82,7 @@ class Downloads(
         /** Hears that the user is asked where it goes. */
         val asked: () -> Unit,
     ) {
+        val isHanded = outcome != null
         lateinit var file: File
         var job: Job? = null
 
@@ -173,7 +177,9 @@ class Downloads(
             delay(QUIET_MILLIS)
             if (item in running) {
                 slow = true
+                look()
                 showProgress()
+                lookLater()
             }
         }
         lookLater()
@@ -230,7 +236,7 @@ class Downloads(
 
     /** Looks which pages show now: nothing tells when one does. */
     private fun look() {
-        for (item in running + ready) if (item.hidden && item.page?.isOnScreen != false) item.hidden = false
+        for (item in running + ready) if (item.hidden || item.isHanded) item.hidden = item.page?.isOnScreen == false
         for (page in untold.keys.filter { it.isOnScreen }) untold.remove(page)?.let { (name, why) -> failed(name, why) }
     }
 
@@ -311,6 +317,7 @@ class Downloads(
     /** Shows what comes next. */
     private fun settle() {
         look()
+        lookLater()
         if (running.none { !it.hidden }) {
             slow = false
             detached()

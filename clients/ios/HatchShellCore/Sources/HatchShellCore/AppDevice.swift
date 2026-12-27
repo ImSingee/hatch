@@ -210,11 +210,7 @@ public final class AppDevice: DeviceCallHandler {
             if case .backend(let path) = source { url = try webhook(path) }
             try shown()
             return try await transferred(id) { transfer in
-                try await self.share(transfer) {
-                    let obtained = try await self.obtain(source, from: url, name, $0, transfer)
-                    guard case .file(let file) = obtained, case .content(_, let type) = source else { return obtained }
-                    return .file(Self.typed(file, type))
-                }
+                try await self.share(transfer) { try await self.obtain(source, from: url, name, $0, transfer) }
             }
         }
         return ["ok": true]
@@ -328,15 +324,11 @@ public final class AppDevice: DeviceCallHandler {
     }
 
     /// The system, and who gets a file, know what it is by the ending of its
-    /// name only: one that says nothing gets that of `type`.
-    nonisolated private static func typed(_ file: URL, _ type: String) -> URL {
+    /// name only: a name without one gets that of `type`.
+    nonisolated private static func typed(_ name: String, _ type: String) -> String {
         let plain = type.prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces).lowercased()
-        guard UTType(filenameExtension: file.pathExtension)?.isDeclared != true,
-            let ending = UTType(mimeType: plain)?.preferredFilenameExtension
-        else { return file }
-        let named = file.appendingPathExtension(ending)
-        // A name may be too long for more.
-        return (try? FileManager.default.moveItem(at: file, to: named)) == nil ? file : named
+        guard !name.contains("."), let ending = UTType(mimeType: plain)?.preferredFilenameExtension else { return name }
+        return "\(name).\(ending)"
     }
 
     /// What became of a file for the user: it is there, or the backend
@@ -352,15 +344,17 @@ public final class AppDevice: DeviceCallHandler {
     ) async throws -> Obtained {
         let file = directory.appendingPathComponent("file")
         var named = name
+        var type = ""
         if let url {
             let answer = try await requests.download(request(url, "GET"), to: file, begins: { transfer.task = $0 })
             guard (200..<300).contains(answer.status) else { return .answer(try judged(answer)) }
             named = named ?? answer.disposition.flatMap(DownloadFile.suggested)
                 ?? url.absoluteString.prefix { $0 != "?" }.split(separator: "/").last.map(DownloadFile.percentDecoded)
-        } else if case .content(let content, _) = source {
+        } else if case .content(let content, let made) = source {
+            type = made
             try await Task.detached { try content.write(to: file) }.value
         }
-        let whole = directory.appendingPathComponent(DownloadFile.name(named ?? ""))
+        let whole = directory.appendingPathComponent(DownloadFile.name(Self.typed(DownloadFile.name(named ?? ""), type)))
         if whole != file { try FileManager.default.moveItem(at: file, to: whole) }
         return .file(whole)
     }

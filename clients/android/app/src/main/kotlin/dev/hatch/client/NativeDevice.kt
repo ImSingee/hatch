@@ -89,6 +89,13 @@ class NativeDevice(
     override fun copy(text: String) =
         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", text))
 
+    override fun named(name: String, type: String): String {
+        val ending =
+            if ('.' in name) null
+            else plain(type)?.takeIf { it != ANY_TYPE }?.let(MimeTypeMap.getSingleton()::getExtensionFromMimeType)
+        return if (ending == null) name else "$name.$ending"
+    }
+
     override fun beginShare(): File {
         val directory = File(places.getOrPut(origin) { File(shared(context), UUID.randomUUID().toString()) }, UUID.randomUUID().toString())
         if (!directory.mkdirs()) throw IOException("There is no room for it.")
@@ -102,9 +109,9 @@ class NativeDevice(
             is DeviceShare.Content -> {
                 // An address only the app the user picks may read, and the share sheet to show it.
                 val uri = FileProvider.getUriForFile(context.applicationContext, "${context.packageName}.shared", share.file)
-                val given = Intent.normalizeMimeType(share.type)?.takeIf(TYPE::matches)
+                val given = plain(share.type)
                 send
-                    .setType(given ?: context.applicationContext.contentResolver.getType(uri) ?: "application/octet-stream")
+                    .setType(given ?: context.applicationContext.contentResolver.getType(uri) ?: ANY_TYPE)
                     .putExtra(Intent.EXTRA_STREAM, uri)
                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     .clipData = ClipData.newRawUri("", uri)
@@ -247,8 +254,14 @@ class NativeDevice(
         private const val RETURN_NANOS = 3_000_000_000L
         private const val MAX_NAME = 1024
 
-        /** The type before any `;` of one an App or another app wrote. */
+        private const val ANY_TYPE = "application/octet-stream"
         private val TYPE = Regex("[\\w.+-]+/[\\w.+-]+")
+
+        /** The type an App or another app wrote, in small letters and without what follows a `;`; null when it is none. */
+        private fun plain(type: String): String? = Intent.normalizeMimeType(type)?.takeIf(TYPE::matches)
+
+        /** This run's own directory in [shared] and in [copies]: what else is there goes ([dropEarlier]). */
+        private val RUN = UUID.randomUUID().toString()
 
         /**
          * The directory of each instance in [shared], whose name tells the
@@ -257,7 +270,12 @@ class NativeDevice(
         private val places = ConcurrentHashMap<String, File>()
 
         /** Files users share from Apps, a directory for each in that of its instance; `res/xml/shared_files.xml` names it too. */
-        fun shared(context: Context) = File(context.applicationContext.cacheDir, "shared")
+        fun shared(context: Context) = File(context.applicationContext.cacheDir, "shared/$RUN")
+
+        /** What users picked in Apps and shared from them in a run that stopped goes. Off the main thread. */
+        fun dropEarlier(context: Context) {
+            for (own in listOf(copies(context), shared(context))) own.parentFile?.listFiles { it != own }.orEmpty().forEach { it.deleteRecursively() }
+        }
 
         /** Its session ended: what users shared from the Apps of [origin] goes. Off the main thread. */
         fun dropShared(origin: String) {
@@ -265,6 +283,6 @@ class NativeDevice(
         }
 
         /** Copies of what users picked in Apps. */
-        fun copies(context: Context) = File(context.cacheDir, "picked")
+        fun copies(context: Context) = File(context.cacheDir, "picked/$RUN")
     }
 }

@@ -40,8 +40,8 @@ sealed interface DeviceCall {
     /** A file of the App's webhook at [path]. */
     data class SaveFrom(val transfer: String, val path: String, val name: String?) : DeviceCall
 
-    /** What the App made. */
-    class SaveContent(val transfer: String, val content: ByteArray, val name: String) : DeviceCall
+    /** What the App made; [type] is its media type as the App wrote it, empty when it gave none. */
+    class SaveContent(val transfer: String, val content: ByteArray, val name: String, val type: String = "") : DeviceCall
 
     data class Cancel(val transfer: String) : DeviceCall
 
@@ -60,7 +60,7 @@ sealed interface DeviceCall {
     /** A file of the App's webhook at [path]. */
     data class ShareFrom(val transfer: String, val path: String, val name: String?) : DeviceCall
 
-    /** What the App made; [type] is its media type as the App wrote it, empty when it gave none. */
+    /** What the App made, as in [SaveContent]. */
     class ShareContent(val transfer: String, val content: ByteArray, val name: String, val type: String = "") : DeviceCall
 
     companion object {
@@ -135,7 +135,7 @@ sealed interface DeviceCall {
                 "hatch.files.save" -> {
                     val shape = "{ transfer, path, name? } or { transfer, name, type?, content }"
                     val id = transfer(shape)
-                    outgoing(shape, { path, file -> SaveFrom(id, path, file) }, { content, file, _ -> SaveContent(id, content, file) })
+                    outgoing(shape, { path, file -> SaveFrom(id, path, file) }, { content, file, type -> SaveContent(id, content, file, type) })
                 }
                 "hatch.files.cancel" -> Cancel(transfer("{ transfer }"))
                 "hatch.files.release" ->

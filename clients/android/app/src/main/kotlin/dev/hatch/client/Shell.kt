@@ -131,8 +131,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     init {
         // What Apps held in a run that stopped goes.
-        val held = listOf(NativeDevice.copies(app), NativeDevice.shared(app))
-        scope.launch(Dispatchers.IO) { for (directory in held) directory.listFiles().orEmpty().forEach { it.deleteRecursively() } }
+        scope.launch(Dispatchers.IO) { NativeDevice.dropEarlier(app) }
     }
 
     /** What the user downloads. */

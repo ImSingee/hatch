@@ -60,6 +60,8 @@ class AppDeviceTest {
             asked += text
         }
 
+        override fun named(name: String, type: String) = if (type.isEmpty()) name else "$name.of-${type.substringAfter('/')}"
+
         /** What was shared: words, or a file's name and content. */
         val shared = mutableListOf<String>()
         val toShare = mutableListOf<File>()
@@ -280,9 +282,9 @@ class AppDeviceTest {
         val saves = mutableListOf(save("/named"), save("/named", "mine.csv"))
         answers(200, "a,b")
         saves += save("/x/%E8%8F%9C.csv?a=/c")
-        saves += device.call(DeviceCall.SaveContent("s", "own".toByteArray(), "own.txt"))
+        saves += device.call(DeviceCall.SaveContent("s", "own".toByteArray(), "own", "a/b"))
         assertTrue(saves.all { it == mapOf("ok" to true, "result" to "saved") }, saves.toString())
-        assertEquals(mapOf("b.csv" to "a,b", "mine.csv" to "a,b", "菜.csv" to "a,b", "own.txt" to "own"), shell.saved.toMap())
+        assertEquals(mapOf("b.csv" to "a,b", "mine.csv" to "a,b", "菜.csv" to "a,b", "own.of-b" to "own"), shell.saved.toMap())
         assertEquals(List(3) { "Bearer sample" }, requests.map { it.headers["authorization"] })
         shell.outcome = SavedFile.Cancelled
         assertEquals("cancelled", save("/named")["result"])
@@ -303,7 +305,7 @@ class AppDeviceTest {
                 DeviceCall.ShareFrom("t", "/x/%E8%8F%9C.csv?a=/c", null),
             )
         for (call in calls) assertEquals(mapOf<String, Any?>("ok" to true), device.call(call))
-        assertEquals(listOf("Beds $link", "a b.csv text/csv: 1", "own text/x-own: own", "菜.csv : a,b"), shell.shared)
+        assertEquals(listOf("Beds $link", "a b.csv text/csv: 1", "own.of-x-own text/x-own: own", "菜.csv : a,b"), shell.shared)
         assertEquals(listOf("Bearer sample"), requests.map { it.headers["authorization"] })
         // Who gets a file may read it after the App ended.
         assertTrue(shell.toShare.size == 3 && shell.toShare.all { it.exists() })

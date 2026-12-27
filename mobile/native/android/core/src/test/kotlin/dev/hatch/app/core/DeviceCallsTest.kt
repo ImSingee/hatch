@@ -80,6 +80,8 @@ class DeviceCallsTest {
         share("transfer" to "t", "name" to "report", "type" to "application/pdf", "content" to "YQ==")
         val made = calls.last() as DeviceCall.ShareContent
         assertEquals(listOf("report", "application/pdf", "a"), listOf(made.name, made.type, String(made.content)))
+        bridge.call("hatch.files.save", mapOf("transfer" to "t", "name" to "report", "type" to "application/pdf", "content" to "YQ=="))
+        assertEquals("application/pdf", (calls.removeAt(calls.lastIndex) as DeviceCall.SaveContent).type)
         val refused =
             listOf(
                 share() to "invalid_argument",

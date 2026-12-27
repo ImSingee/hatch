@@ -68,6 +68,9 @@ interface DeviceShell {
 
     fun copy(text: String)
 
+    /** [name] with the ending of the media type [type], when it has none and there is one. */
+    fun named(name: String, type: String): String
+
     /** A new directory for a file to share. It is the caller's until the share sheet has the file. */
     fun beginShare(): File
 
@@ -165,7 +168,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
             is DeviceCall.SaveContent -> {
                 shown()
                 return transferred(call.transfer) { transfer ->
-                    save(transfer) { directory, _ -> made(call.content, call.name, directory) }
+                    save(transfer) { directory, _ -> made(call.content, call.name, call.type, directory) }
                 }
             }
             is DeviceCall.Cancel ->
@@ -211,7 +214,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
             }
             is DeviceCall.ShareContent -> {
                 shown()
-                return transferred(call.transfer) { transfer -> share(transfer, call.type) { directory -> made(call.content, call.name, directory) } }
+                return transferred(call.transfer) { transfer -> share(transfer, call.type) { directory -> made(call.content, call.name, call.type, directory) } }
             }
         }
         return mapOf("ok" to true)
@@ -389,8 +392,8 @@ class AppDevice(private val origin: String, private val appId: String, private v
         return answer ?: mapOf("ok" to true, "result" to "cancelled")
     }
 
-    private fun made(content: ByteArray, name: String, directory: File) =
-        Fetched(File(directory, DownloadFile.name(name)).apply { writeBytes(content) })
+    private fun made(content: ByteArray, name: String, type: String, directory: File) =
+        Fetched(File(directory, DownloadFile.name(shell.named(DownloadFile.name(name), type))).apply { writeBytes(content) })
 
     private fun fetch(url: String, named: String?, directory: File, by: HttpCancellation): Fetched =
         ask(url, "GET", by) { connection ->

@@ -35,8 +35,10 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
         weak var page: DownloadPage?
         /// The platform UI's own, and no page's.
         let isUI: Bool
-        /// The page has not been on screen since.
+        /// The page has not been on screen since; for one that is handed over
+        /// (`hand`), it is not on screen now.
         var hidden: Bool
+        var isHanded = false
         /// Holds the file alone, so it keeps its own name.
         let directory: URL
         var file: URL?
@@ -197,6 +199,7 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
     func hand(from origin: String, for page: DownloadPage, stop: @escaping () -> Void) -> (any OutgoingFile)? {
         let item = begin(origin, for: page)
         item?.stop = stop
+        item?.isHanded = true
         return item
     }
 
@@ -211,6 +214,7 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
 
     /// Nothing comes of it, unless the user is asked already.
     func drop(_ outgoing: any OutgoingFile) {
+        if let saving, saving.items.contains(where: { $0 === outgoing }) { takeBack() }
         guard let item = (running + ready).first(where: { $0 === outgoing }) else { return }
         item.stop = {}
         discard([item])
@@ -237,7 +241,10 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
         lookLater()
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.quiet)
-            if let self, self.running.contains(where: { $0 === item }) { self.showProgress() }
+            guard let self, self.running.contains(where: { $0 === item }) else { return }
+            self.look()
+            self.showProgress()
+            self.lookLater()
         }
         return item
     }
@@ -316,6 +323,7 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
     /// does, then one picker for all that came.
     private func settle() {
         look()
+        lookLater()
         guard running.allSatisfy(\.hidden) else { return }
         if let progress {
             // What stands above it is the user's to answer, and UIKit would
@@ -332,12 +340,29 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
         let picker = UIDocumentPickerViewController(forExporting: items.compactMap(\.file), asCopy: true)
         picker.delegate = self
         saving = (picker, items)
-        present(picker) { [weak self] in self?.saving?.picker === picker }
+        present(picker) { [weak self] in
+            guard let self, self.saving?.picker === picker else { return false }
+            self.look()
+            guard self.saving?.items.contains(where: \.hidden) == true else { return true }
+            self.takeBack()
+            DispatchQueue.main.async { self.settle() }
+            return false
+        }
+    }
+
+    /// The files of a picker that did not come up yet wait again. One that is
+    /// up is the user's to answer.
+    private func takeBack() {
+        guard let saving, saving.picker.presentingViewController == nil else { return }
+        self.saving = nil
+        ready = saving.items + ready
     }
 
     /// Looks which pages show now: nothing tells when one does.
     private func look() {
-        for item in running + ready where item.hidden && item.page?.isOnScreen != false { item.hidden = false }
+        for item in running + ready + (saving?.items ?? []) where item.hidden || item.isHanded {
+            item.hidden = item.page?.isOnScreen == false
+        }
         for (id, waiting) in untold where waiting.page.isOnScreen {
             untold[id] = nil
             tell(waiting.page, hidden: false, waiting.name, waiting.why)

@@ -303,13 +303,15 @@ final class AppDeviceTests: XCTestCase {
         XCTAssertEqual(server.requests.map(\.token), ["Bearer sample"])
         // A file is what the ending of its name says.
         for (name, type) in [
-            ("report", "application/pdf"), ("v1.2", "Text/HTML; charset=utf-8"), ("a.csv", "application/pdf"),
+            ("report", "application/pdf"), ("page", "Text/HTML; charset=utf-8"), ("a.toml", "text/plain"),
             ("notes", "x/none"), ("raw", "application/octet-stream"),
         ] {
             _ = await device.call(.shareFile(transfer: "t", from: .content(Data("1".utf8), type: type), name: name))
         }
-        XCTAssertEqual(shell.shared.suffix(5), ["report.pdf: 1", "v1.2.html: 1", "a.csv: 1", "notes: 1", "raw: 1"])
+        XCTAssertEqual(shell.shared.suffix(5), ["report.pdf: 1", "page.html: 1", "a.toml: 1", "notes: 1", "raw: 1"])
         shell.shared.removeLast(5)
+        _ = await device.call(.save(transfer: "s", from: .content(Data("1".utf8), type: "application/pdf"), name: "report"))
+        XCTAssertEqual(Array(shell.saved.keys), ["report.pdf"])
         shell.toShare.removeLast(5)
         // Who gets a file may read it after the App ended.
         XCTAssertEqual(shell.toShare.count, 3)

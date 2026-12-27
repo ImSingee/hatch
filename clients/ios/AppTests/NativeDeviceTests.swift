@@ -132,6 +132,60 @@ final class NativeDeviceTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: outgoing.directory.path))
     }
 
+    /// Whether the user is asked where a file of the App goes, whose fetch
+    /// ends after `meanwhile`.
+    private func save(_ meanwhile: () -> Void = {}) throws -> (outgoing: any OutgoingFile, saved: Task<Bool, Never>) {
+        let outgoing = try XCTUnwrap(device.beginSave(stop: {}))
+        meanwhile()
+        let file = outgoing.directory.appendingPathComponent("a.txt")
+        try Data("a".utf8).write(to: file)
+        return (outgoing, Task { await device.save(outgoing, file) })
+    }
+
+    /// The user may have turned to another App while the file came.
+    func testNobodyIsAskedWhereAFileGoesOverAnotherApp() async throws {
+        let (_, saved) = try save { engine.isHidden = true }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertEqual(downloads.waiting, 1)
+        XCTAssertNil(picker)
+        engine.isHidden = false
+        try await waitUntil { picker != nil }
+        let up = try XCTUnwrap(picker)
+        up.delegate?.documentPickerWasCancelled?(up)
+        let answer = await saved.value
+        XCTAssertFalse(answer)
+        try await close(up)
+    }
+
+    /// A picker waits for an alert to be answered: the App may take its file
+    /// back until then, or leave the screen.
+    func testAPickerThatWaitsToShowIsNotUpYet() async throws {
+        for leaves in [false, true] {
+            let alert = UIAlertController(title: "a", message: nil, preferredStyle: .alert)
+            Self.root.present(alert, animated: false)
+            try await waitUntil { alert.viewIfLoaded?.window != nil && !alert.isBeingPresented }
+            let (outgoing, saved) = try save()
+            var answer: Bool?
+            Task { answer = await saved.value }
+            try await Task.sleep(nanoseconds: 300_000_000)
+            if leaves { engine.isHidden = true } else { device.endSave(outgoing) }
+            alert.dismiss(animated: false)
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            XCTAssertNil(picker)
+            if leaves { device.endSave(outgoing) }
+            try await waitUntil { answer != nil }
+            XCTAssertEqual(answer, false)
+        }
+    }
+
+    /// A photo may come in after its App closed and its files were deleted.
+    func testNothingComesBackWhereAPickWasDeleted() throws {
+        let late = try file("a.jpg", "1")
+        let gone = directory.appendingPathComponent("gone")
+        XCTAssertThrowsError(try NativeDevice.take(late, 0, gone))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: gone.path))
+    }
+
     func testAnAppSharesWithoutWaitingForTheUser() async throws {
         let place = try device.beginShare()
         let file = place.appendingPathComponent("a b.csv")

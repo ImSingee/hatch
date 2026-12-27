@@ -255,10 +255,11 @@ final class NativeDevice: NSObject, DeviceShell, DownloadPage {
         return picker
     }
 
-    /// A place for the file at `index`, which keeps its own name.
-    nonisolated private static func take(_ file: URL, _ index: Int, _ directory: URL) throws -> PickedCopy {
+    /// A place for the file at `index`, which keeps its own name. Nothing
+    /// comes back where the App ended and its files are gone.
+    nonisolated static func take(_ file: URL, _ index: Int, _ directory: URL) throws -> PickedCopy {
         let place = directory.appendingPathComponent("\(index)", isDirectory: true)
-        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: false)
         let copy = place.appendingPathComponent(file.lastPathComponent)
         try FileManager.default.moveItem(at: file, to: copy)
         return PickedCopy(url: copy, type: PickedTypes.type(of: copy))
@@ -312,7 +313,13 @@ extension NativeDevice: UIDocumentPickerDelegate, PHPickerViewControllerDelegate
     }
 
     private func came(_ copy: Result<PickedCopy, Error>, _ index: Int, of count: Int, on picker: PHPickerViewController) {
-        guard let picking, picking.controller === picker else { return }
+        guard let picking, picking.controller === picker else {
+            // It came in as the App ended: `AppDevice` deletes no more.
+            if case .success(let copy) = copy {
+                try? FileManager.default.removeItem(at: copy.url.deletingLastPathComponent().deletingLastPathComponent())
+            }
+            return
+        }
         switch copy {
         case .success(let copy): picking.copies[index] = copy
         case .failure(let error): return finish(.failure(Unpicked.failed(error.localizedDescription)))

@@ -16,6 +16,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.view.View
+import androidx.core.content.IntentCompat
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -103,6 +104,7 @@ class NativeDeviceTest {
     private val context = Files(directory).context(app)
     private val background = Executors.newCachedThreadPool()
     private lateinit var scenario: ActivityScenario<EngineTestActivity>
+    private lateinit var view: View
     private lateinit var device: NativeDevice
 
     /** An App of another instance. */
@@ -130,7 +132,7 @@ class NativeDeviceTest {
     fun open() {
         scenario = ActivityScenario.launch(EngineTestActivity::class.java)
         scenario.onActivity { activity ->
-            val view = View(activity)
+            view = View(activity)
             activity.setContentView(view)
             fun device(origin: String) =
                 NativeDevice(context, view, origin, downloads, { intent, answer -> picks.isEmpty().also { if (it) picks += intent to answer } }, { _, _ -> }, {})
@@ -262,6 +264,45 @@ class NativeDeviceTest {
         assertFalse(device.isPicking)
     }
 
+    /** The user may have turned to another App while the file came. */
+    @Test
+    fun nobodyIsAskedWhereAFileGoesOverAnotherApp() {
+        val (asked, there) = CountDownLatch(1) to CountDownLatch(1)
+        val saves =
+            background.submit<SavedFile> {
+                device.save(HttpCancellation()) { into, _ ->
+                    asked.countDown()
+                    there.await()
+                    File(into, "a.txt").apply { writeText("new") }
+                }
+            }
+        assertTrue(asked.await(10, TimeUnit.SECONDS))
+        onMain { view.visibility = View.GONE }
+        there.countDown()
+        Thread.sleep(1500)
+        assertEquals(0, offered.size)
+        onMain { view.visibility = View.VISIBLE }
+        until { offered.size == 1 }
+        onMain { downloads.picked(document.uri) }
+        assertEquals(SavedFile.Saved, saves.get(10, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun aLaunchDeletesWhatEarlierOnesLeftOnly() {
+        val earlier = listOf(NativeDevice.copies(context), NativeDevice.shared(context)).map { File(it.parentFile, "earlier/a.csv").apply { parentFile!!.mkdirs(); writeText("a,b") } }
+        val copy = File(NativeDevice.copies(context), "a").apply { parentFile!!.mkdirs(); writeText("a") }
+        val shared = device.beginShare()
+        NativeDevice.dropEarlier(context)
+        assertTrue(copy.exists() && shared.exists())
+        assertTrue(earlier.none { it.exists() })
+    }
+
+    @Test
+    fun aNameWithoutAnEndingGetsThatOfItsType() {
+        val names = listOf("report" to "Application/PDF", "page" to "text/html; charset=utf-8", "a.toml" to "text/plain", "raw" to "application/octet-stream", "x" to "", "y" to "no/such")
+        assertEquals(listOf("report.pdf", "page.html", "a.toml", "raw", "x", "y"), names.map { (name, type) -> device.named(name, type) })
+    }
+
     @Test
     fun whatIsSharedGoesWithItsOwnInstanceOnly() {
         val (mine, theirs) = device.beginShare() to other.beginShare()
@@ -306,7 +347,7 @@ class NativeDeviceTest {
             device.share(share) { true }
             val chooser = started.removeAt(0)
             assertEquals(Intent.ACTION_CHOOSER, chooser.action)
-            return chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
+            return IntentCompat.getParcelableExtra(chooser, Intent.EXTRA_INTENT, Intent::class.java)!!
         }
         val words = sent(DeviceShare.Words("Beds", "https://example.com/"))
         assertEquals(listOf("text/plain", "Beds\nhttps://example.com/"), listOf(words.type, words.getStringExtra(Intent.EXTRA_TEXT)))
@@ -320,7 +361,7 @@ class NativeDeviceTest {
         for (none in listOf("*/*", "pdf")) assertTrue(sent(DeviceShare.Content(file, none)).type!!.startsWith("text/"), none)
         assertTrue(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
         assertEquals(0, send.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-        val uri = send.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)!!
+        val uri = IntentCompat.getParcelableExtra(send, Intent.EXTRA_STREAM, Uri::class.java)!!
         assertEquals("a,b", app.contentResolver.openInputStream(uri)!!.use { String(it.readBytes()) })
         assertFalse(directory.path in uri.toString() || app.cacheDir.path in uri.toString(), uri.toString())
         // Nobody else, such as `adb shell`, and nothing else of the app's.

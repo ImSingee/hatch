@@ -169,7 +169,7 @@ async function addPhotos() {
   `'clipboard'` and `'share'`. Browsers differ about `'share'`: offer
   `copyText` or `saveFile` where it is false.
 - A photo keeps the format of the device, except that an iPhone gives JPEG for
-  HEIC. Let the backend accept what `file.type` says, or answer with a message
+  HEIC where it can. Let the backend accept what `file.type` says, or answer with a message
   that names the formats it takes. Do not rely on a photo's name either:
   Android's picker gives a number (`21.png`).
 - `pickPhotos` answers once the files are on the device. A long video can take
