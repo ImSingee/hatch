@@ -86,6 +86,16 @@ final class ConsentQuestionsTests: XCTestCase {
         XCTAssertNil(answer)
     }
 
+    func testTheQuestionNamesTheHealthDataItIsAbout() async throws {
+        HostText.language = "en"
+        defer { HostText.language = nil }
+        try await ask("health", ["read": ["steps", "sleep"], "write": ["weight"]])
+        let message = try XCTUnwrap(alert?.message)
+        XCTAssertTrue(message.contains("It can read: Steps and Sleep."), message)
+        XCTAssertTrue(message.contains("It can add entries: Weight."), message)
+        XCTAssertTrue(message.contains("hatch.example.test"), message)
+    }
+
     /// UIKit takes the dialog away first, and says which button it was after.
     private func press(_ action: UIAlertAction) throws {
         typealias Handler = @convention(block) (UIAlertAction) -> Void

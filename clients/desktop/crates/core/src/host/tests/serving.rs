@@ -54,7 +54,7 @@ fn garden_left(minor: u32, own: bool, on: bool) -> Garden {
     });
     let dir = tempfile::tempdir().unwrap();
     let (origin, data) = (stub.origin(), dir.path().join("apps/data"));
-    let serves = |host: &Host<FakeShell>, runner: &FakeRunner| {
+    let serves = |host: &Arc<Host<FakeShell>>, runner: &FakeRunner| {
         runner.serves.store(true, Ordering::SeqCst);
         if on {
             let mut state = host.state();

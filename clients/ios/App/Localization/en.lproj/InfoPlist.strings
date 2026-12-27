@@ -1,4 +1,6 @@
 "NSAlarmKitUsageDescription" = "To ring the alarms you allow an App to set.";
 "NSCameraUsageDescription" = "To take a photo or video that you upload.";
+"NSHealthShareUsageDescription" = "To read the health data you allow an App to use.";
+"NSHealthUpdateUsageDescription" = "To add what you enter in an App to your health data.";
 "NSLocalNetworkUsageDescription" = "To connect to a Hatch instance on your local network.";
 "NSMicrophoneUsageDescription" = "To record sound with a video that you upload.";

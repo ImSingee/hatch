@@ -21,6 +21,7 @@ final class AppLauncher: AppSessionLauncher {
     let accountDirectory: URL
     private let cacheRoot: URL
     private let unauthorized: () -> Void
+    private let isSignedIn: () -> Bool
     /// Opens a `hatch:` link in the app; false for any other URL.
     private let openLink: (URL) -> Bool
     private let downloads: Downloads
@@ -35,6 +36,8 @@ final class AppLauncher: AppSessionLauncher {
     private let consents: NativeConsentStore
     /// The Apps' alarms, where the system has them.
     private let alarms: AlarmHost?
+    /// The device's health data, where it has any.
+    private let health: (any HealthStore)?
     /// The Apps' servers on this device; nil under a platform UI that does
     /// not show them.
     private let servers: () -> DeviceHttpHost?
@@ -58,14 +61,17 @@ final class AppLauncher: AppSessionLauncher {
         }
     }
 
-    /// `unauthorized` runs when the instance refused the session's token.
+    /// `unauthorized` runs when the instance refused the session's token;
+    /// `isSignedIn`: whether that token is still the session's.
     init(
         apps: HatchHost.Apps, transport: HTTPTransport, unauthorized: @escaping () -> Void,
+        isSignedIn: @escaping () -> Bool,
         openLink: @escaping (URL) -> Bool, downloads: Downloads, offered: @escaping () -> Set<String>,
         glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, media: AppMedia,
         taps: GlanceTaps,
         questions: ConsentQuestions, consents: NativeConsentStore, alarms: AlarmHost?,
-        servers: @escaping () -> DeviceHttpHost?, described: @escaping (AppDescription) async -> Void,
+        health: (any HealthStore)?, servers: @escaping () -> DeviceHttpHost?,
+        described: @escaping (AppDescription) async -> Void,
         opened: @escaping (_ appId: String) -> Void
     ) {
         self.downloads = downloads
@@ -75,6 +81,7 @@ final class AppLauncher: AppSessionLauncher {
         self.questions = questions
         self.consents = consents
         self.alarms = alarms
+        self.health = health
         self.servers = servers
         account = apps.account
         self.described = described
@@ -91,6 +98,7 @@ final class AppLauncher: AppSessionLauncher {
         accountDirectory = apps.accountDirectory
         cacheRoot = apps.cacheRoot
         self.unauthorized = unauthorized
+        self.isSignedIn = isSignedIn
     }
 
     /// The user's background minutes (`GetDeskPreferences`), nil without an
@@ -187,6 +195,13 @@ final class AppLauncher: AppSessionLauncher {
         let alarms = alarms.map {
             AlarmCalls(host: $0, account: account, slug: opened.app.slug) { questions?.onScreen() ?? false }
         }
+        let health = questions.flatMap { questions in
+            health.map { [consents, isSignedIn] store in
+                HealthCalls(
+                    store: store, isConsented: { Health.isConsented($0, consents) }, isSignedIn: { isSignedIn() },
+                    asking: { questions.mayAsk }, isRunning: { !questions.ended })
+            }
+        }
         let servers = widget == nil ? servers() : nil
         do {
             return try NativeAppRunner(
@@ -194,7 +209,7 @@ final class AppLauncher: AppSessionLauncher {
                 origin: url, token: token, transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot,
                 offered: offered(), theme: themes?.starting(appId), consents: consents, shell: shell, report: events.widget,
                 acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil,
-                questions: questions, alarms: alarms, media: media,
+                questions: questions, alarms: alarms, health: health, media: media,
                 servers: servers.map { [account] servers in
                     { servers.run(account, $0, session: events.session, onScreen: $1, send: $2) }
                 },

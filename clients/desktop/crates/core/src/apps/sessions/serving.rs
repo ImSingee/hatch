@@ -139,7 +139,7 @@ pub(super) struct Serving {
     /// of them ends: none begins by one that is over.
     turn: Mutex<()>,
     /// What the UI was told last.
-    told: Mutex<Vec<Reachable>>,
+    pub(super) told: Mutex<Vec<Reachable>>,
     listening: Arc<Mutex<usize>>,
     /// Some App may have left the screen.
     left: Notify,
