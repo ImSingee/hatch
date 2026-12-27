@@ -126,7 +126,12 @@ export function TaskPage(props: TaskPageProps & { task: string }) {
             <Stack gap="sm">
               <Text weight="strong">{t('tasks.changeTitle')}</Text>
               <Text size="sm" tone="muted">
-                {t('tasks.changeDescription')}
+                {(() => {
+                  const method = task()?.method;
+                  return method
+                    ? t('tasks.changeMethod', { method })
+                    : t('tasks.changeDescription');
+                })()}
               </Text>
               <Button
                 size="sm"

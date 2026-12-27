@@ -1456,6 +1456,7 @@
     },
     "changeTitle": "Want it to work differently?",
     "changeDescription": "A task is a method of the App's backend. Tell the Agent what to change: it updates the App and deploys it.",
+    "changeMethod": "This task is the method “%{method}” of the App's backend. Tell the Agent what to change: it updates the App and deploys it.",
     "triggers": "Triggers",
     "manualNote": "From this page, or with the hatch command.",
     "noSchedules": "No schedule starts it. Ask the Agent to add one.",

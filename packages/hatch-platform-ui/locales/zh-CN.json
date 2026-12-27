@@ -1456,6 +1456,7 @@
     },
     "changeTitle": "想让它换种方式工作？",
     "changeDescription": "任务是 App 后端的一个方法。告诉 Agent 要改什么，它会更新并部署这个 App。",
+    "changeMethod": "这个任务是 App 后端的方法“%{method}”。告诉 Agent 要改什么，它会更新并部署这个 App。",
     "triggers": "触发方式",
     "manualNote": "在这个页面运行，或使用 hatch 命令。",
     "noSchedules": "没有定时计划。可以让 Agent 添加一个。",
