@@ -8,7 +8,7 @@ import XCTest
 @MainActor
 final class ServedApp: DeviceHttpOutside {
     final class Places: DeviceHttpNetworks {
-        var places: [DeviceHttpPlace]? = [Places.here]
+        var places: [DeviceHttpPlace] = [Places.here]
         static let here = DeviceHttpPlace(address: .localhost, mask: DeviceHttpIP(255, 255, 255, 255))
     }
 

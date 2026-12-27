@@ -800,15 +800,17 @@ generic feature; no App ever needs a shell build of its own.
   applies when a shell next starts the App's engine (an open while the App is
   not running, a reload, or a start after the shell stopped it), and an App
   already running keeps its grant until then. There is no pushed event, but
-  Hatch for Mac ends an App's [server](device-http.md) at once: it reads the
-  grant again when the instance says that Apps changed. A missing or malformed field is no grant; the open fails only when `GetApp`
+  an App's [server](device-http.md) does not outlast its grant: Hatch for Mac
+  reads the grant again when the instance says that Apps changed, the iOS app
+  every minute while there is a server. A missing or malformed field is no grant; the open fails only when `GetApp`
   itself fails.
 - **Offering.** Each shell has the set of capabilities it implements: the
   native iOS client offers `background-task`
   ([background-tasks.md](background-tasks.md)), `media`
   ([media.md](media.md)), `widget` and `live-activity`
-  on iOS 17 and later ([glance.md](glance.md#the-ios-client)), and `alarm` on
-  iOS 26 and later ([alarms.md](alarms.md#ios)); the native Android client offers
+  on iOS 17 and later ([glance.md](glance.md#the-ios-client)), `alarm` on
+  iOS 26 and later ([alarms.md](alarms.md#ios)), and `device-http`
+  ([device-http.md](device-http.md#on-ios)); the native Android client offers
   `background-task`, `widget` and `live-activity`
   ([glance.md](glance.md#android)), `alarm` ([alarms.md](alarms.md)) and
   `fullscreen` ([below](#full-screen)); Hatch for Mac offers `menu-bar`
@@ -860,8 +862,8 @@ generic feature; no App ever needs a shell build of its own.
     it again knows of no end, and does not ask.
   - Every shell runs the cases of
     `mobile/native/fixtures/native-consent/gate.json`. The Android and
-    iOS clients ask for [alarms](alarms.md), Hatch for Mac for the
-    [server](device-http.md) an App has there. The user withdraws a consent
+    iOS clients ask for [alarms](alarms.md), Hatch for Mac and the iOS client
+    for the [server](device-http.md) an App has there. The user withdraws a consent
     in Me, "App permissions"
     ([platform-ui-host.md](platform-ui-host.md), `consents.list`).
 

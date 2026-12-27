@@ -192,8 +192,12 @@ the background minutes off screen, on sign-out and when the engine stops.
   uses a sensitive capability (`docs/app-native-runtime.md`, "Device
   consent"), and `NativeStanding` ends what the instance or the user takes
   back. `HatchHost.sensitive` names the capabilities the app offers that need
-  one: `alarm` on iOS 26 and later. Below that nothing is asked and Me has no
-  "App permissions".
+  one: `device-http`, and `alarm` on iOS 26 and later.
+- **An App's HTTP server** (`docs/device-http.md`, "On iOS"). `DeviceHttpHost`
+  says which App may have one and `DeviceHttpServer` listens, with
+  Network.framework. `CLLHTTP` holds the released C files of llhttp, which
+  reads the requests; its README says where they came from and how to check
+  an upgrade. Not yet seen on an iPhone.
 - **Alarms** (`docs/alarms.md`, "iOS"). `AlarmHost` keeps what the Apps set
   and says when it ends; `SystemAlarms` hands it to AlarmKit, which rings.
 - **Push.** Push uses APNs and the Mobile app's encrypted payloads: the

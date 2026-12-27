@@ -1017,11 +1017,12 @@ is not running, or reloads it. An App already running keeps the grant it
 started with until then.
 
 `device-http` is the exception: Hatch for Mac follows a change as it hears of
-it. A revoke stops the App's server on every Mac that is online and deletes the
-user's consent and the server's key there, so links given away before do not
+it, and the iOS app within a minute while the App has a server, or when it is
+opened next. A revoke stops the App's server on every such device that is
+online and deletes the user's consent and the server's key there, so links given away before do not
 work again, also after a new grant. A grant without `access=open` stops a
 server that is open to everyone; links stay valid. Do not rely on it where a
-Mac cannot follow:
+device cannot follow:
 
 - One that cannot read the new grant from the instance asks again, and lets
   nobody in after two minutes without an answer. Until then the server goes on.

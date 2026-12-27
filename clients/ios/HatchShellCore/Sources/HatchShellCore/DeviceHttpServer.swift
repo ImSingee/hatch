@@ -199,7 +199,7 @@ final class DeviceHttpServer {
         _ = try servers.keys.key(app)
         let before = self.wish
         self.wish = wish
-        places = servers.networks.places ?? []
+        places = servers.networks.places
         failed = false
         // Other rules, or another port: what is open is not what was asked
         // for.
@@ -261,7 +261,7 @@ final class DeviceHttpServer {
 
     /// This device may be in other networks now.
     func networkChanged() {
-        let now = servers.networks.places ?? []
+        let now = servers.networks.places
         guard now != places else { return }
         places = now
         failed = false
@@ -519,7 +519,7 @@ final class DeviceHttpServer {
                     guard let self, listening.stands else { return }
                     Self.log.info("the socket of an App's server closed")
                     self.pause()
-                    self.places = self.servers.networks.places ?? []
+                    self.places = self.servers.networks.places
                     self.reconsider()
                 default: return
                 }

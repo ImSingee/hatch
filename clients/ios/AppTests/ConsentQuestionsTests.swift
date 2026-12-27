@@ -40,9 +40,9 @@ final class ConsentQuestionsTests: XCTestCase {
     /// Whether an answer counts: Don't Allow no sooner than Allow.
     private var refusable: Bool { alert?.actions.first?.isEnabled == true }
 
-    private func ask() async throws {
+    private func ask(_ capability: String = "alarm", _ scope: [String: [String]] = [:]) async throws {
         Task {
-            answer = await run.ask(appName: "Notes", capability: "alarm", scope: [:], keep: {})
+            answer = await run.ask(appName: "Notes", capability: capability, scope: scope, keep: {})
         }
         try await waitUntil { alert != nil }
     }

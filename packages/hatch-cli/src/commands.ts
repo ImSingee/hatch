@@ -442,7 +442,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['app', 'native', 'revoke'],
     usage: 'app native revoke <id-or-slug> <capability> [--json]',
     description:
-      "Revoke a native capability's grant; a capability without one is left as it is. Side effect: native shells stop giving the App the capability the next time they start it (open it while it is not running, or reload it); an App already running keeps it until then. Except device-http: on every Mac that is online the App's server stops at once, and the user's consent and the server's key are deleted, so links given away before never work again, also after a new grant; a Mac that is offline does so when it is back, unless it is granted again by then. Prints the App's capabilities.",
+      "Revoke a native capability's grant; a capability without one is left as it is. Side effect: native shells stop giving the App the capability the next time they start it (open it while it is not running, or reload it); an App already running keeps it until then. Except device-http: on every Mac that is online the App's server stops at once, on an iPhone or iPad within a minute, and the user's consent and the server's key are deleted, so links given away before never work again, also after a new grant; a device that is offline does so when it is back, unless it is granted again by then. Prints the App's capabilities.",
   },
   {
     path: ['app', 'actions'],

@@ -1927,8 +1927,11 @@ and be able to end it, so the UI marks them in the list of Apps and offers
   on screen. The consent stays: that is taken back in "App permissions".
 - **A UI older than minor 23** shows neither, so with it the host offers Apps
   no server and lists neither `servers` nor `consents`.
-- The application of one App has no list of Apps, and on a Mac no way to "App
-  permissions" yet: the host offers no server there and refuses the calls.
+- The application of one App has no list of Apps, so its host does not list
+  `servers` and refuses the call. On a Mac, where it has no way to "App
+  permissions" yet, it offers the App no server either; on iOS it does.
+- The iOS host has no server that goes on off screen, so its event only ever
+  lists the App on screen.
 
 #### The instance picker
 
@@ -2987,7 +2990,7 @@ Not in this slice:
   capture, the Android host (`clients/android`) all but camera capture
   and push so far (neither has `chat.text`, which only a browser page's host needs, nor lists `commands`, but for the phone app of one
   App, nor makes applications of one App, `standalone`, nor has a menu bar, `menuBar`,
-  nor lets Apps have servers, `servers`; the iOS
+  and the Android host lets no App have a server, `servers`; the iOS
   host shows no App full screen yet), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
   widgets, links, downloads, notifications, pages of the instance,

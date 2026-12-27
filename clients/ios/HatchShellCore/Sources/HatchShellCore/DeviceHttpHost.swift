@@ -6,8 +6,6 @@ extension DeviceHttp {
     struct Patience {
         /// An App that starts its server as it opens, until the UI shows it.
         var shown = 15.0
-        /// Until the system told which networks there are.
-        var networks = 2.0
         /// Between two looks at the grant of an App with a server: nothing
         /// tells this app that it changed.
         var again = 60.0
@@ -390,7 +388,6 @@ public final class DeviceHttpRun: NativeCapabilityHandler {
         // One that may not have it hears so at once.
         try mayStart(wish)
         guard await isShown() else { throw ended ? Self.over : Self.unseen }
-        await networksKnown()
         try mayStart(wish)
         if !account.allows(app, wish.access) { try await ask(wish.access) }
         // From here to the server's start nothing else runs: none begins by
@@ -453,13 +450,6 @@ public final class DeviceHttpRun: NativeCapabilityHandler {
             }
             if wasShown || ContinuousClock.now >= until { return false }
             try? await Task.sleep(nanoseconds: 50_000_000)
-        }
-    }
-
-    private func networksKnown() async {
-        let until = ContinuousClock.now + .seconds(host?.patience.networks ?? 0)
-        while account.servers.networks.places == nil, ContinuousClock.now < until {
-            try? await Task.sleep(nanoseconds: 20_000_000)
         }
     }
 

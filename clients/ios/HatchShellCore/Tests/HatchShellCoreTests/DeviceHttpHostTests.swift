@@ -357,6 +357,24 @@ final class DeviceHttpHostTests: XCTestCase {
         XCTAssertNotEqual(third["link"] as? String, second["link"] as? String)
     }
 
+    /// As the kernel describes them on a phone and in its Simulator.
+    func testAServerIsReachedOverWiFiAndEthernetOnly() {
+        let up = IFF_UP | IFF_RUNNING
+        func isNearby(_ flags: Int32, _ type: Int32, _ address: DeviceHttpIP = .init(10, 0, 0, 7)) -> Bool {
+            DeviceHttpInterface(
+                flags: UInt32(flags), type: UInt8(type), place: .init(address: address, mask: .init(255, 255, 255, 0))
+            ).isNearby
+        }
+        XCTAssertTrue(isNearby(up | IFF_BROADCAST, IFT_ETHER), "Wi-Fi")
+        XCTAssertFalse(isNearby(IFF_UP | IFF_BROADCAST, IFT_ETHER), "Wi-Fi that is off")
+        XCTAssertFalse(isNearby(up | IFF_BROADCAST, IFT_ETHER, .init(169, 254, 3, 4)), "a cable to a computer")
+        XCTAssertFalse(isNearby(up | IFF_POINTOPOINT, IFT_OTHER), "a VPN")
+        XCTAssertFalse(isNearby(up | IFF_POINTOPOINT | IFF_BROADCAST, IFT_ETHER), "a VPN that says Ethernet")
+        XCTAssertFalse(isNearby(up | IFF_POINTOPOINT, IFT_CELLULAR), "a phone line")
+        XCTAssertFalse(isNearby(up | IFF_BROADCAST, IFT_BRIDGE), "its own hotspot")
+        XCTAssertFalse(isNearby(up | IFF_LOOPBACK, IFT_LOOP, .localhost), "itself")
+    }
+
     func testTheQuestionNamesTheAppInOnePlainLine() {
         XCTAssertEqual(AppName.plain("  Garden\n\u{202E}desk\u{7} "), "Garden desk")
         XCTAssertEqual(AppName.plain("\u{200F}\u{2066}"), "")

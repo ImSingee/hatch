@@ -43,29 +43,37 @@ struct DeviceHttpPlace: Equatable {
 /// Where this device is now, the first place first in a link.
 @MainActor
 protocol DeviceHttpNetworks: AnyObject {
-    /// Nil until it is known.
-    var places: [DeviceHttpPlace]? { get }
+    var places: [DeviceHttpPlace] { get }
+}
+
+/// A network interface with an IPv4 address, as the kernel describes it.
+struct DeviceHttpInterface {
+    /// `IFF_…`.
+    let flags: UInt32
+    /// `IFT_…`.
+    let type: UInt8
+    let place: DeviceHttpPlace
+
+    /// Wi-Fi is an Ethernet interface for the kernel. A VPN's is a line
+    /// between two points, a phone line and a hotspot's bridge have types of
+    /// their own. `NWInterface.type` does not tell: it can call a VPN's Wi-Fi.
+    var isNearby: Bool {
+        let runs = UInt32(IFF_UP | IFF_RUNNING | IFF_BROADCAST)
+        return flags & runs == runs && flags & UInt32(IFF_POINTOPOINT) == 0 && type == UInt8(IFT_ETHER)
+            && !place.address.isOnlyHere
+    }
 }
 
 @MainActor
 final class SystemNetworks: DeviceHttpNetworks {
-    /// The names of the interfaces of each kind, once the system told.
-    private var names: [NWInterface.InterfaceType: [String]] = [:]
     private var monitors: [NWPathMonitor] = []
-    private static let kinds: [NWInterface.InterfaceType] = [.wifi, .wiredEthernet]
 
-    /// Calls `changed` whenever the device may be in other places.
+    /// Calls `changed` whenever the device may be in other places: a VPN that
+    /// carries everything can hide what happens to the Wi-Fi behind it.
     init(changed: @escaping @MainActor () -> Void) {
-        for kind in Self.kinds {
+        for kind in [NWInterface.InterfaceType.wifi, .wiredEthernet] {
             let monitor = NWPathMonitor(requiredInterfaceType: kind)
-            monitor.pathUpdateHandler = { [weak self] path in
-                let found = path.availableInterfaces.filter { $0.type == kind }.map(\.name)
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.names[kind] = found
-                    changed()
-                }
-            }
+            monitor.pathUpdateHandler = { _ in MainActor.assumeIsolated { changed() } }
             monitor.start(queue: .main)
             monitors.append(monitor)
         }
@@ -73,31 +81,26 @@ final class SystemNetworks: DeviceHttpNetworks {
 
     deinit { monitors.forEach { $0.cancel() } }
 
-    var places: [DeviceHttpPlace]? {
-        guard names.count == Self.kinds.count else { return nil }
-        let addresses = Self.addresses()
-        return Self.kinds.flatMap { names[$0] ?? [] }.flatMap { name in
-            addresses.filter { $0.name == name && !$0.place.address.isOnlyHere }.map(\.place)
-        }
-    }
+    var places: [DeviceHttpPlace] { Self.interfaces().filter(\.isNearby).map(\.place) }
 
-    /// The IPv4 address of every interface that is up, by its name.
-    private static func addresses() -> [(name: String, place: DeviceHttpPlace)] {
+    private static func interfaces() -> [DeviceHttpInterface] {
         var first: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&first) == 0 else { return [] }
         defer { freeifaddrs(first) }
-        var found: [(name: String, place: DeviceHttpPlace)] = []
-        for entry in sequence(first: first, next: { $0?.pointee.ifa_next }) {
-            guard let entry = entry?.pointee else { break }
-            let runs = UInt32(IFF_UP | IFF_RUNNING)
-            // The mask's family is not always set: it is the address's.
-            guard entry.ifa_flags & runs == runs, let address = entry.ifa_addr, let mask = entry.ifa_netmask,
-                address.pointee.sa_family == sa_family_t(AF_INET)
-            else { continue }
-            found.append(
-                (String(cString: entry.ifa_name), DeviceHttpPlace(address: ipv4(address), mask: ipv4(mask))))
+        let entries = sequence(first: first, next: { $0?.pointee.ifa_next }).compactMap { $0?.pointee }
+        var types: [String: UInt8] = [:]
+        for entry in entries where entry.ifa_addr?.pointee.sa_family == sa_family_t(AF_LINK) {
+            types[String(cString: entry.ifa_name)] =
+                entry.ifa_data?.assumingMemoryBound(to: if_data.self).pointee.ifi_type
         }
-        return found
+        return entries.compactMap { entry in
+            // The mask's family is not always set: it is the address's.
+            guard let address = entry.ifa_addr, let mask = entry.ifa_netmask,
+                address.pointee.sa_family == sa_family_t(AF_INET), let type = types[String(cString: entry.ifa_name)]
+            else { return nil }
+            return DeviceHttpInterface(
+                flags: entry.ifa_flags, type: type, place: .init(address: ipv4(address), mask: ipv4(mask)))
+        }
     }
 
     private static func ipv4(_ address: UnsafeMutablePointer<sockaddr>) -> DeviceHttpIP {
