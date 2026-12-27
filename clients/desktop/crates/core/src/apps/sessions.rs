@@ -340,9 +340,10 @@ struct State {
     /// The Apps that started, and which of them goes first.
     ledger: RunLedger,
     visible: HashSet<String>,
-    /// The Apps opened with sound and video, by session, also one that
-    /// ended: what an App plays goes on then, until the user closes it.
-    players: HashMap<String, String>,
+    /// The App each session was opened for, also one that ended: what an App
+    /// plays goes on then, and in a version of it that may play no more,
+    /// until the user closes it.
+    apps: HashMap<String, String>,
     next: u64,
     /// Opens between their reservation and the runner's answer.
     starts: usize,
@@ -455,7 +456,7 @@ impl AppSessions {
                 starts: 0,
                 ledger,
                 visible: HashSet::new(),
-                players: HashMap::new(),
+                apps: HashMap::new(),
                 next: 0,
             }),
             account,
@@ -724,12 +725,8 @@ impl AppSessions {
         match purpose {
             Purpose::App { route: at } => {
                 route = at;
-                let mut state = self.state();
-                if let Some(running) = state.running.get_mut(&session) {
+                if let Some(running) = self.state().running.get_mut(&session) {
                     running.answers = answers;
-                }
-                if plays {
-                    state.players.insert(session.clone(), live.app_id.clone());
                 }
             }
             Purpose::Widget { surface, widget } => {
@@ -867,6 +864,9 @@ impl AppSessions {
         state.next += 1;
         let session = format!("s{}-{}", state.next, random_suffix());
         state.starts += 1;
+        if let Runs::App(id) = runs {
+            state.apps.insert(session.clone(), id.clone());
+        }
         state.running.insert(
             session.clone(),
             Running {
@@ -1054,10 +1054,10 @@ impl AppSessions {
         })
     }
 
-    /// Whose sound and video `session` was opened with, also once it ended:
-    /// the user closes that App.
+    /// Whose sound and video the user ends who closes `session`, also once
+    /// it ended.
     pub(crate) fn player_of(&self, session: &str) -> Option<Owner> {
-        let app_id = self.state().players.get(session).cloned()?;
+        let app_id = self.state().apps.get(session).cloned()?;
         Some(self.owner(&app_id))
     }
 

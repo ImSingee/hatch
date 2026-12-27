@@ -44,7 +44,6 @@ fn each_engine_plays_as_what_it_is_and_hears_of_its_own_app() {
     assert!(!notes.calls.contains(&media::PLAY));
     assert_eq!(notes.media, None);
     assert_eq!(call(&notes, media::PLAY)["code"], "ERR_ACCESS_DENIED");
-    assert_eq!(fx.sessions.player_of(&notes.session), None);
 
     keys.serve_app(&fx.stub, "radio", 4);
     serve(

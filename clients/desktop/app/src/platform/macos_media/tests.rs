@@ -275,6 +275,17 @@ pub fn a_file_that_does_not_come_fails(mtm: MainThreadMarker) {
         .server
         .answer(|_| Answer::whole(b"<p>Sign in").with("content-type", "text/html"));
     fails("unsupported_source");
+    // `AVPlayer` has to know how long the file is.
+    let file = silence(1.0);
+    playing.server.answer(move |request| {
+        let answer = Answer::ranged(&file, request);
+        let (from, bytes) = (request.from(), answer.body.len());
+        answer.with(
+            "content-range",
+            format!("bytes {from}-{}/*", from + bytes - 1),
+        )
+    });
+    fails("unsupported_source");
 
     // A server that goes away: what came still plays, and it goes on from
     // there once the server is back.

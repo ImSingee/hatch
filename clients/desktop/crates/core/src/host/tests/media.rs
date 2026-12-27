@@ -58,10 +58,8 @@ struct Radio {
     dir: tempfile::TempDir,
 }
 
-fn radio() -> Radio {
-    let stub = StubInstance::start();
-    Keys::new().serve_app(&stub, RADIO, 4);
-    stub.route("POST /api/auth/sign-out", Answer::json(200, json!({})));
+/// The instance's App has a deployment with `grants`.
+fn serve(stub: &StubInstance, grants: Value) {
     stub.route(
         "POST /api/rpc/hatch.platform.v1.AppService/GetApp",
         Answer::json(
@@ -69,12 +67,18 @@ fn radio() -> Radio {
             json!({ "resource": { "view": {
                 "id": RADIO, "slug": RADIO, "name": "Radio", "currentDeploymentId": "d4",
                 "frontend": {
-                    "runtime": "native", "packageBuild": 4,
-                    "nativeGrants": [{ "capability": "media" }],
+                    "runtime": "native", "packageBuild": 4, "nativeGrants": grants,
                 },
             } } }),
         ),
     );
+}
+
+fn radio() -> Radio {
+    let stub = StubInstance::start();
+    Keys::new().serve_app(&stub, RADIO, 4);
+    stub.route("POST /api/auth/sign-out", Answer::json(200, json!({})));
+    serve(&stub, json!([{ "capability": "media" }]));
     let mut saved = InstanceStore::load(None, Arc::new(MemoryCredentials::default()));
     signed_in(&stub.origin(), "t1")(&mut saved);
     let dir = tempfile::tempdir().unwrap();
@@ -199,6 +203,21 @@ fn what_an_app_plays_outlives_its_session_until_the_user_closes_it() {
     let status = it.ask(&third, STATUS, json!({}));
     assert_eq!(status["playback"], Value::Null);
     assert_eq!(status["last"]["seconds"], 12.0);
+}
+
+/// The item an App plays goes on when a new version of it may play no more.
+#[test]
+fn the_user_closes_an_app_that_lost_the_grant_while_it_played() {
+    let it = radio();
+    let first = it.playing();
+    serve(&it.stub, json!([]));
+    it.close(&first, Value::Null);
+    let second = it.open();
+    let refused = it.ask(&second, STATUS, json!({}));
+    assert_eq!(refused["code"], "ERR_ACCESS_DENIED");
+    assert!(it.plays());
+    it.close(&second, json!(true));
+    assert!(!it.plays());
 }
 
 #[test]
