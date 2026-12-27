@@ -77,6 +77,10 @@ public final class AppActionCenter {
     /// The reads under way, by instance: a second one under the same session
     /// is that one.
     private var reading: [String: (token: String, task: Task<Void, Never>)] = [:]
+    /// The icons under way, by instance, for the session that reads them.
+    private var readingIcons: [String: (token: String, task: Task<Void, Never>)] = [:]
+    /// The instances whose list was read since their icons were.
+    private var iconsDue: Set<String> = []
     private var lastRead = Date.distantPast
     /// The last read of all lists.
     private var refreshing: Task<Void, Never>?
@@ -194,13 +198,14 @@ public final class AppActionCenter {
         keep(list, for: account)
     }
 
-    /// Reads the lists the user is about to pick from: what an App offers
-    /// since a moment ago is among them. They pick from the kept ones when
-    /// that takes longer than `limit`.
+    /// Reads the lists the user is about to pick from, with their icons:
+    /// what an App offers since a moment ago is among them. They pick from
+    /// what is there when that takes longer than `limit`.
     public func renew(within limit: TimeInterval = AppActionCenter.patience) async {
         let (ended, end) = AsyncStream.makeStream(of: Void.self)
         Task {
             await refresh()
+            for icons in readingIcons.values { await icons.task.value }
             end.finish()
         }
         let timer = Task {
@@ -262,7 +267,21 @@ public final class AppActionCenter {
             if current(), Self.isRefused(error) { await shell.refused(origin, session.token) }
             return
         }
-        await readIcons(account, session.token, current: current)
+        readIcons(account, session.token)
+    }
+
+    /// Reads the icons the list names. That can take minutes, so nothing that
+    /// reads a list waits for it; icons under way are finished first.
+    private func readIcons(_ account: DeviceAccount, _ token: String) {
+        let origin = account.origin
+        iconsDue.insert(origin)
+        guard readingIcons[origin]?.token != token else { return }
+        let current = { [self] in isCurrent(token, on: origin) }
+        let task = Task {
+            while current(), iconsDue.remove(origin) != nil { await readIcons(account, token, current: current) }
+            if readingIcons[origin]?.token == token { readingIcons[origin] = nil }
+        }
+        readingIcons[origin] = (token, task)
     }
 
     private func readIcons(_ account: DeviceAccount, _ token: String, current: () -> Bool) async {
