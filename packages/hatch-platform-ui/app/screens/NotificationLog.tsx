@@ -35,9 +35,10 @@ import {
 
 const STATUSES = ['unrouted', 'pending', 'delivered', 'partial', 'failed'];
 
-/** A row's line: where it came from, then what sets it apart. */
+/** A row's line: when it came and where from, then what sets it apart. */
 function rowLine(item: NotificationSummary): string {
   return [
+    notificationTime(item.createdAt),
     item.sourceName,
     kindName(item),
     priorityBadge(item.priority)?.label,
@@ -220,7 +221,6 @@ export function NotificationLog(props: {
             <ListItem
               title={notificationHeadline(item())}
               description={rowLine(item())}
-              value={notificationTime(item().createdAt)}
               badge={statusBadge(item().status)}
               onPress={() => actions.open(item().id)}
               menu={[

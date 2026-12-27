@@ -29,6 +29,7 @@ import {
 } from '@hatch/ui';
 import * as CardUi from '@hatch/ui/card';
 import { UiError } from '../core/errors';
+import { contentRevision } from '../core/notifications';
 import type { NotificationDetail as Detail } from '../core/notifications';
 import { oneAtATime } from '../core/promises';
 import { notificationHeadline } from '../core/shared/content.gen';
@@ -380,7 +381,7 @@ function Body(props: { item: () => Detail; actions: NotificationActions }) {
         })}
         none={t('notifications.noDeliveries')}
         deliveries={item().deliveries}
-        revision={item().revision}
+        revision={contentRevision(item())}
         retry={retry}
       />
       <Section title={t('notifications.about')}>

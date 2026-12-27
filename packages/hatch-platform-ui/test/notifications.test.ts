@@ -24,6 +24,7 @@ import { UiError } from '../app/core/errors';
 import {
   answersFromJson,
   answersToJson,
+  contentRevision,
   replyFromJson,
 } from '../app/core/notifications';
 import type {
@@ -177,6 +178,28 @@ const item = (id: string, changes: Partial<NotificationSummary> = {}) => ({
   ...ITEM,
   id,
   ...changes,
+});
+
+describe('the revision of the content', () => {
+  it('leaves out the one an answer adds, while that is the latest change', () => {
+    const at = (minute: number) => `2026-12-07T09:0${minute}:00.000Z`;
+    expect(contentRevision(item('n1'))).toBe(1);
+    expect(
+      contentRevision(item('n1', { revision: 2, respondedAt: at(1) })),
+    ).toBe(1);
+    expect(contentRevision(item('n1', { revision: 2, editedAt: at(1) }))).toBe(
+      2,
+    );
+    const edited = { revision: 3, editedAt: at(1) };
+    expect(contentRevision(item('n1', { ...edited, respondedAt: at(2) }))).toBe(
+      2,
+    );
+    expect(
+      contentRevision(
+        item('n1', { ...edited, respondedAt: at(2), recalledAt: at(3) }),
+      ),
+    ).toBe(3);
+  });
 });
 
 describe('a reloaded stream', () => {

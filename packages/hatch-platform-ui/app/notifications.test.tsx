@@ -2173,7 +2173,7 @@ test('lists deliveries by source, kind and state in the log, and retries those t
   const asked = () =>
     server.rpc('ListNotifications').filter((body) => body.order === 'created');
   await app.press('label:Delivery log');
-  await app.waitFor('text:Garden · Report');
+  await app.waitFor('text:Weekly report: 5 waterings');
   expect(asked()[0]).toEqual({ limit: 50, order: 'created' });
 
   // Another source has other kinds, and none of the kind chosen before.
@@ -2183,7 +2183,7 @@ test('lists deliveries by source, kind and state in the log, and retries those t
   await app.press('label:Source');
   expect(app.shows('text:Sent by people')).toBe(true);
   await app.press('text:Garden');
-  await app.waitFor('text:Garden · Report');
+  await app.waitFor('text:Weekly report: 5 waterings');
   expect(asked().at(-1)).toEqual({
     limit: 50,
     order: 'created',
@@ -2199,7 +2199,7 @@ test('lists deliveries by source, kind and state in the log, and retries those t
   await app.waitUntil(() => asked().at(-1)?.status === 'failed');
   expect(asked().at(-1)).toMatchObject({ sourceId: 'ch1', kind: 'report' });
 
-  await app.press('text:Garden · Report');
+  await app.press('text:Weekly report: 5 waterings');
   await app.waitFor('text:Answer deliveries (2)');
   expect(app.shows('text:week-49')).toBe(true);
   expect(app.shows('text:Webhook · 3 attempts · HTTP 502')).toBe(true);
@@ -2215,7 +2215,7 @@ test('lists deliveries by source, kind and state in the log, and retries those t
 
   // Back to the log as it was left.
   await app.back();
-  await app.waitFor('text:Garden · Report');
+  await app.waitFor('text:Weekly report: 5 waterings');
   expect(app.shows('text:Report · report')).toBe(true);
 });
 
@@ -2229,7 +2229,7 @@ test('opens the delivery log a link names, over the stream', async () => {
     clock: {},
   });
   await app.host.send('hatch.host.link.open', { path: '/notifications/log' });
-  await app.waitFor('text:Garden · Report');
+  await app.waitFor('text:Weekly report: 5 waterings');
   await app.back();
   await app.waitFor('text:Tomatoes are ripe');
   expect(app.shows('label:Delivery log')).toBe(true);

@@ -102,6 +102,23 @@ export type NotificationDelivery = {
   deliveredRevision: number | null;
 };
 
+/** The revision of the content itself (sent, edited, recalled). An answer
+ * adds one of its own, which only devices are sent: while it is the latest
+ * change, the content's is the one before it. */
+export function contentRevision(
+  item: Pick<
+    NotificationSummary,
+    'revision' | 'respondedAt' | 'editedAt' | 'recalledAt'
+  >,
+): number {
+  const changedAt = item.recalledAt ?? item.editedAt;
+  // An answer is never dated before the version it answers.
+  return item.respondedAt &&
+    (!changedAt || Date.parse(item.respondedAt) >= Date.parse(changedAt))
+    ? item.revision - 1
+    : item.revision;
+}
+
 /** Whether the instance takes a retry of `delivery`: it failed, and there
  * still is somewhere to deliver it. */
 export function canRetry(delivery: NotificationDelivery): boolean {
