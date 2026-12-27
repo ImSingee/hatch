@@ -17,6 +17,8 @@ function instance() {
   const pictures: string[] = [];
   const state = {
     fails: new Map<string, StubResponse>(),
+    /** Methods that do their work, but whose answer is lost. */
+    lost: new Set<string>(),
     open: false,
     users: [
       {
@@ -63,7 +65,10 @@ function instance() {
       const method = /\.v1\.\w+\/(\w+)$/.exec(request.url)?.[1] ?? '';
       const body = JSON.parse(request.body ?? '{}') as Json;
       calls.push({ method, body });
-      return state.fails.get(method) ?? { body: answer(method, body) };
+      const failed = state.fails.get(method);
+      if (failed) return failed;
+      const answered = { body: answer(method, body) };
+      return state.lost.has(method) ? DOWN : answered;
     },
     'GET *': (request: StubRequest) => {
       if (!request.url.includes('avatar') && !request.url.includes('.png'))
@@ -131,6 +136,17 @@ test('opens sign-up, and puts the switch back when the instance refuses', async 
   expect(switchedOn(app)).toBe(true);
 });
 
+test('shows sign-up open when it is, though the answer was lost', async () => {
+  const server = instance();
+  const app = await openUsers(server);
+  server.state.lost.add('UpdateSignupSettings');
+  await app.press('label:Allow sign-up');
+  await app.waitFor('text:Could not change sign-up');
+  await app.waitUntil(() => app.enabled('label:Allow sign-up'));
+  expect(server.state.open).toBe(true);
+  expect(switchedOn(app)).toBe(true);
+});
+
 test("deletes another's account once that is confirmed, never one's own", async () => {
   const server = instance();
   const app = await openUsers(server);
@@ -163,8 +179,10 @@ test('one that was deleted elsewhere leaves the list with the failure', async ()
 
 test('shows only pictures the instance has', async () => {
   const server = instance();
-  await openUsers(server);
-  await new Promise((resolve) => setTimeout(resolve, 200));
+  const app = await openUsers(server);
+  await app.waitUntil(() =>
+    server.pictures.some((url) => url.includes('/u2/')),
+  );
   expect(server.pictures.filter((url) => !url.includes('/u1/'))).toEqual([
     `${ORIGIN}/api/users/u2/avatar?v=01picture&size=64`,
   ]);

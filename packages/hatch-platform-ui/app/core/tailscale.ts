@@ -55,6 +55,8 @@ export type TailscaleStatus = {
   /** The settings of the network the address needs; `null`: not known. */
   magicDns: boolean | null;
   httpsCertificates: boolean | null;
+  /** It said something of the certificate. */
+  https: boolean;
   /** When the certificate is asked for again. */
   retryAt: string | null;
 };
@@ -83,13 +85,14 @@ export function readTailscale(value: unknown): TailscaleStatus {
     problem: TAILSCALE_PROBLEMS.find((one) => one === status.problem) ?? null,
     magicDns: known(status.magicDnsEnabled),
     httpsCertificates: known(status.httpsCertificatesEnabled),
+    https: record(status.https),
     retryAt: record(status.https) ? text(status.https.retryAt) : null,
   };
 }
 
 /** A setting of the network, or its certificate: the device is connected, and
  * signing in again changes nothing. */
-const SETTINGS_PROBLEMS: readonly (TailscaleProblem | null)[] = [
+const SETTINGS_PROBLEMS: readonly TailscaleProblem[] = [
   'certificate-delayed',
   'rate-limited',
   'listener-error',
@@ -99,18 +102,44 @@ const SETTINGS_PROBLEMS: readonly (TailscaleProblem | null)[] = [
   'https-certificates-disabled',
 ];
 
+const knowsSettings = (status: TailscaleStatus): boolean =>
+  status.magicDns !== null || status.httpsCertificates !== null;
+
+/** One without a name is of the settings when the status tells of them. */
+const settingsProblem = (status: TailscaleStatus): boolean =>
+  status.problem
+    ? SETTINGS_PROBLEMS.includes(status.problem)
+    : knowsSettings(status) || status.https;
+
 /** The device can sign in now. */
 export const canSignIn = (status: TailscaleStatus): boolean =>
   !status.enabled ||
   status.state === 'needs-login' ||
-  (status.state === 'error' && !SETTINGS_PROBLEMS.includes(status.problem));
+  (status.state === 'error' && !settingsProblem(status));
 
 /** The network's DNS settings may help. */
 export const needsDnsSettings = (status: TailscaleStatus): boolean =>
   status.state === 'error' &&
   status.problem !== 'rate-limited' &&
   status.problem !== 'listener-error' &&
-  SETTINGS_PROBLEMS.includes(status.problem);
+  (status.problem !== null
+    ? SETTINGS_PROBLEMS.includes(status.problem)
+    : knowsSettings(status));
+
+/** The status once the address is closed, for when nobody can say so. */
+export const closed = (status: TailscaleStatus): TailscaleStatus => ({
+  ...status,
+  enabled: false,
+  state: 'disconnected',
+  loginUrl: null,
+  origin: null,
+  message: null,
+  problem: null,
+  magicDns: null,
+  httpsCertificates: null,
+  https: false,
+  retryAt: null,
+});
 
 /** What connecting is now. `null`: it goes on by itself, waits for the user's
  * sign-in, or asking again would not help. */

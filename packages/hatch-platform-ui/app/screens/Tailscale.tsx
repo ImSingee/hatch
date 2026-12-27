@@ -3,7 +3,7 @@
  * Tailscale network. The instance connects by itself; the page follows it, and
  * leads to Tailscale's own pages where a person has to do something.
  */
-import { View, signal, untracked } from 'nsh';
+import { View, locale, signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
@@ -27,6 +27,7 @@ import {
 } from '@hatch/ui';
 import type { Tone } from '@hatch/ui';
 import {
+  closed,
   MAX_AUTH_KEY,
   MAX_HOSTNAME,
   canSignIn,
@@ -37,6 +38,7 @@ import {
   tailscaleRequests,
 } from '../core/tailscale';
 import type { TailscaleProblem, TailscaleStatus } from '../core/tailscale';
+import { UiError } from '../core/errors';
 import { browser } from '../host/browser';
 import { errorText, exactTime, isCancelled } from './context';
 import type { Ctx } from './context';
@@ -164,6 +166,11 @@ export function Tailscale(props: { ctx: Ctx }) {
   const method = signal<Method>('account');
   const key = signal('');
 
+  /** What the page shows since it closed the address it is at itself: nothing
+   * can be read there any more. A read that answers after all replaces it. */
+  const gone = signal<TailscaleStatus | null>(null);
+  const isGone = () => gone() !== null && gone() === read.value();
+
   const change = async (
     failedTitle: string,
     work: () => Promise<TailscaleStatus>,
@@ -187,8 +194,9 @@ export function Tailscale(props: { ctx: Ctx }) {
     );
   };
   const disconnect = async (status: TailscaleStatus) => {
+    const here = status.origin === ctx.instance.origin;
     if (
-      status.origin === ctx.instance.origin &&
+      here &&
       !(await AlertDialog.confirm({
         title: t('tailscale.inUseTitle'),
         description: t('tailscale.inUseDescription'),
@@ -198,7 +206,16 @@ export function Tailscale(props: { ctx: Ctx }) {
     )
       return;
     key.set('');
-    await change(t('tailscale.disconnectFailed'), requests.disconnect);
+    await change(t('tailscale.disconnectFailed'), () =>
+      requests.disconnect().catch((error: unknown) => {
+        // The answer would come over the connection this closes.
+        if (!here || !(error instanceof UiError) || error.code !== 'network')
+          throw error;
+        const after = closed(status);
+        gone.set(after);
+        return after;
+      }),
+    );
   };
   const openPage = (url: string) =>
     // Not `ctx.openUrl`: these are Tailscale's pages.
@@ -332,7 +349,7 @@ export function Tailscale(props: { ctx: Ctx }) {
     <ReadPage
       title={t('tailscale.title')}
       description={t('tailscale.description')}
-      read={read}
+      read={{ ...read, failed: () => (isGone() ? null : read.failed()) }}
       failedTitle={t('tailscale.loadFailed')}
     >
       {(status) => (
@@ -347,106 +364,119 @@ export function Tailscale(props: { ctx: Ctx }) {
             />
           </List>
 
-          <If when={!status().available}>
-            <Note
-              title={t('tailscale.missingTitle')}
-              description={t('tailscale.missingDescription', {
-                command: 'pnpm tailscale:build',
-              })}
-            />
-          </If>
-          <If when={status().state === 'needs-login' && method() !== 'key'}>
-            <Note
-              title={t('tailscale.login.title')}
-              description={
-                status().loginUrl
-                  ? t('tailscale.login.description')
-                  : t('tailscale.login.preparing')
+          <If when={!isGone()} else={<Closed />}>
+            <If when={!status().available}>
+              <Note
+                title={t('tailscale.missingTitle')}
+                description={t('tailscale.missingDescription', {
+                  command: 'pnpm tailscale:build',
+                })}
+              />
+            </If>
+            <If when={status().state === 'needs-login' && method() !== 'key'}>
+              <Note
+                title={t('tailscale.login.title')}
+                description={
+                  status().loginUrl
+                    ? t('tailscale.login.description')
+                    : t('tailscale.login.preparing')
+                }
+              >
+                <If when={status().loginUrl}>
+                  {(url) => (
+                    <Button
+                      kind="primary"
+                      label={t('tailscale.login.open')}
+                      icon={IconExternalLink}
+                      onPress={() => openPage(url())}
+                    />
+                  )}
+                </If>
+              </Note>
+            </If>
+            <If when={status().state === 'needs-approval'}>
+              <Note
+                title={t('tailscale.approval.title')}
+                description={t('tailscale.approval.description', {
+                  name: status().hostname,
+                })}
+              >
+                {link(t('tailscale.approval.open'), DEVICES_PAGE)}
+              </Note>
+            </If>
+            <If when={status().state === 'preparing-https'}>
+              <Note
+                title={t('tailscale.preparing.title')}
+                description={t('tailscale.preparing.description')}
+              />
+            </If>
+            <If when={status().enabled && !settled(status())}>
+              {stop(t('tailscale.cancel'), status)}
+            </If>
+            <If when={status().state === 'error' && status().available}>
+              <Problem status={status} link={link} />
+            </If>
+            <If when={status().state === 'connected' ? status().origin : null}>
+              {(origin) => (
+                <Section
+                  title={t('tailscale.address')}
+                  description={t('tailscale.addressHint')}
+                >
+                  <Stack gap="md" align="stretch">
+                    <Card padding="md">
+                      <Text mono selectable>
+                        {origin()}
+                      </Text>
+                    </Card>
+                    <Row gap="sm" wrap>
+                      {browser ? (
+                        <Button
+                          label={t('tailscale.copy')}
+                          icon={IconCopy}
+                          onPress={() => copy(origin())}
+                        />
+                      ) : null}
+                      <If when={origin() !== ctx.instance.origin}>
+                        <Button
+                          label={t('tailscale.openAddress')}
+                          icon={IconExternalLink}
+                          onPress={() => openPage(origin())}
+                        />
+                      </If>
+                    </Row>
+                  </Stack>
+                </Section>
+              )}
+            </If>
+
+            <If
+              when={
+                canSignIn(status()) || connectStep(status(), false) !== null
               }
             >
-              <If when={status().loginUrl}>
-                {(url) => (
-                  <Button
-                    kind="primary"
-                    label={t('tailscale.login.open')}
-                    icon={IconExternalLink}
-                    onPress={() => openPage(url())}
-                  />
-                )}
-              </If>
-            </Note>
-          </If>
-          <If when={status().state === 'needs-approval'}>
-            <Note
-              title={t('tailscale.approval.title')}
-              description={t('tailscale.approval.description', {
-                name: status().hostname,
-              })}
-            >
-              {link(t('tailscale.approval.open'), DEVICES_PAGE)}
-            </Note>
-          </If>
-          <If when={status().state === 'preparing-https'}>
-            <Note
-              title={t('tailscale.preparing.title')}
-              description={t('tailscale.preparing.description')}
-            />
-          </If>
-          <If when={status().enabled && !settled(status())}>
-            {stop(t('tailscale.cancel'), status)}
-          </If>
-          <If when={status().state === 'error' && status().available}>
-            <Problem status={status} link={link} />
-          </If>
-          <If when={status().state === 'connected' ? status().origin : null}>
-            {(origin) => (
-              <Section
-                title={t('tailscale.address')}
-                description={t('tailscale.addressHint')}
-              >
-                <Stack gap="md" align="stretch">
-                  <Card padding="md">
-                    <Text mono selectable>
-                      {origin()}
-                    </Text>
-                  </Card>
-                  <Row gap="sm" wrap>
-                    {browser ? (
-                      <Button
-                        label={t('tailscale.copy')}
-                        icon={IconCopy}
-                        onPress={() => copy(origin())}
-                      />
-                    ) : null}
-                    <Button
-                      label={t('tailscale.openAddress')}
-                      icon={IconExternalLink}
-                      onPress={() => openPage(origin())}
-                    />
-                  </Row>
-                </Stack>
-              </Section>
-            )}
-          </If>
-
-          <If
-            when={canSignIn(status()) || connectStep(status(), false) !== null}
-          >
-            {connection(status)}
-          </If>
-          <Stack gap="sm">
-            <Text size="sm" tone="muted">
-              {t('tailscale.footer')}
-            </Text>
-            <If when={settled(status())}>
-              {stop(t('tailscale.disconnect'), status)}
+              {connection(status)}
             </If>
-          </Stack>
+            <Stack gap="sm">
+              <Text size="sm" tone="muted">
+                {t('tailscale.footer')}
+              </Text>
+              <If when={settled(status())}>
+                {stop(t('tailscale.disconnect'), status)}
+              </If>
+            </Stack>
+          </If>
         </>
       )}
     </ReadPage>
   );
 }
+
+const Closed = () => (
+  <Note
+    title={t('tailscale.closedTitle')}
+    description={t('tailscale.closedDescription')}
+  />
+);
 
 /** Why the address is not there, and the settings of the network it needs. */
 function Problem(props: {
@@ -499,5 +529,9 @@ function Problem(props: {
   );
 }
 
+/** The instance's own words are English. */
 const problemLine = ({ problem, message }: TailscaleStatus): string =>
-  problem ? problemText(problem) : (message ?? t('tailscale.problem.other'));
+  problem
+    ? problemText(problem)
+    : ((locale().startsWith('en') ? message : null) ??
+      t('tailscale.problem.other'));
