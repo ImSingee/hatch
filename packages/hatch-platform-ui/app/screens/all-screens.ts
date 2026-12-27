@@ -3,6 +3,7 @@ import { Account } from './Account';
 import { AnnouncementTexts } from './AnnouncementTexts';
 import { Agent } from './Agent';
 import { AgentRunner } from './AgentRunner';
+import { Appearance } from './Appearance';
 import { Apps } from './Apps';
 import { Backends } from './Backends';
 import { BesideApp } from './BesideApp';
@@ -23,6 +24,7 @@ export const allScreens: Screens = {
   Agent,
   AgentRunner,
   AnnouncementTexts,
+  Appearance,
   Apps,
   Backends,
   BesideApp,

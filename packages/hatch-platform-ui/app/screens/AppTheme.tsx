@@ -84,7 +84,7 @@ export function AppThemeSection(props: { ctx: Ctx; app: AppSummary }) {
       own.set(settings);
     } catch (error) {
       if (!isCancelled(error))
-        Toast.error(t('me.appearance.saveFailed'), errorText(error));
+        Toast.error(t('appearance.saveFailed'), errorText(error));
     } finally {
       saving.set(false);
     }
@@ -119,7 +119,7 @@ export function AppThemeSection(props: { ctx: Ctx; app: AppSummary }) {
       theirs?.chosenTheme?.valid
         ? {
             value: FOLLOW,
-            title: t('me.appearance.themeColour'),
+            title: t('appearance.themeColour'),
             color: theirs.chosenTheme.primary,
           }
         : {
@@ -147,7 +147,7 @@ export function AppThemeSection(props: { ctx: Ctx; app: AppSummary }) {
         <If when={failed()}>
           {(error) => (
             <RetryNote
-              title={t('me.appearance.readFailed')}
+              title={t('appearance.readFailed')}
               description={errorText(error())}
               onRetry={() => void read()}
             />
@@ -156,7 +156,7 @@ export function AppThemeSection(props: { ctx: Ctx; app: AppSummary }) {
         <List>
           <ListItem
             icon={IconPalette}
-            title={t('me.appearance.theme')}
+            title={t('appearance.theme')}
             value={summary()}
             disabled={own() === null}
             onPress={() => open.set(true)}
@@ -171,7 +171,7 @@ export function AppThemeSection(props: { ctx: Ctx; app: AppSummary }) {
           <If when={own()} else={<Skeleton lines={4} />}>
             {(now) => (
               <Stack gap="xl" align="stretch">
-                <Section title={t('me.appearance.theme')}>
+                <Section title={t('appearance.theme')}>
                   <If when={now().chosenTheme?.valid === false}>
                     <Text size="sm" tone="muted">
                       {t('appDetails.theme.invalid', {
@@ -187,7 +187,7 @@ export function AppThemeSection(props: { ctx: Ctx; app: AppSummary }) {
                   />
                 </Section>
                 <Section
-                  title={t('me.appearance.accent')}
+                  title={t('appearance.accent')}
                   description={t('appDetails.theme.accentDescription')}
                 >
                   <If

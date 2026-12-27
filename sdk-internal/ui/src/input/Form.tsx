@@ -9,7 +9,7 @@ import {
   signal,
   untracked,
 } from 'nsh';
-import type { JSX } from 'nsh';
+import type { JSX, ViewRef } from 'nsh';
 import { GAP } from '../core/styles';
 import type { Space } from '../core/types';
 import { Glyph } from '../icons/Icon';
@@ -86,6 +86,36 @@ function changedFrom(
 ): boolean {
   if (isEmpty(value) || isEmpty(base)) return isEmpty(value) !== isEmpty(base);
   return JSON.stringify(value) !== JSON.stringify(base);
+}
+
+/** Why the form was not sent, at its top. The button that sent it may be far
+ * below, so it comes into view, once for each try. */
+function Failure(props: { children: string }): JSX.Element {
+  const note = signal<ViewRef | null>(null);
+  const shown = signal(false);
+  return (
+    <View
+      ref={(ref) => note.set(ref)}
+      role="alert"
+      onLayout={() => {
+        if (untracked(shown)) return;
+        shown.set(true);
+        untracked(note)?.reveal({ vertical: 'nearest' });
+      }}
+      class="flex-row items-start gap-2 self-stretch rounded-(--radius-md) bg-danger-tint px-3 py-2.5"
+    >
+      <View class="pt-0.5">
+        <Glyph
+          icon={IconAlertCircle}
+          size="md"
+          color="danger-tint-foreground"
+        />
+      </View>
+      <Text class="flex-1 text-body font-strong text-danger-tint-foreground">
+        {props.children}
+      </Text>
+    </View>
+  );
 }
 
 /**
@@ -375,23 +405,7 @@ export function Form(props: FormProps): JSX.Element {
             />
           </View>
         ) : null}
-        {failure() ? (
-          <View
-            role="alert"
-            class="flex-row items-start gap-2 self-stretch rounded-(--radius-md) bg-danger-tint px-3 py-2.5"
-          >
-            <View class="pt-0.5">
-              <Glyph
-                icon={IconAlertCircle}
-                size="md"
-                color="danger-tint-foreground"
-              />
-            </View>
-            <Text class="flex-1 text-body font-strong text-danger-tint-foreground">
-              {shown(failure()) ?? ''}
-            </Text>
-          </View>
-        ) : null}
+        {failure() ? <Failure>{shown(failure()) ?? ''}</Failure> : null}
         {props.children}
       </View>
     </FormContext.Provider>

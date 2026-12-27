@@ -2,8 +2,7 @@
  * The Me section of the built-in bundle (`main.tsx`) on a host that plays
  * the contract and an instance stubbed here: who is signed in and where,
  * the user's language (which the whole UI and the host follow), how
- * messages reach a working Agent, the theme (picked only where the host
- * draws it), the host's licenses, and signing out through the host. Also
+ * messages reach a working Agent, the theme, the host's licenses, and signing out through the host. Also
  * an App's details, from a Desk pin and from the Apps list, giving up
  * on an App that is still opening, and the web's pages that show inside the
  * app where the host shows pages.
@@ -520,14 +519,13 @@ test('offers to read the theme again on Appearance', async () => {
   await app.waitFor('text:Teal');
 });
 
-test('shows the theme only, and signs out only in the host, without their capabilities', async () => {
+test('signs out only in the host without the capability', async () => {
   const { network } = instance();
   const app = await openMe({
     network,
     host: host(['url.open', 'apps.open', 'apps.close']),
   });
   await app.waitFor('text:Paper');
-  await app.waitFor('text:Change it on the web');
   await app.waitFor("text:Sign out from the app's menu.");
   expect(app.shows('text:Open source licenses')).toBe(false);
   expect(app.shows('label:Sign out')).toBe(false);

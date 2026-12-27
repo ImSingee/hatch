@@ -13,6 +13,7 @@ import {
   IconInfoCircle,
   IconLayoutGrid,
   IconMessages,
+  IconPalette,
   IconRobot,
   IconSearch,
   IconUser,
@@ -122,6 +123,7 @@ const SETTINGS: Record<
   about: { title: () => t('about.title'), icon: IconInfoCircle },
   account: { title: () => t('account.title'), icon: IconUser },
   'agent-runner': { title: () => t('runner.title'), icon: IconRobot },
+  appearance: { title: () => t('appearance.title'), icon: IconPalette },
   backends: { title: () => t('backends.title'), icon: IconBolt },
   builder: { title: () => t('builder.title'), icon: IconHammer },
 };

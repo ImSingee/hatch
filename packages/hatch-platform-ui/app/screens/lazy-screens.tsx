@@ -127,6 +127,10 @@ export const lazyScreens = {
   AnnouncementTexts: lazy(() =>
     import('./AnnouncementTexts').then((file) => file.AnnouncementTexts),
   ),
+  Appearance: lazy(
+    () => import('./Appearance').then((file) => file.Appearance),
+    () => t('appearance.title'),
+  ),
   Apps: lazy(
     () => import('./Apps').then((file) => file.Apps),
     () => t('apps.title'),
@@ -174,6 +178,7 @@ const settings: Record<SettingsPage, Lazy<never>> = {
   about: lazyScreens.AboutHatch,
   account: lazyScreens.Account,
   'agent-runner': lazyScreens.AgentRunner,
+  appearance: lazyScreens.Appearance,
   backends: lazyScreens.Backends,
   builder: lazyScreens.Builder,
 };
