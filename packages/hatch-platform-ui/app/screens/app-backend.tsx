@@ -1,10 +1,11 @@
-/** An App's backend, what it may reach, its database and its files, on its
+/** An App's backend, what it may reach, its databases and its files, on its
  * management page. */
 import { signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Button,
   Card,
+  IconTable,
   IconTrash,
   If,
   List,
@@ -217,6 +218,74 @@ export function AppDatabasePart(props: {
         hint={t('appDetails.database.again')}
         ready={(text) => text === app().name.trim()}
         action={t('appDetails.database.delete')}
+        destructive
+        onAnswer={remove}
+        failure={errorText}
+      />
+    </Section>
+  );
+}
+
+/** The App's Data Tables, on a page of their own; those its live version does
+ * not use cannot be read, only deleted. */
+export function AppDataTablesPart(props: {
+  managed: ManagedApp;
+  app: () => AppManage;
+  onOpen: () => void;
+}) {
+  const { requests, changed } = props.managed;
+  const { app } = props;
+  const deleting = signal(false);
+  const remove = async () => {
+    // Also after a failure: they may have been deleted elsewhere.
+    await requests.removeDataTables(untracked(app).id).finally(changed);
+    Toast.success(t('appDetails.dataTables.deleted'));
+  };
+  return (
+    <Section title={t('appDetails.dataTables.title')}>
+      <If
+        when={!app().dataTables.on}
+        else={
+          <List>
+            <ListItem
+              icon={IconTable}
+              title={t('appDetails.dataTables.open')}
+              description={t('appDetails.dataTables.openDescription')}
+              onPress={props.onOpen}
+            />
+          </List>
+        }
+      >
+        <Stack gap="md" align="stretch">
+          <List>
+            <ListItem
+              title={t('appDetails.dataTables.keptTitle')}
+              description={t('appDetails.dataTables.kept')}
+              wrap
+              badge={{ label: t('appDetails.off'), tone: 'neutral', dot: true }}
+            />
+          </List>
+          <Row>
+            <Button
+              label={t('appDetails.dataTables.delete')}
+              icon={IconTrash}
+              kind="danger-tint"
+              onPress={() => deleting.set(true)}
+            />
+          </Row>
+        </Stack>
+      </If>
+      <AskText
+        open={deleting()}
+        onClose={() => deleting.set(false)}
+        title={t('appDetails.dataTables.deleteTitle')}
+        description={t('appDetails.dataTables.deleteDescription', {
+          name: app().name,
+        })}
+        label={t('appDetails.typeName', { name: app().name })}
+        hint={t('appDetails.dataTables.again')}
+        ready={(text) => text === app().name.trim()}
+        action={t('appDetails.dataTables.delete')}
         destructive
         onAnswer={remove}
         failure={errorText}

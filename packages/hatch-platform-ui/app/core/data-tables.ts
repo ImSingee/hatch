@@ -1,0 +1,227 @@
+/**
+ * An App's Data Tables as its management page reads and changes them
+ * (`AppService.QueryAppDataTable`). A page of rows holds long values cut to
+ * their start, so what is edited is always read whole first.
+ */
+import { UiError } from './errors';
+import type { Instance } from './instance';
+import { record } from './types';
+
+export type DataTableName = {
+  name: string;
+  /** An estimate, as Postgres keeps it. */
+  rows: number;
+};
+
+export type DataField = { name: string; kind: string; optional: boolean };
+
+export type DataRow = Record<string, unknown>;
+
+export type DataPage = { rows: DataRow[]; next: string | null };
+
+/** One applied change of the schema. */
+export type SchemaChange = {
+  id: number;
+  /** It removed or converted data. */
+  destructive: boolean;
+  sql: string;
+  appliedAt: string;
+};
+
+export type SchemaChanges = { items: SchemaChange[]; next: string | null };
+
+/** Kept by the platform, never written. */
+const SYSTEM_FIELDS = new Set(['id', 'createdAt', 'updatedAt']);
+
+const PAGE_SIZE = 50;
+/** What a cell can show of a value; the row's own page has all of it. */
+const CELL_CHARS = 200;
+/** Answers to a change are not shown, so they carry next to nothing. */
+const ANSWER_CHARS = 16;
+
+const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const string = (value: unknown): string =>
+  typeof value === 'string' ? value : '';
+const wrong = () =>
+  new UiError('invalid_response', 'The instance sent no data tables.');
+
+/** A value on one line. */
+export function cellText(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  const text = typeof value === 'object' ? JSON.stringify(value) : `${value}`;
+  return text.replaceAll(/\s+/g, ' ');
+}
+
+/** What of a row the user writes, as JSON. */
+export function rowText(row: DataRow | null): string {
+  return JSON.stringify(
+    Object.fromEntries(
+      Object.entries(row ?? {}).filter(([name]) => !SYSTEM_FIELDS.has(name)),
+    ),
+    null,
+    2,
+  );
+}
+
+const same = (left: unknown, right: unknown): boolean => {
+  if (left === right) return true;
+  if (Array.isArray(left) || Array.isArray(right))
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((value, index) => same(value, right[index]))
+    );
+  if (!record(left) || !record(right)) return false;
+  const names = Object.keys(left);
+  return (
+    names.length === Object.keys(right).length &&
+    names.every(
+      (name) => Object.hasOwn(right, name) && same(left[name], right[name]),
+    )
+  );
+};
+
+/** The row the user wrote, or why it is none. */
+export function parseRow(
+  text: string,
+): { row: DataRow } | { problem: 'json' | 'object' } {
+  let row: unknown;
+  try {
+    row = JSON.parse(text);
+  } catch {
+    return { problem: 'json' };
+  }
+  return record(row) ? { row } : { problem: 'object' };
+}
+
+/**
+ * What to send for a row that was `before` and is now `row`: only what is
+ * different, so that a field another writer changed meanwhile keeps its value.
+ * A field left out is cleared. `null`: nothing is different.
+ */
+export function rowChange(
+  before: DataRow,
+  row: DataRow,
+): { value: DataRow; unset: string[] } | null {
+  const value = Object.fromEntries(
+    Object.entries(row).filter(
+      ([name, now]) => !Object.hasOwn(before, name) || !same(before[name], now),
+    ),
+  );
+  const unset = Object.keys(before).filter(
+    (name) => !SYSTEM_FIELDS.has(name) && !Object.hasOwn(row, name),
+  );
+  return Object.keys(value).length || unset.length ? { value, unset } : null;
+}
+
+export function dataTableRequests(instance: Pick<Instance, 'rpc'>, id: string) {
+  const call = async (input: Record<string, unknown>, signal?: AbortSignal) => {
+    const answer = await instance.rpc(
+      'AppService',
+      'QueryAppDataTable',
+      { id, input },
+      signal,
+    );
+    if (!record(answer) || !record(answer.result)) throw wrong();
+    return answer.result;
+  };
+  const mutate = async (operation: Record<string, unknown>) => {
+    const { results } = await call({
+      action: 'mutate',
+      operations: [operation],
+      maxValueChars: ANSWER_CHARS,
+    });
+    return record(list(results)[0]);
+  };
+  return {
+    /** None, too, while no version with tables was deployed. */
+    async tables(signal?: AbortSignal): Promise<DataTableName[]> {
+      const { data } = await call(
+        { action: 'inspect', namesOnly: true },
+        signal,
+      );
+      return list(record(data) ? data.tables : null).flatMap((table) =>
+        record(table) && typeof table.name === 'string'
+          ? { name: table.name, rows: Number(table.rowCount) || 0 }
+          : [],
+      );
+    },
+    async fields(table: string, signal?: AbortSignal): Promise<DataField[]> {
+      const { data } = await call({ action: 'inspect', table }, signal);
+      const schema = record(data) && record(data.schema) ? data.schema : null;
+      const tables = schema && record(schema.tables) ? schema.tables : {};
+      const found = Object.hasOwn(tables, table) ? tables[table] : null;
+      if (!record(found) || !record(found.fields)) throw wrong();
+      return Object.entries(found.fields).map(([name, field]) => ({
+        name,
+        kind: record(field) ? string(field.kind) : '',
+        optional: record(field) && field.optional === true,
+      }));
+    },
+    async page(
+      table: string,
+      cursor: string | null,
+      signal?: AbortSignal,
+    ): Promise<DataPage> {
+      const answer = await call(
+        {
+          action: 'query',
+          table,
+          limit: PAGE_SIZE,
+          maxValueChars: CELL_CHARS,
+          ...(cursor ? { cursor } : {}),
+        },
+        signal,
+      );
+      return {
+        rows: list(answer.items).filter(record),
+        next: string(answer.cursor) || null,
+      };
+    },
+    /** With every value whole; `null`: it is not there. */
+    async row(
+      table: string,
+      row: string,
+      signal?: AbortSignal,
+    ): Promise<DataRow | null> {
+      const answer = await call({ action: 'get', table, id: row }, signal);
+      return record(answer.record) ? answer.record : null;
+    },
+    async insert(table: string, value: DataRow): Promise<void> {
+      await mutate({ type: 'insert', table, value });
+    },
+    /** Whether the row was still there. */
+    patch: (
+      table: string,
+      row: string,
+      change: { value: DataRow; unset: string[] },
+    ): Promise<boolean> => mutate({ type: 'patch', table, id: row, ...change }),
+    async removeRow(table: string, row: string): Promise<void> {
+      await mutate({ type: 'delete', table, id: row });
+    },
+    /** Newest first. */
+    async changes(
+      cursor: string | null,
+      signal?: AbortSignal,
+    ): Promise<SchemaChanges> {
+      const answer = await call(
+        { action: 'migrations', limit: 20, ...(cursor ? { cursor } : {}) },
+        signal,
+      );
+      return {
+        items: list(answer.items).flatMap((item) =>
+          record(item) && typeof item.id === 'number'
+            ? {
+                id: item.id,
+                destructive: item.destructive === true,
+                sql: string(item.sql),
+                appliedAt: string(item.appliedAt),
+              }
+            : [],
+        ),
+        next: string(answer.nextCursor) || null,
+      };
+    },
+  };
+}

@@ -56,8 +56,8 @@ import { sessionOf } from '../core/app-sessions';
 import type { AppSession } from '../core/app-sessions';
 import { appPath, shownApps, targetApp } from '../core/apps';
 import type { AppSummary, AppTarget } from '../core/apps';
-import { AppDetails } from './AppDetails';
-import type { DetailsTarget } from './AppDetails';
+import { AppDetails, AppPartPage } from './AppDetails';
+import type { DetailsTarget, PartTarget } from './AppDetails';
 import { AttachedSurface } from './surface';
 import { openErrorText } from './app-actions';
 import type { AppActions, BesideControl } from './app-actions';
@@ -310,7 +310,10 @@ function ListedApp(props: {
   );
 }
 
-type Route = { name: 'apps' } | ({ name: 'app' } & DetailsTarget);
+type Route =
+  | { name: 'apps' }
+  | ({ name: 'app' } & DetailsTarget)
+  | ({ name: 'appPart' } & PartTarget);
 
 export function Apps(props: {
   ctx: Ctx;
@@ -392,8 +395,11 @@ export function Apps(props: {
             appId={route.appId}
             slug={route.slug}
             onGone={() => nav.pop()}
+            onPart={(target) => nav.push({ name: 'appPart', ...target })}
             onOpen={(app) => ask({ appId: app.id, slug: app.slug, route: '' })}
           />
+        ) : route.name === 'appPart' ? (
+          <AppPartPage ctx={props.ctx} target={route} />
         ) : (
           <AppList
             ctx={props.ctx}

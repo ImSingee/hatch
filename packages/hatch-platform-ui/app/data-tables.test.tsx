@@ -1,0 +1,324 @@
+/**
+ * An App's Data tables page on an instance stubbed here: rows whose long
+ * values the list has only the start of, changing them, and the schema's
+ * history.
+ */
+import { expect, open, test } from 'nsh/test';
+import type { App, StubRequest, StubResponse } from 'nsh/test';
+
+const ORIGIN = 'https://hatch.example.test';
+const LONG = 'sun '.repeat(100).trim();
+
+type Json = Record<string, unknown>;
+
+function instance(count = 3) {
+  const inputs: Json[] = [];
+  const state = {
+    dataTable: true,
+    kept: 'data' as string | null,
+    fail: null as StubResponse | null,
+    /** Holds the answer about this table back. */
+    slow: null as { table: string; until: Promise<void> } | null,
+    rows: Array.from({ length: count }, (_, n): Json => ({
+      id: `row${n + 1}`,
+      title: `Bed ${n + 1}`,
+      note: n === 0 ? LONG : null,
+      createdAt: '2026-12-01T08:00:00.000Z',
+      updatedAt: '2026-12-02T08:00:00.000Z',
+    })),
+  };
+  const field = (kind: string, optional: boolean) => ({ kind, optional });
+  const schema: Json = {
+    beds: {
+      fields: { title: field('string', false), note: field('string', true) },
+      indexes: [],
+    },
+    tools: { fields: { label: field('string', false) }, indexes: [] },
+  };
+  const query = async (input: Json): Promise<Json> => {
+    if (input.table === state.slow?.table) await state.slow?.until;
+    if (input.table === 'tools')
+      return { items: [{ id: 't1', label: 'Spade' }], cursor: null };
+    const from = Number(input.cursor ?? 0);
+    const items = state.rows.slice(from, from + 2).map((row) => ({
+      ...row,
+      note: typeof row.note === 'string' ? row.note.slice(0, 20) : row.note,
+    }));
+    const next = from + 2 < state.rows.length ? String(from + 2) : null;
+    return { items, cursor: next, revision: 1, truncated: false };
+  };
+  const mutate = ([one]: Json[]): Json => {
+    const at = state.rows.findIndex((row) => row.id === one.id);
+    if (one.type === 'insert')
+      state.rows.push({ id: 'new', ...(one.value as Json) });
+    if (one.type === 'patch' && at >= 0)
+      state.rows[at] = { ...state.rows[at], ...(one.value as Json) };
+    if (one.type === 'delete') state.rows.splice(at, 1);
+    return {
+      results: [
+        one.type === 'insert'
+          ? { id: 'new' }
+          : (at >= 0 && { id: one.id }) || null,
+      ],
+    };
+  };
+  const answer = async (input: Json): Promise<Json> => {
+    switch (input.action) {
+      case 'inspect':
+        return {
+          data: {
+            schema: {
+              version: 1,
+              tables: input.table
+                ? { [String(input.table)]: schema[String(input.table)] }
+                : {},
+            },
+            schemaHash: 'h',
+            tables: Object.keys(schema).map((name) => ({ name, rowCount: 3 })),
+          },
+        };
+      case 'query':
+        return query(input);
+      case 'get':
+        return {
+          record: state.rows.find((row) => row.id === input.id) ?? null,
+        };
+      case 'mutate':
+        return mutate(input.operations as Json[]);
+      default: {
+        const newest = input.cursor ? Number(input.cursor) - 1 : 2;
+        return {
+          items: [
+            {
+              id: newest,
+              deploymentId: 'd',
+              schemaHash: 'h',
+              destructive: newest === 2,
+              sql: newest === 2 ? 'alter table beds' : 'create table beds',
+              appliedAt: '2026-12-02T08:00:00.000Z',
+            },
+          ],
+          nextCursor: newest === 2 ? '2' : null,
+        };
+      }
+    }
+  };
+  const network = {
+    [`POST ${ORIGIN}/*`]: async (
+      request: StubRequest,
+    ): Promise<StubResponse> => {
+      const method = /\.v1\.\w+\/(\w+)$/.exec(request.url)?.[1] ?? '';
+      const body = JSON.parse(request.body ?? '{}') as Json;
+      if (method === 'GetApp')
+        return {
+          body: {
+            resource: {
+              id: 'a1',
+              slug: 'garden',
+              name: 'Garden',
+              status: 'deployed',
+              createdAt: '2026-11-03T09:00:00.000Z',
+              updatedAt: '2026-12-07T09:00:00.000Z',
+              view: {
+                currentVersion: 1,
+                capabilities: state.dataTable
+                  ? ['frontend', 'dataTable']
+                  : ['frontend'],
+                dataDbName: state.kept,
+              },
+            },
+          } as StubResponse['body'],
+        };
+      if (method === 'DeleteAppDataTableDatabase') {
+        inputs.push({ method });
+        state.kept = null;
+      }
+      if (method !== 'QueryAppDataTable') return { body: {} };
+      const input = body.input as Json;
+      inputs.push(input);
+      if (state.fail) return state.fail;
+      return {
+        body: { result: await answer(input) } as StubResponse['body'],
+      };
+    },
+  };
+  const sent = (action: string) =>
+    inputs.filter((input) => input.action === action);
+  return { state, network, inputs, sent };
+}
+
+async function openDetails(server: ReturnType<typeof instance>): Promise<App> {
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 1400,
+    network: server.network,
+    host: {
+      handlers: {
+        'hatch.host.hello': {
+          contract: { min: 1, max: 1 },
+          host: { name: 'Hatch', version: '2.4.0', platform: 'macos' },
+          capabilities: ['url.open', 'links'],
+        },
+        'hatch.host.session.get': {
+          origin: ORIGIN,
+          token: 't0k3n',
+          user: { id: 'u1', name: 'Avery', email: null },
+        },
+      },
+    },
+  });
+  await app.waitFor('label:Apps');
+  await app.host.send('hatch.host.link.open', { path: '/app/garden/manage' });
+  await app.waitFor('text:At a glance');
+  return app;
+}
+
+async function openTables(server: ReturnType<typeof instance>): Promise<App> {
+  const app = await openDetails(server);
+  await app.press('text:Tables and rows');
+  await app.waitFor('text:Bed 1');
+  return app;
+}
+const write = async (app: App, row: Json) => {
+  await app.clear('label:Row');
+  await app.type('label:Row', JSON.stringify(row));
+};
+
+test('edits the whole row, and sends only what is different', async () => {
+  const server = instance();
+  const app = await openTables(server);
+  await app.press('text:Bed 1');
+  await app.waitFor('label:Row');
+  // The list has only the start of the note.
+  expect(app.value('label:Row')).toContain(LONG);
+  await write(app, { title: 'Bed 1b' });
+  await app.press('label:Save');
+  await app.waitFor('text:Bed 1b');
+  expect(server.sent('mutate')).toEqual([
+    {
+      action: 'mutate',
+      maxValueChars: 16,
+      operations: [
+        {
+          type: 'patch',
+          table: 'beds',
+          id: 'row1',
+          value: { title: 'Bed 1b' },
+          unset: ['note'],
+        },
+      ],
+    },
+  ]);
+  await app.waitUntil(() => !app.shows('role:dialog'));
+});
+
+test('sends nothing for what is no row or no change', async () => {
+  const server = instance();
+  const app = await openTables(server);
+  await app.press('label:Add a row');
+  await app.waitFor('label:Row');
+  await app.clear('label:Row');
+  await app.type('label:Row', '{"title": ');
+  await app.press('label:Add');
+  await app.waitFor('text:This is not valid JSON.');
+  await app.clear('label:Row');
+  await app.type('label:Row', '[1]');
+  await app.press('label:Add');
+  await app.waitFor('text:/^A row is a JSON object/');
+  await app.press('label:Cancel');
+  await app.waitUntil(() => !app.shows('role:dialog'));
+  await app.press('text:Bed 2');
+  await app.waitFor('label:Row');
+  await app.press('label:Save');
+  await app.waitUntil(() => !app.shows('role:dialog'));
+  expect(server.sent('mutate')).toEqual([]);
+});
+
+test('keeps what was written when the row went meanwhile', async () => {
+  const server = instance();
+  const app = await openTables(server);
+  await app.press('text:Bed 2');
+  await app.waitFor('label:Row');
+  server.state.rows.splice(1, 1);
+  await write(app, { title: 'Mine', note: null });
+  await app.press('label:Save');
+  await app.waitFor('text:This row is not there any more');
+  expect(app.value('label:Row')).toContain('Mine');
+});
+
+test('deletes a row only once confirmed', async () => {
+  const server = instance();
+  const app = await openTables(server);
+  await app.press('text:Bed 1');
+  await app.waitFor('label:Row');
+  await app.press('label:Delete the row');
+  await app.waitFor('text:Delete this row?');
+  expect(server.sent('mutate')).toEqual([]);
+  await app.press('label:Delete the row >> nth=0');
+  await app.waitUntil(() => !app.shows('text:Bed 1'));
+  expect(server.state.rows.map((row) => row.id)).toEqual(['row2', 'row3']);
+});
+
+test('shows no answer about another table or page', async () => {
+  const server = instance();
+  const app = await openTables(server);
+  await app.press('label:Next page');
+  await app.waitFor('text:Bed 3');
+  expect(app.shows('text:Bed 1')).toBe(false);
+  expect(app.enabled('label:Next page')).toBe(false);
+  await app.press('label:Previous page');
+  await app.waitFor('text:Bed 1');
+
+  let answer = () => {};
+  server.state.slow = {
+    table: 'beds',
+    until: new Promise<void>((resolve) => {
+      answer = resolve;
+    }),
+  };
+  await app.press('label:Next page');
+  await app.press('label:Table');
+  await app.press('text:tools');
+  answer();
+  await app.waitFor('text:Spade');
+  expect(app.shows('text:Bed 3')).toBe(false);
+});
+
+test('says when the rows of a page cannot be read, and tries again', async () => {
+  const server = instance();
+  const app = await openTables(server);
+  server.state.fail = { status: 500, body: { code: 'internal', message: '' } };
+  await app.press('label:Next page');
+  await app.waitFor('text:Could not load the rows');
+  server.state.fail = null;
+  await app.press('label:Try again');
+  await app.waitFor('text:Bed 3');
+});
+
+test('reads the history when asked, one page after another', async () => {
+  const server = instance();
+  const app = await openTables(server);
+  expect(server.sent('migrations')).toEqual([]);
+  await app.press('label:Show the changes');
+  await app.waitFor('text:alter table beds');
+  expect(app.shows('text:Removed or converted data')).toBe(true);
+  await app.press('label:Show older changes');
+  await app.waitFor('text:create table beds');
+  expect(app.shows('text:alter table beds')).toBe(true);
+  expect(app.shows('label:Show older changes')).toBe(false);
+});
+
+test('asks nothing of tables kept from an earlier version but their deletion', async () => {
+  const server = instance();
+  server.state.dataTable = false;
+  const app = await openDetails(server);
+  await app.waitFor('text:Kept data tables');
+  expect(app.shows('text:Tables and rows')).toBe(false);
+  await app.press('label:Delete the data tables');
+  await app.type('label:Type “Garden” to confirm', 'Garden');
+  await app.press('label:Delete the data tables >> nth=0');
+  await app.waitFor('text:Data tables deleted');
+  await app.waitUntil(() => !app.shows('text:Kept data tables'));
+  expect(server.inputs).toEqual([{ method: 'DeleteAppDataTableDatabase' }]);
+});

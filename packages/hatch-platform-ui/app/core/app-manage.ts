@@ -43,6 +43,8 @@ export type AppManage = AppSummary & {
   } | null;
   /** `name`: a database is there. One without `on` was kept from before. */
   database: { on: boolean; name: string | null };
+  /** The same for the database of its Data Tables. */
+  dataTables: { on: boolean; name: string | null };
   storage: boolean;
 };
 
@@ -103,6 +105,10 @@ export function readAppManage(value: unknown): AppManage {
         }
       : null,
     database: { on: can.includes('database'), name: string(view.dbName) },
+    dataTables: {
+      on: can.includes('dataTable'),
+      name: string(view.dataDbName),
+    },
     storage: can.includes('storage'),
   };
 }
@@ -206,6 +212,10 @@ export function manageRequests(instance: Pick<Instance, 'rpc' | 'image'>) {
     /** Only one the live deployment does not use. */
     async removeDatabase(id: string): Promise<void> {
       await call('DeleteAppSqlDatabase', { id });
+    },
+    /** The same for its Data Tables. */
+    async removeDataTables(id: string): Promise<void> {
+      await call('DeleteAppDataTableDatabase', { id });
     },
     async setIcon(id: string, base64: string): Promise<void> {
       await upload('SetAppIcon', id, base64);

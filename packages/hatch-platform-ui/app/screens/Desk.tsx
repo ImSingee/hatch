@@ -55,11 +55,11 @@ import {
 import { ThemeScope } from '@hatch/ui/surfaces';
 import type { MenuEntry } from '@hatch/ui';
 import type { AppSummary, AppTarget } from '../core/apps';
-import { AppDetails } from './AppDetails';
+import { AppDetails, AppPartPage } from './AppDetails';
 import { DashboardEditor } from './DashboardEditor';
 import { Dashboards } from './Dashboards';
 import { createDashboardDialogs } from './dashboard-dialogs';
-import type { DetailsTarget } from './AppDetails';
+import type { DetailsTarget, PartTarget } from './AppDetails';
 import {
   COLUMNS,
   REFRESH_PRESETS,
@@ -538,7 +538,8 @@ type Route =
   | { name: 'desk' }
   | { name: 'dashboards' }
   | { name: 'edit'; id: string; breakpoint: Breakpoint; adding: boolean }
-  | ({ name: 'app' } & DetailsTarget);
+  | ({ name: 'app' } & DetailsTarget)
+  | ({ name: 'appPart' } & PartTarget);
 
 export function Desk(props: {
   ctx: Ctx;
@@ -584,6 +585,7 @@ export function Desk(props: {
             appId={route.appId}
             slug={route.slug}
             onGone={() => nav.pop()}
+            onPart={(target) => nav.push({ name: 'appPart', ...target })}
             onOpen={(app) => {
               // The App opens in Apps; the Desk is the Desk again on the
               // way back.
@@ -591,6 +593,8 @@ export function Desk(props: {
               props.openApp({ appId: app.id, slug: app.slug, route: '' });
             }}
           />
+        ) : route.name === 'appPart' ? (
+          <AppPartPage ctx={props.ctx} target={route} />
         ) : route.name === 'dashboards' ? (
           <Dashboards
             ctx={props.ctx}

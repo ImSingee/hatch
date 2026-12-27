@@ -46,9 +46,11 @@ import type {
 } from '../core/providers';
 import { errorText } from './context';
 import type { Ctx } from './context';
+import { FormDialog } from './FormDialog';
+import type { Hold } from './FormDialog';
 import { ModelSearch, choiceLine } from './model-search';
-import { FormDialog, apiTypeName, baseUrlHint } from './provider-parts';
-import type { Hold, Presets } from './provider-parts';
+import { apiTypeName, baseUrlHint } from './provider-parts';
+import type { Presets } from './provider-parts';
 import { RetryNote } from './RetryNote';
 
 /** The key as it is sent: a line break at its end is from copying. */
