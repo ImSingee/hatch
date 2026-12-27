@@ -6,6 +6,11 @@ export type HostAnswer<T extends object = object> =
   | ({ ok: true } & T)
   | { ok: false; code: string; message: string };
 
+/** `host.params.surface` of an engine with no window. */
+export const GLANCE_ACTION = 'glance-action';
+export const BACKGROUND_TASK = 'background-task';
+export const APP_ACTION = 'app-action';
+
 /** A rejected host call, carrying the Connect code the shell reported. */
 export class HostCallError extends Error {
   constructor(

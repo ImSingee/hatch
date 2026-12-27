@@ -242,7 +242,10 @@ export type HostCapability =
   | 'standalone'
   /** The host shows Apps' items in the menu bar: it answers `menuBar.get`,
    * `set` and `openAtLogin`, and sends `menuBar.changed`. */
-  | 'menuBar';
+  | 'menuBar'
+  /** 1.22: the host registers `CHAT_TEXT_COMPONENT`, which takes what an
+   * open chat says: a browser finds and selects only what is in its page. */
+  | 'chat.text';
 
 const CAPABILITIES: readonly HostCapability[] = [
   'url.open',
@@ -271,6 +274,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'commands',
   'standalone',
   'menuBar',
+  'chat.text',
 ];
 
 /** What the UI sends with `hello`. */
@@ -490,7 +494,12 @@ export type AppsAttachRequest = { sessionId: string; viewId: string };
 export type AppsAttachResponse = { attached: boolean };
 /** `apps.close`: ends an App session; ending one that has ended already
  * changes nothing. */
-export type AppsCloseRequest = { sessionId: string };
+export type AppsCloseRequest = {
+  sessionId: string;
+  /** 1.19: the user closes the App, so what it plays stops too. Left out
+   * for any other end, as when the App starts again. */
+  byUser?: true;
+};
 /** Why an App session ended. Hosts may send others: the UI reads a reason
  * it does not know as `closed` (`readAppsClosed`). */
 export type AppsClosedReason =
@@ -547,6 +556,22 @@ export type AppsRouteEvent = { sessionId: string; route: string };
  * `viewId`, and nothing before that. Where no host registered it (`nsh
  * run`), NSH renders an empty view. */
 export const APP_SURFACE_COMPONENT = 'HatchAppSurface';
+
+/** The native component of an open chat's text (capability `chat.text`),
+ * which shows nothing. Its event `reveal` asks for a message by its key. */
+export const CHAT_TEXT_COMPONENT = 'HatchChatText';
+
+export type ChatText = {
+  /** The row of the message `key` has the test id `<rows>/<key>`. */
+  rows: string;
+  /** Every message of the chat, oldest first. */
+  keys: readonly string[];
+  /** What the messages say, as plain text, by key. A long chat's come in
+   * parts, the newest messages' first. */
+  texts: Readonly<Record<string, string>>;
+  /** The same of those that still change. */
+  live: Readonly<Record<string, string>>;
+};
 
 /** `camera.capture`: one photo, or `null` when the user cancelled. */
 export type CameraCaptureResponse = {

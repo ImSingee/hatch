@@ -11,6 +11,7 @@ import type {
   AppsOpenRequest,
   AppsOpenResponse,
   AppsRouteEvent,
+  ChatText,
   ConsentsWithdrawRequest,
   HelloResponse,
   HostConsent,
@@ -83,8 +84,8 @@ export interface HostApps {
   /** Shows the session in the `HatchAppSurface` view `viewId`; `null`
    * where the host shows every session itself (no `apps.attach`). */
   attach: ((sessionId: string, viewId: string) => Promise<boolean>) | null;
-  /** Ends the session. */
-  close(sessionId: string): Promise<void>;
+  /** Ends the session; `byUser` when the user closes the App. */
+  close(sessionId: string, byUser?: boolean): Promise<void>;
   /** An App session ended. */
   onClosed(listener: (event: AppsClosedEvent) => void): () => void;
   /** An App session asked to open an App (1.2; a host may never send it). */
@@ -246,6 +247,11 @@ export interface HostApi {
   /** The Apps' items in the menu bar; `null` where the host shows none (no
    * `menuBar`). */
   readonly menuBar: HostMenuBar | null;
+  /** Takes what an open chat says, and shows nothing (`ChatText` in
+   * `contract.ts`); `null` where the host needs none (no `chat.text`). */
+  readonly ChatText:
+    | ((props: ChatText & { onReveal: (key: string) => void }) => JSX.Element)
+    | null;
   /** The display's folds; `null` where the host reports none (no
    * `window`): the UI then lays out as on a display that does not fold. */
   readonly window: HostWindow | null;

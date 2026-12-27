@@ -84,25 +84,30 @@ final class HeadlessApps: HeadlessEngineLauncher {
             else { throw AppOpenFailure(AppOpenFailure.notFound, "Not an App id.") }
             // Emptied when the engine ends, so a late call sends nothing.
             let token = TokenBox(apps.token)
-            // A task's engine holds that capability alone.
+            // A task's engine writes no widget or Live Activity.
             let isTask = capability == BackgroundTasks.capability
+            let view = NshAppView(frame: Self.frame)
+            // What the App plays it may read here, and no more.
+            var own: [String: any NativeCapabilityHandler] = [
+                Media.capability: MediaCalls(
+                    center: host.media.center, origin: origin, token: apps.token, appId: appId, surface: .headless,
+                    send: { [weak view] in view?.send(Media.event, $0) })
+            ]
+            if isTask { own[capability] = BackgroundTaskCalls(center: host.tasks, origin: origin, token: apps.token) }
             let bridge = HostBridge(
                 origin: apps.url, scope: scope, credential: { token.value }, transport: transport,
                 shell: HeadlessShell(
                     host: host, origin: origin, token: token,
                     endsSession: !isTask),
-                offered: isTask ? [capability] : host.glance.offered,
-                capabilityHandlers: isTask
-                    ? [capability: BackgroundTaskCalls(center: host.tasks, origin: origin, token: apps.token)] : [:],
+                offered: (isTask ? [] : host.glance.offered).union(own.keys), capabilityHandlers: own,
                 consent: NativeConsentGate(
                     store: host.consents(apps.account), prompt: NeverAsks()))
             let setup = EngineSetup(
                 platform: "ios", route: "", packageBuild: Int(package.info.build), appId: appId,
                 accountDirectory: apps.accountDirectory, cacheRoot: apps.cacheRoot, grants: app.nativeGrants)
-            let view = NshAppView(frame: Self.frame)
             try view.apply(setup)
-            let own = bridge.hostCalls.filter { !HostCalls.names.contains($0) }
-            try view.grantCapabilities(HostCalls.grant(adding: (own + handlers.keys).sorted()))
+            let calls = bridge.hostCalls.filter { !HostCalls.names.contains($0) }
+            try view.grantCapabilities(HostCalls.grant(adding: (calls + handlers.keys).sorted()))
             var launch: [String: Any] = setup.params
             for (key, value) in params { launch[key] = value }
             view.params = launch

@@ -347,6 +347,8 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
     standalone: null,
     menuBar: null,
     covered: () => false,
+    // Nor needs a chat's text, as no native host does.
+    ChatText: null,
     links: picker
       ? null
       : {
