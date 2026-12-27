@@ -22,7 +22,7 @@ parent.location.reload = () =>
   host.post('hatch.host.url.open', { url: 'reload' });
 
 let tries = 0;
-const Notes = lazy(() => {
+const Notes = lazy<object>(() => {
   tries += 1;
   return tries > failures
     ? Promise.resolve(() => <Text>The notes</Text>)
