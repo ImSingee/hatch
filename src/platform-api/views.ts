@@ -332,10 +332,17 @@ export const appDetailSchema = appSummarySchema
       history
         .extend({
           id: str,
+          message: nullable,
           dataSchemaMismatch: z.boolean(),
           rollbackBlockedReason: nullable,
+          rollbackBlockedCode: z
+            .enum(['database', 'dataTable', 'databases'])
+            .nullable(),
           sourceCommit: nullable,
+          sourceOnMaster: z.boolean().nullable(),
           sourceTag: nullable,
+          hasArtifact: z.boolean(),
+          hasBuildLog: z.boolean(),
         })
         .strict(),
     ),

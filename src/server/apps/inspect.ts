@@ -12,6 +12,7 @@ import {
   extraPermissionsView,
 } from '~/extra-permissions';
 import { listDeployments } from './manage';
+import type { RollbackBlockedCode } from './rollback-policy';
 import {
   effectiveNativeGrants,
   type EffectiveNativeGrant,
@@ -107,13 +108,19 @@ export type AgentDeploymentSummary = {
   id: string;
   version: number;
   status: string;
+  message: string | null;
   error: string | null;
   createdAt: string;
   isCurrent: boolean;
   canRollback: boolean;
   rollbackBlockedReason: string | null;
+  rollbackBlockedCode: RollbackBlockedCode | null;
   sourceCommit: string | null;
+  /** Whether it can be built again; `null` when the lookup failed. */
+  sourceOnMaster: boolean | null;
   sourceTag: string | null;
+  hasArtifact: boolean;
+  hasBuildLog: boolean;
   dataSchemaMismatch: boolean;
   compatibility: AppCompatibility;
 };
@@ -308,13 +315,18 @@ export async function getAppDetailForAgent(
       id: d.id,
       version: d.version,
       status: d.status,
+      message: d.message,
       error: d.error,
       createdAt: d.createdAt,
       isCurrent: d.isCurrent,
       canRollback: d.canRollback,
       rollbackBlockedReason: d.rollbackBlockedReason,
+      rollbackBlockedCode: d.rollbackBlockedCode,
       sourceCommit: d.sourceCommit,
+      sourceOnMaster: d.sourceOnMaster,
       sourceTag: d.sourceTag,
+      hasArtifact: d.hasArtifact,
+      hasBuildLog: d.hasBuildLog,
       dataSchemaMismatch: d.dataSchemaMismatch,
       compatibility: d.compatibility,
     })),

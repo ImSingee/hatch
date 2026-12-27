@@ -29,6 +29,10 @@ service AppService {
   // WatchAppDeploymentLogs it also answers for versions released before
   // deployments were requests of their own.
   rpc GetAppReleaseBuildLog(GetAppReleaseBuildLogRequest) returns (GetAppReleaseBuildLogResponse);
+  // What a version was built into, as a gzipped tar. The first message
+  // describes it; every message after it carries the next chunk of its bytes.
+  // NOT_FOUND when the App has no such version or its files are gone.
+  rpc GetAppReleaseArtifact(GetAppReleaseArtifactRequest) returns (stream GetAppReleaseArtifactResponse);
   rpc ListDeploymentQueue(ListDeploymentQueueRequest) returns (ListDeploymentQueueResponse);
   // Cancel a deployment that has not started verifying its build package.
   rpc CancelAppDeployment(CancelAppDeploymentRequest) returns (CancelAppDeploymentResponse);
@@ -377,6 +381,35 @@ message GetAppReleaseBuildLogResponse {
   optional string log = 4;
   // Why the version failed.
   optional string error = 5;
+}
+
+message GetAppReleaseArtifactRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+  // The `id` of an entry of the App's version history (`GetApp`).
+  string deployment_id = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+message AppReleaseArtifact {
+  string deployment_id = 1;
+  uint32 version = 2;
+  string file_name = 3;
+  uint32 size = 4;
+  // SHA-256 (hex) of the archive of this answer: another one of the same
+  // version may differ.
+  string sha256 = 5;
+}
+
+message GetAppReleaseArtifactResponse {
+  oneof part {
+    AppReleaseArtifact artifact = 1;
+    bytes chunk = 2;
+  }
 }
 
 message ListDeploymentQueueRequest {

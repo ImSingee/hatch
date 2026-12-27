@@ -29,6 +29,9 @@ describe('app deployments arguments', () => {
       limit: 10,
       cursor: '01m8d5gqrf6qyexjz215hy4gbz',
     });
+    expect(
+      parse('artifact', 'notes', 'dep-1', '--out', 'a.tgz', '--force'),
+    ).toMatchObject({ action: 'artifact', out: 'a.tgz', force: true });
     expect(parse('cancel', 'notes', 'dep-1', '--yes')).toMatchObject({
       action: 'cancel',
       deploymentId: 'dep-1',
@@ -39,7 +42,7 @@ describe('app deployments arguments', () => {
   it.each([
     [
       ['remove', 'notes', 'dep-1'],
-      /list, queue, get, logs, build-log or cancel/,
+      /list, queue, get, logs, build-log, artifact or cancel/,
     ],
     [['queue', 'notes'], /no positional arguments/],
     [['queue', '--cursor', '12'], /--cursor must be the nextCursor/],
@@ -50,6 +53,10 @@ describe('app deployments arguments', () => {
     [['get', 'notes'], /deployment ID/],
     [['build-log', 'notes'], /deployment ID/],
     [['build-log', 'notes', 'dep-1', '--follow'], /--follow applies only/],
+    [['artifact', 'notes', 'dep-1'], /--out <path>/],
+    [['artifact', 'notes', 'dep-1', '--out', '-', '--json'], /--json/],
+    [['artifact', 'notes', 'dep-1', '--out', '-', '--force'], /--force/],
+    [['build-log', 'notes', 'dep-1', '--out', 'a'], /--out applies only/],
     [['list', 'notes', 'dep-1'], /exactly one App/],
     [['list', 'notes', '--limit', '0'], /--limit/],
     [['list', 'notes', '--cursor', 'abc'], /--cursor/],

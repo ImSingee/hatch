@@ -209,7 +209,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['app', 'get'],
     usage: 'app get <id-or-slug> [--by-address] [--json]',
     description:
-      'Inspect an App. --by-address also finds the App by a slug it had before a rename, as an old /app/<slug> link does.',
+      'Inspect an App. --by-address also finds the App by a slug it had before a rename, as an old /app/<slug> link does. With --json, deployments[] is its version history, newest first: version, message, status, isCurrent, canRollback (app rollback takes that version; else rollbackBlockedReason may say why not), dataSchemaMismatch (a rollback would keep a different Data Table schema), sourceCommit and sourceOnMaster (true: app deploy --commit builds it again), hasArtifact and hasBuildLog (app deployments artifact / build-log read them).',
   },
   {
     path: ['app', 'package'],
@@ -305,6 +305,13 @@ const definitions: readonly CliCommandDefinition[] = [
     usage: 'app deployments build-log <id-or-slug> <deployment-id> [--json]',
     description:
       'Print the build log stored with a version in the history app get --json lists (deployments[].id), with its version, status and error; log is null when none was stored. It is the only log of a version released before deployments had a record of their own, which app deployments logs answers with NOT_FOUND; for newer ones logs has more (release steps, line numbers, --follow). Deployments that never became a version have no build-log.',
+  },
+  {
+    path: ['app', 'deployments', 'artifact'],
+    usage:
+      'app deployments artifact <id-or-slug> <deployment-id> --out <path|-> [--force] [--json]',
+    description:
+      "Read-only. Download what a version was built into, as a .tar.gz, to --out (- writes the bytes to stdout and cannot be combined with --json). <deployment-id> is a version of the history app get --json lists (deployments[].id), and its hasArtifact says whether the files are still kept; a version without them answers NOT_FOUND. An existing file is refused with output_exists (exit 6) unless --force. Prints the written path, version, size and SHA-256; a download that does not match what the platform announced writes nothing and fails with package_incomplete (exit 7). For a version's source, check out its sourceTag in a clone.",
   },
   {
     path: ['app', 'deployments', 'cancel'],
