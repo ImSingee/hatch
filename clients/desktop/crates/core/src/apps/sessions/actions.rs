@@ -50,6 +50,8 @@ pub enum Why {
     Ended,
     /// The instance refused the session.
     Refused,
+    /// The instance does not answer.
+    Unreachable,
     /// It runs since before it was granted the capability.
     OpenedBefore,
     /// The App is no more, or holds the capability no more.
@@ -88,6 +90,7 @@ impl From<OpenFailure> for Unacted {
     fn from(failure: OpenFailure) -> Self {
         let why = match failure.code {
             _ if failure.session_refused => Why::Refused,
+            _ if failure.unreachable => Why::Unreachable,
             OpenFailure::NOT_FOUND
             | OpenFailure::NOT_DEPLOYED
             | OpenFailure::UNSUPPORTED_RUNTIME => Why::Gone,

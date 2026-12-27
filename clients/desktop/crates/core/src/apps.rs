@@ -5,6 +5,7 @@
 //! the platform layer shows them.
 
 pub mod addresses;
+pub mod app_actions;
 pub mod bridge;
 pub mod catalog;
 pub mod consent;
@@ -186,6 +187,8 @@ pub struct OpenFailure {
     /// The call was refused the session (`unauthenticated`), which the
     /// contract's codes do not say: the host asks whether it ended.
     pub session_refused: bool,
+    /// It was the way to the instance that failed, not the instance.
+    pub unreachable: bool,
 }
 
 impl std::fmt::Display for OpenFailure {
@@ -213,6 +216,7 @@ impl OpenFailure {
             code,
             message: message.into(),
             session_refused: false,
+            unreachable: false,
         }
     }
 
@@ -275,6 +279,7 @@ impl From<RpcError> for OpenFailure {
     fn from(error: RpcError) -> Self {
         Self {
             session_refused: error.code == "unauthenticated",
+            unreachable: !error.from_instance,
             ..Self::new(Self::PACKAGE_UNAVAILABLE, error.to_string())
         }
     }

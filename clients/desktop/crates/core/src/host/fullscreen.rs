@@ -19,6 +19,7 @@ impl<S: Shell> Host<S> {
         let shows = |apps: &super::HostApps| apps.runner.has_fullscreen();
         let all = [
             (catalog::MENU_BAR, self.menu_bar.get().is_some()),
+            (catalog::ACTIONS, self.locale.get().is_some()),
             (media::CAPABILITY, self.media.get().is_some()),
             (
                 catalog::FULLSCREEN,

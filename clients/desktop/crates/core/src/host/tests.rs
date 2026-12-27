@@ -11,6 +11,7 @@ use crate::test_server::{Gate, Reply as Answer, StubInstance};
 use std::sync::mpsc;
 
 mod announcements;
+mod app_actions;
 mod app_sessions;
 mod fullscreen;
 mod media;

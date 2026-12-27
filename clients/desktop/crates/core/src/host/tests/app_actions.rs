@@ -1,0 +1,454 @@
+//! The Apps' actions in the system's Shortcuts.
+
+use super::apps::{FakeRunner, launch_with};
+use super::*;
+use crate::apps::app_actions::outcome::Failure;
+use crate::apps::app_actions::tests::Plain;
+use crate::apps::app_actions::{ActionRef, AppRef, Fields, List};
+use crate::apps::catalog::APP_ACTION_DONE;
+use crate::host::app_actions::{Ran, Unmet};
+use crate::test_server::Feed;
+use crate::trust::tests::Keys;
+
+const ACTIONS: &str = "POST /api/rpc/hatch.platform.v1.AppService/ListAppActions";
+const APPS: &str = "POST /api/rpc/hatch.platform.v1.AppService/ListApps";
+const APP: &str = "POST /api/rpc/hatch.platform.v1.AppService/GetApp";
+const WAIT: Duration = Duration::from_secs(20);
+
+type Ends = mpsc::Receiver<Result<Ran, Unmet>>;
+
+/// A credential store that gives nothing out while it is locked.
+#[derive(Default)]
+struct Locked {
+    inner: MemoryCredentials,
+    locked: AtomicBool,
+}
+
+impl Credentials for Locked {
+    fn get(&self, name: &str) -> Result<Option<String>, String> {
+        match self.locked.load(Ordering::SeqCst) {
+            true => Err("no questions now".into()),
+            false => self.inner.get(name),
+        }
+    }
+    fn set(&self, name: &str, token: &str) -> Result<(), String> {
+        self.inner.set(name, token)
+    }
+    fn delete(&self, name: &str) -> Result<(), String> {
+        self.inner.delete(name)
+    }
+}
+
+fn offer(actions: Value) -> Answer {
+    Answer::json(
+        200,
+        json!({ "apps": [{
+            "appId": "water", "slug": "water", "name": "Water", "actions": actions,
+        }] }),
+    )
+}
+
+fn log_water() -> Value {
+    json!([{ "name": "log", "title": "Log water", "inputs": [
+        { "name": "amount", "type": "number", "title": "Amount", "ask": "How much?" },
+    ] }])
+}
+
+fn apps(slug: &str) -> Answer {
+    let app = json!({
+        "id": "water", "slug": slug, "name": "Water",
+        "view": { "status": "active", "capabilities": ["frontend"] },
+    });
+    Answer::json(200, json!({ "resources": [app] }))
+}
+
+/// An instance whose App `water` logs water.
+fn instance() -> StubInstance {
+    let stub = StubInstance::start();
+    Keys::new().serve_app(&stub, "water", 4);
+    let view = json!({
+        "id": "water", "slug": "water", "name": "Water", "currentDeploymentId": "d4",
+        "frontend": {
+            "runtime": "native", "packageBuild": 4,
+            "nativeGrants": [{ "capability": "actions" }],
+        },
+    });
+    stub.route(
+        APP,
+        Answer::json(200, json!({ "resource": { "view": view } })),
+    );
+    stub.route(ACTIONS, offer(log_water()));
+    stub.route(APPS, apps("water"));
+    stub
+}
+
+struct Shortcuts {
+    f: Fixture,
+    runner: Arc<FakeRunner>,
+    dir: tempfile::TempDir,
+}
+
+/// Signed in to `stubs`, the picker on the screen; or to the first of them,
+/// if it `shows`.
+fn shortcuts(stubs: &[&StubInstance], shows: bool, store: Arc<Locked>) -> Shortcuts {
+    let dir = tempfile::tempdir().unwrap();
+    let list = dir.path().join("instances.json");
+    // Saved by an earlier run: this one has read no session yet.
+    let mut saved = InstanceStore::load(Some(list.clone()), store.clone());
+    for stub in stubs {
+        saved.add(&stub.origin()).unwrap();
+        let _ = saved.set_session(&stub.origin(), "t1", user("u1")).unwrap();
+    }
+    if shows {
+        saved.use_instance(&stubs[0].origin()).unwrap();
+    }
+    drop(saved);
+    let saved = InstanceStore::open(Some(list), store);
+    let (f, runner) = launch_with(None, saved, dir.path(), |host, _| {
+        host.serve_app_actions(Arc::new(Plain));
+    });
+    Shortcuts { f, runner, dir }
+}
+
+fn one(stub: &StubInstance) -> Shortcuts {
+    shortcuts(&[stub], false, Arc::default())
+}
+
+fn log(stub: &StubInstance) -> ActionRef {
+    ActionRef::parse(&format!("{}#water#log", stub.origin())).unwrap()
+}
+
+fn water(stub: &StubInstance) -> AppRef {
+    log(stub).app
+}
+
+fn amount(number: f64) -> Fields {
+    Fields {
+        number: Some(number),
+        ..Fields::default()
+    }
+}
+
+impl Shortcuts {
+    fn starts(&self, id: &ActionRef, fields: Fields, user: Option<&str>) -> Ends {
+        let (host, id) = (self.f.host.clone(), id.clone());
+        let user = user.map(str::to_owned);
+        let (tx, rx) = mpsc::channel();
+        self.f.runtime.spawn(async move {
+            let ran = host.run_shortcut(&id, &fields, user.as_deref()).await;
+            let _ = tx.send(ran);
+        });
+        rx
+    }
+
+    fn run(&self, id: &ActionRef, fields: Fields) -> Result<Ran, Unmet> {
+        self.starts(id, fields, None).recv_timeout(WAIT).unwrap()
+    }
+
+    fn fails(&self, stub: &StubInstance) -> (Failure, String) {
+        let unmet = self.run(&log(stub), amount(1.0)).unwrap_err();
+        (unmet.failure, unmet.words)
+    }
+
+    /// What the App was asked, once its engine runs.
+    fn asked(&self) -> (String, Value) {
+        let params = || self.runner.params.lock().unwrap().clone();
+        self.f.wait_until("the engine", |_| !params().is_empty());
+        let (session, params) = params().into_iter().next().unwrap();
+        (session, params["appAction"].clone())
+    }
+
+    fn answers(&self, session: &str, answer: Value) {
+        let bridge = self.runner.bridges.lock().unwrap()[session].clone();
+        bridge.call(APP_ACTION_DONE, &answer, Box::new(|_| {}));
+    }
+
+    fn renew(&self) {
+        self.f.runtime.block_on(self.f.host.renew_shortcuts());
+    }
+
+    fn titles(&self) -> Vec<String> {
+        let all = self.f.host.shortcut_actions(None);
+        let line = |subtitle: Option<String>| subtitle.unwrap_or_default();
+        all.into_iter()
+            .map(|it| format!("{} | {}", it.title, line(it.subtitle)))
+            .collect()
+    }
+
+    /// Every list there is on the disk.
+    fn files(&self) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        let mut dirs = vec![self.dir.path().join("apps/data")];
+        while let Some(dir) = dirs.pop() {
+            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                match entry.file_type().unwrap().is_dir() {
+                    true => dirs.push(entry.path()),
+                    false if entry.file_name() == List::FILE => found.push(entry.path()),
+                    false => {}
+                }
+            }
+        }
+        found
+    }
+
+    fn open(&self, stub: &StubInstance) -> Result<(), Unmet> {
+        let app = water(stub);
+        self.f.runtime.block_on(self.f.host.open_shortcut(&app))
+    }
+}
+
+#[test]
+fn a_shortcut_asks_what_it_needs_then_gets_the_apps_answer() {
+    let stub = instance();
+    let it = one(&stub);
+    let asks = it.run(&log(&stub), Fields::default()).unwrap();
+    let Ran::Asks { user, inputs } = asks else {
+        panic!("{asks:?}");
+    };
+    assert_eq!((&*user, inputs[0].question()), ("u1", "How much?"));
+    assert!(it.runner.params.lock().unwrap().is_empty(), "not yet");
+
+    let ran = it.starts(&log(&stub), amount(250.0), Some(&user));
+    let (session, asked) = it.asked();
+    let id = asked["requestId"].clone();
+    let expected = json!({
+        "requestId": id, "name": "log", "values": { "amount": 250 }, "source": "shortcuts",
+    });
+    assert_eq!(asked, expected);
+    let answer = json!({ "requestId": id, "ok": true, "value": "750" });
+    it.answers(&session, answer);
+    let done = Ran::Done {
+        dialog: "“Log water” is done.".into(),
+        value: "750".into(),
+    };
+    assert_eq!(ran.recv_timeout(WAIT).unwrap(), Ok(done));
+    // What the run read is what the user picks from.
+    assert_eq!(it.titles(), ["Log water | Water"]);
+}
+
+/// The answers to a question are of the user it was asked for.
+#[test]
+fn another_user_does_not_run_what_the_first_was_asked_for() {
+    let stub = instance();
+    let it = one(&stub);
+    let ran = it.starts(&log(&stub), amount(1.0), Some("u2"));
+    let unmet = ran.recv_timeout(WAIT).unwrap().unwrap_err();
+    assert_eq!(unmet.failure, Failure::SignedOut);
+    assert!(it.runner.params.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_run_says_why_it_did_not_work() {
+    let stub = instance();
+    let it = one(&stub);
+    it.f.shell.0.lock().unwrap().languages = vec!["de".into(), "zh-Hans-CN".into()];
+    it.renew();
+    let gone = (Failure::Gone, "“Water”不再提供此操作。".to_owned());
+    // Taken back since the user picked it, with all the App offered.
+    stub.route(ACTIONS, Answer::json(200, json!({ "apps": [] })));
+    assert_eq!(it.fails(&stub), gone);
+    assert!(it.titles().is_empty());
+    // Taken back between the list and the start.
+    stub.route(ACTIONS, offer(log_water()));
+    let missing = json!({ "code": "not_found", "message": "No such App." });
+    stub.route(APP, Answer::json(404, missing));
+    assert_eq!(it.fails(&stub), gone);
+    // A proxy's word is none on the App.
+    for method in [APP, ACTIONS] {
+        stub.route(method, Answer::json(403, Value::Null));
+        let unreachable = (Failure::Unreachable, "无法连接 Hatch。".to_owned());
+        assert_eq!(it.fails(&stub), unreachable, "{method}");
+    }
+    assert!(it.runner.params.lock().unwrap().is_empty());
+}
+
+#[test]
+fn an_app_that_does_not_answer_took_too_long() {
+    let stub = instance();
+    let it = one(&stub);
+    it.f.host.state().actions.deadline = Some(Duration::from_secs(2));
+    let (failure, words) = it.fails(&stub);
+    assert_eq!(failure, Failure::TooLong);
+    assert_eq!(words, "Water took too long.");
+    let (session, _) = it.asked();
+    it.f.wait_until("the stop", |_| {
+        it.runner.stopped.lock().unwrap().contains(&session)
+    });
+}
+
+/// The session ended: what the user made of its Apps' actions keeps its
+/// names, and says what to do.
+#[test]
+fn a_refused_session_ends_and_its_apps_keep_their_names() {
+    let stub = instance();
+    let it = one(&stub);
+    it.renew();
+    let refused = Answer::json(401, json!({ "code": "unauthenticated" }));
+    stub.route(ACTIONS, refused.clone());
+    // The instance says that the session lives: something is in the way.
+    let status = json!({ "authenticated": true, "user": user("u1").to_json() });
+    stub.route(STATUS, Answer::json(200, status));
+    assert_eq!(it.fails(&stub).0, Failure::Unreachable);
+
+    stub.route(STATUS, refused);
+    let expired = (Failure::Expired, "Open Hatch and sign in again.".to_owned());
+    assert_eq!(it.fails(&stub), expired);
+    assert_eq!(it.open(&stub).unwrap_err().failure, Failure::Expired);
+    assert!(it.titles().is_empty(), "nothing to pick");
+    let saved = it.f.host.shortcut_actions_of(&[log(&stub)]);
+    assert_eq!(saved[0].title, "Log water");
+    assert_eq!(saved[0].subtitle.as_deref(), Some("Water"));
+}
+
+#[test]
+fn a_session_the_system_keeps_back_is_not_a_missing_one() {
+    let stub = instance();
+    let store = Arc::new(Locked::default());
+    store.locked.store(true, Ordering::SeqCst);
+    let it = shortcuts(&[&stub], false, store.clone());
+    let words = "Open Hatch once, then try again.".to_owned();
+    assert_eq!(it.fails(&stub), (Failure::Locked, words));
+    assert!(stub.requests().is_empty());
+    // Once it gives the session out, the same run works.
+    store.locked.store(false, Ordering::SeqCst);
+    let asks = it.run(&log(&stub), Fields::default()).unwrap();
+    assert!(matches!(asks, Ran::Asks { .. }));
+}
+
+#[test]
+fn the_apps_of_all_instances_are_picked_from() {
+    let (home, work) = (instance(), instance());
+    let it = shortcuts(&[&home, &work], false, Arc::default());
+    it.renew();
+    let host = |stub: &StubInstance| format!("Log water | Water · {}", water(stub).host());
+    let mut both = [host(&home), host(&work)];
+    both.sort();
+    assert_eq!(it.titles(), both);
+    // Just read: not again.
+    it.renew();
+    assert_eq!(home.queries(ACTIONS).len(), 1);
+    // A read that does not answer for all of them changes nothing.
+    let mut state = it.f.host.state();
+    state.actions.forget_reads();
+    drop(state);
+    home.route(APPS, Answer::json(500, json!({})));
+    home.route(ACTIONS, offer(json!([])));
+    it.renew();
+    assert_eq!(it.titles(), both);
+}
+
+/// The instance on the screen says that its Apps changed: also while they
+/// are read.
+#[test]
+fn the_list_follows_the_instance_on_the_screen() {
+    let stub = instance();
+    let feed = Feed::new();
+    let events = Answer::bytes(200, "text/event-stream", b"\n\n".to_vec());
+    stub.route("GET /api/events", events.fed(&feed));
+    let gate = Gate::new();
+    stub.route(ACTIONS, offer(json!([])).gated(&gate));
+    let it = shortcuts(&[&stub], true, Arc::default());
+    it.f.wait_until("the events", |_| {
+        stub.requests().contains(&"GET /api/events".into())
+    });
+    let changed = || feed.push("event: platform\ndata: {\"type\":\"apps.updated\"}\n\n");
+    // Time for the connection to be served.
+    std::thread::sleep(Duration::from_millis(100));
+    changed();
+    gate.wait_reached();
+    stub.route(ACTIONS, offer(log_water()));
+    changed();
+    std::thread::sleep(Duration::from_millis(200));
+    gate.open();
+    it.f.wait_until("the list", |_| it.titles() == ["Log water | Water"]);
+}
+
+/// A sign-out takes the list along with what the Apps saved, and a read
+/// that ends after it brings none back.
+#[test]
+fn a_sign_out_takes_the_list_with_it() {
+    let stub = instance();
+    let it = shortcuts(&[&stub], true, Arc::default());
+    it.renew();
+    assert_eq!(it.files().len(), 1);
+    let gate = Gate::new();
+    stub.route(ACTIONS, offer(log_water()).gated(&gate));
+    let session = it.f.host.state().store.session(&stub.origin()).unwrap();
+    let read = it.f.host.clone();
+    read.app_actions_changed(&session);
+    gate.wait_reached();
+    stub.route("POST /api/auth/sign-out", Answer::json(200, json!({})));
+    it.f.call(it.f.engine(), SESSION_SIGN_OUT, Value::Null)
+        .unwrap();
+    gate.open();
+    std::thread::sleep(Duration::from_millis(300));
+    it.f.wait_until("no list", |_| it.files().is_empty());
+    assert!(it.titles().is_empty());
+    let saved = it.f.host.shortcut_actions_of(&[log(&stub)]);
+    assert_eq!(saved[0].title, "log");
+    assert_eq!(it.fails(&stub).0, Failure::SignedOut);
+}
+
+#[test]
+fn open_app_opens_it_where_it_is_now() {
+    let stub = instance();
+    let it = one(&stub);
+    it.renew();
+    let goes_to = |path: &str| {
+        let origin = stub.origin();
+        it.f.wait_until("the instance", |f| {
+            f.shell.last_start().role
+                == Role::SignedIn {
+                    origin: origin.clone(),
+                }
+        });
+        it.f.hello();
+        it.f.wait_until("the link", |f| {
+            f.shell
+                .sent(LINK_OPEN)
+                .last()
+                .is_some_and(|(_, to)| to["path"] == path)
+        });
+    };
+    stub.route(APPS, apps("water-2"));
+    assert_eq!(it.open(&stub), Ok(()));
+    assert!(it.f.shell.0.lock().unwrap().came_forward);
+    goes_to("/app/water-2");
+    // Without an answer, where it was last.
+    stub.route(APPS, Answer::json(502, Value::Null));
+    assert_eq!(it.open(&stub), Ok(()));
+    goes_to("/app/water-2");
+    stub.route(APPS, Answer::json(200, json!({ "resources": [] })));
+    let unmet = it.open(&stub).unwrap_err();
+    assert_eq!(unmet.words, "Water cannot be opened any more.");
+    // From another device, and signed in nowhere there.
+    let other = AppRef::parse("https://other.example.test#water").unwrap();
+    let unmet = it.f.runtime.block_on(it.f.host.open_shortcut(&other));
+    let words = "Sign in to other.example.test in Hatch.";
+    assert_eq!(unmet.unwrap_err().words, words);
+}
+
+/// The App the user opened last is offered first.
+#[test]
+fn an_app_the_user_opened_comes_first() {
+    let stub = instance();
+    let two = json!({ "resources": [
+        { "id": "ant", "slug": "ant", "name": "Ant",
+          "view": { "status": "active", "capabilities": ["frontend"] } },
+        { "id": "water", "slug": "water", "name": "Water",
+          "view": { "status": "active", "capabilities": ["frontend"] } },
+    ] });
+    stub.route(APPS, Answer::json(200, two));
+    let it = shortcuts(&[&stub], true, Arc::default());
+    it.renew();
+    let titles = || {
+        let apps = it.f.host.shortcut_apps(None).into_iter();
+        apps.map(|it| it.title).collect::<Vec<_>>()
+    };
+    assert_eq!(titles(), ["Ant", "Water"]);
+    it.f.hello();
+    let app = json!({ "appId": "water", "surface": "app", "route": "" });
+    let opened = it.f.call(it.f.engine(), APPS_OPEN, app).unwrap();
+    assert!(opened["sessionId"].is_string(), "{opened}");
+    assert_eq!(titles(), ["Water", "Ant"]);
+}

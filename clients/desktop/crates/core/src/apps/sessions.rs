@@ -1140,7 +1140,6 @@ impl AppSessions {
         stopped
     }
 
-    #[cfg(test)]
     pub(crate) fn account(&self) -> &Account {
         &self.account
     }

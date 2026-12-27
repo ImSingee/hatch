@@ -399,6 +399,13 @@ pub struct SessionReadDone {
     got: Result<Option<String>, String>,
 }
 
+impl SessionReadDone {
+    /// Whether the credential store gave no answer: a session may be there.
+    pub fn is_refused(&self) -> bool {
+        self.got.is_err()
+    }
+}
+
 impl SessionRead {
     pub fn run(self) -> SessionReadDone {
         let got = self.credentials.get(&self.name);
@@ -795,6 +802,12 @@ impl InstanceStore {
                 expired: entry.expired,
             })
             .collect()
+    }
+
+    /// The id of the user of `origin`'s session, read or not, or of the one
+    /// that ended: until they sign out.
+    pub fn account(&self, origin: &str) -> Option<&str> {
+        Some(self.find(origin)?.user.as_ref()?.id.as_str())
     }
 
     pub fn listed(&self, origin: &str) -> Option<Listed> {
