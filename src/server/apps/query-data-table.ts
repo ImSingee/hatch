@@ -8,7 +8,9 @@ import {
   assertDataTableAccess,
   DATA_AGENT_RESULT_MAX_CHARS,
   executeDataTableRawSql,
+  getDataTableRow,
   inspectDataTables,
+  listDataTableMigrations,
   mutateDataTable,
   queryDataTable,
 } from './data-table/service';
@@ -77,9 +79,10 @@ export async function queryAppDataTable(
     }
 
     case 'query': {
-      const { action: _action, ...query } = input;
+      const { action: _action, maxValueChars, ...query } = input;
       const result = await queryDataTable(id, query, {
         resultMaxChars: DATA_AGENT_RESULT_MAX_CHARS,
+        ...(maxValueChars === undefined ? {} : { maxValueChars }),
       });
       return {
         action: 'query',
@@ -87,15 +90,32 @@ export async function queryAppDataTable(
         cursor: result.cursor,
         revision: result.revision,
         truncated: result.truncated ?? false,
+        ...(result.shortened ? { shortened: result.shortened } : {}),
+      };
+    }
+
+    case 'get': {
+      const { action: _action, ...row } = input;
+      return { action: 'get', record: await getDataTableRow(id, row) };
+    }
+
+    case 'migrations': {
+      const { action: _action, ...page } = input;
+      return {
+        action: 'migrations',
+        ...(await listDataTableMigrations(id, page, {
+          resultMaxChars: DATA_AGENT_RESULT_MAX_CHARS,
+        })),
       };
     }
 
     case 'mutate': {
-      const { action: _action, ...mutation } = input;
+      const { action: _action, maxValueChars, ...mutation } = input;
       return {
         action: 'mutate',
         ...(await mutateDataTable(id, mutation, {
           resultMaxChars: DATA_AGENT_RESULT_MAX_CHARS,
+          ...(maxValueChars === undefined ? {} : { maxValueChars }),
         })),
       };
     }

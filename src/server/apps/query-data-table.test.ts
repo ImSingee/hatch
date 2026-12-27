@@ -3,6 +3,8 @@ import type { DataSchemaDescriptor } from './data-table/schema';
 
 const mocks = vi.hoisted(() => ({
   assertAccess: vi.fn<(...args: unknown[]) => Promise<void>>(),
+  get: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+  migrations: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   executeRaw: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   inspect: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   mutate: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -13,7 +15,9 @@ vi.mock('./data-table/service', () => ({
   assertDataTableAccess: mocks.assertAccess,
   DATA_AGENT_RESULT_MAX_CHARS: 60_000,
   executeDataTableRawSql: mocks.executeRaw,
+  getDataTableRow: mocks.get,
   inspectDataTables: mocks.inspect,
+  listDataTableMigrations: mocks.migrations,
   mutateDataTable: mocks.mutate,
   queryDataTable: mocks.query,
 }));
@@ -198,6 +202,30 @@ describe('queryAppDataTable', () => {
         operations: [{ type: 'delete', table: 'items', id: 'row-1' }],
       },
       { resultMaxChars: 60_000 },
+    );
+  });
+
+  it('keeps maxValueChars out of the operation and answers what it cut', async () => {
+    const shortened = [{ id: 'row-1', field: 'body', length: 70_000 }];
+    mocks.query.mockResolvedValue({
+      items: [],
+      cursor: null,
+      revision: 2,
+      shortened,
+    });
+    await expect(
+      queryAppDataTable('app', {
+        action: 'query',
+        table: 'items',
+        where: [],
+        limit: 50,
+        maxValueChars: 200,
+      }),
+    ).resolves.toMatchObject({ shortened });
+    expect(mocks.query).toHaveBeenCalledWith(
+      'app',
+      { table: 'items', where: [], limit: 50 },
+      { resultMaxChars: 60_000, maxValueChars: 200 },
     );
   });
 

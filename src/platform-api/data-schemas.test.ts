@@ -245,6 +245,11 @@ describe('query app Data Table requests', () => {
       { action: 'query', table: 'todos', limit: 0 },
       { action: 'query', table: 'todos', limit: 201 },
       { action: 'query', table: 'todos', where: tooManyFilters },
+      { action: 'query', table: 'todos', maxValueChars: 15 },
+      { action: 'query', table: 'todos', maxValueChars: 10_001 },
+      { action: 'get', table: 'todos' },
+      { action: 'migrations', limit: 201 },
+      { action: 'migrations', cursor: '1; drop' },
       {
         action: 'query',
         table: 'todos',
