@@ -96,6 +96,9 @@ class MediaFile(
         /** The answer under way brought a byte. */
         private var came = false
 
+        /** What the answer under way still owes of the length it named, if it did: not every client says that it broke off. */
+        private var owed = 0L
+
         /** Its own: a read that was given up may still write there. */
         private var buffer = ByteArray(BUFFER)
 
@@ -125,9 +128,10 @@ class MediaFile(
                         lost = true
                         -1
                     }
+                if (read > 0) owed -= read
                 if (read <= 0) {
                     // A server may send a part of a range: the rest is asked for at once.
-                    if (!lost && came) connect() else again()
+                    if (!lost && came && owed <= 0) connect() else again()
                 } else if (skip > 0) {
                     // What the player had: a server without ranges sends it
                     // again, and would be asked for ever.
@@ -221,6 +225,7 @@ class MediaFile(
             // The first answer has to say how long it is.
             if (length == null) throw failed(Media.Failure.UNSUPPORTED_SOURCE)
             skip = if (partial) 0 else offset
+            owed = answer.contentLengthLong
             stream = answer.inputStream
         }
 
