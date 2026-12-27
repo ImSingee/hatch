@@ -12,7 +12,7 @@
 
 mod actions;
 mod serving;
-pub use actions::{ACTION_DEADLINE, ACTION_ENGINES, ACTION_EVENT, ACTION_YIELD};
+pub use actions::{ACTION_DEADLINE, ACTION_ENGINES, ACTION_YIELD, Act, Acted, Unacted, Why};
 pub use serving::{Asks, Reachable};
 
 use serde_json::{Map, Value, json};
@@ -28,6 +28,7 @@ use super::bridge::{
     VISIBILITY_EVENT, WIDGET_REFRESH_EVENT, WIDGET_UNITS_EVENT, WidgetReport, server_access,
     session_over,
 };
+use super::catalog::Acts;
 use super::consent::Answered;
 use super::device::{DEVICE_CALLS, Pick, Picked, Share, Unpicked, Wanted};
 use super::device_http::net::Places;
@@ -109,7 +110,7 @@ pub struct NativeStart {
     pub media: Option<Owner>,
     /// `host.params`: `platform`, `route`, `packageBuild`, the `theme` its
     /// first frame draws in, a widget's `surface` and `units`, and what an engine that shows nothing is for:
-    /// `surface` and `glanceAction`.
+    /// `surface` and what [`Acts::param`] names.
     pub params: Map<String, Value>,
     /// The App's or the placement's own storage (NSH's data directory).
     pub storage: PathBuf,
@@ -298,8 +299,8 @@ pub struct Account {
 }
 
 /// What runs in one session at a time: an App, one Desk placement of one of
-/// its widgets, one open of a page of the instance, or an action of an App's
-/// menu bar item, which nobody sees.
+/// its widgets, one open of a page of the instance, or an action of an App,
+/// which nobody sees.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Runs {
     App(String),
@@ -333,10 +334,10 @@ enum Purpose<'a> {
         widget: &'a WidgetOpen,
     },
     Action {
-        surface: &'static str,
+        acts: &'static Acts,
         action: Value,
         request_id: String,
-        answer: tokio::sync::oneshot::Sender<bool>,
+        answer: tokio::sync::oneshot::Sender<Value>,
     },
 }
 
@@ -393,11 +394,11 @@ struct Running {
     shown: bool,
     /// Where the user is in a page of the instance, once it shows.
     at: Option<String>,
-    /// Whether an open App takes the actions of its menu bar item.
-    answers: bool,
+    /// The kinds of action an open App takes.
+    answers: Vec<&'static Acts>,
     /// The actions its App was given and has not answered, by request: a
     /// session that ends answers none.
-    waits: HashMap<String, tokio::sync::oneshot::Sender<bool>>,
+    waits: HashMap<String, actions::Waits>,
     /// An open App that may have a server on this device.
     serves: Option<serving::Serves>,
 }
@@ -801,10 +802,11 @@ impl AppSessions {
         if scope.device {
             calls.extend(DEVICE_CALLS);
         }
-        let answers = scope.answers_actions();
-        if answers {
-            calls.push(catalog::ACTION_DONE);
-        }
+        let answers: Vec<_> = match purpose {
+            Purpose::Action { acts, .. } => vec![acts],
+            _ => scope.answers().collect(),
+        };
+        calls.extend(answers.iter().map(|acts| acts.done));
         if scope.fills_screen() {
             calls.extend([catalog::FULLSCREEN_ENTER, catalog::FULLSCREEN_EXIT]);
         }
@@ -892,17 +894,18 @@ impl AppSessions {
                 heap_bytes = WIDGET_HEAP_BYTES;
             }
             Purpose::Action {
-                surface,
+                acts,
                 action,
                 request_id,
                 answer,
             } => {
-                params.insert("surface".into(), json!(surface));
-                params.insert("glanceAction".into(), action);
-                grant = catalog::action_grant(&live.native_grants);
+                params.insert("surface".into(), json!(acts.surface));
+                params.insert(acts.param.into(), action);
+                grant = catalog::action_grant(&live.native_grants, acts.done);
                 // Before it starts: it may answer at once.
                 if let Some(running) = self.state().running.get_mut(&session) {
-                    running.waits.insert(request_id, answer);
+                    let waits = actions::Waits { acts, answer };
+                    running.waits.insert(request_id, waits);
                 }
             }
         }
@@ -1073,7 +1076,7 @@ impl AppSessions {
                 attached: false,
                 shown: false,
                 at: None,
-                answers: false,
+                answers: Vec::new(),
                 waits: HashMap::new(),
                 serves: None,
             },
@@ -1618,10 +1621,10 @@ impl BridgeShell for SessionShell {
         Navigated::Opened
     }
 
-    fn action_done(&self, request_id: &str, ok: bool) -> bool {
+    fn action_done(&self, acts: &'static Acts, request_id: &str, answer: Value) -> bool {
         self.sessions
             .upgrade()
-            .is_some_and(|sessions| sessions.answered(&self.session, request_id, ok))
+            .is_some_and(|sessions| sessions.answered(&self.session, acts, request_id, answer))
     }
 
     /// Only the App itself has a place in the window to leave.
@@ -1991,7 +1994,13 @@ mod tests {
                 storage: dir.path().join("data"),
                 cache: dir.path().join("cache"),
                 platform: "macos".into(),
-                offered: catalog::implemented(true, true, true, true),
+                offered: vec![
+                    catalog::MENU_BAR,
+                    crate::media::CAPABILITY,
+                    catalog::FULLSCREEN,
+                    catalog::DEVICE_HTTP,
+                    catalog::ACTIONS,
+                ],
                 stays: false,
                 action_room: Arc::new(tokio::sync::Semaphore::new(ACTION_ENGINES)),
             },

@@ -786,6 +786,8 @@ impl Instances {
         let unusable = |why: &str| RpcError {
             code: "invalid_argument".into(),
             message: why.into(),
+            from_instance: false,
+            public_code: None,
         };
         if !path.starts_with("/api/app/") {
             return Err(unusable("it is not the instance's"));
@@ -803,6 +805,8 @@ impl Instances {
             return Err(RpcError {
                 code: "not_found".into(),
                 message: "HTTP 404".into(),
+                from_instance: false,
+                public_code: None,
             });
         }
         if !(200..300).contains(&status) {
@@ -958,6 +962,11 @@ impl std::fmt::Display for PackageError {
 pub struct RpcError {
     pub code: String,
     pub message: String,
+    /// The instance itself said so. Not in the answer of a proxy in front of
+    /// it, whose HTTP status is no word on what was asked.
+    pub from_instance: bool,
+    /// The platform's own code (`APP_ARCHIVED`), where it gave one.
+    pub public_code: Option<String>,
 }
 
 impl RpcError {
@@ -966,6 +975,8 @@ impl RpcError {
         Self {
             code: "unavailable".into(),
             message: message.into(),
+            from_instance: false,
+            public_code: None,
         }
     }
 
@@ -973,9 +984,8 @@ impl RpcError {
     /// stream's end), or the code of the HTTP status.
     fn of(error: &Value, status: u16) -> Self {
         let error = error.get("error").unwrap_or(error);
-        let code = error
-            .get("code")
-            .and_then(Value::as_str)
+        let said = error.get("code").and_then(Value::as_str);
+        let code = said
             .map(str::to_owned)
             // A 404 without a code is not the instance's word that the
             // thing asked for is gone.
@@ -988,7 +998,15 @@ impl RpcError {
             .and_then(Value::as_str)
             .map(str::to_owned)
             .unwrap_or_else(|| format!("HTTP {status}"));
-        Self { code, message }
+        let details = error.get("details").and_then(Value::as_array);
+        let mut details = details.into_iter().flatten();
+        let public_code = details.find_map(|it| it.pointer("/debug/code")?.as_str());
+        Self {
+            code,
+            message,
+            from_instance: said.is_some(),
+            public_code: public_code.map(str::to_owned),
+        }
     }
 }
 

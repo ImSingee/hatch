@@ -234,7 +234,7 @@ impl OpenFailure {
     /// The instance's `GetApp` failed.
     pub fn describing(error: RpcError) -> Self {
         match error.code.as_str() {
-            "not_found" | "permission_denied" | "invalid_argument" => {
+            "not_found" | "permission_denied" | "invalid_argument" if error.from_instance => {
                 Self::new(Self::NOT_FOUND, error.message)
             }
             _ => error.into(),
