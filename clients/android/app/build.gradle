@@ -153,6 +153,14 @@ android {
     }
 }
 
+// Health data: not in the app of an App that does not use it, which would have
+// to say why it wants it. SystemHealth offers it only with these permissions.
+if (!madeApp || madeApp.health) {
+    androidComponents {
+        onVariants(selector().all()) { variant -> variant.sources.manifests.addStaticManifestFile('src/health/AndroidManifest.xml') }
+    }
+}
+
 // Its name and icon, over those of every other source set.
 if (madeApp) {
     androidComponents {
