@@ -315,7 +315,14 @@ impl<S: Shell> Host<S> {
                 if !all || had.is_none() || now != had {
                     return;
                 }
-                let idle = host.idle_apps(&mut host.state(), &origin);
+                let idle = {
+                    let mut state = host.state();
+                    // The user left the instance meanwhile.
+                    if state.themes.origin.as_ref() != Some(&origin) {
+                        return;
+                    }
+                    host.idle_apps(&mut state, &origin)
+                };
                 for app in idle {
                     let to = Some((engine, Tell::IfChanged));
                     host.read_theme(&origin, Some(app), to).await;
@@ -354,9 +361,9 @@ impl<S: Shell> Host<S> {
     /// sessions, for an App's. A read is kept and sent only if no read begun
     /// after it was: themes arrive in the order they were asked for, and one
     /// that comes too late gives the theme kept since. One that ends after
-    /// its session did is dropped, as is one for an engine whose instance the
-    /// user left: nothing is drawn in it now. An App that runs without a
-    /// platform UI is answered, and nothing of its instance is kept.
+    /// its session did is dropped: nothing is drawn in it now. One of an
+    /// instance not on screen is only answered, to an App that runs without a
+    /// platform UI.
     pub(super) async fn read_theme(
         &self,
         origin: &str,
@@ -378,7 +385,7 @@ impl<S: Shell> Host<S> {
             return None;
         }
         if state.themes.origin.as_deref() != Some(origin) {
-            return to.is_none().then_some(theme);
+            return Some(theme);
         }
         let had = self.kept(&mut state, origin, &whose);
         if state.themes.latest.get(&whose).is_some_and(|l| read < *l) {

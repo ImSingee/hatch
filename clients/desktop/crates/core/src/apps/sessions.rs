@@ -159,10 +159,13 @@ impl Leaves<'_> {
 pub trait Runner: Send + Sync + 'static {
     /// The runtimes this platform shows.
     fn runtimes(&self) -> &[Runtime];
+    /// Starts a session, after every start and stop asked for before. Only
+    /// queues it: `started` is called later, from no caller of this.
     fn start_native(&self, start: NativeStart, started: Started);
+    /// As [`Self::start_native`].
     fn start_web(&self, start: WebStart, started: Started);
-    /// Stops a session and lets its view go; one that ended changes
-    /// nothing.
+    /// Stops a session and lets its view go, in the same order; one that
+    /// ended changes nothing.
     fn stop(&self, session: &str);
     /// Moves a session's view into the `HatchAppSurface` component of
     /// `view_id`, waiting for that component if it has not got its id yet;
@@ -908,12 +911,14 @@ impl AppSessions {
             ground: self.events.ground(&live.app_id, widget),
         };
         let (tx, rx) = tokio::sync::oneshot::channel();
-        self.runner.start_native(
-            start,
-            Box::new(move |result| {
-                let _ = tx.send(result);
-            }),
-        );
+        self.unless_ended(&session, || {
+            self.runner.start_native(
+                start,
+                Box::new(move |result| {
+                    let _ = tx.send(result);
+                }),
+            );
+        });
         let started = self.started(&session, self.wait_start(rx).await).await;
         let unasked = matches!(runs, Runs::App(app) if self.state().unasked.contains(app));
         if started.is_ok() && (restarts || unasked) {
@@ -982,13 +987,26 @@ impl AppSessions {
             page,
         };
         let (tx, rx) = tokio::sync::oneshot::channel();
-        self.runner.start_web(
-            start,
-            Box::new(move |result| {
-                let _ = tx.send(result);
-            }),
-        );
+        self.unless_ended(&session, || {
+            self.runner.start_web(
+                start,
+                Box::new(move |result| {
+                    let _ = tx.send(result);
+                }),
+            );
+        });
         self.started(&session, self.wait_start(rx).await).await
+    }
+
+    /// Has the runner `start` a session if it is still listed. Under the
+    /// lock: who takes it off the list stops it after that, so the runner,
+    /// which keeps that order, never starts one whose stop is over. The
+    /// account's next sessions, which use the same storage, start after both.
+    fn unless_ended(&self, session: &str, start: impl FnOnce()) {
+        let state = self.state();
+        if state.running.contains_key(session) {
+            start();
+        }
     }
 
     /// Lists a session of `runs` that is about to start, under a new id.
@@ -1741,6 +1759,8 @@ mod tests {
         asks: Mutex<Vec<(u64, Asks, Answered)>>,
         unasked: Mutex<Vec<u64>>,
         servers: Mutex<Vec<Reachable>>,
+        /// Runs once, right before an engine starts.
+        about_to_start: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     }
 
     impl AccountEvents for Events {
@@ -1750,6 +1770,9 @@ mod tests {
         }
         fn theme_ahead(&self, _: &str) {}
         fn ground(&self, _: &str, _: bool) -> Ground {
+            if let Some(happens) = self.about_to_start.lock().unwrap().take() {
+                happens();
+            }
             Ground::default()
         }
         fn known_theme(&self, _: &str) -> Option<Value> {
@@ -2040,6 +2063,24 @@ mod tests {
         assert!(fx.runner.stopped.lock().unwrap().contains(&session));
         assert!(fx.sessions.sessions().is_empty());
         assert!(fx.places(&["notes".into()]).is_empty());
+    }
+
+    /// A session that ended before its engine started starts none: the stop
+    /// it had is over, and another account's session may use its storage.
+    #[test]
+    fn what_ended_before_its_engine_started_starts_none() {
+        let fx = fixture();
+        crate::trust::tests::Keys::new().serve_app(&fx.stub, "notes", 4);
+        let sessions = Arc::downgrade(&fx.sessions);
+        let ends = move || sessions.upgrade().unwrap().end_all(Ended::SignedOut);
+        *fx.events.about_to_start.lock().unwrap() = Some(Box::new(ends));
+        let opened = fx.ask(json!({ "appId": "notes", "surface": "app" }));
+        assert_eq!(
+            answer(&opened)["error"]["code"],
+            OpenFailure::PACKAGE_UNAVAILABLE
+        );
+        assert!(fx.events.about_to_start.lock().unwrap().is_none());
+        assert!(fx.runner.natives.lock().unwrap().is_empty());
     }
 
     /// An open of an App that is starting waits for that start and answers

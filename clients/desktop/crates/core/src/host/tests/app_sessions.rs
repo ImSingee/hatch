@@ -244,6 +244,31 @@ fn accounts_run_side_by_side() {
     );
 }
 
+/// An action waits for a read of its App's theme that began for a UI: the
+/// user leaves that instance meanwhile, the action still gets its theme.
+#[test]
+fn an_action_gets_a_theme_whose_ui_is_gone() {
+    let it = two();
+    let gate = Gate::new();
+    let theme = Answer::json(200, theme("#111111")).gated(&gate);
+    it.home.route("GET /api/theme/native?app=water", theme);
+    let engine = it.choose(&it.home);
+    it.open(engine);
+    gate.wait_reached();
+    it.picker();
+    let action = it.act(&it.home);
+    let bridge = it.runner.bridges.lock().unwrap()[&action.session].clone();
+    let (tx, rx) = mpsc::channel();
+    let reply = Box::new(move |said| tx.send(said).unwrap());
+    bridge.call("hatch.theme.get", &Value::Null, reply);
+    // Long enough for it to wait on the read under way.
+    std::thread::sleep(Duration::from_millis(200));
+    gate.open();
+    let said = rx.recv_timeout(Duration::from_secs(20)).unwrap();
+    let color = &said["theme"]["cssVars"]["light"]["primary"];
+    assert_eq!(*color, "#111111");
+}
+
 #[test]
 fn an_action_ends_as_the_user_leaves_its_instance_or_signs_out() {
     for leave in [INSTANCES_CHOOSE, SESSION_SIGN_OUT] {
