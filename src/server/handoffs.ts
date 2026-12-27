@@ -1,10 +1,9 @@
-import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { and, eq, gt, like, lt } from 'drizzle-orm';
-import { getCookies } from 'better-auth/cookies';
 import { z } from 'zod';
 import { auth } from '~auth/server';
 import { db, schema } from '~/db';
-import { getPlatformEnv } from '~/env';
+import { sessionCookie } from '~server/auth/session-cookie';
 import { AppError } from '~server/errors';
 import {
   isTrustedSessionOrigin,
@@ -148,24 +147,11 @@ async function consumeHandoff(request: Request) {
     where: { id: payload.sessionId, expiresAt: { gt: new Date() } },
   });
   if (!session) throw new AppError('Session has ended', 401);
-  const cookie = getCookies(auth.options).sessionToken;
-  // Better Auth/Better Call's signed-cookie wire format: percent-encoded
-  // token + '.' + HMAC-SHA256(base64). A real-auth integration test protects
-  // this interoperability boundary on dependency updates.
-  const signature = createHmac('sha256', getPlatformEnv().betterAuthSecret)
-    .update(session.token)
-    .digest('base64');
-  const value = encodeURIComponent(`${session.token}.${signature}`);
-  const maxAge = Math.max(
-    0,
-    Math.floor((session.expiresAt.getTime() - Date.now()) / 1000),
-  );
-  const secure = cookie.attributes.secure || origin.startsWith('https:');
   const response = new Response(null, {
     status: 303,
     headers: {
       location: COMPLETION_PATH,
-      'set-cookie': `${cookie.name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`,
+      'set-cookie': sessionCookie(session, origin),
       'cache-control': 'no-store',
       'referrer-policy': 'no-referrer',
       'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
