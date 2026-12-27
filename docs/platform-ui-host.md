@@ -2440,7 +2440,7 @@ details with Try again.
 
 Me follows the Mobile app's settings and the Web's account menu: the
 user's picture, name and email; the instance's address and the commit it
-runs; the account, on the web; the language (English or
+runs; the language (English or
 简体中文, every client's), how a message sent while the Agent works is
 delivered (steer or queue), the theme and accent (only on a host with
 `theme`), and this device's notification settings; this app's name,
@@ -2449,10 +2449,16 @@ notices; and Sign out (`session.signOut`). It is the Web's Settings too: the
 Apps' backends, the Builders with the deployment queue, the Agent Runners and
 what the instance runs each have a page (`/settings/backends`, `builder`,
 `agent-runner`, `about`), the first three read again every few seconds while
-on screen;
-the account, the AI providers, the users, the delivery of notifications and
-Tailscale open the Web's page. The Web's dock labels and background App
-minutes belong to the Web Desk and are left out.
+on screen. The account has one too (`/settings/account`): the picture and
+nickname, the homepage, the user's background minutes, the
+password, the passkeys, the API keys and the active sessions, each
+read, saved and failing on its own, and read again when the user is back on
+the page. Two of its steps are bound to a browser:
+adding a passkey opens the Web's `/passkeys/add` in the system's browser (a
+page inside the app has no passkeys), on the web in a tab of its own; and only a browser copies a new API key with a button, while an app,
+whose UI has no clipboard, lets the user select it.
+The AI providers, the users, the delivery of notifications and Tailscale open
+the Web's page. The Web's dock labels belong to the Web Desk and are left out.
 
 The Desk follows the Web Desk and the Mobile home: a greeting and the
 date, the widgets of one dashboard at a time on the grid of the width on
@@ -3073,5 +3079,4 @@ Not in this slice:
 - navigations inside a frame of a web App on Android: WebView reports
   none to the host, so only the page's own CSP rules them;
 - screens of the UI's own for managing an App (deployments, grants, data)
-  and for the account itself (name, picture, password, passkeys, API keys,
-  sessions, users): both are pages of the web.
+  and for the instance's users: both are pages of the web.

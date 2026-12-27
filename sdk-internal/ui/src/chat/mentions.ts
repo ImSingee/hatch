@@ -64,7 +64,9 @@ function commonEnd(a: string, b: string): number {
  * it put in. */
 export function caretAfterEdit(before: string, after: string): number {
   const start = commonStart(before, after);
-  return Math.max(start, after.length - commonEnd(before, after));
+  // A letter typed after its like is in the start as well as in the end.
+  const end = Math.min(commonEnd(before, after), before.length - start);
+  return Math.max(start, after.length - end);
 }
 
 /**

@@ -87,6 +87,28 @@ import type {
   PushDevice,
   ReadFrom,
 } from './notifications';
+import {
+  homepageInput,
+  readApiKeys,
+  readAppRoutes,
+  readAvatarPath,
+  readBackgroundMinutes,
+  readCreatedApiKey,
+  readHomepage,
+  readHomepageSettings,
+  readLoginSessions,
+  readPasskeys,
+} from './own-account';
+import type {
+  ApiKey,
+  AppRoute,
+  Homepage,
+  HomepageSettings,
+  HomepageTarget,
+  LoginSession,
+  OwnPage,
+  Passkey,
+} from './own-account';
 import type { ReplyAnswers } from './shared/reply.gen';
 import { readEventStream, streamRunEvents } from './stream';
 import type { StreamOptions, StreamResult } from './stream';
@@ -394,10 +416,12 @@ export class Instance {
     method: string,
     input: Record<string, unknown>,
     signal?: AbortSignal,
+    timeoutMs?: number,
   ): Promise<unknown> {
     return this.request(
       `/api/rpc/hatch.platform.v1.${service}/${method}`,
       {
+        timeoutMs,
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -649,16 +673,30 @@ export class Instance {
   }
 
   /** The user's picture at 128 pixels, as `appIcon` reads one; `null`
-   * while they have none (the instance answers 404). */
-  async userAvatar(
-    userId: string,
-    signal?: AbortSignal,
-  ): Promise<string | null> {
-    return this.image(
-      `/api/users/${encodeURIComponent(userId)}/avatar?size=128`,
-      signal,
-      { missing: null },
+   * while they have none. */
+  async avatar(signal?: AbortSignal): Promise<string | null> {
+    const path = readAvatarPath(
+      await this.rpc('AccountService', 'GetAvatar', {}, signal),
     );
+    return path
+      ? this.image(`${path}&size=128`, signal, { missing: null })
+      : null;
+  }
+
+  /** `base64`: a PNG, JPEG or WebP image of `MAX_AVATAR_BYTES` at most, which
+   * the instance crops to a square. */
+  async setAvatar(base64: string): Promise<void> {
+    await this.rpc(
+      'AccountService',
+      'SetAvatar',
+      { image: base64 },
+      undefined,
+      uploadDeadlineMs(base64.length),
+    );
+  }
+
+  async clearAvatar(): Promise<void> {
+    await this.rpc('AccountService', 'ClearAvatar', {});
   }
 
   /** A stored image as a `data:` URL; `null` when it is not a PNG, JPEG or
@@ -699,6 +737,120 @@ export class Instance {
   async account(signal?: AbortSignal): Promise<AccountUser> {
     return readAccountUser(
       await this.rpc('AuthService', 'GetStatus', {}, signal),
+    );
+  }
+
+  async setName(name: string): Promise<void> {
+    await this.rpc('AccountService', 'SetName', { name });
+  }
+
+  /** Signs every other session of the user out. */
+  async changePassword(current: string, next: string): Promise<void> {
+    await this.rpc('AccountService', 'ChangePassword', {
+      currentPassword: current,
+      newPassword: next,
+    });
+  }
+
+  /** All of a list about the user, page after page. */
+  private async ownList<T>(
+    method: string,
+    read: (value: unknown) => OwnPage<T>,
+    signal?: AbortSignal,
+  ): Promise<T[]> {
+    const all: T[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: OwnPage<T> = read(
+        await this.rpc(
+          'AccountService',
+          method,
+          { limit: 100, ...(cursor ? { cursor } : {}) },
+          signal,
+        ),
+      );
+      all.push(...page.items);
+      cursor = page.nextCursor;
+    } while (cursor);
+    return all;
+  }
+
+  loginSessions(signal?: AbortSignal): Promise<LoginSession[]> {
+    return this.ownList('ListLoginSessions', readLoginSessions, signal);
+  }
+
+  async revokeLoginSession(sessionId: string): Promise<void> {
+    await this.rpc('AccountService', 'RevokeLoginSession', { sessionId });
+  }
+
+  apiKeys(signal?: AbortSignal): Promise<ApiKey[]> {
+    return this.ownList('ListApiKeys', readApiKeys, signal);
+  }
+
+  /** `expiresInSeconds: null`: never. The answer is the only one that holds
+   * the key itself. */
+  async createApiKey(
+    name: string,
+    expiresInSeconds: number | null,
+  ): Promise<{ apiKey: ApiKey; key: string }> {
+    return readCreatedApiKey(
+      await this.rpc('AccountService', 'CreateApiKey', {
+        name,
+        ...(expiresInSeconds === null ? {} : { expiresInSeconds }),
+      }),
+    );
+  }
+
+  async revokeApiKey(apiKeyId: string): Promise<void> {
+    await this.rpc('AccountService', 'RevokeApiKey', { apiKeyId });
+  }
+
+  passkeys(signal?: AbortSignal): Promise<Passkey[]> {
+    return this.ownList('ListPasskeys', readPasskeys, signal);
+  }
+
+  async renamePasskey(passkeyId: string, name: string): Promise<void> {
+    await this.rpc('AccountService', 'RenamePasskey', { passkeyId, name });
+  }
+
+  async deletePasskey(passkeyId: string): Promise<void> {
+    await this.rpc('AccountService', 'DeletePasskey', { passkeyId });
+  }
+
+  /** The page Hatch opens on for the user. */
+  async homepage(signal?: AbortSignal): Promise<HomepageSettings> {
+    return readHomepageSettings(
+      await this.rpc('PreferenceService', 'GetHomepage', {}, signal),
+    );
+  }
+
+  async setHomepage(target: HomepageTarget): Promise<Homepage> {
+    return readHomepage(
+      await this.rpc('PreferenceService', 'SetHomepage', {
+        target: homepageInput(target),
+      }),
+    );
+  }
+
+  /** The pages an App says it has. */
+  async appRoutes(id: string, signal?: AbortSignal): Promise<AppRoute[]> {
+    return readAppRoutes(
+      await this.rpc('AppService', 'GetApp', { id }, signal),
+    );
+  }
+
+  /** How long an App left in the background keeps running. */
+  async backgroundMinutes(signal?: AbortSignal): Promise<number> {
+    return readBackgroundMinutes(
+      await this.rpc('PreferenceService', 'GetDeskPreferences', {}, signal),
+    );
+  }
+
+  async setBackgroundMinutes(minutes: number): Promise<number> {
+    return readBackgroundMinutes(
+      await this.rpc('PreferenceService', 'UpdateDeskPreferences', {
+        backgroundAppMinutes: minutes,
+      }),
     );
   }
 
@@ -788,9 +940,19 @@ export class Instance {
     );
   }
 
+  /** Hears how messages are delivered whenever the instance says it, on
+   * whichever screen that was asked or changed. */
+  onMessageMode: ((mode: MessageMode) => void) | null = null;
+
+  private messageModeSaid(answer: unknown): MessageMode {
+    const mode = readMessageMode(answer);
+    this.onMessageMode?.(mode);
+    return mode;
+  }
+
   /** How a message sent while the Agent works is delivered. */
   async messageMode(signal?: AbortSignal): Promise<MessageMode> {
-    return readMessageMode(
+    return this.messageModeSaid(
       await this.rpc('PreferenceService', 'GetAgentPreferences', {}, signal),
     );
   }
@@ -799,7 +961,7 @@ export class Instance {
     messageMode: MessageMode,
     signal?: AbortSignal,
   ): Promise<MessageMode> {
-    return readMessageMode(
+    return this.messageModeSaid(
       await this.rpc(
         'PreferenceService',
         'UpdateAgentPreferences',
@@ -1047,21 +1209,20 @@ export class Instance {
 
   /**
    * Sends a message while the chat's run works: it waits in the chat's
-   * tray and is delivered in the user's queue or steer mode (an idle chat
-   * takes it at once: `startedRunId`). A request whose answer is lost may
+   * tray and is delivered in `mode`, else as the user prefers it (an idle
+   * chat takes it at once: `startedRunId`). A request whose answer is lost may
    * have queued it: that is `ambiguous_run`, as for `createRun`.
    */
   async enqueueMessage(
     sessionId: string,
     message: NewMessage,
-    signal?: AbortSignal,
+    mode?: MessageMode,
   ): Promise<PendingResult> {
     let answer: unknown;
     try {
       answer = await this.post(
         `/api/agent/sessions/${pathId(sessionId)}/pending`,
-        this.messageBody(message),
-        signal,
+        { ...this.messageBody(message), ...(mode ? { mode } : {}) },
       );
     } catch (error) {
       if (

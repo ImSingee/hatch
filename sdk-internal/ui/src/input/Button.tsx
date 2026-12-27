@@ -336,6 +336,9 @@ export type ButtonProps = {
   fullWidth?: boolean;
   /** `submit` submits the `Form` the button is in. */
   type?: 'button' | 'submit';
+  /** Takes the keyboard focus when it is made (macOS, Windows, the web): for
+   * a step that takes the place of the one the user pressed a button in. */
+  autoFocus?: boolean;
   onPress?: () => void;
 };
 
@@ -437,6 +440,9 @@ export function Button(props: ButtonProps): JSX.Element {
     // other content it keeps its width and leaves the shrinking to that.
     <View class={`max-w-full flex-row ${fullWidth() ? 'self-stretch' : ''}`}>
       <BaseButton
+        ref={(ref) => {
+          if (props.autoFocus) ref.focus();
+        }}
         onPress={press}
         disabled={
           props.disabled === true ||

@@ -1,6 +1,7 @@
 // Generated from en.json by `pnpm i18n:types`. Do not edit.
 // Literal types keep i18next key and interpolation checks; text stays in JSON.
 export type TranslationResource = {
+  'common.useDifferentAccount': 'Use a different account';
   'common.signOut': 'Sign out';
   'nav.accountMenu': 'Account menu';
   'nav.notifications': 'Notifications';
@@ -298,7 +299,7 @@ export type TranslationResource = {
   'apiKeys.revokeName': 'Revoke {{name}}';
   'apiKeys.nameRequired': 'Enter a name for this key';
   'apiKeys.dateRequired': 'Choose an expiration date';
-  'apiKeys.scope': 'The key can build, deploy, and manage every App through the CLI. It can’t manage users, credentials, or other API keys.';
+  'apiKeys.scope': 'The key can do everything you can do in this space, through the CLI and the API.';
   'apiKeys.nameLabel': 'Name';
   'apiKeys.namePlaceholder': 'Laptop CLI';
   'apiKeys.nameDescription': 'Helps you recognize where this key is used.';
@@ -566,6 +567,9 @@ export type TranslationResource = {
   'account.passkeys.description': 'Sign in with your device, password manager, or a security key.';
   'account.passkeys.add': 'Add passkey';
   'account.passkeys.added': 'Passkey added';
+  'account.passkeys.addFor': 'It signs {{account}} in with your device, a password manager or a security key.';
+  'account.passkeys.addedBody': 'You can sign in with it from now on. If you came from the Hatch app, close this page and go back to it.';
+  'account.passkeys.backToAccount': 'Back to Account';
   'account.passkeys.addFailed': 'Could not add the passkey.';
   'account.passkeys.addFailedRetry': 'Could not add the passkey. Please try again.';
   'account.passkeys.renamed': 'Passkey renamed';
@@ -1000,7 +1004,6 @@ export type TranslationResource = {
   'cliAuth.windowTitle': 'Approve a device';
   'cliAuth.opening': 'Opening request';
   'cliAuth.signOutFailed': 'Couldn’t sign out. Try again.';
-  'cliAuth.useDifferentAccount': 'Use a different account';
   'cliAuth.retry.later': 'Try again later.';
   'cliAuth.retry.seconds_one': 'Try again in {{count}} second.';
   'cliAuth.retry.seconds_other': 'Try again in {{count}} seconds.';

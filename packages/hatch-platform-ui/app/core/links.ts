@@ -162,6 +162,7 @@ export function notificationLink(
  * address (`/settings/<page>`). The others are the React UI's still. */
 export const SETTINGS_PAGES = [
   'about',
+  'account',
   'agent-runner',
   'backends',
   'builder',

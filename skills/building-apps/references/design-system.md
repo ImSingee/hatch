@@ -479,18 +479,19 @@ One dot per page, the current one filled: where you are among pages swiped or pi
 
 A button that runs an action of the App.
 
-| Prop               | Type                   | Description                                                                                                         |
-| ------------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `label` (required) | `string`               | The button's text, in sentence case: a verb for what it does.                                                       |
-| `kind`             | `ButtonKind`           | Its emphasis.                                                                                                       |
-| `size`             | `ControlSize`          | `sm` 30, `md` 36 (default), `lg` 46 points tall; taller on touch; on macOS 24, 28 and 36, on Windows 28, 32 and 40. |
-| `icon`             | `IconData`             | An icon before the label.                                                                                           |
-| `iconEnd`          | `IconData`             | An icon after the label, such as a chevron for a menu.                                                              |
-| `loading`          | `boolean`              | Shows a spinner in place of the label and ignores presses.                                                          |
-| `disabled`         | `boolean`              | Turns it off: it shows dimmed and takes no input.                                                                   |
-| `fullWidth`        | `boolean`              | Fills the width of its container.                                                                                   |
-| `type`             | `'button' \| 'submit'` | `submit` submits the `Form` the button is in.                                                                       |
-| `onPress`          | `() => void`           | Called when it is pressed.                                                                                          |
+| Prop               | Type                   | Description                                                                                                                                  |
+| ------------------ | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `label` (required) | `string`               | The button's text, in sentence case: a verb for what it does.                                                                                |
+| `kind`             | `ButtonKind`           | Its emphasis.                                                                                                                                |
+| `size`             | `ControlSize`          | `sm` 30, `md` 36 (default), `lg` 46 points tall; taller on touch; on macOS 24, 28 and 36, on Windows 28, 32 and 40.                          |
+| `icon`             | `IconData`             | An icon before the label.                                                                                                                    |
+| `iconEnd`          | `IconData`             | An icon after the label, such as a chevron for a menu.                                                                                       |
+| `loading`          | `boolean`              | Shows a spinner in place of the label and ignores presses.                                                                                   |
+| `disabled`         | `boolean`              | Turns it off: it shows dimmed and takes no input.                                                                                            |
+| `fullWidth`        | `boolean`              | Fills the width of its container.                                                                                                            |
+| `type`             | `'button' \| 'submit'` | `submit` submits the `Form` the button is in.                                                                                                |
+| `autoFocus`        | `boolean`              | Takes the keyboard focus when it is made (macOS, Windows, the web): for a step that takes the place of the one the user pressed a button in. |
+| `onPress`          | `() => void`           | Called when it is pressed.                                                                                                                   |
 
 #### IconButton
 
@@ -527,6 +528,7 @@ A one-line text field with its label.
 | `maxLength`        | `number`                  | The most characters it takes.                                                                                                                                                                    |
 | `readOnly`         | `boolean`                 | Shows the value for reading and copying, not editing.                                                                                                                                            |
 | `autoFocus`        | `boolean`                 | Takes the keyboard as it shows, on the web and the desktops: for the first field of a `Dialog`, so typing starts there. Not on phones, where a keyboard nobody asked for covers half the screen. |
+| `revealable`       | `boolean`                 | Adds a button that shows what a hidden field (`password`, `new-password`, `secret`) holds, and hides it again. Not on iOS: a field hidden again there loses its value to the next character.     |
 | `labelHidden`      | `boolean`                 | Shows no label above the field; screen readers still read it. Only for `kind="search"` at the top of a list, where the magnifier and the placeholder say what the field does.                    |
 
 #### TextArea
@@ -917,6 +919,7 @@ A modal window over the App for a short task: a centred window on desktops, a sh
 | `description`             | `string`                  | One or two sentences under the title.                                                                    |
 | `children`                | `JSX.Element`             | The content.                                                                                             |
 | `actions`                 | `JSX.Element`             | Buttons at the bottom: the main action last, at most one primary.                                        |
+| `locked`                  | `boolean`                 | Only the App closes it, with a button of its own: for work that must end first, or a secret shown once.  |
 | `size`                    | `'sm' \| 'md' \| 'lg'`    | Its width on desktops: `sm` 384, `md` 512 (default), `lg` 672 points.                                    |
 
 #### Sheet
@@ -931,6 +934,7 @@ A panel for a longer side task: from the bottom on touch screens and in compact 
 | `description`             | `string`                  | One or two sentences under the title.                                                                    |
 | `children`                | `JSX.Element`             | The content.                                                                                             |
 | `actions`                 | `JSX.Element`             | Buttons at the bottom: the main action last, at most one primary.                                        |
+| `locked`                  | `boolean`                 | Only the App closes it, with a button of its own: for work that must end first, or a secret shown once.  |
 
 #### AlertDialog
 
@@ -965,12 +969,14 @@ A hint shown while the pointer rests on its element, on desktops. Touch screens 
 
 Actions behind a button: a popup on desktops and wide touch screens (a tablet, an unfolded phone), a sheet on phones. Use it for secondary actions; keep the main action of a view on a visible button.
 
-| Prop               | Type                   | Description                                                                                                                       |
-| ------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `label` (required) | `string`               | What the menu holds, as the trigger's name: "More actions", "Sort".                                                               |
-| `items` (required) | `readonly MenuEntry[]` | The items.                                                                                                                        |
-| `trigger`          | `'icon' \| 'button'`   | `icon` (default) shows an icon button; `button` a button with the label and a chevron, the label cut short when there is no room. |
-| `icon`             | `IconData`             | The trigger's icon; default three dots.                                                                                           |
+| Prop               | Type                   | Description                                                                                                                                                                                                                                                                                          |
+| ------------------ | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `label` (required) | `string`               | What the menu holds, as the trigger's name: "More actions", "Sort".                                                                                                                                                                                                                                  |
+| `items` (required) | `readonly MenuEntry[]` | The items.                                                                                                                                                                                                                                                                                           |
+| `search`           | `MenuSearch`           | A search field above the entries, for a menu of many: give the entries that match in `items`, and one that is `disabled` to say that none does. The field keeps the keyboard: the arrows go through the entries, and an entry with `items` shows those in place of the others, until the user types. |
+| `footer`           | `readonly MenuEntry[]` | Entries under the others. With `search`, they stay in view while those scroll.                                                                                                                                                                                                                       |
+| `trigger`          | `'icon' \| 'button'`   | `icon` (default) shows an icon button; `button` a button with the label and a chevron, the label cut short when there is no room.                                                                                                                                                                    |
+| `icon`             | `IconData`             | The trigger's icon; default three dots.                                                                                                                                                                                                                                                              |
 
 ### Chat
 
@@ -1017,6 +1023,8 @@ The field a message is written in, with its send and stop button. It starts one 
 | `onChange`           | `(value: string) => void`                                                                                                                                            | Called with the new value as the user changes it.                                                                                                                                                                                                                                                                                                                                                                                     |
 | `onSend` (required)  | `((text: string) => boolean \| void \| Promise<boolean \| void>) \| (( text: string, mentions: ComposerMention[], ) => boolean \| void \| Promise<boolean \| void>)` | Send the message. The text comes trimmed. The field empties once it returns, unless it returns `false`; a promise keeps the text, and the send button busy, until it settles, then takes the sent text out of the field unless it gives `false` or rejects: what the user typed meanwhile stays. With `mentions`, the second argument has the places of the text that mention something, in order: `@` and the name, from `start` on. |
 | `running`            | `boolean`                                                                                                                                                            | The Agent is answering: the send button becomes a stop button.                                                                                                                                                                                                                                                                                                                                                                        |
+| `onSendOther`        | `ComposerProps['onSend']`                                                                                                                                            | Sends the message the other way while the Agent answers, as `onSend` does it the usual one: for a chat where a message can wait its turn or steer the answer. Command+Return (Ctrl+Return) calls it; say so in `sendHint`. While nothing runs, those keys send with `onSend`.                                                                                                                                                         |
+| `sendHint`           | `string`                                                                                                                                                             | What the send button does, where its name does not say it: a tooltip on the desktops.                                                                                                                                                                                                                                                                                                                                                 |
 | `onStop`             | `() => void`                                                                                                                                                         | Stop the answer. Without it, the composer only waits while running.                                                                                                                                                                                                                                                                                                                                                                   |
 | `sendWhileRunning`   | `boolean`                                                                                                                                                            | A message can be sent while the Agent answers (it waits its turn): the stop and send buttons show side by side.                                                                                                                                                                                                                                                                                                                       |
 | `attachments`        | `readonly Attachment[]`                                                                                                                                              | Attachments of the message, shown above the text. No message goes while one uploads or has failed: a send during an upload says so until it is ready, and the user sends again.                                                                                                                                                                                                                                                       |
@@ -1793,6 +1801,16 @@ One entry of a `Menu`: an action or an option (`onSelect`), or a menu of its own
 | `note`             | `string`               | A word at the item's end, quieter than its label: "Default".                                                                                              |
 | `items`            | `readonly MenuEntry[]` | In place of `onSelect`: the entries this one opens, beside it on the desktops, in place of the others on a phone. Its `note` can say which of them is on. |
 
+#### MenuSearch
+
+The search field of a `Menu` with many entries.
+
+| Field                 | Type                      | Description                                                  |
+| --------------------- | ------------------------- | ------------------------------------------------------------ |
+| `label` (required)    | `string`                  | What it searches: "Search models".                           |
+| `value` (required)    | `string`                  | What the user typed so far, which the App keeps.             |
+| `onChange` (required) | `(value: string) => void` | The user typed, or the menu closed, which empties the field. |
+
 #### ComposerMentions
 
 What `@` offers in a `Composer`, and the mentions its text holds.
@@ -1893,6 +1911,8 @@ The library's own words, by key, for `setLabels`: give any of them in the App's 
 | `nextMonth`                  | `string` | Turns a `DatePicker`'s calendar to the month after.                                                                                                                                   |
 | `time`                       | `string` | A `DatePicker`'s time field (`withTime`).                                                                                                                                             |
 | `fieldTime`                  | `string` | That time field's name for screen readers, with `{field}` where the picker's own label goes ("{field} time"). Left out while `time` is given, it is the picker's label and that word. |
+| `showValue`                  | `string` | Shows what a hidden `TextField` holds (`revealable`), with `{field}` where the field's own label goes ("Show {field}").                                                               |
+| `hideValue`                  | `string` | Hides it again.                                                                                                                                                                       |
 | `choose`                     | `string` | A `Select` with nothing chosen and no `placeholder`.                                                                                                                                  |
 | `pickDate`                   | `string` | A `DatePicker` with no date and no `placeholder`.                                                                                                                                     |
 | `empty`                      | `string` | A `List` or `DataTable` with no rows and no `empty`.                                                                                                                                  |

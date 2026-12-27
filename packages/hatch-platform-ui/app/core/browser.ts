@@ -30,6 +30,8 @@ export type Page = {
     getItem: (key: string) => string | null;
     setItem: (key: string, value: string) => void;
   };
+  /** `null` when the browser does not let it. */
+  open: (url: string, target: '_blank') => unknown;
   addEventListener: (type: string, listener: () => void) => void;
   removeEventListener: (type: string, listener: () => void) => void;
 };
@@ -44,6 +46,9 @@ export type Browser = {
   write: (key: string, value: string) => void;
   /** After each step through the history, by the user or the page. */
   onHistoryStep: (listener: () => void) => () => void;
+  /** Opens `url` in a tab of its own, so what is typed here stays. Only a
+   * press may; whether the browser did. */
+  openTab: (url: string) => boolean;
   /** Loads the page again. */
   reload: () => void;
   /** Whether the instance no longer has a file this page may still load: it
@@ -97,6 +102,7 @@ export function browserOf(page: Page): Browser {
       page.addEventListener('popstate', listener);
       return () => page.removeEventListener('popstate', listener);
     },
+    openTab: (url) => page.open(url, '_blank') !== null,
     reload: () => page.location.reload(),
     async copy(text) {
       const { clipboard } = page.navigator;
