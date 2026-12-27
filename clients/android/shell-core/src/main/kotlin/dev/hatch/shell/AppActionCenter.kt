@@ -16,8 +16,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Why an action did not do what the user asked for, with what its words name. */
@@ -86,6 +88,12 @@ class AppActionCenter(
     private val reading = mutableMapOf<String, Pair<String, Deferred<Unit>>>()
     private var lastRead: Long? = null
 
+    /** The icons under way, by instance, for the session that reads them. */
+    private val readingIcons = mutableMapOf<String, Pair<String, Job>>()
+
+    /** The instances whose list was read since their icons were. */
+    private val iconsDue = mutableSetOf<String>()
+
     /** Names of Apps that offer nothing any more, for the words of their last runs. */
     private val names = mutableMapOf<Pair<String, String>, String>()
 
@@ -153,7 +161,19 @@ class AppActionCenter(
             }
         if (!isCurrent(account.origin, token)) return
         change(account) { it.copy(offers = offers) }
-        readIcons(account, token, source, offers)
+        readIcons(account, token, source)
+    }
+
+    /** Reads the icons the list names. That can take minutes, so nothing that reads a list waits for it; icons under way are finished first. */
+    private fun readIcons(account: DeviceAccount, token: String, source: AppActionSource) {
+        val origin = account.origin
+        iconsDue += origin
+        if (readingIcons[origin]?.let { it.first == token && it.second.isActive } == true) return
+        readingIcons[origin] =
+            token to
+                scope.launch {
+                    while (isCurrent(origin, token) && iconsDue.remove(origin)) readIcons(account, token, source, list(account).offers.orEmpty())
+                }
     }
 
     private suspend fun readIcons(account: DeviceAccount, token: String, source: AppActionSource, offers: List<AppActions>) {

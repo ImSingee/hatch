@@ -38,6 +38,7 @@ class AppActionCenterTest {
         val expired = mutableSetOf<String>()
         val offers = mutableMapOf<String, suspend () -> List<AppActions>>()
         val icons = mutableMapOf<String, ByteArray>()
+        var iconsHeld: CompletableDeferred<Unit>? = null
         val asked = mutableListOf<String>()
         val ran = mutableListOf<Ran>()
         val refused = mutableListOf<String>()
@@ -58,7 +59,10 @@ class AppActionCenterTest {
                     return (offers[origin]?.invoke() ?: emptyList()).filter { appId == null || it.appId == appId }
                 }
 
-                override suspend fun icon(path: String) = icons[path]
+                override suspend fun icon(path: String): ByteArray? {
+                    iconsHeld?.await()
+                    return icons[path]
+                }
             }
 
         override suspend fun run(origin: String, account: String, request: AppRequest, at: Long): AppRequestOutcome {
@@ -196,6 +200,7 @@ class AppActionCenterTest {
         shell.icons["/icon?v=1"] = png
         offers(ONE, app("garden", "Garden", icon = "/icon?v=1"))
         center().read(ONE)
+        runCurrent()
         shell.offers[ONE] = { throw IOException("offline") }
         // Another process.
         val kept = center()
@@ -210,15 +215,36 @@ class AppActionCenterTest {
         assertNull(center().shortcuts().find(id()))
     }
 
+    /** Icons can take minutes on a slow way: a list read meanwhile is a new one, and its icons follow. */
+    @Test
+    fun `a list is read while icons load`() = runTest {
+        val held = CompletableDeferred<Unit>()
+        shell.iconsHeld = held
+        shell.icons += mapOf("/a" to byteArrayOf(1), "/b" to byteArrayOf(2))
+        offers(ONE, app("garden", "Garden", icon = "/a"))
+        val center = center()
+        backgroundScope.launch { center.read(ONE) }
+        runCurrent()
+        offers(ONE, app("garden", "Garden", icon = "/a"), app("atlas", "Atlas", AppAction("next", "When next?"), icon = "/b"))
+        backgroundScope.launch { center.read(ONE) }
+        runCurrent()
+        assertEquals(setOf("Log water | Garden", "When next? | Atlas"), titles(center.shortcuts().onIcon()).toSet())
+        held.complete(Unit)
+        runCurrent()
+        assertEquals(setOf(1, 2), center.shortcuts().onIcon().map { it.image!!.readBytes().single().toInt() }.toSet())
+    }
+
     @Test
     fun `an icon that is gone is not shown`() = runTest {
         shell.icons["/icon?v=1"] = byteArrayOf(1)
         offers(ONE, app("garden", "Garden", icon = "/icon?v=1"))
         val center = center()
         center.read(ONE)
+        runCurrent()
         val file = center.shortcuts().find(id())!!.image!!
         offers(ONE, app("garden", "Garden"))
         center.read(ONE)
+        runCurrent()
         assertNull(center.shortcuts().find(id())!!.image)
         assertFalse(file.exists())
     }
