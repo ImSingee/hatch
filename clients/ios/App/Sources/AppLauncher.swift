@@ -41,6 +41,8 @@ final class AppLauncher: AppSessionLauncher {
     /// The user opens the App; a Desk widget of it is none.
     private let opened: (_ appId: String) -> Void
     weak var themes: EngineThemes?
+    /// How long a page may take to load.
+    var pageLimit = WebAppRunner.startLimit
 
     struct Source: AppPackageSource {
         let client: PlatformClient
@@ -200,13 +202,17 @@ final class AppLauncher: AppSessionLauncher {
         guard let page = WebSurface.appPage(origin: origin, slug: app.slug, route: route) else {
             throw AppOpenFailure(AppOpenFailure.notFound, "The App's address is not a plain one.")
         }
-        return try await signedIn(.app(target: page.target), page: page.address, end: end)
+        // It may have run natively until now, and its sound goes on.
+        return try await signedIn(
+            .app(target: page.target), page: page.address, end: end,
+            userCloses: media.center.closes(origin, token: token, appId: app.appId))
     }
 
     /// A web view of its own on `page`, signed in with a handoff of its own.
-    private func signedIn(_ scope: WebSurface.Scope, page: String, end: @escaping @MainActor (String) -> Void)
-        async throws -> AppSessionRunner
-    {
+    private func signedIn(
+        _ scope: WebSurface.Scope, page: String, end: @escaping @MainActor (String) -> Void,
+        userCloses: @escaping @MainActor () -> Void = {}
+    ) async throws -> AppSessionRunner {
         let answer: [String: Any]
         do {
             answer = try await client.unary("hatch.platform.v1.AuthService", "CreateHandoff")
@@ -223,7 +229,7 @@ final class AppLauncher: AppSessionLauncher {
         let runner = WebAppRunner(
             origin: origin, handoff: handoff, scope: scope, page: page, end: end,
             openOutside: { UIApplication.shared.open($0) }, openLink: { [openLink] url in _ = openLink(url) },
-            downloads: downloads)
+            downloads: downloads, userCloses: userCloses, startLimit: pageLimit)
         do {
             try await runner.start()
         } catch {

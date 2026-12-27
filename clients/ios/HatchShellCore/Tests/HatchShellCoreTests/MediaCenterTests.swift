@@ -426,6 +426,21 @@ final class MediaCenterTests: XCTestCase {
 
     // MARK: - What ends it
 
+    /// One that played natively may run as a web App after a rollback, and its
+    /// sound goes on.
+    func testClosingAnAppThatRunsWithoutAnEngineEndsItsSound() async {
+        let (app, _) = engine()
+        await play(app)
+        app.end()
+        center.closes(one, token: "ada@\(one)", appId: "radio")()
+        center.closes(two, token: "ada@\(two)", appId: "podcasts")()
+        center.closes(one, token: "of an ended session", appId: "podcasts")()
+        XCTAssertNotNil(controls.shown, "none of them is the one that plays")
+        center.closes(one, token: "ada@\(one)", appId: "podcasts")()
+        XCTAssertNil(controls.shown)
+        XCTAssertEqual(device.calls.last, "stop")
+    }
+
     /// `ends` of the shared cases, but for what a file is answered with
     /// (`AVMediaDeviceTests`).
     func testWhatEndsAQueue() async throws {
