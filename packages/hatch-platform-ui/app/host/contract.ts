@@ -17,7 +17,7 @@ import {
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 28;
+export const HOST_CONTRACT_MINOR = 29;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -64,6 +64,8 @@ export const HOST_CALLS = {
   languageChanged: 'hatch.host.language.changed',
   /** Shows the notices of the software the app is built with. */
   licensesShow: 'hatch.host.licenses.show',
+  /** Puts text on the clipboard. Nothing reads it. */
+  clipboardWrite: 'hatch.host.clipboard.write',
   /** What the device's user allowed the Apps of this account here. */
   consentsList: 'hatch.host.consents.list',
   /** Takes back one of those. */
@@ -214,6 +216,9 @@ export type HostCapability =
   | 'language'
   /** The host shows its open source notices (`licenses.show`). */
   | 'licenses'
+  /** 1.29: the host puts text on the clipboard (`clipboard.write`). In a
+   * browser the page does. */
+  | 'clipboard.write'
   /** 1.17: the host keeps what the device's user allowed each App
    * (`consents.list`), and takes it back (`consents.withdraw`). */
   | 'consents'
@@ -279,6 +284,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'appThemes',
   'language',
   'licenses',
+  'clipboard.write',
   'consents',
   'actions',
   'servers',
@@ -696,6 +702,14 @@ export type LanguageChangedPost = { language: string | null };
 
 /** `licenses.show`'s answer. */
 export type LicensesShowResponse = { opened: boolean };
+
+/** `clipboard.write`: `text` takes the place of what is on the clipboard. At
+ * most 262,144 bytes of UTF-8. The UI asks only when the user presses a copy
+ * button. */
+export type ClipboardWriteRequest = { text: string };
+
+/** `clipboard.write`'s answer: whether the text is there now. */
+export type ClipboardWriteResponse = { copied: boolean };
 
 /** What the user of this device allowed one App here: a sensitive native
  * capability. */
@@ -1501,6 +1515,13 @@ export function readLicensesShow(value: unknown): LicensesShowResponse {
   if (!record(value) || typeof value.opened !== 'boolean')
     throw invalid('licenses.show answer');
   return { opened: value.opened };
+}
+
+/** Reads `clipboard.write`'s answer. */
+export function readClipboardWrite(value: unknown): ClipboardWriteResponse {
+  if (!record(value) || typeof value.copied !== 'boolean')
+    throw invalid('clipboard.write answer');
+  return { copied: value.copied };
 }
 
 /** The most consents the UI reads. */

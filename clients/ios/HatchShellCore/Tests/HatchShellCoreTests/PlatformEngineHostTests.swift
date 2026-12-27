@@ -32,6 +32,8 @@ final class PlatformEngineHostTests: XCTestCase {
             return takesDownloads
         }
         func showLicenses() -> Bool { true }
+        var copied: [String] = []
+        func copy(_ text: String) { copied.append(text) }
         func languageChanged(_ language: String?) { languages.append(language) }
         var language: String? { languages.last ?? nil }
         var grounds: [ThemeGround] = []
@@ -278,8 +280,8 @@ final class PlatformEngineHostTests: XCTestCase {
             signedInHello["capabilities"] as? [String],
             [
                 "url.open", "apps.open", "apps.attach", "apps.close", "widgets", "push", "notifications.deleted",
-                "session.signOut", "theme", "appThemes", "language", "licenses", "instances.choose", "links", "window",
-                "downloads", "pages",
+                "session.signOut", "theme", "appThemes", "language", "licenses", "clipboard.write", "instances.choose", "links",
+                "window", "downloads", "pages",
             ])
         // Push is the signed-in instance's, and the switch a boolean.
         _ = try await signedIn.answer(.pushGet, nil)
@@ -666,6 +668,21 @@ final class PlatformEngineHostTests: XCTestCase {
         _ = try await engine.answer(.urlOpen, ["url": "https://example.test/", "mode": "inApp"])
         // In the app only for web pages.
         XCTAssertEqual(services.opened.suffix(2).map(\.1), [false, true])
+    }
+
+    func testPutsOnlyShortEnoughTextOnTheClipboard() async throws {
+        let engine = engine(.signedIn(origin: origin))
+        let edge = String(repeating: "é", count: PlatformEngineHost.mostCopied / 2)
+        let answer = try await object(engine, .clipboardWrite, ["text": edge])
+        XCTAssertEqual(answer["copied"] as? Bool, true)
+        for refused in [["text": edge + "a"], ["text": 7], [:]] as [[String: Any]] {
+            do {
+                _ = try await engine.answer(.clipboardWrite, refused)
+                XCTFail("took \(refused.count) fields")
+            } catch is PlatformEngineHost.Refusal {}
+        }
+        XCTAssertEqual(services.copied, [edge])
+        XCTAssertFalse(self.engine(.picker).handled.contains(.clipboardWrite))
     }
 
     /// The session goes with the instance's own files only.
