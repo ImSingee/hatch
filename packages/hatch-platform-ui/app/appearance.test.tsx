@@ -59,6 +59,7 @@ function instance() {
   const state = {
     fails: new Map<string, StubResponse>(),
     problems: [] as Json[],
+    checked: [] as Json[],
     theme: 'desk',
     accent: 'teal',
     themes: [
@@ -97,9 +98,12 @@ function instance() {
       case 'ListThemes':
         return { themes: state.themes };
       case 'ValidateTheme':
+        // `checked`: what only the user's accent makes wrong.
         return state.problems.length > 0
           ? { ok: false, problems: state.problems }
-          : { ok: true };
+          : state.checked.length > 0 && body.withCurrentAccent
+            ? { ok: false, problems: state.checked }
+            : { ok: true };
       case 'CreateTheme':
       case 'UpdateTheme': {
         const document = body.document as Json;
@@ -265,8 +269,61 @@ test('says at the name that it is taken, until it is changed', async () => {
   await app.press('label:Save theme');
   await app.waitFor('text:The theme was not saved');
   expect(app.texts('text:/name/i').length).toBeGreaterThan(1);
+  await app.press('label:Dark');
+  await app.waitUntil(() => app.value('label:Background') === DARK.background);
+  expect(app.shows('text:The theme was not saved')).toBe(true);
   await app.type('label:Name', ' two');
   await app.waitUntil(() => !app.shows('text:The theme was not saved'));
+});
+
+test('says what the accent does to a theme the page did not know was in use', async () => {
+  const server = instance();
+  const app = await openAppearance(server);
+  await choose(app, 'Harbour', 'Edit');
+  await app.waitFor('label:Primary');
+  server.state.fails.set('UpdateTheme', {
+    ...refusal('invalid_argument', 'THEME_INVALID'),
+    status: 400,
+  });
+  server.state.checked = [
+    {
+      code: 'low_contrast',
+      foreground: 'primary-ink',
+      background: 'primary-tint',
+      ratio: 2.314,
+    },
+  ];
+  await app.press('label:Save theme');
+  await app.waitFor('text:/2\\.31/');
+  expect(
+    server.asked('ValidateTheme').map((body) => body.withCurrentAccent),
+  ).toEqual([false, true]);
+});
+
+test('names a theme whose document has no name as the library does', async () => {
+  const server = instance();
+  const unnamed = theme('t3', 'Custom theme', 'custom', 'light');
+  delete (unnamed.document as Json).name;
+  server.state.themes.push(unnamed);
+  const app = await openAppearance(server);
+  await choose(app, 'Custom theme', 'Edit');
+  await app.waitUntil(() => app.value('label:Name') === 'Custom theme');
+});
+
+test('stays where it is on an iPhone when the first change locks it', async () => {
+  const app = await openAppearance(instance(), {
+    platform: 'ios',
+    width: 390,
+    height: 700,
+  });
+  await choose(app, 'Harbour', 'Edit');
+  await app.waitFor('label:Name');
+  await app.wait(500);
+  const before = app.layout('label:Name')!.y;
+  await app.type('label:Name', '!');
+  await app.waitUntil(() => app.value('label:Name') === 'Harbour!');
+  await app.wait(300);
+  expect(app.layout('label:Name')!.y).toBe(before);
 });
 
 test('starts a dark theme from dark colours, and forgets what was not saved', async () => {

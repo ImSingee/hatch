@@ -1820,7 +1820,8 @@ The host then stops the engine and starts the picker once
 it answered; the instance stays saved, signed out.
 
 `hatch.host.theme.changed` (post, capability `theme`). Payload `null`. The
-user picked another theme or accent in Me (`ThemeService.SetTheme`), or for one
+user picked another theme or accent on the appearance page
+(`ThemeService.SetTheme`), or for one
 App on its page (`SetAppTheme`, `ResetAppTheme`). The host
 reads `/api/theme/native` again with the token, and that of every App it runs
 (`docs/app-native-runtime.md`, "Themes in the native hosts"). It sends
@@ -1837,9 +1838,9 @@ there for this alone. The answer's `appearance` (`light` or
 `dark`) says how the system draws over the UI: iOS and Android give the status
 bar (Android the navigation bar too) light text on a dark theme, on every
 screen, an App's and a page's too, whatever the device's own appearance.
-Without the capability, Me shows the
-theme's name and says to change it on the web: the UI cannot draw a theme the
-host does not apply.
+Without the capability the page
+works and saves all the same; the host is not told, and applies the theme when
+it next reads it.
 
 `hatch.host.theme.shown` (post, capability `appThemes`, since 1.25). Payload
 `{ appId: string | null }`: an App with a theme of its own has the top of the

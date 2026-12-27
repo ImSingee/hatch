@@ -38,6 +38,8 @@ export type UiErrorCode =
   | 'homepage_unavailable'
   /** Another theme of the library has the name. */
   | 'theme_name_taken'
+  /** `ValidateTheme` says why. */
+  | 'theme_invalid'
   | 'theme_library_full'
   /** The theme to delete is the user's own. */
   | 'theme_active'
@@ -96,6 +98,8 @@ export function errorCodeOf(
       return 'homepage_unavailable';
     case 'THEME_NAME_TAKEN':
       return 'theme_name_taken';
+    case 'THEME_INVALID':
+      return 'theme_invalid';
     case 'THEME_LIBRARY_FULL':
       return 'theme_library_full';
     case 'THEME_ACTIVE':
