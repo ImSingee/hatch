@@ -917,6 +917,7 @@ A modal window over the App for a short task: a centred window on desktops, a sh
 | `description`             | `string`                  | One or two sentences under the title.                                                                    |
 | `children`                | `JSX.Element`             | The content.                                                                                             |
 | `actions`                 | `JSX.Element`             | Buttons at the bottom: the main action last, at most one primary.                                        |
+| `locked`                  | `boolean`                 | Only the App closes it, with a button of its own: for work that must end first, or a secret shown once.  |
 | `size`                    | `'sm' \| 'md' \| 'lg'`    | Its width on desktops: `sm` 384, `md` 512 (default), `lg` 672 points.                                    |
 
 #### Sheet
@@ -931,6 +932,7 @@ A panel for a longer side task: from the bottom on touch screens and in compact 
 | `description`             | `string`                  | One or two sentences under the title.                                                                    |
 | `children`                | `JSX.Element`             | The content.                                                                                             |
 | `actions`                 | `JSX.Element`             | Buttons at the bottom: the main action last, at most one primary.                                        |
+| `locked`                  | `boolean`                 | Only the App closes it, with a button of its own: for work that must end first, or a secret shown once.  |
 
 #### AlertDialog
 

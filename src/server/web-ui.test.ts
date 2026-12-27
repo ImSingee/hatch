@@ -94,6 +94,7 @@ describe('which web UI answers a page', () => {
     '/login',
     '/login?redirect=%2F',
     '/cli/authorize?user_code=1',
+    '/passkeys/add',
     '/mobile/widget/a/b',
     '/s/notes',
     '/app/notes/embed',

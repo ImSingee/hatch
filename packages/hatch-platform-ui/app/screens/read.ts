@@ -21,6 +21,8 @@ export type Read<T> = {
   refresh: () => Promise<void>;
   /** The same after a change the page made: nothing says it is reading. */
   follow: () => Promise<void>;
+  /** What a change answered: newer than any read under way. */
+  put: (value: T) => void;
 };
 
 export function createRead<T>(
@@ -35,15 +37,18 @@ export function createRead<T>(
   const value = signal<T | null>(null);
   const failed = signal<unknown>(null);
   const asked = signal(false);
+  let puts = 0;
   const follow = oneAtATime(() => {
     countOn();
+    const before = puts;
     return read(controller.signal).then(
       (answer) => {
+        if (puts !== before) return;
         value.set(answer);
         failed.set(null);
       },
       (error: unknown) => {
-        if (!isCancelled(error)) failed.set(error);
+        if (!isCancelled(error) && puts === before) failed.set(error);
       },
     );
   });
@@ -84,5 +89,10 @@ export function createRead<T>(
       return refreshing;
     },
     follow,
+    put(answer) {
+      puts++;
+      value.set(answer);
+      failed.set(null);
+    },
   };
 }
