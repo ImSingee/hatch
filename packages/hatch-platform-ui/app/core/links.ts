@@ -196,12 +196,16 @@ export const APP_PARTS = [
 export type AppPart = (typeof APP_PARTS)[number];
 
 /** The parts with a page for each of their things too. */
-const WITH_ITEMS: ReadonlySet<AppPart> = new Set([
+const PARTS_WITH_ITEMS = [
   'deployments',
   'deployment-activity',
   'api',
   'docs',
-]);
+] as const satisfies readonly AppPart[];
+export type AppPartWithItems = (typeof PARTS_WITH_ITEMS)[number];
+
+export const hasItems = (part: AppPart): part is AppPartWithItems =>
+  PARTS_WITH_ITEMS.some((one) => one === part);
 
 /** A part of an App's details; `item`: one thing of it, such as a version. */
 export type AppPartPlace = { part: AppPart; item?: string };
@@ -231,7 +235,7 @@ export function appPartPlace(fragment: string): AppPartPlace | null {
   const [word, item, ...rest] = fragment.split('/');
   const part = APP_PARTS.find((one) => one === word);
   if (!part) return null;
-  if (!item || rest.length > 0 || !WITH_ITEMS.has(part)) return { part };
+  if (!item || rest.length > 0 || !hasItems(part)) return { part };
   try {
     return { part, item: decodeURIComponent(item) };
   } catch {

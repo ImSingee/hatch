@@ -4,7 +4,8 @@ import type { JSX } from 'nsh';
 import { If } from '@hatch/ui';
 import { t } from 'nsh/i18n';
 import { manageRequests } from '../core/app-manage';
-import type { AppPart } from '../core/links';
+import { hasItems } from '../core/links';
+import type { AppPart, AppPartWithItems } from '../core/links';
 import type { PartTarget } from './AppDetails';
 import { AppAiPage } from './app-ai';
 import { AppApi, AppApiItem } from './app-api';
@@ -27,7 +28,7 @@ export type PartPageProps = {
   appId: string;
   slug: string;
   /** Goes on to one thing of a part: a version, a document. */
-  open: (part: AppPart, item: string) => void;
+  open: (part: AppPartWithItems, item: string) => void;
 };
 
 const PAGES: Record<AppPart, (props: PartPageProps) => JSX.Element> = {
@@ -46,8 +47,9 @@ const PAGES: Record<AppPart, (props: PartPageProps) => JSX.Element> = {
 };
 
 /** The parts with a page for each of their things. */
-const ITEMS: Partial<
-  Record<AppPart, (props: PartPageProps & { item: string }) => JSX.Element>
+const ITEMS: Record<
+  AppPartWithItems,
+  (props: PartPageProps & { item: string }) => JSX.Element
 > = {
   deployments: AppRelease,
   'deployment-activity': AppDeployment,
@@ -109,8 +111,10 @@ function Part(props: AppPartProps) {
     open: (next, about) =>
       props.onPart({ appId, slug, part: next, item: about }),
   };
-  const ItemPage = item === undefined ? undefined : ITEMS[part];
-  if (ItemPage && item !== undefined) return <ItemPage {...page} item={item} />;
+  if (item !== undefined && hasItems(part)) {
+    const ItemPage = ITEMS[part];
+    return <ItemPage {...page} item={item} />;
+  }
   const PartPage = PAGES[part];
   return <PartPage {...page} />;
 }
