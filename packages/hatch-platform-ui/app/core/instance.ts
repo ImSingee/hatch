@@ -686,6 +686,11 @@ export class Instance {
     await this.rpc('PinService', 'UnpinApp', { pinId }, signal);
   }
 
+  /** Removes every pin of the App (`UnpinApp` `app`). */
+  async unpinApp(appId: string, signal?: AbortSignal): Promise<void> {
+    await this.rpc('PinService', 'UnpinApp', { app: appId }, signal);
+  }
+
   /** A one-use ticket that signs a web view in to the instance as this
    * session (`AuthService.CreateHandoff`): the ticket is POSTed, never put
    * in an address. */

@@ -23,3 +23,13 @@ export function dayOf(date: Date, now: Date): Day {
     withYear: date.getFullYear() !== now.getFullYear(),
   };
 }
+
+/** Roughly when something happened, for a list that goes far back. */
+export type Period = 'today' | 'week' | 'month' | 'earlier';
+
+export function periodOf(date: Date, now: Date): Period {
+  const ago = dayNumber(now) - dayNumber(date);
+  if (ago <= 0) return 'today';
+  if (ago < 7) return 'week';
+  return ago < 31 ? 'month' : 'earlier';
+}
