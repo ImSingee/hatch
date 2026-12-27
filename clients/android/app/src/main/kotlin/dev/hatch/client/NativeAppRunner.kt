@@ -21,6 +21,7 @@ import dev.hatch.app.core.HostEvents
 import dev.hatch.app.core.HttpCancellation
 import dev.hatch.app.core.HttpRequest
 import dev.hatch.app.core.HttpTransport
+import dev.hatch.app.core.Json
 import dev.hatch.app.core.NativeCapabilityHandler
 import dev.hatch.app.core.NativeConsentGate
 import dev.hatch.app.core.NativeConsentPrompt
@@ -77,7 +78,8 @@ class NativeAppRunner(
     cacheRoot: File,
     private val shell: Shell,
     /** What shows until the App draws. */
-    ground: ThemeGround,
+    /** What it starts in; the built-in theme without one. */
+    theme: NativeTheme? = null,
 ) : ShownRunner {
     /** What the App's calls change outside it; called off the main thread. */
     class Shell(
@@ -177,13 +179,14 @@ class NativeAppRunner(
             )
         val glances = shown.any(app.nativeGrants::holds)
         try {
-            engine.apply(EngineSetup.of("android", route, build, app.appId, accountDirectory, cacheRoot, app.nativeGrants, widget))
+            engine.apply(EngineSetup.of("android", route, build, app.appId, accountDirectory, cacheRoot, app.nativeGrants, widget, theme?.let { Json.stringify(it.nsh) }))
             val appId = app.appId
             // An error the App did not catch: the engine goes on.
             engine.setErrorListener { message -> Log.e(TAG, "App $appId: $message") }
-            // `@hatch/ui` reads the theme before it draws anything, on every
-            // surface: a widget's first read says its module ran (NSH has no
-            // hook for that), and the UI stops waiting for it.
+            // `@hatch/ui` asks for the theme as it starts, on every surface,
+            // also with the one it was started with: a widget's first read
+            // says its module ran (NSH has no hook for that), and the UI
+            // stops waiting for it.
             var started = widget == null
             for (name in bridge.hostCalls) {
                 val pool =
@@ -213,7 +216,7 @@ class NativeAppRunner(
                     }
                 }
             }
-            if (widget == null) draw(ground) else handleWidgetPosts()
+            if (widget == null) draw(theme?.ground ?: ThemeGround.BUILT_IN) else handleWidgetPosts()
             engine.runPackage(pkg)
         } catch (error: Exception) {
             engine.destroy()

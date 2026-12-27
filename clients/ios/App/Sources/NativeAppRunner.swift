@@ -86,8 +86,8 @@ final class NativeAppRunner: ShownRunner {
 
     /// Starts `package` (`app`'s live deployment) at `route`, or as the
     /// Desk widget `widget`, whose reports go to `report`. `offered` are
-    /// the native capabilities this device has, `ground` what its theme is
-    /// drawn on, `consents` what the account's user allows on it. `acted`
+    /// the native capabilities this device has, `theme` what it starts in,
+    /// `consents` what the account's user allows on it. `acted`
     /// runs after each
     /// call to the backend of an App with a glance capability: the call may
     /// have written a widget or a Live Activity. `tasks` keeps the App's
@@ -96,7 +96,7 @@ final class NativeAppRunner: ShownRunner {
     init(
         package: NshPackage, running: RunningPackage, app: AppDescription, route: String,
         widget: WidgetSurface? = nil, instance: String, origin: URL, token: String, transport: HTTPTransport,
-        accountDirectory: URL, cacheRoot: URL, offered: Set<String>, ground: ThemeGround = .builtIn,
+        accountDirectory: URL, cacheRoot: URL, offered: Set<String>, theme: NativeTheme? = nil,
         consents: NativeConsentStore, shell: Shell,
         report: @escaping @MainActor (WidgetReport) -> Void = { _ in },
         acted: @escaping @MainActor () -> Void = {}, tasks: BackgroundTaskCenter? = nil,
@@ -132,7 +132,7 @@ final class NativeAppRunner: ShownRunner {
         shell.runner = self
         let setup = EngineSetup(
             platform: "ios", route: route, packageBuild: build, appId: app.appId, accountDirectory: accountDirectory,
-            cacheRoot: cacheRoot, grants: app.nativeGrants, widget: widget)
+            cacheRoot: cacheRoot, grants: app.nativeGrants, widget: widget, themeJSON: theme?.json)
         try engine.apply(setup)
         let appId = app.appId
         engine.onError = { message in
@@ -140,8 +140,9 @@ final class NativeAppRunner: ShownRunner {
             Self.log.error("App \(appId, privacy: .public): \(message, privacy: .public)")
         }
         let bridge = bridge
-        // `@hatch/ui` reads the theme before it draws anything, on every
-        // surface: a widget's first read says its module ran (NSH has no
+        // `@hatch/ui` asks for the theme as it starts, on every surface,
+        // also with the one it was started with: a widget's first read says
+        // its module ran (NSH has no
         // hook for that), and the UI stops waiting for it.
         var started = widget == nil
         let glances = [GlanceCenter.widget, GlanceCenter.liveActivity].contains(where: app.nativeGrants.holds)
@@ -174,7 +175,7 @@ final class NativeAppRunner: ShownRunner {
             }
         }
         if widget != nil { Self.handleWidgetPosts(engine, token: box, report: report) }
-        show(ground)
+        show(theme?.ground ?? .builtIn)
         questions?.onScreen = { [weak self] in self.map { $0.token.value != nil && $0.isOnScreen } ?? false }
         engine.run(package)
     }

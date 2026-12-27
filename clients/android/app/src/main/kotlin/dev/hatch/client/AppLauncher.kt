@@ -18,7 +18,6 @@ import dev.hatch.shell.AppSessionLauncher
 import dev.hatch.shell.AppSessionRunner
 import dev.hatch.shell.EngineThemes
 import dev.hatch.shell.InstanceAppSource
-import dev.hatch.shell.ThemeGround
 import dev.hatch.shell.WebHandoff
 import dev.hatch.shell.WebSurface
 import java.io.File
@@ -147,7 +146,7 @@ class AppLauncher(
                 device = device(opened.app.slug),
             )
         return try {
-            NativeAppRunner(activity, pkg, opened.running, opened.app, route, widget, origin, token, transport, accountDirectory, cacheRoot, shell, themes?.ground(appId) ?: ThemeGround.BUILT_IN)
+            NativeAppRunner(activity, pkg, opened.running, opened.app, route, widget, origin, token, transport, accountDirectory, cacheRoot, shell, themes?.starting(appId))
         } catch (failure: AppOpenFailure) {
             pkg.close()
             throw failure

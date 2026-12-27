@@ -234,11 +234,17 @@ impl<S: Shell> Host<S> {
         });
     }
 
-    /// What an App, or its widget on a card, is drawn on until it draws.
-    pub(super) fn app_ground(&self, origin: &str, app_id: &str, widget: bool) -> Ground {
+    /// The theme an App starts in: its own as far as it is known, else the
+    /// user's.
+    pub(super) fn app_starts_in(&self, origin: &str, app_id: &str) -> Option<NativeTheme> {
         let mut state = self.state();
         self.kept(&mut state, origin, &Some(app_id.to_owned()))
             .or_else(|| self.kept(&mut state, origin, &self.own()))
+    }
+
+    /// What an App, or its widget on a card, is drawn on until it draws.
+    pub(super) fn app_ground(&self, origin: &str, app_id: &str, widget: bool) -> Ground {
+        self.app_starts_in(origin, app_id)
             .map(|theme| if widget { theme.card() } else { theme.ground() })
             .unwrap_or_default()
     }

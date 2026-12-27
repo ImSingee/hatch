@@ -117,8 +117,8 @@ class EngineThemes(
         return theme
     }
 
-    /** What an App is drawn on until it draws. */
-    fun ground(appId: String): ThemeGround = (current(appId) ?: current(own))?.ground ?: ThemeGround.BUILT_IN
+    /** The theme an App starts in: its own as far as it is known, else the user's. */
+    fun starting(appId: String): NativeTheme? = current(appId) ?: current(own)
 
     /**
      * The theme of an App: the one read last at once, which is why an App

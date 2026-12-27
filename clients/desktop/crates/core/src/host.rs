@@ -2005,6 +2005,11 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
             .unwrap_or_default()
     }
 
+    fn known_theme(&self, app_id: &str) -> Option<Value> {
+        let theme = self.host.upgrade()?.app_starts_in(&self.origin, app_id)?;
+        Some(theme.theme().clone())
+    }
+
     fn theme(&self, app_id: &str, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
         match self.host.upgrade() {
             Some(host) => host.theme_of(self.origin.clone(), Some(app_id.to_owned()), reply),

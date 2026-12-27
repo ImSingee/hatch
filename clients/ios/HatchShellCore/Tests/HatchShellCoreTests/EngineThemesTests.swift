@@ -119,7 +119,7 @@ final class EngineThemesTests: XCTestCase {
         engine.themes?.startsApp("a1")
         let app = await engine.themes?.theme(of: "a1")
         XCTAssertEqual(app?.key, "#101418")
-        XCTAssertEqual(engine.themes?.ground(of: "a1"), ThemeGround(background: "#101418", isDark: true))
+        XCTAssertEqual(engine.themes?.starting("a1")?.ground, ThemeGround(background: "#101418", isDark: true))
         let own = try await engine.answer(.themeGet, nil) as? [String: Any]
         XCTAssertEqual(
             ((own?["theme"] as? [String: Any])?["cssVars"] as? [String: [String: String]])?["light"]?["background"],

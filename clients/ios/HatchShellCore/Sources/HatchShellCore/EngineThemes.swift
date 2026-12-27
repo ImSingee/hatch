@@ -114,8 +114,9 @@ public final class EngineThemes {
         return theme
     }
 
-    /// What an App is drawn on until it draws.
-    public func ground(of appId: String) -> ThemeGround { (current(appId) ?? current(own))?.ground ?? .builtIn }
+    /// The theme an App starts in: its own as far as it is known, else the
+    /// user's.
+    public func starting(_ appId: String) -> NativeTheme? { current(appId) ?? current(own) }
 
     /// The theme of an App: the one read last at once, which is why an App
     /// that starts begins a read of its own (`startsApp`), else the first

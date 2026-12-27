@@ -152,6 +152,14 @@ impl Themed {
         answer["theme"]["cssVars"]["light"]["background"].clone()
     }
 
+    /// The background of the theme `session`'s engine was started with.
+    fn starts_in(&self, session: &str) -> Value {
+        let params = self.runner.params.lock().unwrap();
+        params[session].get("theme").map_or(Value::Null, |theme| {
+            theme["cssVars"]["light"]["background"].clone()
+        })
+    }
+
     /// The backgrounds of the themes `session` was sent since.
     fn hears(&self, session: &str) -> Vec<Value> {
         let sent = self.runner.sent.lock().unwrap();
@@ -214,6 +222,26 @@ fn an_app_gets_the_theme_its_user_gave_it() {
     assert_eq!(own["background"], "#F4E8D0");
     let header = it.stub.header_of(THEME, "authorization");
     assert_eq!(header.as_deref(), Some("Bearer t1"));
+}
+
+/// The first frame is drawn before `hatch.theme.get` answers: an App and a
+/// widget start with their theme, or with the user's while theirs is not
+/// read. A read under way holds up neither.
+#[test]
+fn an_app_starts_with_the_theme_that_is_known() {
+    let w = Themed::with(DARK);
+    w.wait("the user's theme", || w.window().0.color == SAND);
+    let gate = Gate::new();
+    w.stub.route(
+        &format!("{THEME}?app=notes"),
+        Answer::json(200, on(DARK)).gated(&gate),
+    );
+    let early = w.open("notes", None);
+    assert_eq!(w.starts_in(&early), "#F4E8D0");
+    gate.open();
+    w.wait("the App's theme", || w.hears(&early) == [json!("#101418")]);
+    let later = w.open("notes", Some("p1"));
+    assert_eq!(w.starts_in(&later), "#101418");
 }
 
 /// The first widgets of an App ask while its theme is being read: one read

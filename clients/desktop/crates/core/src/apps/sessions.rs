@@ -95,8 +95,8 @@ pub struct NativeStart {
     pub grant: Value,
     /// The calls its bridge answers ([`catalog::host_calls`]).
     pub calls: Vec<&'static str>,
-    /// `host.params`: `platform`, `route`, `packageBuild`, a widget's
-    /// `surface` and `units`, and what an engine that shows nothing is for:
+    /// `host.params`: `platform`, `route`, `packageBuild`, the `theme` its
+    /// first frame draws in, a widget's `surface` and `units`, and what an engine that shows nothing is for:
     /// `surface` and `glanceAction`.
     pub params: Map<String, Value>,
     /// The App's or the placement's own storage (NSH's data directory).
@@ -193,6 +193,8 @@ pub trait AccountEvents: Send + Sync + 'static {
     /// The ground of the App's theme, or of a card in it for a widget, as far
     /// as it is known.
     fn ground(&self, app_id: &str, widget: bool) -> Ground;
+    /// The theme the App starts in, as far as it is known.
+    fn known_theme(&self, app_id: &str) -> Option<Value>;
     /// The App's theme for the signed-in user.
     fn theme(&self, app_id: &str, reply: Box<dyn FnOnce(Option<Value>) + Send>);
     /// A call was refused the session: it may have ended.
@@ -747,6 +749,10 @@ impl AppSessions {
             }
         }
         params.insert("route".into(), json!(route));
+        // An App that asks for it (`hatch.theme.get`) has drawn before it hears.
+        if let Some(theme) = self.events.known_theme(&live.app_id) {
+            params.insert("theme".into(), theme);
+        }
         let start = NativeStart {
             session: session.clone(),
             nsh_app_id: nsh_app_id(&live.app_id),
@@ -1479,6 +1485,9 @@ mod tests {
         fn theme_ahead(&self, _: &str) {}
         fn ground(&self, _: &str, _: bool) -> Ground {
             Ground::default()
+        }
+        fn known_theme(&self, _: &str) -> Option<Value> {
+            None
         }
         fn theme(&self, _: &str, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
             reply(None);

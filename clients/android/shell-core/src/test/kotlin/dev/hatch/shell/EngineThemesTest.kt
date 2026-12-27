@@ -84,7 +84,7 @@ class EngineThemesTest {
         engine.themes?.startsApp("a1")
         engine.themes?.startsApp("a1")
         assertEquals("#101418", engine.themes?.theme("a1")?.key)
-        assertEquals(ThemeGround(0x101418, isDark = true), engine.themes?.ground("a1"))
+        assertEquals(ThemeGround(0x101418, isDark = true), engine.themes?.starting("a1")?.ground)
         val own = engine.answer(HostCall.ThemeGet, null).obj()["theme"].obj()["cssVars"].obj()["light"].obj()
         assertEquals("#edebe6", own["background"])
         assertEquals(listOf("", "a1"), reads.sorted())

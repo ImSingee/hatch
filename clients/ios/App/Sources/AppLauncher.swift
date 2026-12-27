@@ -177,7 +177,7 @@ final class AppLauncher: AppSessionLauncher {
             return try NativeAppRunner(
                 package: package, running: opened.running, app: opened.app, route: route, widget: widget, instance: origin,
                 origin: url, token: token, transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot,
-                offered: offered(), ground: themes?.ground(of: appId) ?? .builtIn, consents: consents, shell: shell, report: events.widget,
+                offered: offered(), theme: themes?.starting(appId), consents: consents, shell: shell, report: events.widget,
                 acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil,
                 questions: questions, alarms: alarms)
         } catch let failure as AppOpenFailure {
