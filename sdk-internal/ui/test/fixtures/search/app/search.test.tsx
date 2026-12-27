@@ -73,3 +73,34 @@ test('takes the row under the pointer', async () => {
   await app.press('label:Harvest log');
   await app.waitFor('text:Picked log');
 });
+
+test('has a button to close it where it fills the window, and only there', async () => {
+  const app = await open('./main.tsx', { platform: 'web', width: 390 });
+  await app.press('text:Find');
+  await app.waitFor(FIELD);
+  await app.press('label:Close');
+  await app.waitUntil(() => !app.shows(FIELD));
+  expect((await find('web')).shows('label:Close')).toBe(false);
+});
+
+test("keeps clear of an iPad window's controls and of its bottom", async () => {
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    width: 600,
+    height: 260,
+    safeArea: { top: 10, bottom: 20, left: 66 },
+    reservedRegions: [
+      {
+        kind: 'occlusion',
+        bounds: { origin: { x: 21, y: 21 }, size: { width: 41, height: 22 } },
+      },
+    ],
+  });
+  await app.press('text:Find');
+  await app.waitFor(FIELD);
+  expect(app.layout('label:Close')!.y).toBeGreaterThanOrEqual(43);
+  // The last row, once the list is at its end.
+  await app.scroll('label:Hoe', 1000);
+  const last = app.layout('label:Hoe')!;
+  expect(last.y + last.height).toBeLessThanOrEqual(240);
+});

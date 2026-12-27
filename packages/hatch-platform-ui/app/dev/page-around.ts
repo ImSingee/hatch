@@ -14,6 +14,10 @@ const page: Page = {
     assign: (url) => host.post('hatch.host.url.open', { url }),
     reload: () => undefined,
   },
+  open: (url, target) => {
+    host.post('hatch.host.url.open', { url, target });
+    return {};
+  },
   navigator: { clipboard: { writeText: () => Promise.resolve() } },
   // Copying without the clipboard above is all that makes elements.
   document: { getElementById: () => null } as unknown as Page['document'],

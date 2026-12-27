@@ -76,7 +76,7 @@ import { createPages } from './pages-state';
 import type { Screens } from './screens';
 import { WebPage } from './WebPage';
 import { createMentionApps } from './mentions-state';
-import { Search, SearchButton, createSearch } from './Search';
+import { Search, SearchButton, SearchContext, createSearch } from './Search';
 import { browserPick, createModels, devicePick } from './models-state';
 
 type State =
@@ -363,12 +363,17 @@ function Signed(props: {
     if (path === SECTION_PATHS.me) {
       pages.leave();
       section.set('me');
-    } else if (linkTarget(path, session.origin)?.kind === 'url')
+    } else if (linkTarget(path, session.origin)?.kind !== 'url') openLink(path);
+    else if (browser) {
+      // In a tab of its own: in this one it would end the Apps that run and
+      // what is written here.
+      if (!browser.openTab(session.origin + path))
+        Toast.error(t('webPage.browserFailed'));
+    } else
       ctx.openUrl(session.origin + path).catch((error: unknown) => {
         if (!isCancelled(error))
           Toast.error(t('webPage.browserFailed'), errorText(error));
       });
-    else openLink(path);
   };
   /** As the Web does: an App without a page to open is managed. */
   const openFound = (app: AppSummary) => {
@@ -546,103 +551,105 @@ function Signed(props: {
           onBack={pages.leave}
           page={() => <WebPage apps={host.apps} state={pages} />}
         >
-          <AppShell
-            title={t('app.name')}
-            value={section()}
-            defaultValue={page ? start : undefined}
-            onChange={(id) => section.set(id)}
-            actions={<SearchButton search={search} />}
-            sections={[
-              {
-                id: 'desk',
-                label: t('desk.title'),
-                icon: IconDashboard,
-                content: () => (
-                  <Desk
-                    ctx={ctx}
-                    openApp={openApp}
-                    opening={dashboardOpening}
-                    onOpening={() => dashboardOpening.set(null)}
-                  />
-                ),
-              },
-              {
-                id: 'agent',
-                label: t('agent.title'),
-                icon: IconMessages,
-                content: () => (
-                  <Agent
-                    ctx={ctx}
-                    Chat={props.screens.Chat}
-                    NewChat={props.screens.NewChat}
-                    openApp={openApp}
-                    opening={chatOpening}
-                    onOpening={() => chatOpening.set(null)}
-                  />
-                ),
-              },
-              {
-                id: 'apps',
-                label: t('apps.title'),
-                icon: IconApps,
-                content: () => (
-                  <Apps
-                    ctx={ctx}
-                    apps={appsOf}
-                    beside={beside}
-                    onAppShown={(shown) => appShown.set(shown)}
-                    request={request}
-                    details={appDetails}
-                    onDetails={() => appDetails.set(null)}
-                    newApp={() => {
-                      chatOpening.set({
-                        chatId: null,
-                        create: {},
-                        at: asks.next(),
-                      });
-                      section.set('agent');
-                    }}
-                  />
-                ),
-              },
-              {
-                id: 'notifications',
-                label: t('notifications.title'),
-                icon: IconBell,
-                // The count every device shares; more than 99 shows as 99+.
-                badge:
-                  unread() > 99
-                    ? '99+'
-                    : unread() > 0
-                      ? String(unread())
-                      : undefined,
-                content: () => (
-                  <Notifications
-                    ctx={ctx}
-                    state={notifications}
-                    openApp={openApp}
-                    opening={pushOpened}
-                    onOpening={() => pushOpened.set(null)}
-                  />
-                ),
-              },
-              {
-                id: 'me',
-                label: t('me.title'),
-                icon: IconUser,
-                content: () => (
-                  <Me
-                    ctx={ctx}
-                    language={language}
-                    screens={props.screens}
-                    opening={settingsOpening}
-                    onOpening={() => settingsOpening.set(null)}
-                    openLink={openLink}
-                  />
-                ),
-              },
-            ]}
-          />
+          <SearchContext.Provider value={search}>
+            <AppShell
+              title={t('app.name')}
+              value={section()}
+              defaultValue={page ? start : undefined}
+              onChange={(id) => section.set(id)}
+              actions={<SearchButton search={search} />}
+              sections={[
+                {
+                  id: 'desk',
+                  label: t('desk.title'),
+                  icon: IconDashboard,
+                  content: () => (
+                    <Desk
+                      ctx={ctx}
+                      openApp={openApp}
+                      opening={dashboardOpening}
+                      onOpening={() => dashboardOpening.set(null)}
+                    />
+                  ),
+                },
+                {
+                  id: 'agent',
+                  label: t('agent.title'),
+                  icon: IconMessages,
+                  content: () => (
+                    <Agent
+                      ctx={ctx}
+                      Chat={props.screens.Chat}
+                      NewChat={props.screens.NewChat}
+                      openApp={openApp}
+                      opening={chatOpening}
+                      onOpening={() => chatOpening.set(null)}
+                    />
+                  ),
+                },
+                {
+                  id: 'apps',
+                  label: t('apps.title'),
+                  icon: IconApps,
+                  content: () => (
+                    <Apps
+                      ctx={ctx}
+                      apps={appsOf}
+                      beside={beside}
+                      onAppShown={(shown) => appShown.set(shown)}
+                      request={request}
+                      details={appDetails}
+                      onDetails={() => appDetails.set(null)}
+                      newApp={() => {
+                        chatOpening.set({
+                          chatId: null,
+                          create: {},
+                          at: asks.next(),
+                        });
+                        section.set('agent');
+                      }}
+                    />
+                  ),
+                },
+                {
+                  id: 'notifications',
+                  label: t('notifications.title'),
+                  icon: IconBell,
+                  // The count every device shares; more than 99 shows as 99+.
+                  badge:
+                    unread() > 99
+                      ? '99+'
+                      : unread() > 0
+                        ? String(unread())
+                        : undefined,
+                  content: () => (
+                    <Notifications
+                      ctx={ctx}
+                      state={notifications}
+                      openApp={openApp}
+                      opening={pushOpened}
+                      onOpening={() => pushOpened.set(null)}
+                    />
+                  ),
+                },
+                {
+                  id: 'me',
+                  label: t('me.title'),
+                  icon: IconUser,
+                  content: () => (
+                    <Me
+                      ctx={ctx}
+                      language={language}
+                      screens={props.screens}
+                      opening={settingsOpening}
+                      onOpening={() => settingsOpening.set(null)}
+                      openLink={openLink}
+                    />
+                  ),
+                },
+              ]}
+            />
+          </SearchContext.Provider>
         </OverPage>
       </BelowAnnouncements>
       <Search ctx={ctx} search={search} goTo={goTo} openApp={openFound} />

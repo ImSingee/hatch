@@ -415,7 +415,9 @@ everywhere (`UI_CHORDS`: `mod+k`, its search) do not reach the UI. A host that
 can gives the UI a press of one of these instead of the App, unless `reserved`
 has it: the web page host does, as a press on the App's view. The apps do not
 yet: there the shortcut works while the UI has the keyboard. A host that does
-not know the field ignores it.
+not know the field ignores it. An open that finds the App running replaces the
+list, also with none: the UI opens a widget of the Desk again when a deployment
+changes it.
 
 The host
 checks `runtime` again from what it loads, and always runs the live

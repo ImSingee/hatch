@@ -756,6 +756,7 @@
     "button": "Search %{shortcut}",
     "label": "Search Apps and pages",
     "goTo": "Go to",
+    "settings": "Settings",
     "apps": "Apps",
     "executions": "Executions",
     "meDetail": "Your account and settings",

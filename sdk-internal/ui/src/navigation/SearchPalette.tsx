@@ -12,12 +12,15 @@ import {
   keymap,
   signal,
   untracked,
+  windowSize,
 } from 'nsh';
 import type { JSX, ScrollRef, ViewRef } from 'nsh';
 import { Dialog as BaseDialog, Input } from 'nsh/base';
 import { compositionGate } from '../chat/rules';
 import { Each, If } from '../core/control';
+import { windowCorner } from '../core/corner';
 import { byLook, mobileLook } from '../core/env';
+import { label } from '../core/labels';
 import { InOverlayContext, countOverlay } from '../core/overlay';
 import {
   BACKDROP,
@@ -27,7 +30,8 @@ import {
 } from '../core/styles';
 import { Avatar } from '../display/Display';
 import { Glyph } from '../icons/Icon';
-import { IconSearch } from '../icons/icons.gen';
+import { IconSearch, IconX } from '../icons/icons.gen';
+import { IconButton } from '../input/Button';
 import { WELL_TEXT } from '../input/Field';
 import { searchGroups, searchHits } from './search';
 import type { SearchGroup, SearchOption } from './search';
@@ -58,9 +62,17 @@ const WINDOW = byLook({
   windows: 'rounded-(--radius-sm) border border-hairline',
 });
 
+/** Whether the window fills the surface, as `max-sm:` has it. */
+const fills = () => windowSize().width < 640;
+
 export function SearchPalette(props: SearchPaletteProps): JSX.Element {
   countOverlay(() => props.open);
   const open = computed(() => props.open);
+  /** Filling a narrow iPad window, it starts below its controls. */
+  const clear = () => {
+    const corner = fills() ? windowCorner() : null;
+    return corner ? { paddingTop: corner.bottom } : undefined;
+  };
   return (
     <BaseDialog
       open={open()}
@@ -69,6 +81,7 @@ export function SearchPalette(props: SearchPaletteProps): JSX.Element {
       onOpenChange={(event) => props.onOpenChange(event.open)}
       backdropClass={BACKDROP}
       class={`mx-auto mb-auto mt-24 max-h-[75%] w-full max-w-xl overflow-hidden bg-card shadow-window max-sm:m-0 max-sm:h-full max-sm:max-h-none max-sm:max-w-none max-sm:rounded-none max-sm:pt-[env(safe-area-inset-top)] ${WINDOW}`}
+      style={clear()}
     >
       <InOverlayContext.Provider value>
         {/* Made anew each time: it opens with an empty field. */}
@@ -156,7 +169,9 @@ function Search(props: SearchPaletteProps): JSX.Element {
           }}
           placeholder={props.label}
           accessibilityLabel={props.label}
-          accessibilityActiveDescendant={mobileLook ? null : activeRow()}
+          accessibilityActiveDescendant={
+            active() && !mobileLook ? activeRow() : null
+          }
           autoComplete="off"
           autoCorrect={false}
           autoCapitalize="none"
@@ -164,12 +179,23 @@ function Search(props: SearchPaletteProps): JSX.Element {
           // oxlint-disable-next-line jsx-a11y/no-autofocus -- a window opened to write in
           autoFocus
         />
+        {/* No backdrop is left to press. */}
+        <If when={fills()}>
+          <View class="-mr-2">
+            <IconButton
+              icon={IconX}
+              label={label('close')}
+              size="sm"
+              onPress={() => props.onOpenChange(false)}
+            />
+          </View>
+        </If>
       </View>
       <If when={options().length > 0}>
         <Scroll
           ref={(ref) => list.bind(ref)}
           class="my-1.5 max-h-105 min-h-0 shrink grow-0 self-stretch max-sm:mb-0 max-sm:max-h-none max-sm:flex-1"
-          contentClass="px-1.5"
+          contentClass="px-1.5 max-sm:pb-[env(safe-area-inset-bottom)]"
           keyboardShouldPersistTaps="handled"
         >
           <View

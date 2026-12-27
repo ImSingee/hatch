@@ -7,18 +7,28 @@ import {
   IconActivity,
   IconApps,
   IconBell,
+  IconBolt,
   IconDashboard,
+  IconHammer,
+  IconInfoCircle,
   IconLayoutGrid,
   IconMessages,
+  IconRobot,
   IconSearch,
   IconUser,
   IconButton,
 } from '@hatch/ui';
-import { SearchPalette, currentPane, overlayShown } from '@hatch/ui/surfaces';
+import {
+  SearchPalette,
+  SectionsContext,
+  currentPane,
+  overlayShown,
+} from '@hatch/ui/surfaces';
 import type { SearchGroup } from '@hatch/ui/surfaces';
 import {
   cleanup,
   computed,
+  context,
   keymap,
   locale,
   platform,
@@ -28,6 +38,9 @@ import {
 import { t } from 'nsh/i18n';
 import { shownApps } from '../core/apps';
 import type { AppSummary } from '../core/apps';
+import { SETTINGS_PAGES } from '../core/links';
+import type { SettingsPage } from '../core/links';
+import { browser } from '../host/browser';
 import { SEARCH_CHORD } from '../host/contract';
 import type { Ctx } from './context';
 
@@ -81,6 +94,38 @@ export function SearchButton(props: { search: SearchControl }) {
   );
 }
 
+/** The search around the sections, for `TitleSearch`. */
+export const SearchContext = context<SearchControl | null>(null);
+
+/** In the title row of each section's page while the sections are at the
+ * bottom, which has no room for it: a phone's browser has no other way to it.
+ * The phone apps have none, as before. */
+export function TitleSearch() {
+  const search = SearchContext();
+  const sections = SectionsContext();
+  return (
+    <>
+      {browser && search && sections() === null ? (
+        <IconButton
+          icon={IconSearch}
+          label={t('search.label')}
+          onPress={search.toggle}
+        />
+      ) : null}
+    </>
+  );
+}
+
+const SETTINGS: Record<
+  SettingsPage,
+  { title: () => string; icon: typeof IconBolt }
+> = {
+  about: { title: () => t('about.title'), icon: IconInfoCircle },
+  'agent-runner': { title: () => t('runner.title'), icon: IconRobot },
+  backends: { title: () => t('backends.title'), icon: IconBolt },
+  builder: { title: () => t('builder.title'), icon: IconHammer },
+};
+
 export function Search(props: {
   ctx: Ctx;
   search: SearchControl;
@@ -124,6 +169,14 @@ export function Search(props: {
         detail: app.description,
         keywords: [app.slug],
         src: (app.iconPath && mentionApps.icons()[app.iconPath]) || null,
+      })),
+    },
+    {
+      label: t('search.settings'),
+      options: SETTINGS_PAGES.map((page) => ({
+        id: `/settings/${page}`,
+        label: SETTINGS[page].title(),
+        icon: SETTINGS[page].icon,
       })),
     },
   ]);

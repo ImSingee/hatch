@@ -64,6 +64,7 @@ import type { AppActions, BesideControl } from './app-actions';
 import type { AppThemes } from './app-themes-state';
 import type { AppsState } from './apps-state';
 import type { Ctx } from './context';
+import { TitleSearch } from './Search';
 import { errorText } from './context';
 
 function stateBadge(app: AppSummary): BadgeProps | undefined {
@@ -721,6 +722,7 @@ function AppList(props: {
         title={t('apps.title')}
         actions={
           <Row gap="xs">
+            <TitleSearch />
             <IconButton
               icon={IconRefresh}
               label={t('apps.refresh')}

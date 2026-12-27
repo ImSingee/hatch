@@ -756,6 +756,7 @@
     "button": "搜索 %{shortcut}",
     "label": "搜索 App 和页面",
     "goTo": "前往",
+    "settings": "设置",
     "apps": "App",
     "executions": "执行记录",
     "meDetail": "你的账户和设置",

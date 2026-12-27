@@ -161,6 +161,74 @@ test('goes to the places, those of the web too', async () => {
   });
 });
 
+/** A page of the instance in a browser (`web.test.tsx`), on a phone or a
+ * computer. */
+const inBrowser = (touch: boolean) =>
+  open('./dev/web-page.tsx', {
+    platform: 'web',
+    width: touch ? 390 : 1200,
+    height: 800,
+    modules: touch
+      ? { nsh: { 'platform.desktop': false, 'platform.idiom': 'phone' } }
+      : undefined,
+    network: {
+      [`POST ${ORIGIN}/*`]: { status: 501, body: { code: 'unimplemented' } },
+    },
+    host: {
+      params: { address: `${ORIGIN}/notifications` },
+      handlers: {
+        'hatch.host.url.open': { opened: true },
+        'hatch.host.hello': {
+          contract: { min: 1, max: 1 },
+          host: { name: 'Hatch', version: '1.0.0', platform: 'web' },
+          capabilities: ['url.open', 'apps.open', 'apps.attach', 'apps.close'],
+        },
+        'hatch.host.session.get': {
+          origin: ORIGIN,
+          token: null,
+          user: { id: 'u1', name: 'Avery Example', email: null },
+        },
+      },
+    },
+  });
+
+test('opens a page only the classic UI has in a tab of its own', async () => {
+  const ui = await inBrowser(false);
+  await ui.waitFor('label:Desk');
+  await ui.keyboard.press('ctrl+k');
+  await ui.type(FIELD, 'executions');
+  await ui.keyboard.press('enter');
+  const opened = () =>
+    ui.host
+      .posts()
+      .map(({ data }) => data as { url?: string })
+      .filter((data) => data?.url === `${ORIGIN}/executions`);
+  await ui.waitUntil(() => opened().length > 0);
+  // This page stays, with all that runs and is written in it.
+  expect(opened()).toEqual([{ url: `${ORIGIN}/executions`, target: '_blank' }]);
+});
+
+test("has a button on each section's page in a phone's browser", async () => {
+  const ui = await inBrowser(true);
+  for (const section of ['Desk', 'Agent', 'Apps', 'Notifications', 'Me']) {
+    await ui.press(`label:${section}`);
+    await ui.waitUntil(() => ui.count(FIELD) === 1);
+    await ui.press(FIELD);
+    await ui.waitFor('text:Executions');
+    await ui.press('label:Close');
+    await ui.waitUntil(() => !ui.shows('text:Executions'));
+  }
+});
+
+test('finds the pages of the settings by their names', async () => {
+  const ui = await start();
+  await ui.keyboard.press('cmd+k');
+  await ui.type(FIELD, 'about');
+  await ui.keyboard.press('enter');
+  await ui.waitFor('label:Back');
+  await ui.waitFor('text:About');
+});
+
 test('closes with the same keys, and stays away from a dialog', async () => {
   const ui = await start();
   await ui.keyboard.press('cmd+k');

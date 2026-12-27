@@ -66,6 +66,7 @@ import type {
   TilePlace,
 } from '../core/desk';
 import type { Ctx } from './context';
+import { TitleSearch } from './Search';
 import { errorText } from './context';
 import { createDesk } from './desk-state';
 import type { DeskState } from './desk-state';
@@ -726,6 +727,7 @@ function DeskHome(props: {
       onRefresh={refreshAll}
       actions={
         <>
+          <TitleSearch />
           <IconButton
             icon={IconRefresh}
             label={t('desk.refresh')}

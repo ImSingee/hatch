@@ -52,6 +52,7 @@ import type {
 import type { HostConsents } from '../host/api';
 import { browser } from '../host/browser';
 import type { Ctx } from './context';
+import { TitleSearch } from './Search';
 import { errorText, isCancelled } from './context';
 import type { LanguageState } from './language-state';
 import { MenuBarSettings } from './MenuBarSettings';
@@ -347,7 +348,7 @@ function Overview(props: {
   const { signOut } = host;
 
   return (
-    <Page title={t('me.title')} width="narrow">
+    <Page title={t('me.title')} width="narrow" actions={<TitleSearch />}>
       <Stack gap="xl" align="stretch">
         <Row gap="md" align="center">
           <Avatar

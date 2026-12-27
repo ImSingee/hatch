@@ -1087,7 +1087,7 @@ test("a UI's shortcut pressed inside an App reaches the UI, unless the App keeps
   expect(plain.press(chord({ shiftKey: true }))).toBe(true);
   expect(plain.press(chord({ isComposing: true }))).toBe(true);
   expect(heard).toHaveLength(1);
-  // The UI had no use for it: a dialog of its own is open.
+  // The UI did not take it: it listens for this one no longer.
   takes = false;
   expect(plain.press(chord())).toBe(true);
   takes = true;
@@ -1122,5 +1122,12 @@ test("a UI's shortcut pressed inside an App reaches the UI, unless the App keeps
   const keeps = await start('keeps', ['mod+k']);
   expect(keeps.press(chord())).toBe(true);
   expect(heard).toEqual([]);
+
+  // Deployed again while it runs, an App keeps others.
+  await open(app('plain', { reserved: ['mod+k'] }));
+  expect(plain.press(chord())).toBe(true);
+  await open(app('keeps'));
+  expect(keeps.press(chord())).toBe(false);
+  expect(heard).toEqual([keeps.element]);
   document.removeEventListener('keydown', listen);
 });
