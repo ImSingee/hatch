@@ -96,8 +96,9 @@ import type { WantedWidget } from './widgets-state';
  * a quick look elsewhere does not restart it (the Web's grace). */
 const OFF_SCREEN_STOP_MS = 1500;
 
-/** From this width of its pane on, the Desk shows what ran today beside the
- * widgets: a window 1920 wide has it, with the sections beside the page. */
+/** From this width on, the Desk shows what ran today beside the widgets. It
+ * is the app's width, with the sections' sidebar: the widgets keep about 900.
+ * (React waits for 1920.) */
 const TODAY_FROM = 1600;
 
 /** The greeting for the hour, as the Mobile home has it. */

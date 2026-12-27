@@ -39,8 +39,9 @@ neither has a setting, a database field or a CLI command.
 - **Address.** The page starts with what its address names, and keeps the
   address of what is on screen: a dashboard, a chat, an App with its own route
   (`/app/<slug>#<route>`), its tasks and their runs, the runs of all
-  Apps, a section (`app/screens/page-address.ts`). Another screen adds an entry to the history; an App's own steps already have theirs
-  in the tab's history, and an App that is renamed keeps its entry. A page
+  Apps, a section (`app/screens/page-address.ts`). Another screen adds an
+  entry to the history; an App's own steps already have theirs in the tab's
+  history, and an App that is renamed keeps its entry. A page
   whose screen is loaded when it is shown says its address where it is
   pushed, not in that screen (`Me.tsx`): said later, it adds a second entry
   and Forward leads nowhere. A step of the browser's adds none: NSH takes the
