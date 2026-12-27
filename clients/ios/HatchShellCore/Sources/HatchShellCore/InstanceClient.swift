@@ -164,26 +164,19 @@ public struct InstanceClient: Sendable {
         return try? await client.describePlatformUi().hostApiMajor
     }
 
-    /// The user's theme on an instance.
-    public struct Theme {
-        /// As NSH draws it (`cssVars`).
-        public let nsh: [String: Any]
-        /// Whether its background is dark: what the system draws over the
-        /// app, its status bar, is light then.
-        public let isDark: Bool
-    }
-
-    /// The user's theme, the instance's `/api/theme/native` read with the
-    /// token. Nil without a usable answer.
-    public func theme(_ origin: String, token: String) async -> Theme? {
+    /// The user's theme, or the one an App of theirs is drawn in (`app`, its
+    /// id): the instance's `/api/theme/native` read with the token. Nil
+    /// without a usable answer.
+    public func theme(_ origin: String, token: String, app: String? = nil) async -> NativeTheme? {
+        guard var address = URLComponents(string: "\(origin)/api/theme/native") else { return nil }
+        if let app { address.queryItems = [URLQueryItem(name: "app", value: app)] }
+        guard let url = address.url else { return nil }
         let request = HTTPRequest(
-            method: "GET", url: URL(string: "\(origin)/api/theme/native")!,
+            method: "GET", url: url,
             headers: ["authorization": "Bearer \(token)"], body: nil, timeout: Self.requestTimeout)
-        guard let response = try? await transport.send(request), (200..<300).contains(response.status),
-            let answer = object(response.body), let theme = answer["theme"] as? [String: Any],
-            let vars = theme["cssVars"] as? [String: Any], vars["light"] is [String: Any]
+        guard let response = try? await transport.send(request), (200..<300).contains(response.status)
         else { return nil }
-        return Theme(nsh: theme, isDark: answer["appearance"] as? String == "dark")
+        return NativeTheme(response.body)
     }
 
     /// Revokes a session on the instance; whether the instance took it.

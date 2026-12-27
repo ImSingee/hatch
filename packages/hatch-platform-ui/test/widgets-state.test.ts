@@ -45,6 +45,8 @@ const WEATHER: DeskWidget = {
   name: 'Forecast',
   runtime: 'native',
   runtimeNamed: true,
+  defaultSize: { w: 4, h: 3 },
+  supportedSizes: [],
 };
 const HARVEST: DeskWidget = {
   ...WEATHER,

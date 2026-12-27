@@ -43,7 +43,7 @@ enum Glances {
         }
     }
 
-    /// The surface the glance colors were checked on: the user's theme's, or
+    /// The surface the glance colors were checked on: the App's theme's, or
     /// the built-in one's.
     static func surface(_ theme: GlanceUserTheme?, dark: Bool) -> Color {
         let hex = theme?.surface ?? GlanceIcons.defaultSurfaces[dark ? "dark" : "light"]

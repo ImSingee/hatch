@@ -51,6 +51,7 @@ import {
   readWidgetRefreshed,
   readWidgetStarted,
   readWindowChanged,
+  ThemeShownPost,
 } from './contract';
 import type {
   PageOpenRequest,
@@ -488,6 +489,10 @@ export async function connectHost(): Promise<HostApi> {
     ChatText: can('chat.text') ? NativeChatText : null,
     themeChanged: can('theme')
       ? () => host.post(HOST_CALLS.themeChanged, null)
+      : null,
+    themeShown: can('appThemes')
+      ? (appId) =>
+          host.post(HOST_CALLS.themeShown, { appId } satisfies ThemeShownPost)
       : null,
     notificationsDeleted: can('notifications.deleted')
       ? (ids) => {

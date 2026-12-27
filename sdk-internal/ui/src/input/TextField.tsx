@@ -4,7 +4,7 @@ import { Input, NumberInput } from 'nsh/base';
 import type { IconData } from '../core/types';
 import { Glyph } from '../icons/Icon';
 import { IconMinus, IconPlus } from '../icons/icons.gen';
-import { look } from '../core/env';
+import { look, touch } from '../core/env';
 import {
   Field,
   SEARCH_WELL,
@@ -100,6 +100,10 @@ export type TextFieldProps = FieldProps & {
   icon?: IconData;
   maxLength?: number;
   readOnly?: boolean;
+  /** Takes the keyboard as it shows, on the web and the desktops: for the
+   * first field of a `Dialog`, so typing starts there. Not on phones, where
+   * a keyboard nobody asked for covers half the screen. */
+  autoFocus?: boolean;
   /** Shows no label above the field; screen readers still read it. Only
    * for `kind="search"` at the top of a list, where the magnifier and the
    * placeholder say what the field does. */
@@ -148,6 +152,8 @@ export function TextField(props: TextFieldProps): JSX.Element {
           placeholder={props.placeholder}
           maxLength={props.maxLength}
           readonly={props.readOnly}
+          // oxlint-disable-next-line jsx-a11y/no-autofocus -- the App asks for it, in a dialog
+          autoFocus={props.autoFocus === true && !touch}
           disabled={disabled()}
           accessibilityLabel={props.label}
           accessibilityHint={props.description}
@@ -175,6 +181,8 @@ export type TextAreaProps = FieldProps & {
   rows?: 3 | 5 | 8;
   maxLength?: number;
   readOnly?: boolean;
+  /** Takes the keyboard as it shows, as `TextField`'s does. */
+  autoFocus?: boolean;
 };
 
 const ROWS: Record<NonNullable<TextAreaProps['rows']>, string> = {
@@ -207,6 +215,8 @@ export function TextArea(props: TextAreaProps): JSX.Element {
           placeholder={props.placeholder}
           maxLength={props.maxLength}
           readonly={props.readOnly}
+          // oxlint-disable-next-line jsx-a11y/no-autofocus -- the App asks for it, in a dialog
+          autoFocus={props.autoFocus === true && !touch}
           disabled={disabled()}
           accessibilityLabel={props.label}
           accessibilityHint={props.description}

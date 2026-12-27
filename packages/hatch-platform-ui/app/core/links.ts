@@ -160,8 +160,9 @@ export function notificationLink(
 
 /** The page a `link.open` path names, on the instance the UI shows. */
 export type LinkTarget =
-  /** The Desk; `dashboardId`: that dashboard. */
-  | { kind: 'desk'; dashboardId?: string }
+  /** The Desk; `dashboardId`: that dashboard; `list`: the page of all of
+   * them. */
+  | { kind: 'desk'; dashboardId?: string; list?: true }
   | { kind: 'apps' }
   /** An App, at `route` (its own route, after `#` in its address).
    * `appId`: the link names it by id too, as the widgets of an application
@@ -212,7 +213,10 @@ export function linkTarget(path: string, origin: string): LinkTarget | null {
   switch (first) {
     case 'dashboard':
     case 'dashboards':
-      if (count === 1) return { kind: 'desk' };
+      if (count === 1)
+        return first === 'dashboards'
+          ? { kind: 'desk', list: true }
+          : { kind: 'desk' };
       if (first === 'dashboard' && count === 2)
         return ID.test(second) ? { kind: 'desk', dashboardId: second } : null;
       return outside();

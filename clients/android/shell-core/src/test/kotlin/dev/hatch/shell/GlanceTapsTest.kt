@@ -91,7 +91,7 @@ class GlanceTapsTest {
 
         override fun stop() = taps.end()
 
-        override fun theme(theme: Any) {}
+        override fun theme(theme: NativeTheme) {}
 
         override fun visibilityChanged(visible: Boolean) {}
 
