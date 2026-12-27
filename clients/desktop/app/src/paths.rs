@@ -47,6 +47,7 @@ pub struct Paths {
     /// Where the Tauri app of the same id kept its settings, if the system
     /// says: the app starts without.
     before: Option<PathBuf>,
+    shared: PathBuf,
     identity: Identity,
 }
 
@@ -130,6 +131,7 @@ impl Paths {
         Ok(Self {
             root: data_home()?.join(&id),
             before: settings_home().map(|home| home.join(&id)),
+            shared: std::env::temp_dir().join(format!("{id}.shared")),
             identity,
         })
     }
@@ -139,6 +141,7 @@ impl Paths {
     pub fn at(root: PathBuf) -> Self {
         Self {
             before: Some(root.clone()),
+            shared: root.join("shared"),
             root,
             identity: Identity::Released,
         }
@@ -279,6 +282,11 @@ impl Paths {
     /// Downloads under way, before they move to the user's folder.
     pub fn downloads_root(&self) -> PathBuf {
         self.root.join("downloads")
+    }
+    /// Files an App has the user share, for a while: with the system's
+    /// temporary files, which no backup takes.
+    pub fn shared_root(&self) -> PathBuf {
+        self.shared.clone()
     }
     /// What the app's updates keep, and their downloads
     /// ([`hatch_desktop_core::updates`]).

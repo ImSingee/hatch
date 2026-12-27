@@ -298,28 +298,55 @@ works.
 ### Migrating a web App to native
 
 Migrate only when the user asks. The backend, proto, schema, widgets and data
-stay as they are; only the frontend is rewritten. Web widgets keep working in
+stay as they are, except for how files arrive (step 3); only the frontend is
+rewritten. Web widgets keep working in
 a native App; move them to native afterwards only if the user asks (see
 [Widgets](references/frontend-widgets.md#migrating-a-web-widget-to-native)):
 
 1. Read the React frontend and list its screens, navigation, and the RPC and
-   Data Table calls each screen makes.
+   Data Table calls each screen makes. List what it does with the browser too:
+   file inputs, dropped files, downloads, links that leave the App, copy
+   buttons, and every `fetch`.
 2. Map each screen to a pattern in the design system, and the navigation to
    `AppShell` sections and `NavStack` routes. Keep the addresses in
    `app.routes` working where you can: an `AppShell` section id is the first
    part of the address (`/notes`).
-3. Replace the files under `app/` with the native frontend (entry
+3. Map what it did with the browser to `device` (see [Files, links, the
+   clipboard and
+   sharing](references/frontend-native.md#files-links-the-clipboard-and-sharing)).
+   Leave none of it out, and tell the user what the row for video and audio
+   costs them.
+
+   | In the web App                                       | In the native App                                                                                                                                   |
+   | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `<input type="file">`, a drop zone                   | `device.pickFiles`, `device.pickPhotos`                                                                                                             |
+   | `fetch` or `FormData` that sends a file              | `file.upload('/path')`                                                                                                                              |
+   | `FileReader`, `file.text()`                          | `file.text()`, `file.bytes()`                                                                                                                       |
+   | `<a download>`, a `Blob` saved through a link        | `device.saveFile`                                                                                                                                   |
+   | `<a href>` to another site, `window.open`, `mailto:` | `device.openLink`                                                                                                                                   |
+   | `navigator.clipboard.writeText`                      | `device.copyText`                                                                                                                                   |
+   | `<img>` of a picture the backend keeps               | [Showing a picture the backend keeps](references/frontend-native.md#showing-a-picture-the-backend-keeps)                                            |
+   | `<video>`, `<audio>`                                 | the `media` capability ([Media](references/media.md)): only in Hatch's iOS app, once it is granted. Elsewhere offer the file with `device.saveFile` |
+   | `navigator.share`                                    | `device.share`, `device.shareFile`; where `device.supports('share')` is false, `device.copyText` or `device.saveFile`                               |
+
+   The backend changes only here: a webhook that took a multipart form or a
+   body it verified as an ordinary one takes the file itself as the body, with
+   `verifyUpload`. The name and other fields go in the query.
+
+4. Replace the files under `app/` with the native frontend (entry
    `app/main.tsx`), using the clients from `@hatch/app/native` and
    `@hatch/app/native/rpc`. Delete `app/index.html` and the React-only
    frontend code.
-4. In the manifest, set `app.runtime: 'native'` and remove `app.html`.
-5. Remove packages only the old frontend used from `package.json` (keep
+   Move tests out of `app/`: `nsh check` reads every file there, and knows
+   neither `Deno` nor a test runner.
+5. In the manifest, set `app.runtime: 'native'` and remove `app.html`.
+6. Remove packages only the old frontend used from `package.json` (keep
    those the widgets, backend and the Connect client still import:
-   `@connectrpc/connect` and `@bufbuild/protobuf` stay) and refresh the
-   lockfile.
-6. Add these lines to `.gitignore`: `/nsh.json`, `/app/tsconfig.json` and
+   `@connectrpc/connect` and `@bufbuild/protobuf` stay, and so does `zod`,
+   which the manifest check needs) and refresh the lockfile.
+7. Add these lines to `.gitignore`: `/nsh.json`, `/app/tsconfig.json` and
    `.nsh/`.
-7. Commit, then run `hatch app update --directory <path> --json`: it
+8. Commit, then run `hatch app update --directory <path> --json`: it
    prepares the checkout again and writes `nsh.json` and `app/tsconfig.json`.
    Run the checks in [Native frontend](references/frontend-native.md#checks-before-deploying),
    fix, commit, and deploy.
@@ -715,8 +742,9 @@ existing flag.
 Read only the reference relevant to the requested capability:
 
 - [Native frontend](references/frontend-native.md): the default frontend of
-  new Apps: files, backend and Data Table clients, addresses and titles,
-  deploy rules, and the `nsh` checks. Read it with
+  new Apps: files, backend and Data Table clients, picking, sending and
+  saving files, opening links, copying text, addresses and titles, deploy
+  rules, and the `nsh` checks. Read it with
   [Design system](references/design-system.md): rules, screen patterns and
   every `@hatch/ui` component, including the notification cards of
   `@hatch/ui/card`.
@@ -728,6 +756,9 @@ Read only the reference relevant to the requested capability:
 - [Actions in Siri and Shortcuts](references/app-actions.md): what a native
   App offers outside its window (`app.actions`, `onAppAction`): inputs, what
   Siri says, and what a shortcut gets back.
+- [A server on the device](references/device-server.md): HTTP requests other
+  devices on the user's network make to a native App on their Mac (a page for a
+  phone, a home-automation box), and how to answer them safely.
 - [Alarms](references/alarms.md): alarms a native App rings on the phone,
   with the App closed and the phone silent.
 - [Sound and video](references/media.md): a queue that plays on with the App

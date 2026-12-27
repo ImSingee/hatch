@@ -22,6 +22,7 @@ impl<S: Shell> Host<S> {
             self.menu_bar.get().is_some(),
             self.media.get().is_some(),
             hears && self.apps.get().is_some_and(shows),
+            self.serves(state),
         )
     }
 

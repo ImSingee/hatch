@@ -5,11 +5,12 @@
 //! UI attaches it to; a component that goes away only takes the view out
 //! of the window, and the session keeps running.
 
-use super::{macos_downloads, macos_fullscreen, macos_media};
+use super::{macos_downloads, macos_fullscreen, macos_media, macos_serving};
 use crate::shell::DesktopHost;
 use block2::{Block, RcBlock};
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
-use hatch_desktop_core::apps::bridge::Bridge;
+use hatch_desktop_core::apps::device::{Pick, Picked, Share, Unpicked, Wanted};
+use hatch_desktop_core::apps::device_http::net::{Places, places};
 use hatch_desktop_core::apps::fullscreen::{Entered, PLACE};
 use hatch_desktop_core::apps::sessions::{Ended, Leaves, NativeStart, Runner, Started, WebStart};
 use hatch_desktop_core::apps::web::{
@@ -17,7 +18,6 @@ use hatch_desktop_core::apps::web::{
     is_attachment, replace_with,
 };
 use hatch_desktop_core::apps::{OpenFailure, Runtime};
-use hatch_desktop_core::media;
 use hatch_desktop_core::pages;
 use nsh_engine::HostChannel;
 use nsh_platform_macos::objc2::rc::{Allocated, Retained};
@@ -31,8 +31,8 @@ use nsh_platform_macos::objc2_app_kit::{
     NSWindowOcclusionState,
 };
 use nsh_platform_macos::objc2_foundation::{
-    NSArray, NSData, NSError, NSHTTPURLResponse, NSPoint, NSRect, NSSize, NSString, NSURL,
-    NSURLResponse,
+    NSArray, NSData, NSError, NSHTTPURLResponse, NSPoint, NSRect, NSRectEdge, NSSize, NSString,
+    NSURL, NSURLResponse,
 };
 use nsh_platform_macos::{
     AppOptions, AppView, CacheLocation, CacheOptions, ComponentContext, FocusDirection, Limits,
@@ -47,6 +47,10 @@ use std::time::Instant;
 
 // WebKit, for the web Apps' views (NSH loads it only for its own).
 #[link(name = "WebKit", kind = "framework")]
+unsafe extern "C" {}
+
+// The types of file a native App's picker offers.
+#[link(name = "UniformTypeIdentifiers", kind = "framework")]
 unsafe extern "C" {}
 
 /// The runner the host's App sessions use on this machine.
@@ -67,6 +71,8 @@ enum Shown {
         name: String,
         view: Rc<AppView>,
         channel: HostChannel,
+        /// The file panel the App waits on.
+        question: Rc<Question>,
     },
     Web {
         web: Retained<AnyObject>,
@@ -83,15 +89,22 @@ impl Shown {
         }
     }
 
+    fn question(&self) -> &Question {
+        match self {
+            Shown::Native { question, .. } => question,
+            Shown::Web { delegate, .. } => &delegate.ivars().question,
+        }
+    }
+
     fn stop(&self) {
         let view = self.view();
         view.removeFromSuperview();
+        // What the App waits on goes with it, answered first: WebKit takes
+        // no view away with an answer owed.
+        self.question().stop();
         match self {
             Shown::Native { view, .. } => view.stop(),
             Shown::Web { web, delegate } => {
-                // A dialog the page waits on goes with it, answered first:
-                // WebKit takes no view away with an answer owed.
-                delegate.ivars().question.stop();
                 // SAFETY: WebKit's documented API; the delegate goes with
                 // the session, and observes the view since `web` made it.
                 unsafe {
@@ -130,6 +143,7 @@ struct Apps {
 
 thread_local! {
     static APPS: RefCell<Apps> = RefCell::default();
+    static SHARING: RefCell<Option<Sharing>> = const { RefCell::new(None) };
 }
 
 /// The app quits: every session stops now, on the main thread.
@@ -243,6 +257,39 @@ impl Runner for MacRunner {
         on_main(move |_| tell(&session, &name, data));
     }
 
+    fn pick(&self, session: &str, pick: Pick, reply: Box<dyn FnOnce(Picked) + Send>) {
+        let session = session.to_owned();
+        on_main(move |_| pick_files(&session, &pick, reply));
+    }
+
+    fn has_share(&self) -> bool {
+        true
+    }
+
+    fn share(
+        &self,
+        session: &str,
+        share: Share,
+        wanted: Wanted,
+        reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>,
+    ) {
+        let session = session.to_owned();
+        on_main(move |_| {
+            reply(match wanted() {
+                true => show_share(&session, share),
+                false => Err(Unpicked::NotInFront),
+            });
+        });
+    }
+
+    fn networks(&self) -> Option<Places> {
+        Some(Box::new(places))
+    }
+
+    fn serves(&self, serves: bool) {
+        macos_serving::serves(serves);
+    }
+
     fn has_fullscreen(&self) -> bool {
         true
     }
@@ -284,28 +331,6 @@ pub(super) fn tell(session: &str, name: &str, data: Value) {
     });
 }
 
-/// Answers the calls `name` of an engine.
-fn answer(channel: &HostChannel, name: &'static str, bridge: Arc<Bridge>) {
-    let by_the_user = name == "hatch.nav.open" || name == media::PLAY;
-    channel.handle(name, move |call| {
-        let data = call.data().clone();
-        let reply = Box::new(move |answer| call.resolve(answer));
-        if !by_the_user && !media::CALLS.contains(&name) {
-            return bridge.call(name, &data, reply);
-        }
-        // The player's calls go one way, which keeps their order.
-        let bridge = bridge.clone();
-        on_main(move |_| {
-            // Whether the user sees the App now counts, not at the last
-            // check. The surfaces are the main thread's.
-            if by_the_user {
-                report_visible();
-            }
-            bridge.call(name, &data, reply);
-        });
-    });
-}
-
 /// Starts a native App, or one of its widgets: its package's bundle under
 /// the grant of its catalog, its own storage and caches, and a channel that
 /// answers only its bridge's calls.
@@ -313,7 +338,20 @@ fn native(mtm: MainThreadMarker, start: NativeStart) -> Result<Shown, String> {
     let channel = HostChannel::new();
     channel.set_params(start.params);
     for name in start.calls {
-        answer(&channel, name, start.bridge.clone());
+        let bridge = start.bridge.clone();
+        channel.handle(name, move |call| {
+            let name = call.name().to_owned();
+            let data = call.data().clone();
+            let reply = Box::new(move |answer| call.resolve(answer));
+            bridge.call_from_app(&name, data, reply, |work| {
+                // Whether the user sees the App now counts, not at the last
+                // check. The surfaces are the main thread's.
+                on_main(move |_| {
+                    report_visible();
+                    work();
+                });
+            });
+        });
     }
     let mut bundle = start
         .loaded
@@ -349,7 +387,177 @@ fn native(mtm: MainThreadMarker, start: NativeStart) -> Result<Shown, String> {
         name: start.name,
         view,
         channel,
+        question: Rc::default(),
     })
+}
+
+/// Has the user pick files for native App `session`, in the system's panel
+/// on the window that shows it.
+fn pick_files(session: &str, pick: &Pick, reply: Box<dyn FnOnce(Picked) + Send>) {
+    let found = APPS.with_borrow(|apps| match apps.sessions.get(session)? {
+        Shown::Native { view, question, .. } => Some((view.view(), question.clone())),
+        Shown::Web { .. } => None,
+    });
+    let on_window = found.and_then(|(view, question)| Some((on_show(&view)?, question)));
+    let Some((window, question)) = on_window else {
+        return reply(Err(Unpicked::NotInFront));
+    };
+    if question.waits() || window.attachedSheet().is_some() {
+        return reply(Err(Unpicked::Busy));
+    }
+    let panel = open_panel(pick.multiple, false);
+    let types: Vec<_> = pick.endings().iter().filter_map(|e| type_of(e)).collect();
+    if !types.is_empty() {
+        let types = NSArray::from_retained_slice(&types);
+        // SAFETY: NSOpenPanel's documented setter, on the main thread.
+        let _: () = unsafe { msg_send![&panel, setAllowedContentTypes: &*types] };
+    }
+    ask_for_files(&panel, Some(&window), Asks::Native(question), |files| {
+        let paths = files.iter().flat_map(|files| files.iter());
+        reply(Ok(paths.filter_map(|url| url.to_file_path()).collect()));
+    });
+}
+
+/// The system's share sheet over a native App.
+struct Sharing {
+    picker: Retained<AnyObject>,
+    /// Where it hangs.
+    view: Retained<NSView>,
+}
+
+impl Drop for Sharing {
+    fn drop(&mut self) {
+        // SAFETY: NSSharingServicePicker's documented call, on the main
+        // thread; one that is closed stays so.
+        let _: () = unsafe { msg_send![&self.picker, close] };
+    }
+}
+
+/// Offers `share` in the system's share sheet over native App `session`,
+/// where the pointer is: the user just pressed there.
+fn show_share(session: &str, share: Share) -> Result<(), Unpicked> {
+    let view = APPS.with_borrow(|apps| match apps.sessions.get(session)? {
+        Shown::Native { view, .. } => Some(view.view()),
+        Shown::Web { .. } => None,
+    });
+    let shown = view.and_then(|view| Some((on_show(&view)?, view)));
+    let (window, view) = shown.ok_or(Unpicked::NotInFront)?;
+    if window.attachedSheet().is_some() {
+        return Err(Unpicked::Busy);
+    }
+    let string = |text: String| NSString::from_str(&text).into_super();
+    let mut items: Vec<Retained<NSObject>> = Vec::new();
+    match share {
+        Share::Words { text, url } => {
+            items.extend(text.map(string));
+            if let Some(url) = url {
+                let url = NSURL::URLWithString(&NSString::from_str(&url));
+                items.push(url.ok_or(Unpicked::Failed)?.into_super());
+            }
+        }
+        Share::File(path) => {
+            let path = NSString::from_str(&path.to_string_lossy());
+            items.push(NSURL::fileURLWithPath(&path).into_super());
+        }
+    }
+    let items = NSArray::from_retained_slice(&items);
+    let bounds = view.bounds();
+    let mut at = view.convertPoint_fromView(window.mouseLocationOutsideOfEventStream(), None);
+    if !contains(bounds, at) {
+        at = NSPoint::new(
+            bounds.origin.x + bounds.size.width / 2.0,
+            bounds.origin.y + bounds.size.height / 2.0,
+        );
+    }
+    let picker = class(c"NSSharingServicePicker").ok_or(Unpicked::Failed)?;
+    // SAFETY: AppKit's documented NSSharingServicePicker (reached
+    // dynamically, as NSH does), on the main thread, with items that are
+    // strings and addresses.
+    let picker = unsafe {
+        let alloc: Allocated<AnyObject> = msg_send![picker, alloc];
+        let picker: Retained<AnyObject> = msg_send![alloc, initWithItems: &*items];
+        picker
+    };
+    // One that still shows goes first.
+    SHARING.take();
+    SHARING.set(Some(Sharing {
+        picker: picker.clone(),
+        view: view.clone(),
+    }));
+    let at = NSRect::new(at, NSSize::new(1.0, 1.0));
+    // SAFETY: as above.
+    let _: () = unsafe {
+        msg_send![
+            &picker,
+            showRelativeToRect: at,
+            ofView: &*view,
+            preferredEdge: NSRectEdge::MinY
+        ]
+    };
+    Ok(())
+}
+
+fn contains(bounds: NSRect, at: NSPoint) -> bool {
+    let inside = |at: f64, from: f64, size: f64| (from..from + size).contains(&at);
+    inside(at.x, bounds.origin.x, bounds.size.width)
+        && inside(at.y, bounds.origin.y, bounds.size.height)
+}
+
+/// The type of the files whose names end in `ending`.
+fn type_of(ending: &str) -> Option<Retained<AnyObject>> {
+    let class = class(c"UTType")?;
+    // SAFETY: UniformTypeIdentifiers' documented UTType.
+    unsafe { msg_send![class, typeWithFilenameExtension: &*NSString::from_str(ending)] }
+}
+
+/// The system's panel for picking files; `folders` lets the user pick those
+/// too.
+fn open_panel(several: bool, folders: bool) -> Retained<AnyObject> {
+    // SAFETY: AppKit's documented NSOpenPanel (reached dynamically, as NSH
+    // does), on the main thread.
+    unsafe {
+        let class = class(c"NSOpenPanel").expect("AppKit is linked");
+        let panel: Retained<AnyObject> = msg_send![class, openPanel];
+        let _: () = msg_send![&panel, setAllowsMultipleSelection: several];
+        let _: () = msg_send![&panel, setCanChooseFiles: true];
+        let _: () = msg_send![&panel, setCanChooseDirectories: folders];
+        panel
+    }
+}
+
+/// Shows `panel` as a sheet on `window` for the App that `asks`; `done`
+/// hears what the user picked, or `None`.
+fn ask_for_files(
+    panel: &Retained<AnyObject>,
+    window: Option<&NSWindow>,
+    asks: Asks,
+    done: impl FnOnce(Option<Retained<NSArray<NSURL>>>) + 'static,
+) {
+    let picked = panel.clone();
+    let answer = Box::new(move |agreed: bool| {
+        // SAFETY: NSOpenPanel's documented getter, on the main thread.
+        done(agreed.then(|| unsafe { msg_send![&picked, URLs] }));
+    });
+    let asks = Rc::new(asks);
+    let hears = asks.clone();
+    asks.ask(window.is_some(), answer, move || {
+        let ended = RcBlock::new(move |response: NSModalResponse| {
+            hears.answered(response == NSModalResponseOK);
+        });
+        // SAFETY: NSOpenPanel's documented sheet, on the main thread.
+        let _: () = unsafe {
+            msg_send![
+                panel,
+                beginSheetModalForWindow: window,
+                completionHandler: &*ended
+            ]
+        };
+        let panel = panel.clone();
+        Box::new(move || {
+            // SAFETY: as above.
+            let _: () = unsafe { msg_send![&panel, cancel: std::ptr::null::<AnyObject>()] };
+        })
+    });
 }
 
 // ---- the surfaces ----
@@ -690,26 +898,43 @@ fn has_place(session: &str) -> bool {
     })
 }
 
-/// Takes away the dialogs of web Apps that left the UI's screen while they
+/// Takes away the dialogs of Apps that left the UI's screen while they
 /// waited (a link or the host's own switch goes past a sheet): over
 /// another screen, one would seem to be that screen's. A window that is
 /// covered, minimized or hidden keeps its dialog.
 fn dismiss_left() {
-    let left: Vec<_> = APPS.with_borrow(|apps| {
+    let shares = SHARING.take().filter(|sharing| in_window(&sharing.view));
+    SHARING.set(shares);
+    let left: Vec<Asks> = APPS.with_borrow(|apps| {
         apps.sessions
             .values()
-            .filter_map(|shown| match shown {
-                Shown::Web { web, delegate } => Some((web, delegate)),
-                Shown::Native { .. } => None,
+            .filter(|shown| shown.question().waits() && !in_window(&shown.view()))
+            .map(|shown| match shown {
+                Shown::Native { question, .. } => Asks::Native(question.clone()),
+                Shown::Web { delegate, .. } => Asks::Web(delegate.clone()),
             })
-            .filter(|(_, delegate)| delegate.ivars().question.waits())
-            .filter(|(web, _)| !web.downcast_ref::<NSView>().is_some_and(in_window))
-            .map(|(_, delegate)| delegate.clone())
             .collect()
     });
-    // Outside the borrow: the page goes on as it hears the answer.
-    for delegate in left {
-        delegate.ivars().question.dismiss();
+    // Outside the borrow: the App goes on as it hears the answer.
+    for asks in left {
+        asks.dismiss();
+    }
+}
+
+/// Holds on to the question of an App.
+enum Asks {
+    Native(Rc<Question>),
+    Web(Retained<WebDelegate>),
+}
+
+impl std::ops::Deref for Asks {
+    type Target = Question;
+
+    fn deref(&self) -> &Question {
+        match self {
+            Asks::Native(question) => question,
+            Asks::Web(delegate) => &delegate.ivars().question,
+        }
     }
 }
 
@@ -1069,41 +1294,21 @@ define_class!(
             done: &Block<dyn Fn(*mut NSArray<NSURL>)>,
         ) {
             let done = done.copy();
+            // SAFETY: WebKit's WKOpenPanelParameters, on the main thread.
+            let (several, folders): (bool, bool) = unsafe {
+                (
+                    msg_send![parameters, allowsMultipleSelection],
+                    msg_send![parameters, allowsDirectories],
+                )
+            };
+            let panel = open_panel(several, folders);
+            let asks = Asks::Web(self.retain());
             let window = asks_on(web);
-            // SAFETY: AppKit's documented NSOpenPanel (reached dynamically,
-            // as NSH does) and WebKit's WKOpenPanelParameters, on the main
-            // thread.
-            unsafe {
-                let class = class(c"NSOpenPanel").expect("AppKit is linked");
-                let panel: Retained<AnyObject> = msg_send![class, openPanel];
-                let several: bool = msg_send![parameters, allowsMultipleSelection];
-                let folders: bool = msg_send![parameters, allowsDirectories];
-                let _: () = msg_send![&panel, setAllowsMultipleSelection: several];
-                let _: () = msg_send![&panel, setCanChooseFiles: true];
-                let _: () = msg_send![&panel, setCanChooseDirectories: folders];
-                let picked = panel.clone();
-                let answer = Box::new(move |agreed: bool| {
-                    let files: Option<Retained<NSArray<NSURL>>> =
-                        agreed.then(|| msg_send![&picked, URLs]);
-                    done.call((files.as_deref().map_or(std::ptr::null_mut(), |f| {
-                        std::ptr::from_ref(f).cast_mut()
-                    }),));
-                });
-                self.ivars().question.ask(window.is_some(), answer, || {
-                    let this = self.retain();
-                    let ended = RcBlock::new(move |response: NSModalResponse| {
-                        this.ivars().question.answered(response == NSModalResponseOK);
-                    });
-                    let _: () = msg_send![
-                        &panel,
-                        beginSheetModalForWindow: window.as_deref(),
-                        completionHandler: &*ended
-                    ];
-                    Box::new(move || {
-                        let _: () = msg_send![&panel, cancel: std::ptr::null::<AnyObject>()];
-                    })
-                });
-            }
+            ask_for_files(&panel, window.as_deref(), asks, move |files| {
+                done.call((files.as_deref().map_or(std::ptr::null_mut(), |f| {
+                    std::ptr::from_ref(f).cast_mut()
+                }),));
+            });
         }
 
         #[unsafe(method(webViewWebContentProcessDidTerminate:))]
@@ -1531,12 +1736,7 @@ fn web(mtm: MainThreadMarker, start: WebStart, started: Started) -> Shown {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use hatch_desktop_core::apps::bridge::{AppScope, BridgeShell, Navigated, WidgetReport};
-    use hatch_desktop_core::apps::catalog::NativeGrants;
     use hatch_desktop_core::apps::web::WebHandoff;
-    use nsh_engine::Bundle;
-    use nsh_platform_macos::objc2_foundation::{NSDate, NSRunLoop};
-    use serde_json::json;
     use std::cell::Cell;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
@@ -1570,6 +1770,7 @@ pub(super) mod tests {
                 name: name.into(),
                 view: view.clone(),
                 channel: channel.clone(),
+                question: Rc::default(),
             };
             apps.sessions.insert(session.into(), shown);
             apps.shows.insert(id.into(), session.into());
@@ -1585,80 +1786,6 @@ pub(super) mod tests {
     /// Its id, once it is there.
     pub fn surface_id(session: &str) -> Option<String> {
         surface_of(session).map(|(id, _)| id)
-    }
-
-    /// The calls of an App for its sound, as they come.
-    struct Calls(std::sync::mpsc::Sender<&'static str>);
-
-    impl BridgeShell for Calls {
-        fn theme(&self, _: Box<dyn FnOnce(Option<Value>) + Send>) {}
-        fn unauthorized(&self) {}
-        fn deployment_stale(&self) {}
-        fn navigate(&self, _: &str, _: &str) -> Navigated {
-            Navigated::Ended
-        }
-        fn report(&self, _: WidgetReport) {}
-        fn action_done(&self, _: &str, _: bool) -> bool {
-            false
-        }
-        fn fullscreen(&self, _: bool, _: Box<dyn FnOnce(Entered) + Send>) {}
-        fn media(&self, name: &'static str, _: Value, _: Box<dyn FnOnce(Value) + Send>) {
-            let _ = self.0.send(name);
-        }
-    }
-
-    #[test]
-    fn what_an_app_asks_for_in_a_row_comes_so() {
-        super::super::macos_main_thread::run("an App's calls keep their order");
-    }
-
-    pub fn an_apps_calls_keep_their_order(mtm: MainThreadMarker) {
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        let grants = NativeGrants::parse(&json!([{ "capability": "media" }]));
-        let scope = AppScope::new("radio", "d1", grants).unwrap();
-        let (calls, came) = std::sync::mpsc::channel();
-        let bridge = Bridge::new(
-            scope.offering(vec![media::CAPABILITY]),
-            "http://127.0.0.1:1".into(),
-            "sample-token".into(),
-            Default::default(),
-            runtime.handle().clone(),
-            Arc::new(Calls(calls)),
-            tokio::sync::watch::channel(()).1,
-        );
-        let channel = HostChannel::new();
-        let asks = [media::PLAY, media::SET_RATE, media::PAUSE, media::PLAY];
-        for name in media::CALLS {
-            answer(&channel, name, bridge.clone());
-        }
-        let id = "com.example.radio";
-        let options = AppOptions {
-            app_id: id.into(),
-            host: channel,
-            ..AppOptions::default()
-        };
-        let view = AppView::new(mtm, options);
-        let code = format!(
-            "import {{ target, setup }} from 'nsh:rt'; import {{ host }} from 'nsh';
-            target?.('0.11.0');
-            setup(null, null, null, null, '{{\"id\":\"{id}\",\"name\":\"radio\"}}');
-            for (const name of {}) void host.call(name, {{}});",
-            json!(asks)
-        );
-        let may = json!({ "host": media::CALLS });
-        let may = nsh_core::access::Capabilities::from_json(&may).unwrap();
-        let mut bundle = Bundle::source(code).with_app_id(Some(id));
-        bundle.policy.declared = Some(may.clone());
-        bundle.policy.granted = Some(may);
-        view.load(bundle.into());
-        let (began, mut heard) = (Instant::now(), Vec::new());
-        while heard.len() < asks.len() {
-            assert!(began.elapsed() < Duration::from_secs(20), "only {heard:?}");
-            let soon = NSDate::dateWithTimeIntervalSinceNow(0.01);
-            NSRunLoop::currentRunLoop().runUntilDate(&soon);
-            heard.extend(came.try_iter());
-        }
-        assert_eq!(heard, asks);
     }
 
     /// An instance: the handoff, its pages, and `/hop`, which it answers

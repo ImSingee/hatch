@@ -329,7 +329,11 @@ the [CLI README](../packages/hatch-cli/README.md).
 one change, like the web editor's Save, through the same domain service.
 `expected_revision` is the `revision` of the `GetDashboard` answer the draft
 started from; when the dashboard has moved on, nothing is saved and the call
-fails with `DASHBOARD_CHANGED` (`aborted`, logical HTTP 409). New widgets carry
+fails with `DASHBOARD_CHANGED` (`aborted`, logical HTTP 409). At the expected
+revision, widgets their Apps no longer offer fail the call with
+`DASHBOARD_WIDGET_UNAVAILABLE` (`aborted`, logical HTTP 409). Its message and a
+`DashboardWidgetsUnavailable` detail name all of them: the draft can be saved
+without them. New widgets carry
 an id of the client's choice and come back with a placement id. A placement
 the request neither lists nor removes stays as it is, because it can be one
 `GetDashboard` leaves out. Without `exact` the platform moves and resizes what
@@ -403,7 +407,8 @@ return the App's `AppNativeGrants`: the catalog version, whether the live
 deployment has a native frontend, and each capability the live deployment
 declares (in declaration order) or a grant names, with its `state`
 (`granted`, `ungranted`, `lapsed` for a grant whose param values the live
-deployment declares none of, or `undeclared` for a grant kept from a
+deployment declares none of (a capability whose lesser access has no values,
+`device-http`, stays `granted` without them), or `undeclared` for a grant kept from a
 deployment that declared it; neither of the last two is in effect), declared params, `sensitive`, and the grant
 (params, params in effect, time, `granted_by`: a user id or `agent`).
 

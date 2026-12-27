@@ -154,6 +154,48 @@ process.stdin.once('data', () => {
   });
 });
 
+it('passes on the code of a helper problem, keeps the message of an unknown one, and names its own problems', async () => {
+  const report = {
+    state: 'error',
+    origin: '',
+    loginUrl: '',
+    message: 'This device is no longer signed in to Tailscale.',
+    code: 'tailscale.status.signedOut',
+  };
+  const { create, statusFile, pidFile } = await fixture(undefined, report);
+  const manager = create();
+  await manager.configure({ enabled: true, hostname: 'hatch' });
+  await vi.waitFor(() =>
+    expect(manager.snapshot()).toMatchObject({
+      message: report.message,
+      code: report.code,
+    }),
+  );
+  await writeFile(
+    statusFile,
+    JSON.stringify({ ...report, message: 'Newer problem.', code: 'newer' }),
+  );
+  await vi.waitFor(() =>
+    expect(manager.snapshot()).toMatchObject({
+      state: 'error',
+      message: 'Newer problem.',
+      code: null,
+    }),
+  );
+  await writeFile(
+    statusFile,
+    JSON.stringify({ ...report, state: 'starting', message: '', code: '' }),
+  );
+  await vi.waitFor(() => expect(manager.snapshot().state).toBe('starting'));
+  process.kill(Number(await readFile(pidFile, 'utf8')), 'SIGKILL');
+  await vi.waitFor(() =>
+    expect(manager.snapshot()).toMatchObject({
+      state: 'error',
+      code: 'tailscale.status.stopped',
+    }),
+  );
+});
+
 it('never exposes an interactive authorization URL during key-based enrollment', async () => {
   const { create } = await fixture(undefined, {
     state: 'needs-login',

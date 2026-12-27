@@ -223,6 +223,8 @@ type Server = {
   /** Runs as a read of the stream is answered: `before` it reads the
    * notifications, and `after`, before the answer is sent. */
   onList?: (request: Record<string, unknown>, when: 'before' | 'after') => void;
+  /** Deliveries tried again, by id. */
+  retried: string[];
   /** Runs as the read state is asked for, before it is counted. */
   onReadState?: () => void;
   /** Reading the read state from a position given (the unread marker)
@@ -286,6 +288,7 @@ function instance(unread = 4): Server {
     items: items(),
     readThrough: NOTHING_READ,
     events: [],
+    retried: [],
     rpc: (method) =>
       calls.filter((call) => call.method === method).map((call) => call.body),
     network: {},
@@ -358,15 +361,21 @@ function instance(unread = 4): Server {
         }
         case 'ListNotifications': {
           // Pages newest first; the cursor is the last one's position, and
-          // the next page starts past it, as the instance's does.
+          // the next page starts past it, as the instance's does. The
+          // delivery log asks by what a notification is.
           server.onList?.(body, 'before');
+          const asked = (item: Item) =>
+            ['sourceType', 'sourceId', 'kind', 'status'].every(
+              (name) => body[name] === undefined || body[name] === item[name],
+            );
           const [cursorAt, cursorId] = String(body.cursor ?? '').split('|');
           const newest = inOrder(server)
             .reverse()
             .filter(
               (item) =>
-                !body.cursor ||
-                isAfter({ at: cursorAt!, id: cursorId! }, positionOf(item)),
+                asked(item) &&
+                (!body.cursor ||
+                  isAfter({ at: cursorAt!, id: cursorId! }, positionOf(item))),
             );
           const page = newest.slice(0, Number(body.limit ?? newest.length));
           const last = page.at(-1);
@@ -383,6 +392,32 @@ function instance(unread = 4): Server {
             },
           };
         }
+        case 'ListNotificationSources':
+          return {
+            body: {
+              apps: [
+                {
+                  id: 'a1',
+                  slug: 'seed-swap',
+                  name: 'Seed swap',
+                  kinds: [{ kind: 'offer', name: 'Offer' }],
+                },
+              ],
+              channels: [
+                {
+                  id: 'ch1',
+                  name: 'Garden',
+                  kinds: [
+                    { kind: 'report', name: 'Report' },
+                    { kind: 'watering', name: 'Watering' },
+                  ],
+                },
+              ],
+            },
+          };
+        case 'RetryDelivery':
+          server.retried.push(String(body.deliveryId));
+          return { body: {} };
         case 'GetNotification': {
           if (server.detailFails)
             return {
@@ -396,11 +431,36 @@ function instance(unread = 4): Server {
                   notification: {
                     summary: item,
                     ...(item.response ? { response: item.response } : {}),
+                    ...(item.id === 'n1'
+                      ? {
+                          dataJson: '{"bed":2}',
+                          dedupeKey: 'week-49',
+                          responseDeliveries: [
+                            {
+                              id: 'r1',
+                              destinationType: 'agent',
+                              destinationName: 'Garden chat',
+                              status: server.retried.includes('r1')
+                                ? 'pending'
+                                : 'failed',
+                              attempts: 1,
+                            },
+                            {
+                              id: 'r2',
+                              destinationType: 'webhook',
+                              destinationName: 'Old hook',
+                              status: 'failed',
+                              attempts: 1,
+                            },
+                          ],
+                        }
+                      : {}),
                     deliveries: [
                       {
                         id: 'd1',
                         destinationType: 'device',
                         destinationName: 'Avery’s phone',
+                        destinationId: 'p1',
                         status: 'succeeded',
                         attempts: 1,
                       },
@@ -408,8 +468,12 @@ function instance(unread = 4): Server {
                         id: 'd2',
                         destinationType: 'webhook',
                         destinationName: 'Garden log',
-                        status: 'failed',
+                        destinationId: 'w1',
+                        status: server.retried.includes('d2')
+                          ? 'in_progress'
+                          : 'failed',
                         attempts: 3,
+                        httpStatus: 502,
                         lastError: 'The webhook answered 502.',
                       },
                     ],
@@ -2100,4 +2164,103 @@ test('tells a phone to read the theme again when it may have changed elsewhere',
       expect(told()).toBe(before + expected * Math.min(index + 1, 2));
     }
   }
+});
+
+test('lists deliveries by source, kind and state in the log, and retries those that failed', async () => {
+  const server = instance();
+  Object.assign(server.items[0]!, { status: 'failed' });
+  const app = await openNotifications(server);
+  const asked = () =>
+    server.rpc('ListNotifications').filter((body) => body.order === 'created');
+  await app.press('label:Delivery log');
+  await app.waitFor('text:Weekly report: 5 waterings');
+  expect(asked()[0]).toEqual({ limit: 50, order: 'created' });
+
+  // Another source has other kinds, and none of the kind chosen before.
+  await app.press('label:Kind');
+  await app.press('text:Offer · offer');
+  await app.waitFor('text:No matching notifications');
+  await app.press('label:Source');
+  expect(app.shows('text:Sent by people')).toBe(true);
+  await app.press('text:Garden');
+  await app.waitFor('text:Weekly report: 5 waterings');
+  expect(asked().at(-1)).toEqual({
+    limit: 50,
+    order: 'created',
+    sourceType: 'channel',
+    sourceId: 'ch1',
+  });
+  await app.press('label:Kind');
+  expect(app.shows('text:Offer · offer')).toBe(false);
+  await app.press('text:Report · report');
+  await app.press('label:Delivery');
+  // The list's badge reads the same.
+  await app.press('text:Failed >> nth=1');
+  await app.waitUntil(() => asked().at(-1)?.status === 'failed');
+  expect(asked().at(-1)).toMatchObject({ sourceId: 'ch1', kind: 'report' });
+  await app.press('label:Reply');
+  await app.press('text:Answered');
+  await app.waitUntil(() => asked().at(-1)?.replyState === 'answered');
+  await app.press('label:Clear Reply');
+  await app.waitUntil(() => !('replyState' in asked().at(-1)!));
+
+  await app.press('text:Weekly report: 5 waterings');
+  await app.waitFor('text:Answer deliveries (2)');
+  expect(app.shows('text:week-49')).toBe(true);
+  expect(app.shows('text:Webhook · 3 attempts · HTTP 502')).toBe(true);
+  // A destination that is gone takes no retry; an Agent chat does.
+  expect(app.shows('text:Webhook · removed')).toBe(true);
+  await app.press('text:Retry >> nth=0');
+  await app.waitUntil(() => server.retried.length === 1);
+  await app.waitUntil(() => !app.shows('text:Retry >> nth=1'));
+  await app.press('text:Retry');
+  await app.waitUntil(() => server.retried.length === 2);
+  await app.waitUntil(() => !app.shows('text:Retry'));
+  expect(server.retried).toEqual(['r1', 'd2']);
+
+  // Back to the log as it was left.
+  await app.back();
+  await app.waitFor('text:Weekly report: 5 waterings');
+  expect(app.shows('text:Report · report')).toBe(true);
+});
+
+test('opens the delivery log a link names, over the stream', async () => {
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: instance().network,
+    host: host(['links']),
+    clock: {},
+  });
+  await app.host.send('hatch.host.link.open', { path: '/notifications/log' });
+  await app.waitFor('text:Weekly report: 5 waterings');
+  await app.back();
+  await app.waitFor('text:Tomatoes are ripe');
+  expect(app.shows('label:Delivery log')).toBe(true);
+});
+
+test('deletes a notification from the log, and offers the settings where it lists none', async () => {
+  const server = instance();
+  const app = await openNotifications(server, {
+    host: host(['url.open'], { 'hatch.host.url.open': { opened: true } }),
+  });
+  server.items = server.items.filter((item) => item.id === 'n1');
+  await app.press('label:Delivery log');
+  await app.rightClick('text:Weekly report: 5 waterings');
+  await app.press('text:Delete');
+  await app.waitFor('text:Delete “Weekly report: 5 waterings”?');
+  // The row's menu has closed: only the dialog's button is left.
+  await app.waitUntil(() => !app.shows('text:Delete >> nth=1'));
+  await app.press('text:Delete');
+  // Before the platform's event says so.
+  await app.waitUntil(() => server.rpc('DeleteNotification').length === 1);
+  await app.waitUntil(() => !app.shows('text:Weekly report: 5 waterings'));
+  await app.press('text:Set up delivery');
+  await app.waitUntil(() =>
+    app.host.calls().some((call) => call.name === 'hatch.host.url.open'),
+  );
+  expect(
+    app.host.calls().find((call) => call.name === 'hatch.host.url.open')?.data,
+  ).toEqual({ url: `${ORIGIN}/settings/notifications`, mode: 'browser' });
 });

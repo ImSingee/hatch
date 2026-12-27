@@ -85,7 +85,7 @@ fn radio() -> Radio {
     let (jobs, asked) = mpsc::channel::<Job>();
     let player = Played(jobs, Arc::default());
     let (device, mut asked) = (player.clone(), Some(asked));
-    let (f, runner) = launch_with(None, saved, dir.path(), |host| {
+    let (f, runner) = launch_with(None, saved, dir.path(), |host, _| {
         let (told, asked) = (host.serve_media(Arc::new(device.clone())), asked.take());
         let runtime = host.runtime.clone();
         std::thread::spawn(move || {

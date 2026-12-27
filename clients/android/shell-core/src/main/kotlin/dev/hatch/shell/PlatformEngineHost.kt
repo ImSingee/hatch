@@ -271,6 +271,7 @@ class PlatformEngineHost(
             HostCall.PushOpenSettings -> mapOf("opened" to push().openSettings())
             HostCall.NotificationsDeleted,
             HostCall.CameraCapture,
+            HostCall.ServersStop,
             HostCall.StandaloneGet,
             HostCall.StandaloneCreate,
             HostCall.StandaloneOpen,
@@ -507,6 +508,7 @@ class PlatformEngineHost(
             setOf(
                 HostCall.CameraCapture,
                 HostCall.NotificationsDeleted,
+                HostCall.ServersStop,
                 HostCall.StandaloneGet,
                 HostCall.StandaloneCreate,
                 HostCall.StandaloneOpen,

@@ -161,7 +161,8 @@ export type ComposerProps = {
   /** Adds a remove button to each attachment: the App drops it from
    * `attachments`. */
   onRemoveAttachment?: (id: string) => void;
-  /** Adds an attach button: open the App's file or photo picker. */
+  /** Adds an attach button: call `device.pickFiles` or `device.pickPhotos`
+   * of `@hatch/app/native` in it, before anything else. */
   onAttach?: () => void;
   /** Takes the files pasted into the field, on the web and the desktops:
    * add them to `attachments`. Text still goes into the field. Without it

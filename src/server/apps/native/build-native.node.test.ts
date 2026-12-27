@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppBuildError, buildApp } from '../build';
 import { NATIVE_GENERATED_ENTRY } from '../../../../packages/hatch-manifest/src/app-schema';
 import {
+  NATIVE_DEVICE_CALLS,
   NATIVE_HOST_CALLS,
   nativeSmokeTimeoutMs,
   nativeWidgetRegistry,
@@ -299,7 +300,7 @@ describe.skipIf(!nshAvailable())(
       };
       // The grant is exactly the hatch.* calls: no network, files or URLs.
       expect(JSON.parse(config.grant)).toEqual({
-        host: [...NATIVE_HOST_CALLS],
+        host: [...NATIVE_HOST_CALLS, ...NATIVE_DEVICE_CALLS],
       });
       expect(config.deploymentId).toBe('deployment-1');
       expect(config.rpc).toEqual({
