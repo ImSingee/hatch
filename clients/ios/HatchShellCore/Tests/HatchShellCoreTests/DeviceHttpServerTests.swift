@@ -55,6 +55,30 @@ final class DeviceHttpServerTests: XCTestCase {
         XCTAssertEqual(kept.known("app1"), app.servers.keys.known("app1"))
     }
 
+    func testANewKeyCountsForARequestUnderWay() async throws {
+        let app = try ServedApp()
+        let port = try await started(app, .init())
+        let key = try XCTUnwrap(app.servers.keys.known("app1"))
+        let head = { (size: Int) in "POST /?key=\(key) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nContent-Length: \(size)\r\n\r\n" }
+        let handed = Sender(port)
+        handed.send(head(0))
+        let id = try await app.id()
+        let under = Sender(port)
+        under.send(head(6) + "abc")
+        // One that comes later was let in later.
+        let late = await Sender.get(port)
+        XCTAssertEqual(late?.status, 401)
+        _ = try app.server.renew()
+        under.send("def")
+        let refused = Received(await under.read())
+        XCTAssertEqual(refused?.status, 401)
+        XCTAssertEqual(app.requests.count, 1)
+        // The App has the other one already.
+        XCTAssertTrue(app.server.respond(id, yes))
+        let answered = Received(await handed.read())
+        XCTAssertEqual(answered?.status, 200)
+    }
+
     /// Whether anything listens on `port`.
     private func listens(_ port: UInt16) -> Bool {
         let socket = socket(AF_INET, SOCK_STREAM, 0)
@@ -201,14 +225,16 @@ final class DeviceHttpServerTests: XCTestCase {
     }
 
     /// The App goes on with a request whose sender left: it still counts,
-    /// until the App is done with it or a long time has passed.
+    /// until the App is done with it or a long time has passed. One that closes
+    /// only its sending side left too.
     func testASenderWhoLeftMakesNoRoomForAnotherRequest() async throws {
         func leave(_ port: UInt16, _ app: ServedApp) async throws {
             for count in 1...DeviceHttp.maxHanded {
                 let sender = ask(port)
                 let id = try await app.id(count)
-                sender.hangUp()
+                if count.isMultiple(of: 2) { sender.hangUp() } else { sender.endSending() }
                 try await until("that nobody waits") { app.gone.last == id }
+                sender.hangUp()
             }
         }
         let app = try ServedApp()

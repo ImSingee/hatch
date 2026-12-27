@@ -140,6 +140,12 @@ final class DeviceHttpServer {
         let at: ContinuousClock.Instant
     }
 
+    /// The rules a request was let in by.
+    struct LetInBy {
+        let access: DeviceHttp.Access
+        let key: String
+    }
+
     /// The sockets of a server, one for each network, all on the same port.
     final class Listening {
         let places: [DeviceHttpPlace]
@@ -272,24 +278,30 @@ final class DeviceHttpServer {
 
     /// Hands the App a request that `listening` let in. `answered` gets its
     /// answer, or nil when it or its server is gone. Returns the request's
-    /// id, or nil when the App can take none.
+    /// id; throws `DeviceHttp.Refused`.
     func ask(
-        _ request: DeviceHttp.LetIn, body: Data, from: DeviceHttpIP, access: DeviceHttp.Access, by listening: Listening,
+        _ request: DeviceHttp.LetIn, body: Data, from: DeviceHttpIP, letInBy: LetInBy, by listening: Listening,
         answered: @escaping (DeviceHttp.Answer?) -> Void
-    ) -> String? {
+    ) throws -> String {
         look()
         let now = ContinuousClock.now
         handed = handed.filter { $0.value.at.duration(to: now) < .seconds(servers.times.work) }
         // What let it in may have ended while the body came in, though the
         // server listens again by other rules.
-        guard listening.stands, handed.count < DeviceHttp.maxHanded, let outside else { return nil }
+        guard listening.stands, handed.count < DeviceHttp.maxHanded, let outside else {
+            throw DeviceHttp.Refused(status: 503)
+        }
+        // Or the link was renewed.
+        guard letInBy.access == .open || letInBy.key == servers.keys.known(app) else {
+            throw DeviceHttp.Refused(status: 401)
+        }
         let id = UUID().uuidString.lowercased()
         handed[id] = Handed(waits: answered, at: now)
         let text = String(data: body, encoding: .utf8)
         outside.request([
             "requestId": id, "method": request.method, "path": request.path, "query": request.query,
             "headers": request.headers, "body": text ?? body.base64EncodedString(),
-            "encoding": text == nil ? "base64" : "utf8", "from": from.description, "access": access.rawValue,
+            "encoding": text == nil ? "base64" : "utf8", "from": from.description, "access": letInBy.access.rawValue,
         ])
         return id
     }
@@ -539,12 +551,12 @@ final class DeviceHttpServer {
 
     /// Judges a request that `listening` took, by the rules of now.
     func judge(_ head: DeviceHttp.Head, at: DeviceHttp.Address, by listening: Listening) throws
-        -> (judged: DeviceHttp.Judged, access: DeviceHttp.Access)
+        -> (judged: DeviceHttp.Judged, by: LetInBy)
     {
         guard listening.stands, let wish, let key = servers.keys.known(app) else {
             throw DeviceHttp.Refused(status: 503)
         }
-        return (try DeviceHttp.judge(head, at: at, access: wish.access, key: key), wish.access)
+        return (try DeviceHttp.judge(head, at: at, access: wish.access, key: key), LetInBy(access: wish.access, key: key))
     }
 
     /// Looks again and again while there is a server.

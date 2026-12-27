@@ -531,7 +531,6 @@ class DeviceHttpRun internal constructor(
         this.access = access
         asked?.let { if (access == null || it.access > access) it.end(notGranted()) }
         server?.wish?.let { if (access == null || it.access > access) stop() }
-        server?.setConfirmed(true)
         known()
     }
 
@@ -547,10 +546,12 @@ class DeviceHttpRun internal constructor(
     // The question and the grant
 
     private fun known() {
+        // First: what follows forgets that the device slept.
+        if (isOld) return
         unread = 0
         unreadSince = host.shell.now()
         wait = 0
-        if (isOld) return
+        server?.setConfirmed(true)
         slept = false
         unsure.toList().also { unsure.clear() }.forEach { it() }
     }
@@ -607,7 +608,6 @@ class DeviceHttpRun internal constructor(
         if (ended) return null
         if (old) return 0
         if (said) {
-            server?.setConfirmed(true)
             known()
             return maxOf(patience.again - (host.shell.now() - lookedAt), 0)
         }
