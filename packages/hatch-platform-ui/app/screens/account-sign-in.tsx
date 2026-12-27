@@ -93,6 +93,8 @@ export function Password(props: { ctx: Ctx; onChanged: () => void }) {
           onSubmit={change}
         >
           <TextField
+            // oxlint-disable-next-line jsx-a11y/no-autofocus -- a dialog's first field
+            autoFocus
             name="current"
             label={t('account.password.current')}
             kind="password"
@@ -257,6 +259,8 @@ export function Passkeys(props: { ctx: Ctx }) {
               onSubmit={rename}
             >
               <TextField
+                // oxlint-disable-next-line jsx-a11y/no-autofocus -- a dialog's first field
+                autoFocus
                 name="name"
                 label={t('account.passkeys.name')}
                 maxLength={200}
@@ -342,6 +346,7 @@ export function Sessions(props: { ctx: Ctx; read: Read<LoginSession[]> }) {
               description={t('account.sessions.lastActive', {
                 when: when(session()),
               })}
+              wrap
               badge={
                 session().current
                   ? { label: t('account.sessions.current'), tone: 'success' }

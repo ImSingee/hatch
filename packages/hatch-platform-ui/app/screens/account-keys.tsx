@@ -238,6 +238,8 @@ function NewKey(props: {
             onSubmit={create}
           >
             <TextField
+              // oxlint-disable-next-line jsx-a11y/no-autofocus -- a dialog's first field
+              autoFocus
               name="name"
               label={t('account.keys.name')}
               description={t('account.keys.nameDescription')}
