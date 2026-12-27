@@ -152,6 +152,12 @@ public final class HostBridge: @unchecked Sendable {
         return ok(scalars[0]) && scalars.dropFirst().allSatisfy { ok($0) || $0 == "-" }
     }
 
+    /// The theme in the JSON text a shell keeps it as; nil without one.
+    static func theme(_ json: String?) -> NSObject? {
+        guard let json else { return nil }
+        return (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? NSDictionary
+    }
+
     // MARK: - Calls
 
     /// Answers the host call `name` with `args` (NSH's decoded JSON).
@@ -170,10 +176,7 @@ public final class HostBridge: @unchecked Sendable {
         case "hatch.data.mutate": return await data("mutate", input)
         case "hatch.data.events": return await events(input)
         case "hatch.theme.get":
-            guard let text = await shell?.themeJSON(),
-                let theme = try? JSONSerialization.jsonObject(with: Data(text.utf8))
-            else { return ["ok": true, "theme": NSNull()] }
-            return ["ok": true, "theme": theme]
+            return ["ok": true, "theme": Self.theme(await shell?.themeJSON()) ?? NSNull()]
         case "hatch.nav.setTitle":
             let title = input["title"]
             if let title = title as? String, title.count <= Self.maxTitleLength {

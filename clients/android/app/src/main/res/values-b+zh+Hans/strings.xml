@@ -51,6 +51,7 @@
     <string name="media_back">后退 15 秒</string>
     <string name="media_forward">前进 15 秒</string>
     <string name="reload">重新加载</string>
+    <string name="fullscreen_note">“%1$s”正在全屏显示。返回即可退出。</string>
     <string name="settings">设置</string>
     <string name="not_now">以后再说</string>
 </resources>

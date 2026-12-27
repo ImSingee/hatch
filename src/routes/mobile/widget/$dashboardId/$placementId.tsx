@@ -1,14 +1,17 @@
 import { useDocumentTitle } from '@mantine/hooks';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createFileRoute, redirect, useLocation } from '@tanstack/react-router';
+import { useCallback } from 'react';
 import {
   MobileWidgetFrame,
   unitsFromHash,
   useReportedState,
+  useThemeChange,
 } from '~components/dashboard/mobile-widget';
 import type { WidgetUnits } from '~components/dashboard/mobile-widget';
 import { useI18n } from '~i18n';
 import { dashboardQueryOptions } from '~queries/dashboards';
+import { themeQueries } from '~queries/theme';
 import { hasActiveSession } from '~server/auth';
 import { useNativeHostDocument } from '~ui/theme';
 
@@ -52,6 +55,13 @@ function MobileWidget({
   units: WidgetUnits | null;
 }) {
   const { t } = useI18n();
+  const queryClient = useQueryClient();
+  useThemeChange(
+    useCallback(
+      () => void queryClient.invalidateQueries(themeQueries),
+      [queryClient],
+    ),
+  );
   const data = useQuery(dashboardQueryOptions(dashboardId));
   const item = data.data?.widgets.find((entry) => entry.id === placementId);
   useDocumentTitle(item?.name ?? t('dashboard.fallbackName'));

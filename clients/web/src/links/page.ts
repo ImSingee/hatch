@@ -42,14 +42,14 @@ export function linkPage(
     title();
   };
   if (route) navigate(route);
+  const events: [EventTarget, string][] = [
+    [win, 'popstate'],
+    [win, 'hashchange'],
+  ];
   // Hash routers use `history.pushState`, which only the Navigation API
-  // reports: without it, `route` is asked before the page goes.
-  const events: [EventTarget, string][] = win.navigation
-    ? [[win.navigation, 'currententrychange']]
-    : [
-        [win, 'popstate'],
-        [win, 'hashchange'],
-      ];
+  // reports: without it, `route` is asked before the page goes. WebKit's says
+  // nothing of Back and Forward in a frame, which the others do.
+  if (win.navigation) events.push([win.navigation, 'currententrychange']);
   // A signal also lets go of a window that now shows another origin, whose
   // `removeEventListener` throws.
   const listening = new AbortController();

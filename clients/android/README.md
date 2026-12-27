@@ -217,6 +217,21 @@ What the Apps play (`docs/media.md`): one queue for the whole device.
 | `ExoMediaDevice.kt`                      | The sound and the picture (Media3 ExoPlayer)                                                   |
 | `MediaService.kt`                        | The notification, the lock screen and the headphones, and the service that keeps Hatch playing |
 
+## Full screen
+
+An App with `fullscreen` fills the screen (`docs/app-native-runtime.md`,
+"Full screen"). `FullscreenRule` in the shared core decides when it may
+enter; `ShellRoot` holds the App in a `FullscreenLayer` above the platform UI
+and gives back to it alone; `FullscreenCalls` answers the App; `AppWindows`
+hears a press in the App's own dialogs and menus. `ShellRootTest` covers the
+order of back and what counts as a press on a device.
+
+The system's own explanation comes once per install. To see it again:
+
+```sh
+adb shell settings delete secure immersive_mode_confirmations
+```
+
 ## Announcements
 
 The app asks the central server (`docs/central-server-protocol.md`) for

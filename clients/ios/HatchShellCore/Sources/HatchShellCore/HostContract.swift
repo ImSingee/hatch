@@ -118,6 +118,11 @@ public enum HostContract {
         case appsAttach = "apps.attach"
         case appsClose = "apps.close"
         case widgets
+        /// `widgets` includes those of the `web` runtime. The UI shows them
+        /// in web views here.
+        case widgetsWeb = "widgets.web"
+        /// The host says where in an App a session is. This one does not.
+        case appsRoute = "apps.route"
         case cameraCapture = "camera.capture"
         case push
         /// The host takes the pushes of deleted notifications off the
@@ -175,7 +180,7 @@ public enum HostContract {
             // An engine without a session has nothing to sign out of, run
             // or receive.
             case (.sessionSignOut, .picker), (.appsOpen, .picker), (.appsAttach, .picker),
-                (.appsClose, .picker), (.widgets, .picker), (.push, .picker), (.notificationsDeleted, .picker),
+                (.appsClose, .picker), (.widgets, .picker), (.widgetsWeb, .picker), (.appsRoute, .picker), (.push, .picker), (.notificationsDeleted, .picker),
                 (.theme, .picker),
                 (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker), (.pages, .picker),
                 (.consents, .picker), (.standalone, .picker), (.menuBar, .picker):

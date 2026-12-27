@@ -52,6 +52,7 @@
     <string name="media_back">Back 15 seconds</string>
     <string name="media_forward">Forward 15 seconds</string>
     <string name="reload">Reload</string>
+    <string name="fullscreen_note">%1$s is full screen. Go back to leave.</string>
     <string name="settings">Settings</string>
     <string name="not_now">Not now</string>
 </resources>

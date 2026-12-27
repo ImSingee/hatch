@@ -13,6 +13,13 @@ import type {
   ThinkingLevel,
 } from '../core/types';
 import { offered, readThinkingLevel, record } from '../core/types';
+import {
+  LAST_SELECTED_MODEL_STORAGE_KEY,
+  readRememberedModel,
+  splitModelValue,
+} from '../core/remembered-model';
+import type { RememberedModel } from '../core/remembered-model';
+import type { Browser } from '../core/browser';
 
 export const sameModel = (
   a: ModelSelection | ModelChoice | null | undefined,
@@ -33,9 +40,46 @@ export function levelOf(
     : model.defaultThinkingLevel;
 }
 
-/** Where the picked model is kept: per instance and user. */
-export function pickedModelKey(origin: string, userId: string): string {
-  return `hatch.platform-ui.model:${origin}:${userId}`;
+/** Where the model the user picked is kept. */
+export type PickedModel = {
+  read: () => Promise<ModelSelection | null>;
+  write: (model: ModelSelection) => void;
+};
+
+/** In an app: per instance and user. */
+export function devicePick(origin: string, userId: string): PickedModel {
+  const key = `hatch.platform-ui.model:${origin}:${userId}`;
+  return {
+    read: () => Storage.getItem(key).then(readPickedModel),
+    write: (model) =>
+      void Storage.setItem(key, JSON.stringify(model)).catch(() => undefined),
+  };
+}
+
+/** In a browser: the entry the React UI reads and writes. */
+export function browserPick(
+  storage: Pick<Browser, 'read' | 'write'>,
+): PickedModel {
+  return {
+    async read() {
+      const stored = readRememberedModel(
+        storage.read(LAST_SELECTED_MODEL_STORAGE_KEY),
+      );
+      const model = stored && splitModelValue(stored.value);
+      if (!model) return null;
+      const { thinkingLevel } = stored;
+      return thinkingLevel ? { ...model, thinkingLevel } : model;
+    },
+    write({ providerId, modelId, thinkingLevel }) {
+      storage.write(
+        LAST_SELECTED_MODEL_STORAGE_KEY,
+        JSON.stringify({
+          value: `${providerId}:${modelId}`,
+          thinkingLevel: thinkingLevel ?? null,
+        } satisfies RememberedModel),
+      );
+    },
+  };
 }
 
 /** A remembered pick as storage holds it; anything else reads as none. */
@@ -61,13 +105,14 @@ export function readPickedModel(text: string | null): ModelSelection | null {
   }
 }
 
-export function createModels(instance: Instance, storageKey: string) {
+export function createModels(instance: Instance, storage: PickedModel) {
   const catalog = signal<ModelCatalog | null>(null);
   const picked = signal<ModelSelection | null>(null);
-  const read = Storage.getItem(storageKey)
-    .then((text) => {
+  const read = storage
+    .read()
+    .then((stored) => {
       // A pick made before storage answered wins.
-      if (untracked(picked) === null) picked.set(readPickedModel(text));
+      if (untracked(picked) === null) picked.set(stored);
     })
     .catch(() => undefined);
 
@@ -99,7 +144,7 @@ export function createModels(instance: Instance, storageKey: string) {
     /** The user picked a model: new chats start with it. */
     remember(model: ModelSelection) {
       picked.set(model);
-      Storage.setItem(storageKey, JSON.stringify(model)).catch(() => undefined);
+      storage.write(model);
     },
   };
 }

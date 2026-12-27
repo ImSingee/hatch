@@ -21,7 +21,7 @@ export const FIRST_PAINT_STORAGE_KEY = 'hatch.web.first-paint';
 
 /**
  * A script that remembers `state`, so the browser's next page is drawn in it
- * from its first paint. A theme's name is a user's text: nothing in it ends
+ * from its first paint, in either web UI. A theme's name is a user's text: nothing in it ends
  * the `<script>` it stands in.
  */
 export function rememberThemeScript(state: WebThemeState): string {
@@ -29,5 +29,5 @@ export function rememberThemeScript(state: WebThemeState): string {
     '<',
     '\\u003c',
   );
-  return `try{localStorage.setItem(${JSON.stringify(THEME_STORAGE_KEY)},${value})}catch(x){}`;
+  return `try{localStorage.setItem(${JSON.stringify(THEME_STORAGE_KEY)},${value});localStorage.removeItem(${JSON.stringify(FIRST_PAINT_STORAGE_KEY)})}catch(x){}`;
 }

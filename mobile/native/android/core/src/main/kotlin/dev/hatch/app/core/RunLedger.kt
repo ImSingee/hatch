@@ -134,7 +134,7 @@ data class EngineSetup(
     val heapMegabytes: Int,
     /** The capabilities document for `setGrantedCapabilities`: never null. */
     val grant: String,
-    /** `host.params`: the platform, the route the App opens at and the package's build. */
+    /** `host.params`: the platform, the route the App opens at, the package's build and the theme its first frame draws in. */
     val params: Map<String, Any>,
     val storageDirectory: File,
     val cacheDirectory: File,
@@ -158,8 +158,11 @@ data class EngineSetup(
             grants: NativeGrants,
             /** Set for one of the App's Desk widgets. */
             widget: WidgetSurface? = null,
+            /** The NSH theme (JSON text): an App that asks for it (`hatch.theme.get`) has drawn before it hears. */
+            themeJson: String? = null,
         ): EngineSetup {
-            val params = mapOf("platform" to platform, "route" to route, "packageBuild" to packageBuild)
+            val theme = HostBridge.theme(themeJson)?.let { mapOf("theme" to it) }.orEmpty()
+            val params = mapOf("platform" to platform, "route" to route, "packageBuild" to packageBuild) + theme
             return EngineSetup(
                 heapMegabytes = if (widget == null) HEAP_MEGABYTES else WIDGET_HEAP_MEGABYTES,
                 grant = HostCalls.grant(grants, widget = widget != null),
