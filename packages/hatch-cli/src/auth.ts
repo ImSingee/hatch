@@ -10,6 +10,7 @@ import {
   normalizeUrl,
   resolveCredential,
   saveProfile,
+  selectionFlags,
   validateToken,
 } from './config';
 import { getStatus, record, request } from './http';
@@ -282,11 +283,13 @@ export async function runAuth(
       );
     let revoked = false;
     if (!values['local-only']) {
-      if (credential.apiKey)
+      if (credential.apiKey) {
+        const hatch = `hatch ${selectionFlags(values.config, credential.profile)}`;
         throw new CliError(
           'session_required',
-          'API key revocation requires an account session. Revoke in Settings, or use --local-only to only forget this profile.',
+          `Logging out does not revoke an API key. Find it with "${hatch} account api-key list" (current: true), revoke it with "${hatch} account api-key revoke <id> --yes", then forget this profile with "${hatch} auth logout --local-only".`,
         );
+      }
       await getStatus(credential, timeout, signal);
       const result = await request(credential.url, '/api/auth/sign-out', {
         token: credential.token,

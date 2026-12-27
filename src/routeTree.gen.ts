@@ -22,6 +22,7 @@ import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as ApiEventsRouteImport } from './routes/api/events'
 import { Route as CliAuthorizeRouteImport } from './routes/cli/authorize'
+import { Route as PasskeysAddRouteImport } from './routes/passkeys/add'
 import { Route as AppAgentIndexRouteImport } from './routes/_app/agent/index'
 import { Route as AppAgentThreadIdRouteImport } from './routes/_app/agent/$threadId'
 import { Route as AppAppsIndexRouteImport } from './routes/_app/apps/index'
@@ -158,6 +159,11 @@ const ApiEventsRoute = ApiEventsRouteImport.update({
 const CliAuthorizeRoute = CliAuthorizeRouteImport.update({
   id: '/cli/authorize',
   path: '/cli/authorize',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PasskeysAddRoute = PasskeysAddRouteImport.update({
+  id: '/passkeys/add',
+  path: '/passkeys/add',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppAgentIndexRoute = AppAgentIndexRouteImport.update({
@@ -563,6 +569,7 @@ export interface FileRoutesByFullPath {
   '/api/$': typeof ApiSplatRoute
   '/api/events': typeof ApiEventsRoute
   '/cli/authorize': typeof CliAuthorizeRoute
+  '/passkeys/add': typeof PasskeysAddRoute
   '/agent/$threadId': typeof AppAgentThreadIdRoute
   '/dashboard/$dashboardId': typeof AppDashboardDashboardIdRoute
   '/notifications/log': typeof AppNotificationsLogRouteWithChildren
@@ -647,6 +654,7 @@ export interface FileRoutesByTo {
   '/api/$': typeof ApiSplatRoute
   '/api/events': typeof ApiEventsRoute
   '/cli/authorize': typeof CliAuthorizeRoute
+  '/passkeys/add': typeof PasskeysAddRoute
   '/agent/$threadId': typeof AppAgentThreadIdRoute
   '/dashboard/$dashboardId': typeof AppDashboardDashboardIdRoute
   '/settings/about': typeof AppSettingsAboutRoute
@@ -735,6 +743,7 @@ export interface FileRoutesById {
   '/api/$': typeof ApiSplatRoute
   '/api/events': typeof ApiEventsRoute
   '/cli/authorize': typeof CliAuthorizeRoute
+  '/passkeys/add': typeof PasskeysAddRoute
   '/_app/agent/$threadId': typeof AppAgentThreadIdRoute
   '/_app/dashboard/$dashboardId': typeof AppDashboardDashboardIdRoute
   '/_app/notifications/log': typeof AppNotificationsLogRouteWithChildren
@@ -824,6 +833,7 @@ export interface FileRouteTypes {
     | '/api/$'
     | '/api/events'
     | '/cli/authorize'
+    | '/passkeys/add'
     | '/agent/$threadId'
     | '/dashboard/$dashboardId'
     | '/notifications/log'
@@ -908,6 +918,7 @@ export interface FileRouteTypes {
     | '/api/$'
     | '/api/events'
     | '/cli/authorize'
+    | '/passkeys/add'
     | '/agent/$threadId'
     | '/dashboard/$dashboardId'
     | '/settings/about'
@@ -995,6 +1006,7 @@ export interface FileRouteTypes {
     | '/api/$'
     | '/api/events'
     | '/cli/authorize'
+    | '/passkeys/add'
     | '/_app/agent/$threadId'
     | '/_app/dashboard/$dashboardId'
     | '/_app/notifications/log'
@@ -1079,6 +1091,7 @@ export interface RootRouteChildren {
   ApiSplatRoute: typeof ApiSplatRoute
   ApiEventsRoute: typeof ApiEventsRoute
   CliAuthorizeRoute: typeof CliAuthorizeRoute
+  PasskeysAddRoute: typeof PasskeysAddRoute
   ApiAgentRunsRoute: typeof ApiAgentRunsRouteWithChildren
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiGitSplatRoute: typeof ApiGitSplatRoute
@@ -1210,6 +1223,13 @@ declare module '@tanstack/react-router' {
       path: '/cli/authorize'
       fullPath: '/cli/authorize'
       preLoaderRoute: typeof CliAuthorizeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/passkeys/add': {
+      id: '/passkeys/add'
+      path: '/passkeys/add'
+      fullPath: '/passkeys/add'
+      preLoaderRoute: typeof PasskeysAddRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/agent/': {
@@ -1924,6 +1944,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiSplatRoute: ApiSplatRoute,
   ApiEventsRoute: ApiEventsRoute,
   CliAuthorizeRoute: CliAuthorizeRoute,
+  PasskeysAddRoute: PasskeysAddRoute,
   ApiAgentRunsRoute: ApiAgentRunsRouteWithChildren,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiGitSplatRoute: ApiGitSplatRoute,

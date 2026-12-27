@@ -25,15 +25,15 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { authClient } from '~auth/client';
 import { getAuthenticatorName } from '~auth/authenticator-names';
-import { getPasskeyOriginError } from '~auth/passkey-origin';
 import {
   browserSupportsPasskeys,
-  isPasskeyCancellation,
   type PasskeyClientError,
 } from '~auth/passkey-browser';
 import { authErrorOf } from '~auth/auth-errors';
 import { type PlainTranslationKey, translateError, useI18n } from '~i18n';
+import { PasskeySupportAlert } from './passkey-support-alert';
 import classes from './passkeys-panel.module.css';
+import { useAddPasskey } from './use-add-passkey';
 
 type Translate = ReturnType<typeof useI18n>['t'];
 
@@ -45,13 +45,12 @@ type EditingName = {
 export function PasskeysPanel({ appOrigin }: { appOrigin: string }) {
   const { t, locale } = useI18n();
   const { data: passkeys, isPending, error } = authClient.useListPasskeys();
-  const [adding, setAdding] = useState(false);
+  const { add, adding } = useAddPasskey();
   const [editing, setEditing] = useState<EditingName | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const supported = browserSupportsPasskeys(appOrigin);
-  const originError = getPasskeyOriginError(appOrigin, window.location.origin);
   const editingId = editing?.id;
 
   useEffect(() => {
@@ -66,22 +65,7 @@ export function PasskeysPanel({ appOrigin }: { appOrigin: string }) {
   ) => translateError(t, locale, authErrorOf(error), fallback);
 
   const addPasskey = async () => {
-    setAdding(true);
-    try {
-      const result = await authClient.passkey.addPasskey();
-      if (result.error) {
-        if (!isPasskeyCancellation(result.error)) {
-          toast.error(passkeyError(result.error, 'account.passkeys.addFailed'));
-        }
-        return;
-      }
-
-      toast.success(t('account.passkeys.added'));
-    } catch {
-      toast.error(t('account.passkeys.addFailedRetry'));
-    } finally {
-      setAdding(false);
-    }
+    if (await add()) toast.success(t('account.passkeys.added'));
   };
 
   const saveName = async () => {
@@ -171,22 +155,7 @@ export function PasskeysPanel({ appOrigin }: { appOrigin: string }) {
         </Button>
       </Group>
 
-      {!supported && (
-        <Alert
-          icon={<IconAlertCircle size={18} />}
-          title={
-            originError
-              ? t('account.passkeys.originUnavailable')
-              : t('account.passkeys.browserUnavailable')
-          }
-          color="yellow"
-        >
-          {/* The origin check has one requirement, worded in the catalog. */}
-          {originError
-            ? t('account.passkeys.originUnavailableBody')
-            : t('account.passkeys.browserUnavailableBody')}
-        </Alert>
-      )}
+      {!supported && <PasskeySupportAlert appOrigin={appOrigin} />}
 
       {isPending ? (
         <PasskeysSkeleton />

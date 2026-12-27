@@ -1,4 +1,5 @@
 import { AboutHatch } from './AboutHatch';
+import { Account } from './Account';
 import { AnnouncementTexts } from './AnnouncementTexts';
 import { Agent } from './Agent';
 import { AgentRunner } from './AgentRunner';
@@ -17,6 +18,7 @@ import { Standalone, StandaloneSignIn } from './Standalone';
 
 export const allScreens: Screens = {
   AboutHatch,
+  Account,
   Agent,
   AgentRunner,
   AnnouncementTexts,
