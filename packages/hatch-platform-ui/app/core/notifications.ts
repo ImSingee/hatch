@@ -108,13 +108,14 @@ export type NotificationDelivery = {
 export function contentRevision(
   item: Pick<
     NotificationSummary,
-    'revision' | 'respondedAt' | 'editedAt' | 'recalledAt'
+    'revision' | 'respondedAt' | 'activityAt' | 'recalledAt'
   >,
 ): number {
-  const changedAt = item.recalledAt ?? item.editedAt;
-  // An answer is never dated before the version it answers.
-  return item.respondedAt &&
-    (!changedAt || Date.parse(item.respondedAt) >= Date.parse(changedAt))
+  // A recalled notification takes no answer, so the recall came last.
+  if (item.recalledAt || !item.respondedAt) return item.revision;
+  // Every edit moves `activityAt`, also one that only alerts again; an
+  // answer does not, and is never dated before the version it answers.
+  return Date.parse(item.respondedAt) >= Date.parse(item.activityAt)
     ? item.revision - 1
     : item.revision;
 }
