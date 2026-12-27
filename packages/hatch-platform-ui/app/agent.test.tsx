@@ -4107,9 +4107,7 @@ test('a long message of the user shows in part, and stays open once opened', asy
     { role: 'assistant', content: [{ type: 'text', text: 'Swapped.' }] },
   ];
   const app = await open('./main.tsx', {
-    platform: 'web',
-    width: 1100,
-    height: 760,
+    platform: 'ios',
     network: instance([chat]).network,
     host: host(),
   });
