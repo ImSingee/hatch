@@ -147,7 +147,7 @@ func TestHTTPSListenerFailureIsNotReportedAsCertificatePreparation(t *testing.T)
 	enabled := true
 	p.dns = &dnsStatus{MagicDNSEnabled: &enabled, HTTPSCertificatesEnabled: &enabled}
 	status := p.prepare(context.Background(), "hatch.example.ts.net")
-	if status.State != "error" || status.HTTPS.Phase != "listener-error" || status.Origin != "" || p.ready {
+	if status.State != "error" || status.HTTPS.Phase != "listener-error" || status.Origin != "" || p.ready != "" {
 		t.Fatalf("listener failure was hidden or access was trusted prematurely: %+v", status)
 	}
 	logHTTPSStatus(t, status)
@@ -164,4 +164,36 @@ func logHTTPSStatus(t *testing.T, status snapshot) {
 		t.Fatal(err)
 	}
 	t.Log(string(encoded))
+}
+
+func TestChangedAddressWaitsForItsOwnCertificate(t *testing.T) {
+	start := time.Now()
+	now := start
+	issued := map[string]bool{"hatch.example.ts.net": true}
+	listened := 0
+	p := httpsPreparation{
+		certificate: func(_ context.Context, domain string) error {
+			if !issued[domain] {
+				return context.DeadlineExceeded
+			}
+			return nil
+		},
+		listen: func() error { listened++; return nil },
+		emit:   func(snapshot) {},
+		now:    func() time.Time { return now },
+	}
+	if status := p.prepare(context.Background(), "hatch.example.ts.net"); status.State != "connected" {
+		t.Fatalf("first address was not ready: %+v", status)
+	}
+	now = start.Add(time.Hour)
+	// Signing in again can give the device another name.
+	status := p.prepare(context.Background(), "hatch-1.example.ts.net")
+	if status.State != "preparing-https" || status.HTTPS.Phase != "certificate" || status.Origin != "" {
+		t.Fatalf("new address was published without its certificate: %+v", status)
+	}
+	issued["hatch-1.example.ts.net"] = true
+	status = p.prepare(context.Background(), "hatch-1.example.ts.net")
+	if status.State != "connected" || status.Origin != "https://hatch-1.example.ts.net" || listened != 1 {
+		t.Fatalf("new address did not reuse the listener: %+v listened=%d", status, listened)
+	}
 }
