@@ -287,6 +287,14 @@ final class AppDeviceTests: XCTestCase {
         XCTAssertEqual(declined["result"] as? String, "cancelled")
     }
 
+    func testAFetchedFileIsNamedByWhatTheBackendCallsIt() async throws {
+        server.answer = { _ in .init(headers: ["content-type": "application/pdf"], body: Data("1".utf8)) }
+        for (path, name) in [("/report", nil), ("/x", "mine"), ("/a.csv", nil)] { _ = await save(path, name) }
+        XCTAssertEqual(shell.saved.keys.sorted(), ["a.csv", "mine.pdf", "report.pdf"])
+        _ = await device.call(.shareFile(transfer: "t", from: .backend("/report"), name: nil))
+        XCTAssertEqual(shell.shared, ["report.pdf: 1"])
+    }
+
     /// Too late to stop: the file may be where the user wanted it.
     func testACancelWhileTheUserIsAskedChangesNothing() async throws {
         shell.choosing = { [device] in _ = await device!.call(.cancel(transfer: "s")) }

@@ -379,6 +379,15 @@ class AppDeviceTest {
         held.countDown()
     }
 
+    @Test
+    fun aFetchedFileIsNamedByWhatTheBackendCallsIt() {
+        answers(200, "1", "content-type" to "application/pdf")
+        assertEquals("saved", save("/report")["result"])
+        assertEquals(setOf("report.of-pdf"), shell.saved.keys.toSet())
+        device.call(DeviceCall.ShareFrom("t", "/report", null))
+        assertEquals(listOf("report.of-pdf : 1"), shell.shared)
+    }
+
     /** Too late to stop: the file may be where the user wanted it. */
     @Test
     fun aCancelWhileTheUserIsAskedChangesNothing() {

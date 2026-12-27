@@ -393,13 +393,17 @@ class AppDevice(private val origin: String, private val appId: String, private v
     }
 
     private fun made(content: ByteArray, name: String, type: String, directory: File) =
-        Fetched(File(directory, DownloadFile.name(shell.named(DownloadFile.name(name), type))).apply { writeBytes(content) })
+        Fetched(place(name, type, directory).apply { writeBytes(content) })
+
+    /** Where a file goes that is called [name] and is of the media type [type], if either is known. */
+    private fun place(name: String, type: String, directory: File) =
+        File(directory, DownloadFile.name(shell.named(DownloadFile.name(name), type)))
 
     private fun fetch(url: String, named: String?, directory: File, by: HttpCancellation): Fetched =
         ask(url, "GET", by) { connection ->
             if (connection.responseCode !in 200..299) return@ask Fetched(null, judged(connection))
             val name = named ?: connection.getHeaderField("Content-Disposition")?.let(DownloadFile::suggested) ?: DownloadFile.nameIn(url)
-            val file = File(directory, DownloadFile.name(name.orEmpty()))
+            val file = place(name.orEmpty(), connection.contentType.orEmpty(), directory)
             val from = connection.inputStream
             val written =
                 file.outputStream().use { out ->

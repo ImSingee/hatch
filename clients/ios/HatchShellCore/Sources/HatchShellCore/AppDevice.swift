@@ -348,6 +348,7 @@ public final class AppDevice: DeviceCallHandler {
         if let url {
             let answer = try await requests.download(request(url, "GET"), to: file, begins: { transfer.task = $0 })
             guard (200..<300).contains(answer.status) else { return .answer(try judged(answer)) }
+            type = answer.type
             named = named ?? answer.disposition.flatMap(DownloadFile.suggested)
                 ?? url.absoluteString.prefix { $0 != "?" }.split(separator: "/").last.map(DownloadFile.percentDecoded)
         } else if case .content(let content, let made) = source {
