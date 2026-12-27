@@ -2699,6 +2699,7 @@ function tailscaleView(value: TailscaleStatus | undefined) {
     loginUrl: status.loginUrl ?? null,
     origin: status.origin ?? null,
     message: status.message ?? null,
+    problem: status.problem ?? null,
     // null: not known.
     magicDnsEnabled: status.magicDnsEnabled ?? null,
     httpsCertificatesEnabled: status.httpsCertificatesEnabled ?? null,

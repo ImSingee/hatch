@@ -102,6 +102,8 @@ export function Me(props: {
     Appearance,
     Backends,
     Builder,
+    Tailscale,
+    Users,
   } = props.screens;
   const settings = (page: SettingsPage) => {
     // Here, not in the page: its file may still be on its way, and a browser's
@@ -129,6 +131,10 @@ export function Me(props: {
         return <Builder ctx={props.ctx} />;
       case 'providers':
         return <AiProviders ctx={props.ctx} />;
+      case 'tailscale':
+        return <Tailscale ctx={props.ctx} />;
+      case 'users':
+        return <Users ctx={props.ctx} />;
     }
   };
   return (
@@ -380,9 +386,8 @@ function Overview(props: {
             />
             <ListItem
               icon={IconUsers}
-              title={t('me.users')}
-              value={onWeb()}
-              onPress={() => openWeb('/settings/users')}
+              title={t('users.title')}
+              onPress={() => props.openSettings('users')}
             />
             <ListItem
               icon={IconSend}
@@ -393,9 +398,8 @@ function Overview(props: {
             />
             <ListItem
               icon={IconCloud}
-              title={t('me.tailscale')}
-              value={onWeb()}
-              onPress={() => openWeb('/settings/tailscale')}
+              title={t('tailscale.title')}
+              onPress={() => props.openSettings('tailscale')}
             />
           </List>
         </Section>

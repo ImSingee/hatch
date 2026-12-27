@@ -1690,6 +1690,9 @@ Tailscale. `connect` answers at once, usually with `state` `starting`; repeat
 | `connected`                   | `origin` is the private HTTPS address                |
 | `error`                       | `message` says why, and whether it retries by itself |
 
+`problem` names what `message` tells of, such as `auth-key-rejected`,
+`signed-out` or `magic-dns-disabled`; it is null in every other state.
+
 `--auth-key-file <path|->` signs in without a person. The key is never taken
 as an argument, stored or printed; it only matters for a device that is not
 enrolled yet.

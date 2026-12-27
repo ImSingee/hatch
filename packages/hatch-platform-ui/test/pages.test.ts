@@ -65,7 +65,7 @@ describe('pages of the instance', () => {
       expect(pagePath(address, vectors.origin)).toBeNull();
     }
     for (const path of [
-      '/settings/users',
+      '/settings/notifications',
       '/settings/backends/x',
       '/executions',
     ])

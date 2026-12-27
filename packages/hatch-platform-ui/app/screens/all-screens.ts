@@ -17,6 +17,8 @@ import { NewChat } from './NewChat';
 import { Notifications } from './Notifications';
 import type { Screens } from './screens';
 import { Standalone, StandaloneSignIn } from './Standalone';
+import { Tailscale } from './Tailscale';
+import { Users } from './Users';
 
 export const allScreens: Screens = {
   AboutHatch,
@@ -39,4 +41,6 @@ export const allScreens: Screens = {
   Notifications,
   Standalone,
   StandaloneSignIn,
+  Tailscale,
+  Users,
 };
