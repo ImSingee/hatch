@@ -52,6 +52,8 @@ class AppLauncher(
     private val downloads: Downloads,
     /** An App may have changed what its widgets or Live Activities show; off the main thread. */
     private val glancesChanged: () -> Unit,
+    /** Ends what an App plays: a web App may be one that ran natively until now, and its sound goes on. */
+    private val endsSound: (appId: String) -> () -> Unit,
     /** What the App at a slug may use of the device. */
     private val device: (slug: String) -> NativeAppRunner.Device,
     /** The user opens the App: returns once no engine of its own runs a task. */
@@ -78,7 +80,7 @@ class AppLauncher(
 
     override suspend fun launchPage(path: String, events: AppSessionEvents): AppSessionRunner =
         try {
-            signedIn(WebSurface.Scope.Pages, origin + path, events.end)
+            signedIn(WebSurface.Scope.Pages, origin + path, events.end) {}
         } catch (failure: AppOpenFailure) {
             // Its path only: a query may hold what the user wrote.
             Log.i(TAG, "page ${path.substringBefore('#').substringBefore('?')} did not open: ${failure.code}: ${failure.message}")
@@ -157,11 +159,11 @@ class AppLauncher(
     private suspend fun web(app: AppDescription, route: String, end: (String) -> Unit): AppSessionRunner {
         val (target, page) =
             WebSurface.appPage(origin, app.slug, route) ?: throw AppOpenFailure(AppOpenFailure.NOT_FOUND, "The App's address is not a plain one.")
-        return signedIn(WebSurface.Scope.App(target), page, end)
+        return signedIn(WebSurface.Scope.App(target), page, end, endsSound(app.appId))
     }
 
     /** A WebView of its own on [page], signed in with a handoff of its own. */
-    private suspend fun signedIn(scope: WebSurface.Scope, page: String, end: (String) -> Unit): AppSessionRunner {
+    private suspend fun signedIn(scope: WebSurface.Scope, page: String, end: (String) -> Unit, userCloses: () -> Unit): AppSessionRunner {
         // Without profiles of its own, the view would share its cookies with every other WebView of the app.
         if (!WebProfiles.supported) {
             throw AppOpenFailure(AppOpenFailure.UNSUPPORTED_RUNTIME, "This device's WebView cannot keep a web App's session apart.")
@@ -188,7 +190,7 @@ class AppLauncher(
                 answer["completionUrl"] as? String ?: "",
             ) ?: throw AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "The sign-in handoff is invalid or expired.")
         currentCoroutineContext().ensureActive()
-        val runner = WebAppRunner(activity, origin, handoff, scope, page, end, { WebAppRunner.openOutside(activity, it) }, openLink, pickFiles, downloads)
+        val runner = WebAppRunner(activity, origin, handoff, scope, page, end, { WebAppRunner.openOutside(activity, it) }, openLink, pickFiles, downloads, userCloses)
         try {
             runner.start()
         } catch (error: Throwable) {

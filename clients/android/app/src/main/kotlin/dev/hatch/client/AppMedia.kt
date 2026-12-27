@@ -83,6 +83,11 @@ class MediaPictureComponent(context: Context, private val device: ExoMediaDevice
                 // Until this returns it still counts as attached.
                 draw(attached = false)
             }
+
+            override fun onVisibilityAggregated(isVisible: Boolean) {
+                super.onVisibilityAggregated(isVisible)
+                draw()
+            }
         }
 
     init {
@@ -103,7 +108,7 @@ class MediaPictureComponent(context: Context, private val device: ExoMediaDevice
      * stays keeps the last frame of the video before.
      */
     private fun draw(attached: Boolean = frame.isAttachedToWindow) {
-        if (shows && attached) {
+        if (shows && attached && isSeen()) {
             if (texture.parent == null) frame.addView(texture)
             device.show(this)
         } else {
@@ -111,6 +116,9 @@ class MediaPictureComponent(context: Context, private val device: ExoMediaDevice
             frame.removeView(texture)
         }
     }
+
+    /** Neither it nor what it is in is hidden. The window does not count: a video goes on behind another app. */
+    private fun isSeen() = generateSequence<View>(frame) { it.parent as? View }.takeWhile { it !== frame.rootView }.all { it.visibility == View.VISIBLE }
 
     override fun shaped(ratio: Float) {
         this.ratio = ratio

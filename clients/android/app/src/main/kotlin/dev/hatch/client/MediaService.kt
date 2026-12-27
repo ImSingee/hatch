@@ -196,10 +196,14 @@ class SystemMediaControls(private val context: Context) : MediaControls {
         if (!sounds) leave()
     }
 
-    /** The session goes on without [service], and to the next one: what listens for the old one would stop that. */
+    /**
+     * The session goes on without [service], and to the next one: what listens for the old one would stop that.
+     * A queue that began to play while it ended found it still there, and gets the next one now.
+     */
     fun ended(service: MediaService) {
         if (this.service === service) this.service = null
         session?.let { if (service.isSessionAdded(it)) service.removeSession(it) }
+        if (sounds && this.service == null && !starting && !owes) start()
     }
 
     /** What the service shows for a moment, where it owes a notification at once: the one that is there, or one that stands for it. */
