@@ -23,6 +23,8 @@ use super::catalog::{self, NativeGrants};
 use super::device::{
     self, DEVICE_CALLS, DEVICE_FEATURES, Device, DeviceCall, Pick, Picked, Share, Unpicked, Wanted,
 };
+use super::device_http::check::Access;
+use super::device_http::{DeviceAnswer, Wish};
 use super::fullscreen::Entered;
 use crate::downloads::{Download, Stop};
 
@@ -91,7 +93,7 @@ pub struct Refusal {
 }
 
 impl Refusal {
-    pub(super) fn new(code: &'static str, message: impl Into<String>) -> Self {
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),
@@ -149,8 +151,34 @@ pub enum Planned {
     Fullscreen(bool),
     /// Files, links, the clipboard and sharing.
     Device(DeviceCall),
+    /// The App's server on this device.
+    Server(ServerCall),
     /// A request to the instance.
     Instance(InstanceRequest),
+}
+
+/// What an App asks of its server on this device.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ServerCall {
+    Start(Wish),
+    Stop,
+    Status,
+    RenewLink,
+    /// The answer to a request, or why that cannot be sent.
+    Respond {
+        request_id: String,
+        answer: Result<DeviceAnswer, String>,
+    },
+}
+
+/// The access an App with `grants` may give its server at most.
+pub fn server_access(grants: &NativeGrants) -> Option<Access> {
+    let params = grants.params(catalog::DEVICE_HTTP)?;
+    let open = params.get("access").is_some_and(|values| {
+        let mut values = values.iter().map(String::as_str);
+        values.any(|value| Access::read(value) == Some(Access::Open))
+    });
+    Some(if open { Access::Open } else { Access::Link })
 }
 
 fn is_identifier(value: &str) -> bool {
@@ -352,6 +380,9 @@ impl AppScope {
             catalog::FULLSCREEN_ENTER | catalog::FULLSCREEN_EXIT if self.fills_screen() => {
                 Ok(Planned::Fullscreen(name == catalog::FULLSCREEN_ENTER))
             }
+            _ if catalog::SERVER_CALLS.contains(&name) && self.has_server() => {
+                self.server(name, input)
+            }
             _ if name.starts_with(NATIVE_PREFIX) => Err(self.native(name)),
             _ => Err(Refusal::new(
                 "unimplemented",
@@ -368,6 +399,39 @@ impl AppScope {
     /// Whether the App may be full screen here.
     pub fn fills_screen(&self) -> bool {
         self.has(catalog::FULLSCREEN)
+    }
+
+    /// Whether the App may have a server on this device.
+    pub fn has_server(&self) -> bool {
+        self.has(catalog::DEVICE_HTTP)
+    }
+
+    fn server(&self, name: &str, input: &Map<String, Value>) -> Result<Planned, Refusal> {
+        let invalid = |why: String| Refusal::new("invalid_argument", why);
+        Ok(Planned::Server(match name {
+            catalog::SERVER_START => {
+                let wish = Wish::read(input).map_err(invalid)?;
+                if Some(wish.access) > server_access(&self.native_grants) {
+                    return Err(Refusal::new(
+                        "permission_denied",
+                        "This App may not open its server to everyone: it declares device-http \
+                         without access: ['open'], or was not granted it.",
+                    ));
+                }
+                ServerCall::Start(wish)
+            }
+            catalog::SERVER_STOP => ServerCall::Stop,
+            catalog::SERVER_STATUS => ServerCall::Status,
+            catalog::SERVER_RENEW_LINK => ServerCall::RenewLink,
+            _ => ServerCall::Respond {
+                request_id: input
+                    .get("requestId")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| invalid(format!("{name} needs {{ requestId }}.")))?
+                    .to_owned(),
+                answer: DeviceAnswer::read(input),
+            },
+        }))
     }
 
     /// Whether the App holds `capability` and the host implements it.
@@ -642,6 +706,8 @@ pub trait BridgeShell: Send + Sync {
     );
     /// Stops the save `id` on its way to the folder, unless it is there.
     fn stop_save(&self, id: u64);
+    /// What the App asks of its server; the reply is an envelope.
+    fn server(&self, call: ServerCall, reply: Box<dyn FnOnce(Value) + Send>);
 }
 
 /// One native session's bridge: its calls, scoped to its App, on the
@@ -665,7 +731,7 @@ pub(super) fn session_ended() -> Refusal {
     Refusal::new("unavailable", "The App's session ended.")
 }
 
-fn session_over() -> Value {
+pub(super) fn session_over() -> Value {
     session_ended().envelope()
 }
 
@@ -744,6 +810,7 @@ impl Bridge {
                 }),
             ),
             Ok(Planned::Device(call)) => self.device_call(call, reply),
+            Ok(Planned::Server(call)) => self.shell.server(call, reply),
             Ok(Planned::Instance(request)) => {
                 let bridge = self.clone();
                 self.runtime.spawn(async move {
@@ -1036,6 +1103,7 @@ mod tests {
             ) {
             }
             fn stop_save(&self, _: u64) {}
+            fn server(&self, _: ServerCall, _: Box<dyn FnOnce(Value) + Send>) {}
         }
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let stub = StubInstance::start();

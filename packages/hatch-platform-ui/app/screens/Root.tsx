@@ -242,8 +242,11 @@ function Signed(props: {
     ) ?? (() => undefined);
   cleanup(unlisten);
   /** The notification of a push the user opened, until the section shows
-   * it; `null`: the section's own page, from a link. */
-  const pushOpened = signal<{ notificationId: string | null } | null>(null);
+   * it; `null`: the section's own page, or its delivery log, from a link. */
+  const pushOpened = signal<{
+    notificationId: string | null;
+    log?: true;
+  } | null>(null);
   if (host.push)
     cleanup(
       host.push.onOpened((event) => {
@@ -295,7 +298,10 @@ function Signed(props: {
         section.set('agent');
         return;
       case 'notifications':
-        pushOpened.set({ notificationId: target.notificationId ?? null });
+        pushOpened.set({
+          notificationId: target.notificationId ?? null,
+          log: target.log,
+        });
         section.set('notifications');
         return;
       case 'me':

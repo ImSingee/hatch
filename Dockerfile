@@ -4,7 +4,7 @@
 FROM denoland/deno:bin-2.9.8 AS deno
 
 # Private in-panel Tailscale node (userspace, no TUN or privileged container).
-FROM golang:1.27.4 AS tailscale
+FROM golang:1.27.5 AS tailscale
 WORKDIR /build
 COPY packages/tailscale/go.mod packages/tailscale/go.sum ./
 RUN go mod download

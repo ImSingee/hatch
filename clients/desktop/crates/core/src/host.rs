@@ -16,6 +16,7 @@ mod links;
 mod menu;
 mod menu_bar;
 mod notifications;
+mod serving;
 mod standalone;
 mod updates;
 use downloads::Heard;
@@ -23,11 +24,15 @@ pub use downloads::{Download, Stop};
 pub use links::{Agreed, Question};
 pub use menu::MenuCommand;
 pub use menu_bar::MenuBar;
+pub use serving::ConsentQuestion;
 pub use updates::{Ending, UpdateItem};
 
 use crate::applications::Applications;
 use crate::apps::bridge::{MAX_REQUEST_ID, WidgetReport};
-use crate::apps::sessions::{Account, AccountEvents, AppSessions, Ended, Leaves, Runner};
+use crate::apps::consent::{Answer, Answered};
+use crate::apps::sessions::{
+    Account, AccountEvents, AppSessions, Asks, Ended, Leaves, Reachable, Runner,
+};
 use crate::apps::{
     OpenFailure, OpenRequest, Runtime, WidgetUnits, data as app_data, packages::AppPackages,
 };
@@ -134,6 +139,20 @@ pub trait Shell: Send + Sync + 'static {
     /// user agreed (`false` when nothing could show). It must not wait for
     /// the answer.
     fn ask(&self, question: Question, answer: Agreed);
+    /// Asks the user whether they allow an App something, in a dialog of the
+    /// app: an App says when, so no key and no click counts that they may
+    /// have meant for the App. It must not wait for the answer. `id` is this
+    /// question's alone.
+    fn ask_consent(&self, _id: u64, _question: ConsentQuestion, answer: Answered) {
+        answer(Answer::Unanswered);
+    }
+    /// The languages the user prefers on this device, best first.
+    fn languages(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// The question `id` of [`Self::ask_consent`] goes away unanswered, if it
+    /// still shows: another one may by now.
+    fn unask_consent(&self, _id: u64) {}
     /// Deletes what the host kept under a removed instance's storage name
     /// ([`EngineStart::storage`]): the platform UI's storage. The list no
     /// longer names it, so what stays is deleted at the next start. (The
@@ -384,6 +403,11 @@ enum NotKept {
     Late,
     /// The list or the credential store refused it.
     Unsaved(String),
+}
+
+/// The contract minor the UI says in `hello`.
+fn ui_minor(data: &Value) -> Option<u64> {
+    data.pointer("/contract/minor").and_then(Value::as_u64)
 }
 
 fn origin_of(data: &Value) -> Option<String> {
@@ -806,7 +830,7 @@ impl<S: Shell> Host<S> {
     /// does not serve (it refuses the host).
     fn hello_received(self: &Arc<Self>, engine: EngineId, data: &Value) {
         let major = data.pointer("/contract/major").and_then(Value::as_u64);
-        let minor = data.pointer("/contract/minor").and_then(Value::as_u64);
+        let minor = ui_minor(data);
         {
             let mut state = self.state();
             if state.engine.as_ref().map(|(id, _)| *id) != Some(engine) {
@@ -879,7 +903,7 @@ impl<S: Shell> Host<S> {
         }
         match (name, &role) {
             (HELLO, _) => {
-                reply(Ok(self.hello(&role)));
+                reply(Ok(self.hello(&role, ui_minor(&data))));
                 self.hello_received(engine, &data);
             }
             (SESSION_GET, _) => {
@@ -955,6 +979,9 @@ impl<S: Shell> Host<S> {
                 STANDALONE_GET | STANDALONE_CREATE | STANDALONE_OPEN | STANDALONE_REMOVE,
                 Role::SignedIn { origin },
             ) => self.application(name, origin, &data, reply),
+            (CONSENTS_LIST | CONSENTS_WITHDRAW | SERVERS_STOP, Role::SignedIn { origin }) => {
+                self.servers_call(engine, origin, name, &data, reply);
+            }
             (MENU_BAR_GET | MENU_BAR_SET | MENU_BAR_LOGIN, Role::SignedIn { origin }) => {
                 self.menu_bar_call(name, origin, &data, reply);
             }
@@ -969,7 +996,8 @@ impl<S: Shell> Host<S> {
         }
     }
 
-    fn hello(&self, role: &Role) -> Value {
+    /// The answer to a UI of contract `minor`.
+    fn hello(&self, role: &Role, minor: Option<u64>) -> Value {
         let mut capabilities: Vec<&str> = match role {
             Role::Picker => PICKER_CAPABILITIES.to_vec(),
             Role::SignedIn { .. } => SIGNED_IN_CAPABILITIES.to_vec(),
@@ -1007,6 +1035,9 @@ impl<S: Shell> Host<S> {
             && self.info.app.is_none()
         {
             capabilities.push(MENU_BAR_CAPABILITY);
+        }
+        if matches!(role, Role::SignedIn { .. }) && self.serves_under(minor) {
+            capabilities.extend(SERVERS_CAPABILITIES);
         }
         if self.announcements.get().is_some() {
             capabilities.push(ANNOUNCEMENTS_CAPABILITY);
@@ -2199,6 +2230,20 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
         if let Some(host) = self.host.upgrade() {
             host.stop_download(id);
         }
+    }
+
+    fn ask(&self, question: u64, asks: Asks, answer: Answered) {
+        self.ask_consent(question, &asks, answer);
+    }
+
+    fn unask(&self, question: u64) {
+        if let Some(host) = self.host.upgrade() {
+            host.shell.unask_consent(question);
+        }
+    }
+
+    fn servers(&self, servers: &[Reachable]) {
+        self.tell_servers(servers);
     }
 
     /// A call for an App was refused with 401.

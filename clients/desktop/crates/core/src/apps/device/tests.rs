@@ -1,5 +1,5 @@
 use super::*;
-use crate::apps::bridge::{AppScope, BridgeShell, Navigated, WidgetReport};
+use crate::apps::bridge::{AppScope, BridgeShell, Navigated, ServerCall, WidgetReport};
 use crate::apps::catalog::NativeGrants;
 use crate::apps::fullscreen::Entered;
 use crate::downloads::{Download, Stop};
@@ -113,6 +113,7 @@ impl BridgeShell for Session {
             heard(Err("It was stopped.".into()));
         }
     }
+    fn server(&self, _: ServerCall, _: Box<dyn FnOnce(Value) + Send>) {}
 }
 
 struct Fixture {
