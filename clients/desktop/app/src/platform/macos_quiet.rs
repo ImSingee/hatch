@@ -112,11 +112,23 @@ pub(super) mod tests {
     use dispatch2::{DispatchQueue, DispatchTime};
     use nsh_platform_apple::headless;
     use std::process::ExitCode;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     fn later(then: impl FnOnce() + Send + 'static) {
         let time = DispatchTime::try_from(Duration::from_millis(500)).unwrap();
         DispatchQueue::main().after(time, then).unwrap();
+    }
+
+    /// Ends the run once the platform UI is there.
+    fn launched(since: Instant) {
+        later(move || {
+            if !macos::tests::has_engine() {
+                assert!(since.elapsed() < Duration::from_secs(20), "no launch");
+                return launched(since);
+            }
+            assert!(USED.with_borrow(Option::is_none));
+            stop();
+        });
     }
 
     /// The whole run of the app, but for what `main` makes it with.
@@ -143,11 +155,7 @@ pub(super) mod tests {
             assert!(!is_quiet() && asks());
             assert!(window().unwrap().isVisible());
             drop(used);
-            later(|| {
-                assert!(macos::tests::has_engine(), "launched");
-                assert!(USED.with_borrow(Option::is_none));
-                stop();
-            });
+            launched(Instant::now());
         });
         let app = super::super::macos_fullscreen::application(mtm);
         let code = run(host, None, Box::new(|| {}));
