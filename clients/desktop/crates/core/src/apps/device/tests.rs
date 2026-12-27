@@ -19,6 +19,9 @@ struct Session {
     /// The files that arrived, by name.
     saved: Mutex<Vec<(Option<String>, Vec<u8>)>>,
     unauthorized: AtomicBool,
+    /// What a share sheet showed, and a file with its content.
+    shared: Mutex<Vec<(Share, Vec<u8>)>>,
+    unshared: Mutex<Option<Unpicked>>,
 }
 
 impl BridgeShell for Session {
@@ -53,6 +56,22 @@ impl BridgeShell for Session {
     fn copy(&self, text: &str) -> bool {
         self.asked.lock().unwrap().push(text.to_owned());
         true
+    }
+    fn share(&self, share: Share, reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>) {
+        if let Some(why) = self.unshared.lock().unwrap().take() {
+            return reply(Err(why));
+        }
+        let content = match &share {
+            Share::File(path) => std::fs::read(path).unwrap(),
+            Share::Words { .. } => Vec::new(),
+        };
+        self.shared.lock().unwrap().push((share, content));
+        reply(Ok(()));
+    }
+    fn begin_share(&self) -> Option<PathBuf> {
+        let folder = self.staging.join(crate::host::random_id());
+        std::fs::create_dir(&folder).unwrap();
+        Some(folder)
     }
     fn begin_save(&self, _: Stop) -> Option<Download> {
         let staged = self.staging.join(crate::host::random_id());
@@ -102,7 +121,7 @@ impl Fixture {
         let bridge = Bridge::new(
             AppScope::new("a1", "d1", NativeGrants::default())
                 .unwrap()
-                .for_app(),
+                .for_app(true),
             stub.origin(),
             "sample-token".into(),
             crate::instance::direct_client("HatchDesktopTest/0"),
@@ -199,10 +218,10 @@ fn a_call_that_asks_for_something_else_is_refused() {
         let answer = fx.ask(&format!("hatch.files.{name}"), args.clone());
         assert_eq!(answer["code"], "invalid_argument", "{name} {args}");
     }
-    let edge = json!({ "text": "é".repeat(MAX_CLIPBOARD) });
+    let edge = json!({ "text": "é".repeat(MAX_TEXT) });
     assert_eq!(fx.ask("hatch.clipboard.write", edge)["ok"], true);
     // An astral character counts as the two units it is on the other hosts.
-    let over = json!({ "text": format!("{}😀", "é".repeat(MAX_CLIPBOARD - 1)) });
+    let over = json!({ "text": format!("{}😀", "é".repeat(MAX_TEXT - 1)) });
     assert_eq!(fx.ask("hatch.clipboard.write", over)["code"], "too_large");
     let content = |length: usize| {
         let content = STANDARD.encode(vec![0; length]);
@@ -445,6 +464,11 @@ fn an_app_off_the_screen_opens_nothing_and_copies_nothing() {
         ),
         ("hatch.links.open", json!({ "url": "https://a.example/" })),
         ("hatch.clipboard.write", json!({ "text": "a" })),
+        ("hatch.share.open", json!({ "text": "a" })),
+        (
+            "hatch.share.open",
+            json!({ "transfer": "t", "name": "a", "content": "" }),
+        ),
     ];
     fx.session.hidden.store(true, Ordering::SeqCst);
     for (name, args) in calls {
@@ -461,6 +485,82 @@ fn an_app_off_the_screen_opens_nothing_and_copies_nothing() {
         *fx.session.asked.lock().unwrap(),
         ["https://a.example/", "tel:1"]
     );
+}
+
+#[test]
+fn a_share_sheet_shows_words_and_files_under_one_name() {
+    let fx = Fixture::new();
+    let share = |mut args: Value| {
+        if args.get("text").or(args.get("url")).is_none() {
+            args["transfer"] = json!("t");
+        }
+        fx.ask("hatch.share.open", args)
+    };
+    let shown = json!({ "ok": true });
+    let link = "https://a.example/";
+    assert_eq!(share(json!({ "text": "Beds", "url": link })), shown);
+    assert_eq!(share(json!({ "url": link })), shown);
+    let picked = fx.pick("a.csv", b"1,2", 1);
+    assert_eq!(share(json!({ "id": picked["files"][0]["id"] })), shown);
+    assert_eq!(
+        share(json!({ "name": "../b/\u{e9}.txt", "content": "w6k=" })),
+        shown
+    );
+    let route = |path: &str| format!("GET {HOOK}{path}");
+    let said = |status, body: &str| Answer::bytes(status, "text/plain", body.into());
+    fx.stub.route(&route("/one%20.pdf"), said(200, "one"));
+    assert_eq!(share(json!({ "path": "/one%20.pdf" })), shown);
+    let shared = std::mem::take(&mut *fx.session.shared.lock().unwrap());
+    let words = |text: Option<&str>| Share::Words {
+        text: text.map(str::to_owned),
+        url: Some(link.to_owned()),
+    };
+    assert_eq!(shared[0].0, words(Some("Beds")));
+    assert_eq!(shared[1].0, words(None));
+    let files: Vec<_> = shared[2..]
+        .iter()
+        .map(|(share, content)| match share {
+            Share::File(path) => (path.file_name().unwrap().to_str().unwrap(), &content[..]),
+            Share::Words { .. } => panic!("not a file"),
+        })
+        .collect();
+    assert_eq!(
+        files,
+        [
+            ("a.csv", &b"1,2"[..]),
+            ("\u{e9}.txt", "\u{e9}".as_bytes()),
+            ("one .pdf", b"one"),
+        ]
+    );
+
+    // What does not come up leaves no file, and the App hears why.
+    let left = || std::fs::read_dir(fx.dir.path()).unwrap().count();
+    let before = left();
+    fx.stub.route(&route("/none"), said(404, "No"));
+    let refused = share(json!({ "path": "/none" }));
+    assert_eq!(
+        (&refused["status"], &refused["body"]),
+        (&json!(404), &json!("No"))
+    );
+    *fx.session.unshared.lock().unwrap() = Some(Unpicked::NotInFront);
+    let late = share(json!({ "path": "/one%20.pdf" }));
+    assert_eq!(late["code"], "not_in_front");
+    assert_eq!(left(), before);
+    for (args, code) in [
+        (json!({}), "invalid_argument"),
+        (json!({ "text": "" }), "invalid_argument"),
+        (json!({ "text": "a", "id": "f" }), "invalid_argument"),
+        (json!({ "id": "f", "path": "/a" }), "invalid_argument"),
+        (json!({ "content": "" }), "invalid_argument"),
+        (json!({ "id": "f" }), "file_gone"),
+        (json!({ "path": "/../a" }), "not_allowed"),
+        (json!({ "url": "mailto:a@a.example" }), "not_allowed"),
+        (json!({ "url": "file:///etc/hosts" }), "not_allowed"),
+        (json!({ "text": "a".repeat(MAX_TEXT + 1) }), "too_large"),
+    ] {
+        assert_eq!(share(args.clone())["code"], code, "{args}");
+    }
+    assert!(fx.session.shared.lock().unwrap().is_empty());
 }
 
 #[test]

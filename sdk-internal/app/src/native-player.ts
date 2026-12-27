@@ -19,7 +19,7 @@ import {
 } from './native-surface.js';
 import {
   createPlayerDevice,
-  DEVICE_FEATURES,
+  deviceFeatures,
   isDeviceCall,
   type PlayerDevice,
 } from './native-player-device.js';
@@ -481,7 +481,7 @@ export function createNativeHost(
               capabilities: [],
               offered: [],
               granted: [],
-              device: shell.device ? DEVICE_FEATURES : [],
+              device: shell.device ? deviceFeatures() : [],
             };
           default:
             if (shell.device && isDeviceCall(name))

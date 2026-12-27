@@ -9,7 +9,7 @@ use super::{macos_downloads, macos_fullscreen};
 use crate::shell::DesktopHost;
 use block2::{Block, RcBlock};
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
-use hatch_desktop_core::apps::device::{Pick, Picked, Unpicked, needs_screen};
+use hatch_desktop_core::apps::device::{Pick, Picked, Share, Unpicked, needs_screen};
 use hatch_desktop_core::apps::fullscreen::{Entered, PLACE};
 use hatch_desktop_core::apps::sessions::{Ended, Leaves, NativeStart, Runner, Started, WebStart};
 use hatch_desktop_core::apps::web::{
@@ -30,8 +30,8 @@ use nsh_platform_macos::objc2_app_kit::{
     NSWindowOcclusionState,
 };
 use nsh_platform_macos::objc2_foundation::{
-    NSArray, NSData, NSError, NSHTTPURLResponse, NSPoint, NSRect, NSSize, NSString, NSURL,
-    NSURLResponse,
+    NSArray, NSData, NSError, NSHTTPURLResponse, NSPoint, NSRect, NSRectEdge, NSSize, NSString,
+    NSURL, NSURLResponse,
 };
 use nsh_platform_macos::{
     AppOptions, AppView, CacheLocation, CacheOptions, ComponentContext, FocusDirection, Limits,
@@ -142,6 +142,7 @@ struct Apps {
 
 thread_local! {
     static APPS: RefCell<Apps> = RefCell::default();
+    static SHARING: RefCell<Option<Sharing>> = const { RefCell::new(None) };
 }
 
 /// The app quits: every session stops now, on the main thread.
@@ -258,6 +259,20 @@ impl Runner for MacRunner {
     fn pick(&self, session: &str, pick: Pick, reply: Box<dyn FnOnce(Picked) + Send>) {
         let session = session.to_owned();
         on_main(move |_| pick_files(&session, &pick, reply));
+    }
+
+    fn has_share(&self) -> bool {
+        true
+    }
+
+    fn share(
+        &self,
+        session: &str,
+        share: Share,
+        reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>,
+    ) {
+        let session = session.to_owned();
+        on_main(move |_| reply(show_share(&session, share)));
     }
 
     fn has_fullscreen(&self) -> bool {
@@ -385,6 +400,91 @@ fn pick_files(session: &str, pick: &Pick, reply: Box<dyn FnOnce(Picked) + Send>)
         let paths = files.iter().flat_map(|files| files.iter());
         reply(Ok(paths.filter_map(|url| url.to_file_path()).collect()));
     });
+}
+
+/// The system's share sheet over a native App.
+struct Sharing {
+    picker: Retained<AnyObject>,
+    /// Where it hangs.
+    view: Retained<NSView>,
+}
+
+impl Drop for Sharing {
+    fn drop(&mut self) {
+        // SAFETY: NSSharingServicePicker's documented call, on the main
+        // thread; one that is closed stays so.
+        let _: () = unsafe { msg_send![&self.picker, close] };
+    }
+}
+
+/// Offers `share` in the system's share sheet over native App `session`,
+/// where the pointer is: the user just pressed there.
+fn show_share(session: &str, share: Share) -> Result<(), Unpicked> {
+    let view = APPS.with_borrow(|apps| match apps.sessions.get(session)? {
+        Shown::Native { view, .. } => Some(view.view()),
+        Shown::Web { .. } => None,
+    });
+    let shown = view.and_then(|view| Some((on_show(&view)?, view)));
+    let (window, view) = shown.ok_or(Unpicked::NotInFront)?;
+    if window.attachedSheet().is_some() {
+        return Err(Unpicked::Busy);
+    }
+    let string = |text: String| NSString::from_str(&text).into_super();
+    let mut items: Vec<Retained<NSObject>> = Vec::new();
+    match share {
+        Share::Words { text, url } => {
+            items.extend(text.map(string));
+            if let Some(url) = url {
+                let url = NSURL::URLWithString(&NSString::from_str(&url));
+                items.push(url.ok_or(Unpicked::Failed)?.into_super());
+            }
+        }
+        Share::File(path) => {
+            let path = NSString::from_str(&path.to_string_lossy());
+            items.push(NSURL::fileURLWithPath(&path).into_super());
+        }
+    }
+    let items = NSArray::from_retained_slice(&items);
+    let bounds = view.bounds();
+    let mut at = view.convertPoint_fromView(window.mouseLocationOutsideOfEventStream(), None);
+    if !contains(bounds, at) {
+        at = NSPoint::new(
+            bounds.origin.x + bounds.size.width / 2.0,
+            bounds.origin.y + bounds.size.height / 2.0,
+        );
+    }
+    let picker = class(c"NSSharingServicePicker").ok_or(Unpicked::Failed)?;
+    // SAFETY: AppKit's documented NSSharingServicePicker (reached
+    // dynamically, as NSH does), on the main thread, with items that are
+    // strings and addresses.
+    let picker = unsafe {
+        let alloc: Allocated<AnyObject> = msg_send![picker, alloc];
+        let picker: Retained<AnyObject> = msg_send![alloc, initWithItems: &*items];
+        picker
+    };
+    // One that still shows goes first.
+    SHARING.take();
+    SHARING.set(Some(Sharing {
+        picker: picker.clone(),
+        view: view.clone(),
+    }));
+    let at = NSRect::new(at, NSSize::new(1.0, 1.0));
+    // SAFETY: as above.
+    let _: () = unsafe {
+        msg_send![
+            &picker,
+            showRelativeToRect: at,
+            ofView: &*view,
+            preferredEdge: NSRectEdge::MinY
+        ]
+    };
+    Ok(())
+}
+
+fn contains(bounds: NSRect, at: NSPoint) -> bool {
+    let inside = |at: f64, from: f64, size: f64| (from..from + size).contains(&at);
+    inside(at.x, bounds.origin.x, bounds.size.width)
+        && inside(at.y, bounds.origin.y, bounds.size.height)
 }
 
 /// The type of the files whose names end in `ending`.
@@ -783,6 +883,8 @@ fn has_place(session: &str) -> bool {
 /// another screen, one would seem to be that screen's. A window that is
 /// covered, minimized or hidden keeps its dialog.
 fn dismiss_left() {
+    let shares = SHARING.take().filter(|sharing| in_window(&sharing.view));
+    SHARING.set(shares);
     let left: Vec<Asks> = APPS.with_borrow(|apps| {
         apps.sessions
             .values()

@@ -1,8 +1,9 @@
-/** Files, links and the clipboard of a native App in a browser. */
+/** Files, links, the clipboard and sharing of a native App in a browser. */
 import { page, userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
   createPlayerDevice,
+  deviceFeatures,
   dispositionName,
 } from '../../../../sdk-internal/app/src/native-player-device';
 
@@ -357,6 +358,101 @@ test('text is copied, also where the page has no clipboard of its own', async ()
   expect(document.querySelector('textarea')).toBeNull();
   await press('hatch.clipboard.write', { text: 'x'.repeat(262_145) });
   expect(await said()).toMatchObject({ code: 'too_large' });
+});
+
+test('the browser is given what an App shares, in its own terms', async () => {
+  const shared: ShareData[] = [];
+  let outcome: () => Promise<void> = () => Promise.resolve();
+  vi.stubGlobal('navigator', {
+    userActivation: { isActive: true },
+    canShare: ({ files }: ShareData) => !files?.[0].name.endsWith('.exe'),
+    share: (data: ShareData) => {
+      shared.push(data);
+      return outcome();
+    },
+  });
+  const share = (input: Record<string, unknown>) =>
+    device.call('hatch.share.open', input);
+  const url = 'https://example.com/';
+  expect(await share({ text: 'Beds', url })).toEqual({ ok: true });
+  expect(shared).toEqual([{ text: 'Beds', url }]);
+  for (const bad of [
+    {},
+    { text: '' },
+    { transfer: 't', text: 'a', name: 'a', content: '' },
+    { transfer: 't', content: '' },
+    { transfer: 't', id: 'f1', path: '/a' },
+  ])
+    expect(await share(bad)).toMatchObject({ code: 'invalid_argument' });
+  for (const [input, code] of [
+    [{ url: 'mailto:a@example.com' }, 'not_allowed'],
+    [{ url: 'javascript:alert(1)' }, 'not_allowed'],
+    [{ transfer: 't', path: '/../other' }, 'not_allowed'],
+    [{ transfer: 't', id: 'none' }, 'file_gone'],
+    [{ text: 'x'.repeat(262_145) }, 'too_large'],
+    [
+      { transfer: 't', name: 'a.exe', content: '' },
+      'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM',
+    ],
+  ] as const)
+    expect(await share(input)).toMatchObject({ code });
+  expect(shared).toHaveLength(1);
+
+  await share({ transfer: 't', name: 'é.txt', content: 'w6k=' });
+  const real = fetch;
+  const asked = vi.fn<typeof fetch>();
+  vi.stubGlobal('fetch', asked);
+  const headers = { 'content-disposition': 'attachment; filename="b.pdf"' };
+  asked.mockResolvedValueOnce(new Response('one', { headers }));
+  await share({ transfer: 't', path: '/files/a' });
+  const files = shared.slice(1).map((data) => data.files![0]);
+  expect(files.map(({ name }) => name)).toEqual(['é.txt', 'b.pdf']);
+  expect(await Promise.all(files.map((file) => file.text()))).toEqual([
+    'é',
+    'one',
+  ]);
+  asked.mockResolvedValueOnce(new Response('No', { status: 404 }));
+  expect(await share({ transfer: 't', path: '/a' })).toMatchObject({
+    status: 404,
+    body: 'No',
+  });
+  // The press is over by the time the file is here.
+  asked.mockImplementationOnce(() => {
+    (navigator.userActivation as { isActive: boolean }).isActive = false;
+    return Promise.resolve(new Response('late'));
+  });
+  expect(await share({ transfer: 't', path: '/late' })).toMatchObject({
+    code: 'needs_touch',
+    message: expect.stringContaining('next press') as string,
+  });
+  vi.stubGlobal('fetch', real);
+  (navigator.userActivation as { isActive: boolean }).isActive = true;
+
+  const fails = (name: string) => () =>
+    Promise.reject(new DOMException('', name));
+  // Nobody tells an App what the user did with the sheet.
+  outcome = fails('AbortError');
+  expect(await share({ text: 'a' })).toEqual({ ok: true });
+  outcome = () => new Promise(() => {});
+  expect(await share({ text: 'a' })).toEqual({ ok: true });
+  for (const [name, code] of [
+    ['NotAllowedError', 'needs_touch'],
+    ['InvalidStateError', 'busy'],
+    ['DataError', 'failed'],
+  ]) {
+    outcome = fails(name);
+    expect(await share({ text: 'a' })).toMatchObject({ code });
+  }
+  front = false;
+  expect(await share({ text: 'a' })).toMatchObject({ code: 'not_in_front' });
+  front = true;
+  (navigator.userActivation as { isActive: boolean }).isActive = false;
+  expect(await share({ text: 'a' })).toMatchObject({ code: 'needs_touch' });
+  vi.stubGlobal('navigator', {});
+  expect(deviceFeatures()).not.toContain('share');
+  expect(await share({ text: 'a' })).toMatchObject({
+    code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM',
+  });
 });
 
 test('the name a backend gives a file is read in both its forms', () => {

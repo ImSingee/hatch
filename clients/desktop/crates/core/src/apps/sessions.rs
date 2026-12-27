@@ -24,7 +24,7 @@ use super::bridge::{
     AppScope, Bridge, BridgeShell, Navigated, THEME_EVENT, UPDATE_EVENT, VISIBILITY_EVENT,
     WIDGET_REFRESH_EVENT, WIDGET_UNITS_EVENT, WidgetReport,
 };
-use super::device::{DEVICE_CALLS, Pick, Picked, Unpicked};
+use super::device::{DEVICE_CALLS, Pick, Picked, Share, Unpicked};
 use super::fullscreen::{Entered, Refused};
 use super::ledger::{LIMIT, RunLedger};
 use super::packages::{AppPackages, InUse, InstanceAppSource, Opened, RunningPackage, describe};
@@ -178,6 +178,20 @@ pub trait Runner: Send + Sync + 'static {
     fn pick(&self, _session: &str, _pick: Pick, reply: Box<dyn FnOnce(Picked) + Send>) {
         reply(Err(Unpicked::Failed));
     }
+    /// Whether the system has a share sheet.
+    fn has_share(&self) -> bool {
+        false
+    }
+    /// Offers something to share in the system's share sheet over the App in
+    /// `session`, and says whether it shows.
+    fn share(
+        &self,
+        _session: &str,
+        _share: Share,
+        reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>,
+    ) {
+        reply(Err(Unpicked::Failed));
+    }
     /// Calls `done` once every start and stop asked for before it has
     /// finished: a stopped engine has written back what it saved. A runner
     /// whose stops finish before they return calls it at once.
@@ -202,6 +216,8 @@ pub trait AccountEvents: Send + Sync + 'static {
     fn open_link(&self, url: &str) -> bool;
     /// Puts text on the clipboard; whether it is there.
     fn copy(&self, text: &str) -> bool;
+    /// A new directory for a file to share; see [`BridgeShell`].
+    fn begin_share(&self) -> Option<PathBuf>;
     /// Begins a file for the Downloads folder; see [`BridgeShell`].
     fn begin_save(&self, stop: Stop) -> Option<Download>;
     fn end_save(
@@ -670,7 +686,7 @@ impl AppSessions {
             .offering(self.state().offered);
         let widget = matches!(purpose, Purpose::Widget { .. });
         let scope = match purpose {
-            Purpose::App { .. } => scope.for_app(),
+            Purpose::App { .. } => scope.for_app(self.runner.has_share()),
             Purpose::Widget { .. } => scope.for_widget(),
             Purpose::Action { .. } => scope,
         };
@@ -1384,6 +1400,17 @@ impl BridgeShell for SessionShell {
         sessions.is_some_and(|sessions| sessions.events.copy(text))
     }
 
+    fn share(&self, share: Share, reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>) {
+        match self.sessions.upgrade() {
+            Some(sessions) => sessions.runner.share(&self.session, share, reply),
+            None => reply(Err(Unpicked::NotInFront)),
+        }
+    }
+
+    fn begin_share(&self) -> Option<PathBuf> {
+        self.sessions.upgrade()?.events.begin_share()
+    }
+
     fn begin_save(&self, stop: Stop) -> Option<Download> {
         self.sessions.upgrade()?.events.begin_save(stop)
     }
@@ -1537,6 +1564,9 @@ mod tests {
         fn copy(&self, text: &str) -> bool {
             self.handed.lock().unwrap().push(text.to_owned());
             true
+        }
+        fn begin_share(&self) -> Option<PathBuf> {
+            None
         }
         fn begin_save(&self, _: Stop) -> Option<Download> {
             None

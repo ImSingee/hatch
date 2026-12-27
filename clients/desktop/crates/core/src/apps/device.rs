@@ -1,10 +1,11 @@
-//! Files, links and the clipboard for a native App (`docs/app-native-runtime.md`,
-//! "Files, links and the clipboard"): the calls of `device` in
-//! `@hatch/app/native`.
+//! Files, links, the clipboard and the share sheet for a native App
+//! (`docs/app-native-runtime.md`, "Files, links, the clipboard and sharing"):
+//! the calls of `device` in `@hatch/app/native`.
 //!
 //! The host does the work and the App sees no more than it needs: an id for
 //! a file the user picked, never its path; no way to name an address outside
-//! its own webhook; and nothing of what is on the clipboard. What an App
+//! its own webhook; and nothing of what is on the clipboard or of what the
+//! user does with a share sheet. What an App
 //! holds and moves is its session's, and goes with it.
 
 use base64::Engine as _;
@@ -31,7 +32,7 @@ use crate::instance::{Body, body_up_to};
 /// The calls every App's own session may make, and no widget and no engine
 /// without a window: the platform's list (`NATIVE_DEVICE_CALLS` in
 /// `src/server/apps/native/nsh-config.ts`), the same on every shell.
-pub const DEVICE_CALLS: [&str; 8] = [
+pub const DEVICE_CALLS: [&str; 9] = [
     "hatch.files.pick",
     "hatch.files.read",
     "hatch.files.upload",
@@ -40,10 +41,12 @@ pub const DEVICE_CALLS: [&str; 8] = [
     "hatch.files.release",
     "hatch.links.open",
     "hatch.clipboard.write",
+    "hatch.share.open",
 ];
 
-/// What `hatch.native.supports` says of them.
-pub const DEVICE_FEATURES: [&str; 3] = ["files", "links", "clipboard"];
+/// What `hatch.native.supports` says of them, the last where the system has
+/// a share sheet.
+pub const DEVICE_FEATURES: [&str; 4] = ["files", "links", "clipboard", "share"];
 
 /// Whether what the user sees at that moment decides over call `name`: the
 /// platform layer looks before it passes one on, on its UI thread.
@@ -55,6 +58,7 @@ pub fn needs_screen(name: &str) -> bool {
             | "hatch.files.save"
             | "hatch.links.open"
             | "hatch.clipboard.write"
+            | "hatch.share.open"
     )
 }
 
@@ -69,7 +73,7 @@ const MAX_TRANSFERS: usize = 4;
 const MAX_TYPES: usize = 20;
 const MAX_ANSWER: usize = 1024 * 1024;
 /// In UTF-16 units.
-const MAX_CLIPBOARD: usize = 262_144;
+const MAX_TEXT: usize = 262_144;
 const MAX_ID: usize = 64;
 const MAX_NAME: usize = 1024;
 /// The platform gives up on a silent backend after five minutes.
@@ -114,7 +118,18 @@ impl Pick {
     }
 }
 
-/// Why no picker came up.
+/// What the user is offered to share.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Share {
+    /// A text, a link or both.
+    Words {
+        text: Option<String>,
+        url: Option<String>,
+    },
+    File(PathBuf),
+}
+
+/// Why no picker, or no share sheet, came up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unpicked {
     NotInFront,
@@ -156,6 +171,20 @@ pub enum DeviceCall {
     Copy {
         text: String,
     },
+    Share(Share),
+    ShareFile {
+        transfer: String,
+        file: Outgoing,
+    },
+}
+
+/// A file on its way to a share sheet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outgoing {
+    /// One the user picked, by its id.
+    Held(String),
+    /// One that comes from there, under this name.
+    New(Source, Option<String>),
 }
 
 /// What a saved file is made of.
@@ -169,6 +198,11 @@ pub enum Source {
 
 fn invalid(name: &str, shape: &str) -> Refusal {
     Refusal::new("invalid_argument", format!("{name} needs {shape}."))
+}
+
+/// Whether `text` is more than an App hands over.
+fn is_long(text: &str) -> bool {
+    text.encode_utf16().count() > MAX_TEXT
 }
 
 /// `text/csv`, `image/*` or `.csv`.
@@ -199,6 +233,36 @@ pub(super) fn plan(name: &str, input: &Map<String, Value>) -> Result<DeviceCall,
             .filter(|id| (1..=MAX_ID).contains(&id.len()))
             .map(str::to_owned)
             .ok_or(invalid(name, shape))
+    };
+    // A file of the backend or of the App's making, and its name.
+    let outgoing = |shape: &str| {
+        let file = match given("name") {
+            None => None,
+            Some(Value::String(name)) if (1..=MAX_NAME).contains(&name.len()) => Some(name.clone()),
+            Some(_) => return Err(invalid(name, shape)),
+        };
+        if given("type").is_some_and(|kind| !kind.is_string()) {
+            return Err(invalid(name, shape));
+        }
+        let from = match (given("path"), given("content"), &file) {
+            (Some(Value::String(path)), None, _) => Source::Backend(path.clone()),
+            (None, Some(Value::String(content)), Some(_)) => {
+                let too_large = || Refusal::new("too_large", "An App hands over at most 8 MiB.");
+                // Base64 has four signs for three bytes; what is far too
+                // long is not decoded at all.
+                if content.len() / 4 * 3 > MAX_CONTENT + 2 {
+                    return Err(too_large());
+                }
+                let content = STANDARD.decode(content);
+                let content = content.map_err(|_| invalid(name, "content as base64"))?;
+                if content.len() > MAX_CONTENT {
+                    return Err(too_large());
+                }
+                Source::Content(content)
+            }
+            _ => return Err(invalid(name, shape)),
+        };
+        Ok((from, file))
     };
     match name {
         "hatch.files.pick" => {
@@ -246,40 +310,56 @@ pub(super) fn plan(name: &str, input: &Map<String, Value>) -> Result<DeviceCall,
         }
         "hatch.files.save" => {
             let shape = "{ transfer, path, name? } or { transfer, name, type?, content }";
-            let file = match given("name") {
-                None => None,
-                Some(Value::String(name)) if (1..=MAX_NAME).contains(&name.len()) => {
-                    Some(name.clone())
-                }
-                Some(_) => return Err(invalid(name, shape)),
-            };
-            if given("type").is_some_and(|kind| !kind.is_string()) {
-                return Err(invalid(name, shape));
-            }
-            let from = match (given("path"), given("content"), &file) {
-                (Some(Value::String(path)), None, _) => Source::Backend(path.clone()),
-                (None, Some(Value::String(content)), Some(_)) => {
-                    let too_large =
-                        || Refusal::new("too_large", "An App hands over at most 8 MiB.");
-                    // Base64 has four signs for three bytes; what is far too
-                    // long is not decoded at all.
-                    if content.len() / 4 * 3 > MAX_CONTENT + 2 {
-                        return Err(too_large());
-                    }
-                    let content = STANDARD.decode(content);
-                    let content = content.map_err(|_| invalid(name, "content as base64"))?;
-                    if content.len() > MAX_CONTENT {
-                        return Err(too_large());
-                    }
-                    Source::Content(content)
-                }
-                _ => return Err(invalid(name, shape)),
-            };
+            let (from, file) = outgoing(shape)?;
             Ok(DeviceCall::Save {
                 transfer: transfer(shape)?,
                 from,
                 name: file,
             })
+        }
+        "hatch.share.open" => {
+            let shape = "{ text?, url? }, { transfer, id }, { transfer, path, name? } or \
+                         { transfer, name, type?, content }";
+            let has = |key: &str| given(key).is_some();
+            match (has("text") || has("url"), has("id")) {
+                (true, false) if !has("path") && !has("content") => {
+                    let words = |key: &str| match given(key) {
+                        None => Ok(None),
+                        Some(Value::String(words)) if !words.is_empty() => Ok(Some(words.clone())),
+                        Some(_) => Err(invalid(name, shape)),
+                    };
+                    let (text, url) = (words("text")?, words("url")?);
+                    if text.as_deref().is_some_and(is_long) {
+                        return Err(Refusal::new(
+                            "too_large",
+                            format!("At most {MAX_TEXT} characters are shared."),
+                        ));
+                    }
+                    let web = |url: &str| {
+                        let scheme = url.get(..4).unwrap_or_default();
+                        addresses::is_link(url) && scheme.eq_ignore_ascii_case("http")
+                    };
+                    if !url.as_deref().is_none_or(web) {
+                        return Err(Refusal::new(
+                            "not_allowed",
+                            "An App shares http(s) links only.",
+                        ));
+                    }
+                    Ok(DeviceCall::Share(Share::Words { text, url }))
+                }
+                (false, true) if !has("path") && !has("content") => Ok(DeviceCall::ShareFile {
+                    transfer: transfer(shape)?,
+                    file: Outgoing::Held(own("id", shape)?),
+                }),
+                (false, false) => {
+                    let (from, file) = outgoing(shape)?;
+                    Ok(DeviceCall::ShareFile {
+                        transfer: transfer(shape)?,
+                        file: Outgoing::New(from, file),
+                    })
+                }
+                _ => Err(invalid(name, shape)),
+            }
         }
         "hatch.files.cancel" => Ok(DeviceCall::Cancel {
             transfer: transfer("{ transfer }")?,
@@ -306,10 +386,10 @@ pub(super) fn plan(name: &str, input: &Map<String, Value>) -> Result<DeviceCall,
         }
         "hatch.clipboard.write" => {
             let text = own("text", "{ text }")?;
-            if text.encode_utf16().count() > MAX_CLIPBOARD {
+            if is_long(&text) {
                 return Err(Refusal::new(
                     "too_large",
-                    format!("At most {MAX_CLIPBOARD} characters go on the clipboard."),
+                    format!("At most {MAX_TEXT} characters go on the clipboard."),
                 ));
             }
             Ok(DeviceCall::Copy { text })
@@ -488,10 +568,7 @@ impl Bridge {
                 from,
                 name,
             } => {
-                let from = match from {
-                    Source::Backend(path) => Ok(check!(self.webhook(&path))),
-                    Source::Content(content) => Err(content),
-                };
+                let from = check!(self.source(from));
                 check!(shown());
                 let stopped = check!(self.device.begin(&transfer));
                 let bridge = self.clone();
@@ -526,8 +603,47 @@ impl Bridge {
                 }
                 reply(ok);
             }
+            DeviceCall::Share(share) => {
+                check!(self.shares());
+                check!(shown());
+                let answer =
+                    |shown| reply(sheet_answer(shown).unwrap_or_else(|refusal| refusal.envelope()));
+                self.shell.share(share, Box::new(answer));
+            }
+            DeviceCall::ShareFile { transfer, file } => {
+                check!(self.shares());
+                let from = match file {
+                    Outgoing::Held(id) => Err(check!(self.device.file(&id))),
+                    Outgoing::New(from, name) => Ok((check!(self.source(from)), name)),
+                };
+                check!(shown());
+                let stopped = check!(self.device.begin(&transfer));
+                let bridge = self.clone();
+                self.runtime.spawn(async move {
+                    let shared = bridge.until(stopped, bridge.share_file(from)).await;
+                    bridge.device.state().transfers.remove(&transfer);
+                    reply(shared.unwrap_or_else(|refusal| refusal.envelope()));
+                });
+            }
         }
         Ok(())
+    }
+
+    fn shares(&self) -> Result<(), Refusal> {
+        match self.scope.shares {
+            true => Ok(()),
+            false => Err(Refusal::new(
+                "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM",
+                "This computer has no share sheet.",
+            )),
+        }
+    }
+
+    fn source(&self, from: Source) -> Result<Checked, Refusal> {
+        Ok(match from {
+            Source::Backend(path) => Checked::Backend(self.webhook(&path)?),
+            Source::Content(content) => Checked::Content(content),
+        })
     }
 
     fn webhook(&self, path: &str) -> Result<Url, Refusal> {
@@ -545,11 +661,7 @@ impl Bridge {
 
     /// The App holds what the user picked, by ids.
     fn hold(&self, picked: Picked) -> Result<Vec<Value>, Refusal> {
-        let picked = picked.map_err(|why| match why {
-            Unpicked::NotInFront => Refusal::new("not_in_front", "The App is not on screen."),
-            Unpicked::Busy => Refusal::new("busy", "The window waits on another dialog."),
-            Unpicked::Failed => failed("The picker did not open."),
-        })?;
+        let picked = picked.map_err(|why| why.refusal("The picker did not open."))?;
         let mut files = Vec::with_capacity(picked.len());
         for path in picked {
             let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -704,7 +816,7 @@ impl Bridge {
         self: &Arc<Self>,
         transfer: &str,
         stopped: oneshot::Receiver<()>,
-        from: Result<Url, Vec<u8>>,
+        from: Checked,
         name: Option<String>,
     ) -> Result<Value, Refusal> {
         let stop = {
@@ -722,24 +834,7 @@ impl Bridge {
             ));
         };
         let staged = download.staged.clone();
-        let written = self
-            .until(stopped, async {
-                match from {
-                    Ok(url) => self.fetch(url, &staged).await,
-                    Err(content) => {
-                        let wrote = self.runtime.spawn_blocking(move || {
-                            let mut file = File::create_new(&staged)?;
-                            file.write_all(&content)
-                        });
-                        match wrote.await {
-                            Ok(Ok(())) => Ok(Fetched::Whole(None)),
-                            Ok(Err(why)) => Err(unsaved(why)),
-                            Err(why) => Err(failed(why)),
-                        }
-                    }
-                }
-            })
-            .await;
+        let written = self.until(stopped, self.write(from, staged)).await;
         let (named, ended) = match &written {
             Ok(Fetched::Whole(named)) => (named.clone(), Ok(())),
             _ => (None, Err("It was stopped.".to_owned())),
@@ -757,6 +852,70 @@ impl Bridge {
                 Ok(Err(why)) => Err(failed(why)),
                 Err(_) => Err(super::bridge::session_ended()),
             },
+        }
+    }
+
+    /// Has the user share a file they picked, or one that comes from there.
+    async fn share_file(
+        self: &Arc<Self>,
+        from: Result<(Checked, Option<String>), Held>,
+    ) -> Result<Value, Refusal> {
+        let (from, name) = match from {
+            Ok(new) => new,
+            Err(held) => {
+                held.open()?;
+                return self.sheet(held.path).await;
+            }
+        };
+        let folder = self.shell.begin_share().ok_or(Refusal::new(
+            "unavailable",
+            "Nothing can be shared: nobody is signed in.",
+        ))?;
+        let staged = folder.join("part");
+        let shared = match self.write(from, staged.clone()).await {
+            Ok(Fetched::Whole(named)) => {
+                let named = name.or(named).unwrap_or_default();
+                let file = folder.join(downloads::file_name(&named));
+                match std::fs::rename(&staged, &file) {
+                    Ok(()) => match self.sheet(file).await {
+                        // Who it goes to may still read it.
+                        Ok(shown) => return Ok(shown),
+                        refused => refused,
+                    },
+                    Err(why) => Err(unsaved(why)),
+                }
+            }
+            Ok(Fetched::Refused(answer)) => Ok(answer),
+            Err(refusal) => Err(refusal),
+        };
+        let _ = std::fs::remove_dir_all(&folder);
+        shared
+    }
+
+    async fn sheet(&self, file: PathBuf) -> Result<Value, Refusal> {
+        let (tell, told) = oneshot::channel();
+        let hears = Box::new(move |shown| {
+            let _ = tell.send(shown);
+        });
+        self.shell.share(Share::File(file), hears);
+        let shown = told.await.map_err(|_| super::bridge::session_ended())?;
+        sheet_answer(shown)
+    }
+
+    /// Writes the file of `from` to `to`, a new file.
+    async fn write(&self, from: Checked, to: PathBuf) -> Result<Fetched, Refusal> {
+        let content = match from {
+            Checked::Backend(url) => return self.fetch(url, &to).await,
+            Checked::Content(content) => content,
+        };
+        let wrote = self.runtime.spawn_blocking(move || {
+            let mut file = File::create_new(&to)?;
+            file.write_all(&content)
+        });
+        match wrote.await {
+            Ok(Ok(())) => Ok(Fetched::Whole(None)),
+            Ok(Err(why)) => Err(unsaved(why)),
+            Err(why) => Err(failed(why)),
         }
     }
 
@@ -788,6 +947,28 @@ impl Bridge {
                     ));
                 }
             }
+        }
+    }
+}
+
+/// Where a new file comes from, its address checked.
+enum Checked {
+    Backend(Url),
+    Content(Vec<u8>),
+}
+
+/// The answer once a share sheet shows, or does not.
+fn sheet_answer(shown: Result<(), Unpicked>) -> Result<Value, Refusal> {
+    let shown = shown.map(|()| json!({ "ok": true }));
+    shown.map_err(|why| why.refusal("The share sheet did not open."))
+}
+
+impl Unpicked {
+    fn refusal(self, unopened: &str) -> Refusal {
+        match self {
+            Self::NotInFront => Refusal::new("not_in_front", "The App is not on screen."),
+            Self::Busy => Refusal::new("busy", "The window waits on another dialog."),
+            Self::Failed => failed(unopened),
         }
     }
 }

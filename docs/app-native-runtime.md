@@ -502,14 +502,14 @@ pages to their own origin is later work.
 
 A native App holds no credentials and no network grant. Its supported way to
 reach the platform is `host.call(name, args)`, answered by the shell with its
-own session. On the web this is not an isolation boundary: the NSH grant
-governs NSH-managed requests, but the App runs in a page that is same-origin
-with the platform (see the trust model above), so shells must not rely on
-the bridge to authorize what web App code can reach. The grant is exactly
-these names, the calls of [Files, links and the
-clipboard](#files-links-and-the-clipboard) for the App itself, and the prefix
-`hatch.native.<id>.*` of each native capability the App holds (see [Native
-capabilities](#native-capabilities)):
+own session. On the web this is not an isolation boundary: the NSH grant governs
+NSH-managed requests, but the App runs in a page that is same-origin with the
+platform (see the trust model above), so shells must not rely on the bridge to
+authorize what web App code can reach. The grant is exactly these names, the
+calls of [Files, links, the clipboard and
+sharing](#files-links-the-clipboard-and-sharing) for the App itself, and the
+prefix `hatch.native.<id>.*` of each native capability the App holds (see
+[Native capabilities](#native-capabilities)):
 
 | Name                    | Arguments                                                                                                         | Answer (`ok: true`)                                                                             |
 | ----------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -606,13 +606,14 @@ and `createAppDataClient` (the Data Table client over the bridge).
 using the JSON codec over `hatch.rpc`; its `stream` method fails with
 `unimplemented`.
 
-## Files, links and the clipboard
+## Files, links, the clipboard and sharing
 
 Every native App can have the user pick files, give the user a file, open a
-link and copy a text. It is part of the base every App has: no catalog entry,
+link, copy a text and offer a text, a link or a file in the system's share
+sheet. It is part of the base every App has: no catalog entry,
 no declaration in the manifest, no grant, no consent and no dialog that asks.
-`@hatch/app/native` offers it as `device`; NSH's own file, clipboard and URL
-access stays off.
+`@hatch/app/native` offers it as `device`; NSH's own file, clipboard, URL
+and share access stays off.
 
 The shell does the work, and the App gets no more than it needs. It holds an
 id of a file the user picked, never a path. It cannot name an address outside
@@ -622,32 +623,34 @@ The calls (`NATIVE_DEVICE_CALLS`) are declared by every package and granted to
 an App's own session only. A widget, the engine a background task or a glance
 action starts, and any other engine without a window has none of them:
 `hatch.native.supports` answers `device: []` there, and `['files', 'links',
-'clipboard']` where the calls work. "Screen" in the table: refused with
+'clipboard', 'share']` where the calls work, without `share` on a system that
+has no share sheet. "Screen" in the table: refused with
 `not_in_front` unless the user sees the App at that moment. Calls that wait
 for the user or the network are sent without a timeout.
 
-| Call                    | Arguments                                                                    | Answer (`ok: true`)                                                             | Screen |
-| ----------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------ |
-| `hatch.files.pick`      | `{ source: 'files' \| 'photos', types?, videos?, multiple? }`                | `{ files: [{ id, name, size, type }] }`, empty when the user picks none         | yes    |
-| `hatch.files.read`      | `{ id }`                                                                     | `{ content }` (base64)                                                          | no     |
-| `hatch.files.upload`    | `{ transfer, id, path, method: 'POST' \| 'PUT' }`                            | `{ status, type, body }`                                                        | no     |
-| `hatch.files.save`      | `{ transfer, path, name? }` or `{ transfer, name, type?, content }` (base64) | `{ result: 'saved' \| 'cancelled' }`, or the backend's `{ status, type, body }` | yes    |
-| `hatch.files.cancel`    | `{ transfer }`                                                               | `{}`, also for one that ended                                                   | no     |
-| `hatch.files.release`   | `{ ids }`                                                                    | `{}`, also for unknown ids                                                      | no     |
-| `hatch.links.open`      | `{ url }`                                                                    | `{}`                                                                            | yes    |
-| `hatch.clipboard.write` | `{ text }`                                                                   | `{}`                                                                            | yes    |
+| Call                    | Arguments                                                                     | Answer (`ok: true`)                                                             | Screen |
+| ----------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------ |
+| `hatch.files.pick`      | `{ source: 'files' \| 'photos', types?, videos?, multiple? }`                 | `{ files: [{ id, name, size, type }] }`, empty when the user picks none         | yes    |
+| `hatch.files.read`      | `{ id }`                                                                      | `{ content }` (base64)                                                          | no     |
+| `hatch.files.upload`    | `{ transfer, id, path, method: 'POST' \| 'PUT' }`                             | `{ status, type, body }`                                                        | no     |
+| `hatch.files.save`      | `{ transfer, path, name? }` or `{ transfer, name, type?, content }` (base64)  | `{ result: 'saved' \| 'cancelled' }`, or the backend's `{ status, type, body }` | yes    |
+| `hatch.files.cancel`    | `{ transfer }`                                                                | `{}`, also for one that ended                                                   | no     |
+| `hatch.files.release`   | `{ ids }`                                                                     | `{}`, also for unknown ids                                                      | no     |
+| `hatch.links.open`      | `{ url }`                                                                     | `{}`                                                                            | yes    |
+| `hatch.clipboard.write` | `{ text }`                                                                    | `{}`                                                                            | yes    |
+| `hatch.share.open`      | `{ text?, url? }`, `{ transfer, id }`, or `transfer` and a file as for `save` | `{}` once the sheet shows, or the backend's `{ status, type, body }`            | yes    |
 
 `transfer` is an id the App makes, so that a cancel can overtake the answer.
 The event `hatch.files.progress` `{ transfer, sent, total }` comes at most four
 times a second for each upload, and once more when all of it is sent.
 
-**On screen, and off it.** Picking, saving, opening a link and copying need
-the App on screen, and one that has not shown yet does not count. Reading and
-uploading what the user already picked does not: it goes on after the user
-turned to something else, for as long as the App's session lives. An upload
-does not keep a hidden App alive past the user's background minutes. So code
-that runs on while the App is hidden (a timer, a `watch`, a handler of an
-event) can send a picked file, but cannot save one, open a link or copy. A
+**On screen, and off it.** Picking, saving, opening a link, copying and sharing
+need the App on screen, and one that has not shown yet does not count. Reading
+and uploading what the user already picked does not: it goes on after the user
+turned to something else, for as long as the App's session lives. An upload does
+not keep a hidden App alive past the user's background minutes. So code that
+runs on while the App is hidden (a timer, a `watch`, a handler of an event) can
+send a picked file, but cannot save one, open a link, copy or share. A
 background task that runs in the open App
 ([background-tasks.md](background-tasks.md)) is such code; one that runs in an
 engine of its own can do none of it.
@@ -669,32 +672,47 @@ else is `not_allowed`. The shells run the cases of
 or the application for them, also a link to the instance. `openApp` opens
 another App.
 
-| What                                                    | Limit                | Beyond it     |
-| ------------------------------------------------------- | -------------------- | ------------- |
-| A file the App reads, or makes itself                   | 8 MiB                | `too_large`   |
-| Files in one pick, and held by an App                   | 50, 100              | `too_many`    |
-| Uploads and saves under way for an App                  | 4 (the SDK queues)   | `too_many`    |
-| The backend's answer to an upload, or to a refused save | 1 MiB                | `failed`      |
-| Text for the clipboard                                  | 262,144 UTF-16 units | `too_large`   |
-| Silence of the backend                                  | 6 minutes            | `unavailable` |
+**Sharing.** A text, a link, both, or one file; only `http:` and `https:`
+links by the same rules, anything else is `not_allowed`. The answer says that
+the sheet shows, and nothing more: systems differ in what they tell, so an App
+never hears whether or where the user shared. A file comes from what the user
+picked, from the App's webhook or from what the App made, never from a path.
+A file that comes from the backend is fetched first, and the App must still be
+on screen when it is there. The client writes such a file to a folder of its
+own among the system's temporary files, which no backup takes, and deletes it
+within the hour or when it next starts: whoever gets the file reads it when it
+likes.
 
-An uploaded or saved backend file has no limit in the shell: the backend's
+| What                                                 | Limit                | Beyond it     |
+| ---------------------------------------------------- | -------------------- | ------------- |
+| A file the App reads, or makes itself                | 8 MiB                | `too_large`   |
+| Files in one pick, and held by an App                | 50, 100              | `too_many`    |
+| Uploads, saves and shared files under way for an App | 4 (the SDK queues)   | `too_many`    |
+| The backend's answer to an upload, or its refusal    | 1 MiB                | `failed`      |
+| Text for the clipboard, or to share                  | 262,144 UTF-16 units | `too_large`   |
+| Silence of the backend                               | 6 minutes            | `unavailable` |
+
+A file sent to the backend, or fetched from it to be saved or shared, has no
+limit in the shell: the backend's
 `verifyUpload` has one, and the platform's rules for a webhook apply.
 
-Other codes: `needs_touch` (the web, below), `busy` (a picker or another dialog
-is open), `file_gone` (the file was released, belongs to another session or
-can no longer be read), `no_handler` (nothing opens this link), `cancelled`
-(the SDK rejects with the signal's reason), `invalid_argument` and `failed`.
+Other codes: `needs_touch` (the web, below), `busy` (a picker, a share sheet or
+another dialog is open), `file_gone` (the file was released, belongs to another
+session or can no longer be read), `no_handler` (nothing opens this link),
+`cancelled` (the SDK rejects with the signal's reason), `invalid_argument` and
+`failed`.
 
 **Lifetime.** What the user picked belongs to one session of one App, and is
-gone as it closes; its uploads and saves stop then. `release()` lets go of a
+gone as it closes; its uploads, saves and files on their way to a share sheet
+stop then. `release()` lets go of a
 file earlier; an upload of it that runs goes on.
 
-|                          | Hatch for Mac                  | Hatch for Windows      | Web                    |
-| ------------------------ | ------------------------------ | ---------------------- | ---------------------- |
-| Picking files and photos | the system's panel, as a sheet | the system's dialog    | `<input type="file">`  |
-| Saving                   | the Downloads folder           | the Downloads folder   | the browser's download |
-| A link                   | the application for it         | the application for it | a new tab              |
+|                          | Hatch for Mac                  | Hatch for Windows         | Web                                         |
+| ------------------------ | ------------------------------ | ------------------------- | ------------------------------------------- |
+| Picking files and photos | the system's panel, as a sheet | the system's dialog       | `<input type="file">`                       |
+| Saving                   | the Downloads folder           | the Downloads folder      | the browser's download                      |
+| A link                   | the application for it         | the application for it    | a new tab                                   |
+| Sharing                  | the system's share menu        | the system's share window | `navigator.share`, where the browser has it |
 
 - **Hatch for iOS and Android** do not have it yet: `supports()` is false and
   the calls answer `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`.
@@ -703,13 +721,21 @@ file earlier; an upload of it that runs goes on.
   ([platform-ui-host.md](platform-ui-host.md), "Downloads"): under a number
   when the name is taken, in the folder only once it is whole. The App hears
   how it ended, not the user.
-- **Web.** Browsers let a page open a picker, open a tab or copy only just
-  after a press. `needs_touch` says that the press was missing or is too long
-  ago, usually because the App loaded something first. `saved` means that the
-  browser took the file; it does not say more. The browser holds the whole
+- **Web.** Browsers let a page open a picker, open a tab, copy or share only
+  just after a press. `needs_touch` says that the press was missing or is too
+  long ago, usually because the App loaded something first. `saved` means that
+  the browser took the file; it does not say more. The browser holds the whole
   file meanwhile. Fetching a file from the backend needs a page served over
   https (or localhost): elsewhere saving with `path` answers
   `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` and says why.
+- **Sharing.** On the Mac the menu hangs where the pointer is, and goes away
+  with its App as a picker does. Windows takes its window away itself, once
+  the user is elsewhere. In a browser `supports('share')` is true only where
+  the page has `navigator.share`: Safari, Chrome and Edge on most systems,
+  over https (or on localhost), not Firefox on a computer. Some browsers share
+  no files, or only some types (`ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`). When
+  fetching a file took longer than the press lasts, `needs_touch` says so: the
+  App loads it first, and shares it at the next press.
 - `types` is a help in the picker, not a promise; the App checks what it got.
 - An App deployed before these calls existed does not declare them. Deploy it
   again to use them.

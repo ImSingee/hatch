@@ -155,6 +155,38 @@ describe('device', () => {
     });
   });
 
+  it('shares a text, a link and any file it has', async () => {
+    const device = await load();
+    call.mockImplementation((name) =>
+      name === 'hatch.files.pick' ? { ok: true, files: [FILE] } : { ok: true },
+    );
+    const [file] = await device.pickFiles();
+    await device.share({ text: 'Beds', url: 'https://例え.jp/日' });
+    await device.shareFile(file);
+    await device.shareFile({ path: '/日.pdf', name: 'b.pdf' });
+    await device.shareFile({ name: 'a.txt', content: 'é' });
+    const transfer = expect.stringMatching(/^t\d+$/) as string;
+    expect(sent('hatch.share.open')).toEqual([
+      { text: 'Beds', url: 'https://xn--r8jz45g.jp/%E6%97%A5' },
+      { transfer, id: 'f1' },
+      { transfer, path: '/%E6%97%A5.pdf', name: 'b.pdf' },
+      { transfer, name: 'a.txt', content: 'w6k=' },
+    ]);
+    // The user or a slow network may take longer than a host call has.
+    const shares = call.mock.calls.filter(
+      ([name]) => name === 'hatch.share.open',
+    );
+    expect(shares.map(([, , options]) => options)).toEqual(
+      shares.map(() => ({ timeout: 0 })),
+    );
+    call.mockReturnValue({ ok: true, status: 404, type: '', body: 'No' });
+    await expect(device.shareFile({ path: '/a' })).rejects.toMatchObject({
+      code: 'refused',
+      status: 404,
+      body: 'No',
+    });
+  });
+
   it('has one code for every client that cannot', async () => {
     const device = await load();
     // An older client: it grants none of the calls and says nothing of them.

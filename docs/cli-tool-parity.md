@@ -254,13 +254,14 @@ the App's name and icon, opens it and removes it (`hatch.host.standalone.*`,
 one App"). It is a bundle in that user's `~/Applications`, signed there for
 that Mac alone. No instance knows of it, so there is no RPC and no CLI command.
 
-## Files, links and the clipboard of an App: device-bound exception
+## Files, links, the clipboard and sharing of an App: device-bound exception
 
-A native App has the user pick a file, saves one, opens a link or copies a
-text on the device in front of the user (`docs/app-native-runtime.md`, "Files,
-links and the clipboard"). It is no setting and no grant, and the instance
-keeps nothing of it, so there is no command. What an upload does in the App's
-backend can be tried with `hatch app invoke webhook <app> --streamed --file`.
+A native App has the user pick a file, saves one, opens a link, copies a text or
+opens the share sheet on the device in front of the user
+(`docs/app-native-runtime.md`, "Files, links, the clipboard and sharing"). It is
+no setting and no grant, and the instance keeps nothing of it, so there is no
+command. What an upload does in the App's backend can be tried with
+`hatch app invoke webhook <app> --streamed --file`.
 
 ## An App in full screen: device-bound exception
 

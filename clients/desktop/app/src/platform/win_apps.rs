@@ -18,10 +18,10 @@
 use super::win::appearance;
 use super::win_access::Reader;
 use super::win_web::{self, WebApp};
-use super::{main_hwnd, on_main, win_dialog, win_menu, win_pick};
+use super::{main_hwnd, on_main, win_dialog, win_menu, win_pick, win_share};
 use crate::shell::DesktopHost;
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
-use hatch_desktop_core::apps::device::{Pick, Picked, Unpicked, needs_screen};
+use hatch_desktop_core::apps::device::{Pick, Picked, Share, Unpicked, needs_screen};
 use hatch_desktop_core::apps::sessions::{Ended, NativeStart, Runner, Started, WebStart};
 use hatch_desktop_core::apps::web::Question;
 use hatch_desktop_core::apps::{OpenFailure, Runtime};
@@ -329,6 +329,34 @@ impl Runner for WinRunner {
                 Some(question) => win_pick::pick(question, &pick, reply),
             }
         }));
+    }
+
+    fn has_share(&self) -> bool {
+        win_share::available()
+    }
+
+    fn share(
+        &self,
+        session: &str,
+        share: Share,
+        reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>,
+    ) {
+        let session = session.to_owned();
+        let show = move |ready: WinResult<_>| {
+            if !on_screen(&session) {
+                return Err(Unpicked::NotInFront);
+            }
+            if !win_dialog::free() {
+                return Err(Unpicked::Busy);
+            }
+            let window = main_hwnd().ok_or(Unpicked::NotInFront)?;
+            let shown = ready.and_then(|ready| win_share::show(window, ready));
+            shown.map_err(|error| {
+                log::error!("hatch: the share sheet did not show: {error}");
+                Unpicked::Failed
+            })
+        };
+        win_share::prepare(share, Box::new(move |ready| reply(show(ready))));
     }
 }
 

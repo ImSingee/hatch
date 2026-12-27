@@ -311,9 +311,11 @@ a native App; move them to native afterwards only if the user asks (see
    `AppShell` sections and `NavStack` routes. Keep the addresses in
    `app.routes` working where you can: an `AppShell` section id is the first
    part of the address (`/notes`).
-3. Map what it did with the browser to `device` (see
-   [Files, links and the clipboard](references/frontend-native.md#files-links-and-the-clipboard)).
-   Leave none of it out, and tell the user what the last two rows cost them.
+3. Map what it did with the browser to `device` (see [Files, links, the
+   clipboard and
+   sharing](references/frontend-native.md#files-links-the-clipboard-and-sharing)).
+   Leave none of it out, and tell the user what the row for video and audio
+   costs them.
 
    | In the web App                                       | In the native App                                                                                                                                   |
    | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -325,7 +327,7 @@ a native App; move them to native afterwards only if the user asks (see
    | `navigator.clipboard.writeText`                      | `device.copyText`                                                                                                                                   |
    | `<img>` of a picture the backend keeps               | [Showing a picture the backend keeps](references/frontend-native.md#showing-a-picture-the-backend-keeps)                                            |
    | `<video>`, `<audio>`                                 | the `media` capability ([Media](references/media.md)): only in Hatch's iOS app, once it is granted. Elsewhere offer the file with `device.saveFile` |
-   | `navigator.share`                                    | nothing: there is no share sheet. Use `device.saveFile`                                                                                             |
+   | `navigator.share`                                    | `device.share`, `device.shareFile`; where `device.supports('share')` is false, `device.copyText` or `device.saveFile`                               |
 
    The backend changes only here: a webhook that took a multipart form or a
    body it verified as an ordinary one takes the file itself as the body, with

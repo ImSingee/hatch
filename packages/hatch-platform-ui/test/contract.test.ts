@@ -812,7 +812,7 @@ describe('host contract', () => {
     expect(used).toContain('hatch.theme.get');
     expect(used).toContain('hatch.nav.setRoute');
     // `@hatch/ui` opens a link outside only for an App
-    // (`docs/app-native-runtime.md`, "Files, links and the clipboard"). The UI
+    // (`docs/app-native-runtime.md`, "Files, links, the clipboard and sharing"). The UI
     // opens links with `url.open`, and is granted neither.
     const forApps = ['hatch.links.open', 'hatch.native.supports'];
     expect(granted.filter((name) => forApps.includes(name))).toEqual([]);

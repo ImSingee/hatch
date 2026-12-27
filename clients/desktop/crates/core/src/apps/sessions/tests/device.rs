@@ -41,6 +41,9 @@ fn only_an_app_the_user_sees_reaches_out_of_its_window() {
     assert_eq!(call(&app, "hatch.clipboard.write", text)["ok"], true);
     let handed = || fx.events.handed.lock().unwrap().clone();
     assert_eq!(handed(), ["https://a.example/", "a"]);
+    // The test's system has no share sheet.
+    let share = call(&app, "hatch.share.open", json!({ "text": "a" }));
+    assert_eq!(share["code"], "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM");
 
     let widget = fx.widget("water", "p1");
     let card = fx.start_native();

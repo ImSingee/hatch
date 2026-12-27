@@ -1586,6 +1586,7 @@ dependencies = [
  "tokio",
  "webview2-com",
  "windows",
+ "windows-collections",
  "windows-core",
  "windows-registry",
 ]

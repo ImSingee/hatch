@@ -2172,6 +2172,10 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
         host.is_some_and(|host| host.shell.copy(text))
     }
 
+    fn begin_share(&self) -> Option<PathBuf> {
+        self.host.upgrade()?.begin_share(&self.origin)
+    }
+
     fn begin_save(&self, stop: Stop) -> Option<Download> {
         self.host.upgrade()?.begin_download(&self.origin, stop)
     }

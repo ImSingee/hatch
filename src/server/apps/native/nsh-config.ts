@@ -42,12 +42,13 @@ export const NATIVE_HOST_CALLS = [
 ] as const;
 
 /**
- * Files the user picks or saves, links and writing the clipboard: every
+ * Files the user picks or saves, links, writing the clipboard and the
+ * system's share sheet: every
  * native App declares them and no grant is asked for. A shell gives them only
  * to a session of the App itself, never to a widget or an engine without a
  * window, and does the work: an App sees no path, no address of its own
  * choosing and never what is on the clipboard (`docs/app-native-runtime.md`,
- * "Files, links and the clipboard").
+ * "Files, links, the clipboard and sharing").
  */
 export const NATIVE_DEVICE_CALLS = [
   'hatch.files.pick',
@@ -58,6 +59,7 @@ export const NATIVE_DEVICE_CALLS = [
   'hatch.files.release',
   'hatch.links.open',
   'hatch.clipboard.write',
+  'hatch.share.open',
 ] as const;
 
 /** What every native App's package declares. */

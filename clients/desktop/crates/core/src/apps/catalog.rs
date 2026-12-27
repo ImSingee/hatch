@@ -8,7 +8,9 @@
 //! prefix, `hatch.native.<id>.*`, so it needs no list of each capability's
 //! calls.
 
-use super::device::{DEVICE_CALLS, DEVICE_FEATURES};
+use super::device::DEVICE_CALLS;
+#[cfg(doc)]
+use super::device::DEVICE_FEATURES;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 
@@ -213,9 +215,8 @@ pub fn action_grant(grants: &NativeGrants) -> Value {
 }
 
 /// `hatch.native.supports`: what the App can use here, where the host has
-/// `offered`, and whether the session has files, links and the clipboard.
-pub fn supports(grants: &NativeGrants, offered: &[&str], device: bool) -> Value {
-    let device: &[&str] = if device { &DEVICE_FEATURES } else { &[] };
+/// `offered`, and which [`DEVICE_FEATURES`] the session has.
+pub fn supports(grants: &NativeGrants, offered: &[&str], device: &[&str]) -> Value {
     let granted: Vec<&str> = grants.ids().collect();
     let usable = ordered(granted.iter().copied().filter(|id| offered.contains(id)));
     serde_json::json!({

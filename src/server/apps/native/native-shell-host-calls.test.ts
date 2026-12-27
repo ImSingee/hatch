@@ -134,7 +134,7 @@ describe('desktop host calls', () => {
     expect(
       namesIn(
         'device.rs',
-        'pub const DEVICE_CALLS: [&str; 8] = [',
+        'pub const DEVICE_CALLS: [&str; 9] = [',
         '];',
         desktop,
       ),

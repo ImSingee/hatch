@@ -53,11 +53,10 @@ const data = createAppDataClient<typeof schema>();
   (`query`, `get`, `insert`, `patch`, `increment`, `delete`, `transaction`,
   and `watch(query, onResult, onError)` for live results). See
   [Data storage](data-storage.md).
-- There is no `fetch`, no `__RPC_BASE_URL__`, no DOM (`document`, `window`)
-  and no browser storage. For files, links and the clipboard use `device`
-  (below). Forms keep their own drafts on the device (see
-  Forms in the design system); keep everything else in Data Tables, KV or the
-  backend.
+- There is no `fetch`, no `__RPC_BASE_URL__`, no DOM (`document`, `window`) and
+  no browser storage. For files, links, the clipboard and sharing use `device`
+  (below). Forms keep their own drafts on the device (see Forms in the design
+  system); keep everything else in Data Tables, KV or the backend.
 - Import npm packages only for pure logic (dates, parsing, maths) that uses
   no DOM, network or Node API. Never import a UI package (React, icon sets,
   CSS frameworks): the UI is `@hatch/ui`.
@@ -88,7 +87,7 @@ function Todos() {
 Check each component's props in the design system catalogue before using
 it; `nsh check` rejects a prop that does not exist.
 
-## Files, links and the clipboard
+## Files, links, the clipboard and sharing
 
 `device` from `@hatch/app/native` works in every native App. Declare nothing
 in the manifest: there is no permission to ask for.
@@ -117,22 +116,27 @@ async function addPhotos() {
 />;
 ```
 
-| To                                  | Call                                                      |
-| ----------------------------------- | --------------------------------------------------------- |
-| Have the user pick files            | `device.pickFiles({ types: ['.csv'], multiple: true })`   |
-| Have the user pick photos           | `device.pickPhotos({ videos: true, multiple: true })`     |
-| Read a picked file, up to 8 MiB     | `file.text()`, `file.bytes()`                             |
-| Show a picked photo, up to 8 MiB    | `<Image src={await photo.previewUrl()}>` in `app/custom/` |
-| Send a file of any size             | `file.upload('/photos')`                                  |
-| Give the user a file of the backend | `device.saveFile({ path: '/exports/41.pdf' })`            |
-| Give the user what the App made     | `device.saveFile({ name: 'beds.csv', content: csv })`     |
-| Open a web, mail or phone link      | `device.openLink('https://example.com')`                  |
-| Copy a text                         | `device.copyText(text)`                                   |
+| To                                  | Call                                                              |
+| ----------------------------------- | ----------------------------------------------------------------- |
+| Have the user pick files            | `device.pickFiles({ types: ['.csv'], multiple: true })`           |
+| Have the user pick photos           | `device.pickPhotos({ videos: true, multiple: true })`             |
+| Read a picked file, up to 8 MiB     | `file.text()`, `file.bytes()`                                     |
+| Show a picked photo, up to 8 MiB    | `<Image src={await photo.previewUrl()}>` in `app/custom/`         |
+| Send a file of any size             | `file.upload('/photos')`                                          |
+| Give the user a file of the backend | `device.saveFile({ path: '/exports/41.pdf' })`                    |
+| Give the user what the App made     | `device.saveFile({ name: 'beds.csv', content: csv })`             |
+| Open a web, mail or phone link      | `device.openLink('https://example.com')`                          |
+| Copy a text                         | `device.copyText(text)`                                           |
+| Share a text or a web link          | `device.share({ text, url: 'https://example.com' })`              |
+| Share a file                        | `device.shareFile(file)`: a picked file, or what `saveFile` takes |
 
 - **Call the picker directly in `onPress`, and load data afterwards.** The
-  same holds for `openLink` and `copyText`: a browser allows them only just
-  after the press. When a link or a text has to be loaded first, load it as
-  the screen opens, or show it with a second button.
+  same holds for `openLink`, `copyText` and sharing: a browser allows them
+  only just after the press. When a link or a text has to be loaded first,
+  load it as the screen opens, or show it with a second button.
+- `share` and `shareFile` return once the sheet shows. Nobody tells the App
+  whether or where the user shared, so show no "Shared". Give the text or the
+  file a name the receiver understands: they see nothing else of the App.
 - `file.upload('/photos')` reaches `/__webhook/photos` of this App's backend,
   which accepts it with `verifyUpload` (see [Receiving an
   upload](backend-integrations.md#receiving-an-upload)); `saveFile({ path })`
@@ -149,16 +153,18 @@ async function addPhotos() {
   no error. `saveFile` answers `'saved'` or `'cancelled'`.
 - `types` only helps in the picker. Check each file yourself, in the App for a
   helpful message and in the backend for safety.
-- Picking, saving, opening and copying need the App on screen (`not_in_front`
-  otherwise). An upload that began goes on while the user looks at something
-  else, until Hatch stops the App. Do not send files from a background task:
-  while the App is closed, a task has no picked files and no `device`.
-- Pass `signal` of an `AbortController` to `upload` and `saveFile` for a Cancel
-  button. An answer outside 2xx rejects with `code: 'refused'` and the
-  backend's `status` and `body`.
+- Picking, saving, opening, copying and sharing need the App on screen
+  (`not_in_front` otherwise). An upload that began goes on while the user looks
+  at something else, until Hatch stops the App. Do not send files from a
+  background task: while the App is closed, a task has no picked files and no
+  `device`.
+- Pass `signal` of an `AbortController` to `upload`, `saveFile` and `shareFile`
+  for a Cancel button. An answer outside 2xx rejects with `code: 'refused'` and
+  the backend's `status` and `body`.
 - Hatch for Mac, Hatch for Windows and the web have it; the phone apps do not
   yet. Hide what cannot work: `await device.supports('files')`, also
-  `'links'` and `'clipboard'`. Widgets have none of it.
+  `'links'`, `'clipboard'` and `'share'`. Browsers differ about `'share'`:
+  offer `copyText` or `saveFile` where it is false. Widgets have none of it.
 - On the web `saveFile({ path })` needs an instance served over https, or
   `localhost`. Elsewhere it fails with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`;
   show the message. Saving needs no press of its own there, so it may follow a
@@ -264,8 +270,8 @@ the label and nothing inside.
 `nsh` exports no `Share`, and `nsh/mobile` no `Switch`, `SegmentedControl`
 or `DateTimePicker`: an App whose `app/custom/` imports one fails to load in
 the native apps. Use the catalogue instead: `Switch`,
-`RadioGroup` or `Tabs` for a segmented choice, and `DatePicker`. There is no
-share sheet for Apps.
+`RadioGroup` or `Tabs` for a segmented choice, and `DatePicker`. For the share
+sheet use `device.share`.
 
 ## Checks before deploying
 
