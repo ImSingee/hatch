@@ -11,6 +11,7 @@
 use super::device::DEVICE_CALLS;
 #[cfg(doc)]
 use super::device::DEVICE_FEATURES;
+use crate::media;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 
@@ -36,19 +37,24 @@ pub const FULLSCREEN: &str = "fullscreen";
 /// The App's HTTP server on this device ([`super::device_http`]).
 pub const DEVICE_HTTP: &str = "device-http";
 
-/// The capabilities of a host that draws the Apps' menu bar items, of one
-/// that shows an App full screen, and of one that lets Apps have a server.
-pub fn implemented(menu_bar: bool, fullscreen: bool, device_http: bool) -> &'static [&'static str] {
-    match (menu_bar, fullscreen, device_http) {
-        (true, true, true) => &[MENU_BAR, FULLSCREEN, DEVICE_HTTP],
-        (true, true, false) => &[MENU_BAR, FULLSCREEN],
-        (true, false, true) => &[MENU_BAR, DEVICE_HTTP],
-        (true, false, false) => &[MENU_BAR],
-        (false, true, true) => &[FULLSCREEN, DEVICE_HTTP],
-        (false, true, false) => &[FULLSCREEN],
-        (false, false, true) => &[DEVICE_HTTP],
-        (false, false, false) => &[],
-    }
+/// The capabilities of a host that draws the Apps' menu bar items, of one that
+/// plays their sound and video, of one that shows an App full screen, and of
+/// one that lets Apps have a server.
+pub fn implemented(
+    menu_bar: bool,
+    media: bool,
+    fullscreen: bool,
+    device_http: bool,
+) -> Vec<&'static str> {
+    let all = [
+        (MENU_BAR, menu_bar),
+        (media::CAPABILITY, media),
+        (FULLSCREEN, fullscreen),
+        (DEVICE_HTTP, device_http),
+    ];
+    all.into_iter()
+        .filter_map(|(id, implemented)| implemented.then_some(id))
+        .collect()
 }
 
 /// Sensitive whatever their params.
@@ -228,17 +234,23 @@ pub fn grant(grants: &NativeGrants, widget: bool) -> Value {
 }
 
 /// The grant of an engine started for one action of the App's menu bar item:
-/// the base calls, the one that answers it, and those for full screen where
-/// the App holds that, which say that nobody sees this engine.
+/// the base calls, the one that answers it, and those for full screen and
+/// for sound and video where the App holds that, which say that nobody sees
+/// this engine, and what the App plays.
 pub fn action_grant(grants: &NativeGrants) -> Value {
     let fullscreen: &[&str] = if grants.holds(FULLSCREEN) {
         &[FULLSCREEN_ENTER, FULLSCREEN_EXIT]
     } else {
         &[]
     };
+    let media: &[&str] = if grants.holds(media::CAPABILITY) {
+        &media::CALLS
+    } else {
+        &[]
+    };
     let host: Vec<&str> = host_calls(false)
         .chain([ACTION_DONE])
-        .chain(fullscreen.iter().copied())
+        .chain(fullscreen.iter().chain(media).copied())
         .collect();
     serde_json::json!({ "host": host })
 }
