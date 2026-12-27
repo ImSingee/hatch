@@ -109,7 +109,7 @@ public enum OpenAppCall {
     /// run that was refused with the session: that read would end the
     /// session, and a run ends none.
     public static func mayHaveActed(_ answer: [String: Any]) -> Bool {
-        !(inTask && answer["code"] as? String == "unauthenticated")
+        !(inTask && (answer["code"] as? String == "unauthenticated" || answer["status"] as? Int == 401))
     }
 }
 

@@ -32,7 +32,7 @@ function App() {
     <Page title="Draft">
       <Form id="note" onSubmit={() => Toast.show({ title: 'Sent' })}>
         <TextField name="title" label="Title" />
-        <TextField name="secret" label="Secret" kind="password" />
+        <TextField name="secret" label="Secret" kind="password" revealable />
         <Button label="Send" type="submit" />
       </Form>
       <Form

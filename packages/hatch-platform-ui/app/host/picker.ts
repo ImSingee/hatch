@@ -48,3 +48,15 @@ export async function pickFiles(): Promise<LocalFile[]> {
     };
   });
 }
+
+/** The longer side of a picture of the user: the instance keeps a square of
+ * 256 pixels at most. */
+const PICTURE_MAX_DIMENSION = 1024;
+
+/** One picture; `null` when the user picked none. */
+export async function pickPicture(): Promise<Blob | null> {
+  const [picked] = await Picker.pickImages({
+    maxDimension: PICTURE_MAX_DIMENSION,
+  });
+  return picked?.file ?? null;
+}

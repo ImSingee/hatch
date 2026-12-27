@@ -47,7 +47,7 @@ import type { PaneFold } from '@hatch/ui/surfaces';
 import { sessionOf } from '../core/app-sessions';
 import { linkNotOpened } from '../core/errors';
 import { LANGUAGES } from '../core/account';
-import type { Language } from '../core/account';
+import type { Language, MessageMode } from '../core/account';
 import { appPath } from '../core/apps';
 import type { AppTarget } from '../core/apps';
 import type { DeskChange } from '../core/desk';
@@ -195,6 +195,8 @@ function Signed(props: {
     }
     return pages.openUrl(url);
   };
+  const messageMode = signal<MessageMode | null>(null);
+  instance.onMessageMode = (mode) => messageMode.set(mode);
   const ctx: Ctx = {
     host,
     instance,
@@ -210,6 +212,7 @@ function Signed(props: {
         ? browserPick(browser)
         : devicePick(session.origin, session.user.id),
     ),
+    messageMode,
     mentionApps: createMentionApps(instance),
     appThemes: createAppThemes({ host, instance, defineTheme }),
   };
@@ -662,6 +665,8 @@ export function Root(props: {
         nextMonth: t('common.nextMonth'),
         time: t('common.time'),
         fieldTime: t('common.fieldTime'),
+        showValue: t('common.showValue'),
+        hideValue: t('common.hideValue'),
         choose: t('common.choose'),
         pickDate: t('common.pickDate'),
         empty: t('common.empty'),

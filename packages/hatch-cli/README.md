@@ -41,7 +41,7 @@ hatch auth logout --profile personal --json
 ```
 
 Browser approval uses the existing `hatch-cli` device flow. Sign in with the
-platform's password/passkey flow, compare the printed code, and approve. The CLI
+platform's password/passkey flow, compare the printed code, and approve. Login
 never collects a password or imports an existing session token. `--no-browser`
 prints the URL/code for another device. Polling honors pending/slow-down/expiry;
 SIGINT/SIGTERM stops polling without saving. Only an online-verified ordinary
@@ -117,7 +117,8 @@ rename atomically. Concurrent writes fail with exit 6. Logout rechecks the exact
 profile under the lock, so concurrent re-login is preserved. Default session
 logout confirms `/api/auth/sign-out` before removal; failure retains the config.
 `--local-only` only forgets the profile and explicitly reports `revoked:false`.
-API key logout requires this option; it does not revoke the key. After a crash,
+API key logout requires this option; it does not revoke the key, which
+`hatch account api-key revoke` does. After a crash,
 remove a stale lock only after confirming no live writer owns it.
 
 ## App lifecycle

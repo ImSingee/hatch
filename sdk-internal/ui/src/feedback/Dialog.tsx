@@ -33,11 +33,15 @@ type OverlayProps = {
   children?: JSX.Element;
   /** Buttons at the bottom: the main action last, at most one primary. */
   actions?: JSX.Element;
+  /** Only the App closes it, with a button of its own: for work that must
+   * end first, or a secret shown once. */
+  locked?: boolean;
 };
 
 function OverlayHeader(props: {
   title: string;
   description?: string;
+  locked?: boolean;
   onClose: () => void;
 }): JSX.Element {
   return (
@@ -55,14 +59,16 @@ function OverlayHeader(props: {
           </Text>
         ) : null}
       </View>
-      <View class="-mr-2 -mt-1">
-        <IconButton
-          icon={IconX}
-          label={label('close')}
-          size="sm"
-          onPress={props.onClose}
-        />
-      </View>
+      {props.locked ? null : (
+        <View class="-mr-2 -mt-1">
+          <IconButton
+            icon={IconX}
+            label={label('close')}
+            size="sm"
+            onPress={props.onClose}
+          />
+        </View>
+      )}
     </View>
   );
 }
@@ -152,6 +158,7 @@ export function Dialog(props: DialogProps): JSX.Element {
         title={props.title}
         description={props.description}
         actions={props.actions}
+        locked={props.locked}
       >
         {props.children}
       </Sheet>
@@ -172,6 +179,8 @@ export function Dialog(props: DialogProps): JSX.Element {
       accessibilityLabel={props.title}
       accessibilityDescription={props.description}
       onOpenChange={(event) => props.onOpenChange(event.open)}
+      closeOnEscape={props.locked !== true}
+      closeOnBackdropPress={props.locked !== true}
       backdropClass={BACKDROP}
       class={`m-auto w-full ${DIALOG_WIDTH[props.size ?? 'md']} ${WINDOW.window}`}
     >
@@ -180,6 +189,7 @@ export function Dialog(props: DialogProps): JSX.Element {
           <OverlayHeader
             title={props.title}
             description={props.description}
+            locked={props.locked}
             onClose={close}
           />
           {props.children}
@@ -230,7 +240,9 @@ function PlatformSheet(props: SheetProps): JSX.Element {
       open={open()}
       onOpenChange={(event) => props.onOpenChange(event.open)}
       side="bottom"
-      closeOnSwipe
+      closeOnEscape={props.locked !== true}
+      closeOnBackdropPress={props.locked !== true}
+      closeOnSwipe={props.locked !== true}
       grabber
       grabberClass={
         ios
@@ -259,7 +271,7 @@ function PlatformSheet(props: SheetProps): JSX.Element {
       <InOverlayContext.Provider value>
         <SurfaceContext.Provider value={ios ? 'background' : 'card'}>
           <View class={`flex-1 gap-4 pb-6 ${ios ? 'px-5' : 'px-6 pt-1'}`}>
-            {ios ? (
+            {ios && !props.locked ? (
               <View class="h-11 flex-row items-center">
                 <BaseButton
                   onPress={close}
@@ -302,7 +314,9 @@ export function Sheet(props: SheetProps): JSX.Element {
       open={open()}
       onOpenChange={(event) => props.onOpenChange(event.open)}
       side={bottom ? 'bottom' : 'right'}
-      closeOnSwipe
+      closeOnEscape={props.locked !== true}
+      closeOnBackdropPress={props.locked !== true}
+      closeOnSwipe={props.locked !== true}
       grabber={bottom}
       grabberClass="mt-2 h-1.5 w-9 self-center rounded-full bg-track"
       grabberAccessibilityLabel={label('resize')}
@@ -327,6 +341,7 @@ export function Sheet(props: SheetProps): JSX.Element {
           <OverlayHeader
             title={props.title}
             description={props.description}
+            locked={props.locked}
             onClose={close}
           />
           {props.children}

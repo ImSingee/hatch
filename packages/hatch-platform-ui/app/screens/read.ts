@@ -21,7 +21,27 @@ export type Read<T> = {
   refresh: () => Promise<void>;
   /** The same after a change the page made: nothing says it is reading. */
   follow: () => Promise<void>;
+  /** What a change answered: newer than any read under way. */
+  put: (value: T) => void;
 };
+
+/** Runs `again` when the user is back: in the app or the tab after another
+ * one, or on this page after another. Made while the page is. */
+export function onReturn(ctx: Pick<Ctx, 'host'>, again: () => void): void {
+  const seen = onScreen();
+  let shown = false;
+  let away = false;
+  effect(() => {
+    if (!seen() || ctx.host.covered() || lifecycle() !== 'active') {
+      // Not before it was on screen: the first read is still to come then.
+      away = shown;
+      return;
+    }
+    if (away) untracked(again);
+    shown = true;
+    away = false;
+  });
+}
 
 export function createRead<T>(
   ctx: Ctx,
@@ -35,15 +55,18 @@ export function createRead<T>(
   const value = signal<T | null>(null);
   const failed = signal<unknown>(null);
   const asked = signal(false);
+  let puts = 0;
   const follow = oneAtATime(() => {
     countOn();
+    const before = puts;
     return read(controller.signal).then(
       (answer) => {
+        if (puts !== before) return;
         value.set(answer);
         failed.set(null);
       },
       (error: unknown) => {
-        if (!isCancelled(error)) failed.set(error);
+        if (!isCancelled(error) && puts === before) failed.set(error);
       },
     );
   });
@@ -68,7 +91,11 @@ export function createRead<T>(
         clearTimeout(timer);
       });
     });
-  } else void follow();
+  } else {
+    void follow();
+    // Another device, the CLI or the Agent may have changed it meanwhile.
+    onReturn(ctx, () => void follow());
+  }
   // The web's page may have changed it.
   cleanup(ctx.onPageLeft(() => void follow()));
   return {
@@ -84,5 +111,10 @@ export function createRead<T>(
       return refreshing;
     },
     follow,
+    put(answer) {
+      puts++;
+      value.set(answer);
+      failed.set(null);
+    },
   };
 }
