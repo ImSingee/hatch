@@ -242,6 +242,15 @@ class DeviceHttpHostTest {
         user.always = NativeConsentAnswer.UNANSWERED
         assertEquals("not_in_front", start()["code"])
         assertFalse(allows())
+        // It went as the user said yes: that stands, and no server starts.
+        user.always = null
+        val left = begin("start")
+        until("question") { user.asked.size == 2 }
+        onScreen = false
+        user.say(NativeConsentAnswer.YES)
+        assertEquals("not_in_front", left.end()["code"])
+        assertTrue(allows())
+        assertEquals(emptyList(), host.served)
     }
 
     @Test
