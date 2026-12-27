@@ -117,3 +117,6 @@ done?.play();
 `Video`, and work in the iOS and Android apps too; `nsh check` writes their types to `app/.nsh/types/nsh/index.d.ts`.
 They play files of the App's source only, never an address, and end with the
 App.
+On Android a `ClipPlayer`, or a `ClipVideo` that is not muted, pauses what
+`media` plays, and it stays paused: call `media.resume()` after the clip if it
+should go on. A `Sound` plays over it and is at most 5 seconds long.

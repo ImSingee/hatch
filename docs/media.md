@@ -244,6 +244,9 @@ there.
 - Another app's short sound or a call pauses it, and it goes on after unless
   the user paused it meanwhile. Unplugged headphones, or another app that
   plays, pause it for good.
+- The App's own clips count as another player where NSH asks the system for the
+  sound: a `ClipPlayer`, or a `ClipVideo` that is not muted, pauses the queue
+  for good, and a queue that starts pauses them. `Sound` plays over it.
 - Hatch swiped away from the recent apps goes on playing; a paused queue ends.
 
 ## Clips
