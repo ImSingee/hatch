@@ -200,6 +200,10 @@ the background minutes off screen, on sign-out and when the engine stops.
   back. `HatchHost.sensitive` names the capabilities the app offers that need
   one: `device-http`, `health` where the device has health data, and `alarm` on
   iOS 26 and later.
+- **Files, links, the clipboard and sharing** (`docs/app-native-runtime.md`).
+  Every native App has them, without a capability. `AppDevice` answers the
+  calls and moves the files; `NativeDevice` shows the system's pickers and
+  share sheet; what is saved goes through `Downloads`.
 - **Health data** (`docs/health.md`, "iOS"). `HealthCalls` answers an App that
   has a window; `SystemHealth` is HealthKit. The App ID needs HealthKit. The
   app of one App has its entitlement only where that App declares `health`

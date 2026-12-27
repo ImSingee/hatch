@@ -2120,6 +2120,16 @@ function forwardToAppBackend(
           headers: message.headers,
           message,
         });
+        // A backend may refuse an upload before it has all of it, and Deno then
+        // reads no more. The rest is taken and dropped, as Node does with a
+        // body nobody reads: a sender that reads no answer before it is done
+        // would wait for ever.
+        message.once('end', () => {
+          if (!source || req.writableEnded) return;
+          source.unpipe(req);
+          source.resume();
+          req.destroy();
+        });
       },
     );
     req.on('error', fail);

@@ -940,9 +940,19 @@ export class Instance {
     );
   }
 
+  /** Hears how messages are delivered whenever the instance says it, on
+   * whichever screen that was asked or changed. */
+  onMessageMode: ((mode: MessageMode) => void) | null = null;
+
+  private messageModeSaid(answer: unknown): MessageMode {
+    const mode = readMessageMode(answer);
+    this.onMessageMode?.(mode);
+    return mode;
+  }
+
   /** How a message sent while the Agent works is delivered. */
   async messageMode(signal?: AbortSignal): Promise<MessageMode> {
-    return readMessageMode(
+    return this.messageModeSaid(
       await this.rpc('PreferenceService', 'GetAgentPreferences', {}, signal),
     );
   }
@@ -951,7 +961,7 @@ export class Instance {
     messageMode: MessageMode,
     signal?: AbortSignal,
   ): Promise<MessageMode> {
-    return readMessageMode(
+    return this.messageModeSaid(
       await this.rpc(
         'PreferenceService',
         'UpdateAgentPreferences',
@@ -1199,21 +1209,20 @@ export class Instance {
 
   /**
    * Sends a message while the chat's run works: it waits in the chat's
-   * tray and is delivered in the user's queue or steer mode (an idle chat
-   * takes it at once: `startedRunId`). A request whose answer is lost may
+   * tray and is delivered in `mode`, else as the user prefers it (an idle
+   * chat takes it at once: `startedRunId`). A request whose answer is lost may
    * have queued it: that is `ambiguous_run`, as for `createRun`.
    */
   async enqueueMessage(
     sessionId: string,
     message: NewMessage,
-    signal?: AbortSignal,
+    mode?: MessageMode,
   ): Promise<PendingResult> {
     let answer: unknown;
     try {
       answer = await this.post(
         `/api/agent/sessions/${pathId(sessionId)}/pending`,
-        this.messageBody(message),
-        signal,
+        { ...this.messageBody(message), ...(mode ? { mode } : {}) },
       );
     } catch (error) {
       if (
