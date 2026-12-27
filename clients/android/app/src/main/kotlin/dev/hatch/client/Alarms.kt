@@ -27,6 +27,7 @@ import dev.hatch.app.core.AlarmRecord
 import dev.hatch.app.core.AppScope
 import dev.hatch.app.core.AppStorage
 import dev.hatch.app.core.Json
+import dev.hatch.app.core.Health
 import dev.hatch.app.core.NativeCapabilityHandler
 import dev.hatch.app.core.NativeConsentStore
 import dev.hatch.shell.AlarmCalls
@@ -139,7 +140,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
                 shell.servers.host.described(account, described)
             },
             shell::sessionRefused,
-            setOf(AlarmHost.CAPABILITY, DeviceHttp.CAPABILITY),
+            setOf(AlarmHost.CAPABILITY, DeviceHttp.CAPABILITY, Health.CAPABILITY),
             failed = { Log.i(TAG, "whether the Apps may still ring was not read: $it") },
             own = shell.own,
             ending = { account, appId, capability, granted -> if (capability == DeviceHttp.CAPABILITY) shell.servers.host.ends(account, appId, granted) },

@@ -417,14 +417,15 @@ class PlatformEngineHostTest {
         val own = DeviceAccount(origin, "u1")
         val other = DeviceAccount(origin, "u2")
         val consent = NativeConsentEntry("notes", "alarm", emptyMap(), Instant.parse("2026-12-25T08:00:00Z"))
-        services.consents[own] = listOf(consent, consent.copy(appId = "tea", at = null))
+        val types = mapOf("read" to listOf("steps"))
+        services.consents[own] = listOf(consent, NativeConsentEntry("tea", "health", types, null))
         services.consents[other] = listOf(consent)
         val engine = engine(Role.SignedIn(origin))
         engine.start()
         assertEquals(
             listOf(
-                mapOf("appId" to "notes", "capability" to "alarm", "at" to "2026-12-25T08:00:00Z"),
-                mapOf("appId" to "tea", "capability" to "alarm", "at" to null),
+                mapOf("appId" to "notes", "capability" to "alarm", "params" to emptyMap<String, Any?>(), "at" to "2026-12-25T08:00:00Z"),
+                mapOf("appId" to "tea", "capability" to "health", "params" to types, "at" to null),
             ),
             engine.obj(HostCall.ConsentsList)["consents"],
         )

@@ -77,9 +77,10 @@ It writes `hatch-app.json` and `icon.png` and changes nothing on the platform:
 ```
 
 `native` lists the native capabilities the App declares now. The app can do what
-Hatch can on Android, but for `device-http`: a build without it in the list has
-none of what a [server](device-http.md#on-android) needs. An App that declares it
-later needs the file and the app made again.
+Hatch can on Android, but for two of them. Only with `health` among them has it
+Android's permissions for [health data](health.md), and only with `device-http`
+what a [server](device-http.md#on-android) needs. Where the App declares one of
+them later, write the folder and build the app again.
 
 With `--ios-bundle-id` as well, one folder serves both builds. The two ids may be
 the same, but not every bundle id can be an application id: that one has at least

@@ -17,12 +17,17 @@ object NativeConsent {
     /**
      * What consent covers for `capability` granted with `params`: null when
      * it needs none; for a capability sensitive as a whole, all its params;
-     * for one sensitive through a param (`media` capturing), that param.
+     * for one sensitive through a param (`media` capturing), that param. Of
+     * health data, the types this client can use: the question names no
+     * other, so that a yes covers none, and a newer client asks about it;
+     * null when it can use none of them.
      */
     fun scope(capability: String, params: Map<String, List<String>>): Map<String, List<String>>? {
         if (!NativeCapabilities.isSensitive(capability, params)) return null
-        val param = NativeCapabilities.sensitiveParam[capability] ?: return params
-        return mapOf(param to params[param].orEmpty())
+        NativeCapabilities.sensitiveParam[capability]?.let { return mapOf(it to params[it].orEmpty()) }
+        if (capability != Health.CAPABILITY) return params
+        val types = params.mapValues { (name, _) -> HealthType.granted(params, name).map { it.id } }
+        return types.takeIf { it.values.any(List<String>::isNotEmpty) }
     }
 
     /** Whether `consented` names every value `scope` does. */

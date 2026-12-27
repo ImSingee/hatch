@@ -84,6 +84,7 @@ export function prepare(android: string, folder: string, now: Date) {
     // Only a Debug build reaches such an instance.
     debugOnly: isDevelopmentOrigin(config.app.origin),
     deviceHttp: config.native.includes('device-http'),
+    health: config.native.includes('health'),
   });
   console.log(
     `Prepared ${config.name} (${applicationId}) for ${config.app.origin}`,

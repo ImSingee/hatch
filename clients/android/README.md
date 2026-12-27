@@ -222,6 +222,25 @@ A run takes its turn among the taps (`GlanceTaps`). What the launcher has:
 adb shell dumpsys shortcut | grep -A40 'Package: app.hatch.mobile.next.dev'
 ```
 
+## Health data
+
+What an App with `health` reads and adds in the phone's Health Connect
+(`docs/health.md`, "Android"), from Android 14 on. In `shell-core`,
+`HealthCalls` says what an App may do and when the user is asked, and
+`HealthQuestions` about what.
+
+| File in `app`                    | What it does                                                             |
+| -------------------------------- | ------------------------------------------------------------------------ |
+| `SystemHealth.kt`                | The calls of Health Connect: reading, daily totals, adding, removing     |
+| `HealthRecords.kt`               | Health Connect's record for each type, and the way between the two       |
+| `HealthPermission.kt`            | The system's permissions for them, and what is kept of the answers       |
+| `HealthText.kt`                  | The names of the types, and the page that says what Hatch does with them |
+| `src/health/AndroidManifest.xml` | The permissions: left out of the app of one App that does not declare it |
+
+`HealthTest` runs against the Health Connect of the device. It answers the
+system's sheet itself, in English, and clears what this app has there from March
+18 to April 2, 2026.
+
 ## Sound and video
 
 What the Apps play (`docs/media.md`): one queue for the whole device.

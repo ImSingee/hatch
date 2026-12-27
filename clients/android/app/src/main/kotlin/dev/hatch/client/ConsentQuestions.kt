@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.lifecycle.Lifecycle
+import dev.hatch.app.core.Health
 import dev.hatch.app.core.NativeConsentAnswer
 import dev.hatch.app.core.NativeConsentPrompt
 import dev.hatch.shell.AlarmHost
@@ -71,6 +72,7 @@ class ConsentQuestions(private val shell: Shell, private val now: () -> Long = S
             when (capability) {
                 AlarmHost.CAPABILITY -> R.string.consent_alarm_title to HostText.get(screen, R.string.consent_alarm, HostText.appName(screen))
                 DeviceHttp.CAPABILITY -> Servers.question(screen, scope)
+                Health.CAPABILITY -> R.string.consent_health_title to HealthText.scope(screen, scope)
                 else -> return false
             }
         val name = AppName.plain(appName).ifEmpty { HostText.get(screen, R.string.this_app) }
