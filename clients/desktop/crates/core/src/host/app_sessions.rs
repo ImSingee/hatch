@@ -4,6 +4,7 @@
 //! have no UI, and run what needs none, as an action does.
 
 use super::downloads::Heard;
+use super::media::MediaCall;
 use super::{
     APPS_CLOSED, APPS_NAVIGATE, EngineId, Host, HostApps, Role, Shell, State, WIDGETS_REFRESHABLE,
     WIDGETS_REFRESHED, WIDGETS_STARTED,
@@ -16,7 +17,7 @@ use crate::apps::sessions::{Account, AccountEvents, AppSessions, Asks, Ended, Le
 use crate::downloads::{Download, Stop};
 use crate::ground::Ground;
 use serde_json::{Value, json};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 
 /// The platform UI's engine that shows an account's Apps, while one does.
@@ -171,9 +172,8 @@ impl<S: Shell> Host<S> {
     ) -> Option<Arc<AppSessions>> {
         let session = state.store.session(origin)?;
         let storage = state.store.storage(origin)?;
-        let data = state.store.app_storage(origin)?;
         let cache = self.packages.as_ref()?.cache.clone();
-        let account_dir = app_data::account_dir(&apps.data, &data, &session.user.id);
+        let account_dir = self.account_directory(state, origin)?;
         let account = Account {
             origin: origin.to_owned(),
             token: session.token.clone(),
@@ -291,6 +291,13 @@ impl<S: Shell> AccountEvents for Events<S> {
             ),
         };
         self.send(event, data);
+    }
+
+    fn media(&self, directory: &Path, call: MediaCall, reply: Box<dyn FnOnce(Value) + Send>) {
+        if let Some(host) = self.host.upgrade() {
+            let directory = directory.to_owned();
+            host.media_call(&self.origin, &self.token, directory, call, reply);
+        }
     }
 
     fn open_link(&self, url: &str) -> bool {

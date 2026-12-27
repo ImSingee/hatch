@@ -13,11 +13,12 @@ impl<S: Shell> Host<S> {
     /// The native capabilities an App can use here. Full screen only over a
     /// platform UI that hears it is covered: an older one would mark what
     /// comes meanwhile as read.
-    pub(super) fn offered(&self, ui_minor: Option<u64>) -> &'static [&'static str] {
+    pub(super) fn offered(&self, ui_minor: Option<u64>) -> Vec<&'static str> {
         let hears = ui_minor.is_some_and(|minor| minor >= u64::from(COVERED_MINOR));
         let shows = |apps: &super::HostApps| apps.runner.has_fullscreen();
         catalog::implemented(
             self.menu_bar.get().is_some(),
+            self.media.get().is_some(),
             hears && self.apps.get().is_some_and(shows),
             self.serves_under(ui_minor),
         )
