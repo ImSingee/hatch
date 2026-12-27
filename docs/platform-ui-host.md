@@ -1211,7 +1211,8 @@ The UI shows these pages, as the app of 0.1.7 does:
 
 | Path                                                         | Shows                                                                                                                                                                                           |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/`, `/dashboard`, `/dashboards`                             | the Desk                                                                                                                                                                                        |
+| `/`, `/dashboard`                                            | the Desk                                                                                                                                                                                        |
+| `/dashboards`                                                | the Dashboards page, over the Desk                                                                                                                                                              |
 | `/dashboard/<id>`                                            | the Desk on that dashboard (the one it opens on when the instance has no such one)                                                                                                              |
 | `/mobile/dashboard/<id>`                                     | the Desk on that dashboard (the phone's dashboard canvas; its other `/mobile` pages open nothing)                                                                                               |
 | `/apps`, `/app`                                              | Apps                                                                                                                                                                                            |
@@ -2187,9 +2188,11 @@ known only at run time; the host may narrow it to the signed-in origin.
   once: the method has no paging, so the list does not page) and `GetApp`
   (an App's frontend runtime, read when it opens).
 - For the Desk: `DashboardService.ListDashboards`, `GetDashboard` (the
-  widgets and their layout at each breakpoint) and `UpdateDashboard` (only
-  `autoRefreshSeconds`), `PinService.ListPins`, `PinApp` (with `ifAbsent`)
-  and `UnpinApp`, and `AuthService.CreateHandoff` for each web widget's
+  widgets and their layout at each breakpoint), `CreateDashboard`,
+  `UpdateDashboard`, `DeleteDashboard`, `ListAvailableWidgets` (what the Apps
+  offer to add) and `SaveDashboardLayout` (the widgets and all three layouts
+  as one change), `PinService.ListPins`, `PinApp` (with `ifAbsent`),
+  `UnpinApp`, `SetDashboardPinned` and `ReorderDashboards`, and `AuthService.CreateHandoff` for each web widget's
   view. These are the RPCs `hatch dashboard` and `hatch pin` use.
 - App icons from the authenticated icon route `ListApps` names
   (`/api/app/<id>/icon?v=<key>&size=64`), shown as `data:` URLs because an
@@ -2407,9 +2410,17 @@ lays out Apps), which open in the Apps section (at their route; one that
 runs already, as `apps.navigate` says), and whose menu (a right
 click, or a held finger on touch screens) opens them, shows their
 details or unpins them; Apps can be added (the Apps offered to pin show once both the Apps and the pins are
-read, as only then is it known which are pinned). Making dashboards, adding and removing widgets and
-moving them stay on the Web Desk (or `hatch dashboard`): the Desk here
-shows what they made.
+read, as only then is it known which are pinned). The Dashboards page (from the
+switcher's Manage dashboards) makes, renames, describes, pins, orders and
+deletes dashboards on the Desk's own state, so that the Desk already shows
+a change on the way back; the order is changed with Move up and Move down. The
+description of the dashboard on show is above its widgets. Edit widgets, in the
+same menu, reads the dashboard and opens its editor: widgets are added,
+removed, moved and sized on the desktop, tablet or mobile layout from each
+card's menu (or with the arrow keys), and Done saves it all as one change. The
+draft outlives the editor's page, not the app. When the dashboard changed
+elsewhere it cannot be saved; when an App no longer offers one of its widgets,
+the editor marks the widget, and the rest can be saved once it is removed.
 
 Notifications follow the Mobile app's stream: oldest at the top, opening at
 the newest, with day dividers, the unread ones marked below a divider with
@@ -2979,7 +2990,8 @@ the running App (`apps.route`), as the Expo app did.
 
 Not in this slice:
 
-- editing dashboards and their layout (on the Web, or `hatch dashboard`);
+- dragging a dashboard's widgets to their place and size, and dragging
+  dashboards into order;
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
 - the whole contract in every host: the dev harness's mock host plays

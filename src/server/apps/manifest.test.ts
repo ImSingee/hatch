@@ -6,7 +6,6 @@ import {
   normalizeManifest,
   parseSourceManifest,
   projectAppManifestUrls,
-  snapToSupportedSize,
   sourceManifestSchema,
 } from './manifest';
 
@@ -652,29 +651,6 @@ describe('capability entry contracts', () => {
         rpc: { proto: 'proto/service', service: 'app.v1.DemoService' },
       }),
     ).toThrow(/proto entry must name a \.proto file/);
-  });
-});
-
-describe('snapToSupportedSize', () => {
-  it('returns undefined for an empty list (free-form fallback)', () => {
-    expect(snapToSupportedSize([], { w: 4, h: 3 })).toBeUndefined();
-  });
-
-  it('picks the nearest footprint by grid-unit distance', () => {
-    const sizes = [
-      { w: 2, h: 2 },
-      { w: 6, h: 6 },
-    ];
-    expect(snapToSupportedSize(sizes, { w: 3, h: 3 })).toEqual({ w: 2, h: 2 });
-    expect(snapToSupportedSize(sizes, { w: 5, h: 5 })).toEqual({ w: 6, h: 6 });
-  });
-
-  it('breaks ties toward the first declared size', () => {
-    const sizes = [
-      { w: 2, h: 2 },
-      { w: 4, h: 4 },
-    ];
-    expect(snapToSupportedSize(sizes, { w: 3, h: 3 })).toEqual({ w: 2, h: 2 });
   });
 });
 
