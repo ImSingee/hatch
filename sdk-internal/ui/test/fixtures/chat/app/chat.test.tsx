@@ -1,4 +1,29 @@
+import { markdownAsCopied } from '@hatch/ui/surfaces';
 import { expect, open, test } from 'nsh/test';
+
+// The marks are those NSH draws and copies: change them with NSH.
+test('Markdown as copied has the marks of its lists', () => {
+  expect(
+    markdownAsCopied(
+      [
+        '9. one\n10. **two**\n    - in\n      - deep\n        - deeper',
+        '- [x] done\n- [ ] open',
+        '| a | b |\n| - | - |\n| 1 | 2 |',
+        '> - quoted',
+        '```ts\nlet a = 1;\n\nb();\n```',
+      ].join('\n\n'),
+    ),
+  ).toBe(
+    [
+      '9. one\n10. two\n◦ in\n▪ deep\n▪ deeper',
+      '✓ done\nopen',
+      'a\tb\n1\t2',
+      '• quoted',
+      'let a = 1;\n\nb();',
+    ].join('\n\n'),
+  );
+  expect(markdownAsCopied('- <!--\n\n1. a')).toBe('- <!--\n\n1. a');
+});
 
 const log = (app: { texts(): string[] }) =>
   app.texts().find((text) => text.startsWith('log:')) ?? '';
