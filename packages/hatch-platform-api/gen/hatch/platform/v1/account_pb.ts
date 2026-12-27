@@ -21,7 +21,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_hatch_platform_v1_account: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Ch9oYXRjaC9wbGF0Zm9ybS92MS9hY2NvdW50LnByb3RvEhFoYXRjaC5wbGF0Zm9ybS52MSIQCg5HZXROYW1lUmVxdWVzdCIfCg9HZXROYW1lUmVzcG9uc2USDAoEbmFtZRgBIAEoCSInCg5TZXROYW1lUmVxdWVzdBIVCgRuYW1lGAEgASgJQge6SARyAhABIh8KD1NldE5hbWVSZXNwb25zZRIMCgRuYW1lGAEgASgJIk0KBkF2YXRhchIQCgNrZXkYASABKAlIAIgBARIRCgRwYXRoGAIgASgJSAGIAQESDQoFc2l6ZXMYAyADKA1CBgoEX2tleUIHCgVfcGF0aCISChBHZXRBdmF0YXJSZXF1ZXN0Ij4KEUdldEF2YXRhclJlc3BvbnNlEikKBmF2YXRhchgBIAEoCzIZLmhhdGNoLnBsYXRmb3JtLnYxLkF2YXRhciIvChBTZXRBdmF0YXJSZXF1ZXN0EhsKBWltYWdlGAEgASgMQgy6SAl6BxABGICAgAIiPgoRU2V0QXZhdGFyUmVzcG9uc2USKQoGYXZhdGFyGAEgASgLMhkuaGF0Y2gucGxhdGZvcm0udjEuQXZhdGFyIhQKEkNsZWFyQXZhdGFyUmVxdWVzdCJAChNDbGVhckF2YXRhclJlc3BvbnNlEikKBmF2YXRhchgBIAEoCzIZLmhhdGNoLnBsYXRmb3JtLnYxLkF2YXRhciK3AQoMTG9naW5TZXNzaW9uEgoKAmlkGAEgASgJEhIKCmNyZWF0ZWRfYXQYAiABKAkSEgoKdXBkYXRlZF9hdBgDIAEoCRISCgpleHBpcmVzX2F0GAQgASgJEhcKCmlwX2FkZHJlc3MYBSABKAlIAIgBARIXCgp1c2VyX2FnZW50GAYgASgJSAGIAQESDwoHY3VycmVudBgHIAEoCEINCgtfaXBfYWRkcmVzc0INCgtfdXNlcl9hZ2VudCJpChhMaXN0TG9naW5TZXNzaW9uc1JlcXVlc3QSGAoFbGltaXQYASABKAVCCbpIBhoEGGQoABIoCgZjdXJzb3IYAiABKAlCE7pIEHIOMgxeWzAtOV17MSw5fSRIAIgBAUIJCgdfY3Vyc29yIngKGUxpc3RMb2dpblNlc3Npb25zUmVzcG9uc2USMQoIc2Vzc2lvbnMYASADKAsyHy5oYXRjaC5wbGF0Zm9ybS52MS5Mb2dpblNlc3Npb24SGAoLbmV4dF9jdXJzb3IYAiABKAlIAIgBAUIOCgxfbmV4dF9jdXJzb3IiOwoZUmV2b2tlTG9naW5TZXNzaW9uUmVxdWVzdBIeCgpzZXNzaW9uX2lkGAEgASgJQgq6SAdyBRABGP8BIi0KGlJldm9rZUxvZ2luU2Vzc2lvblJlc3BvbnNlEg8KB3Jldm9rZWQYASABKAgypQUKDkFjY291bnRTZXJ2aWNlElAKB0dldE5hbWUSIS5oYXRjaC5wbGF0Zm9ybS52MS5HZXROYW1lUmVxdWVzdBoiLmhhdGNoLnBsYXRmb3JtLnYxLkdldE5hbWVSZXNwb25zZRJQCgdTZXROYW1lEiEuaGF0Y2gucGxhdGZvcm0udjEuU2V0TmFtZVJlcXVlc3QaIi5oYXRjaC5wbGF0Zm9ybS52MS5TZXROYW1lUmVzcG9uc2USVgoJR2V0QXZhdGFyEiMuaGF0Y2gucGxhdGZvcm0udjEuR2V0QXZhdGFyUmVxdWVzdBokLmhhdGNoLnBsYXRmb3JtLnYxLkdldEF2YXRhclJlc3BvbnNlElYKCVNldEF2YXRhchIjLmhhdGNoLnBsYXRmb3JtLnYxLlNldEF2YXRhclJlcXVlc3QaJC5oYXRjaC5wbGF0Zm9ybS52MS5TZXRBdmF0YXJSZXNwb25zZRJcCgtDbGVhckF2YXRhchIlLmhhdGNoLnBsYXRmb3JtLnYxLkNsZWFyQXZhdGFyUmVxdWVzdBomLmhhdGNoLnBsYXRmb3JtLnYxLkNsZWFyQXZhdGFyUmVzcG9uc2USbgoRTGlzdExvZ2luU2Vzc2lvbnMSKy5oYXRjaC5wbGF0Zm9ybS52MS5MaXN0TG9naW5TZXNzaW9uc1JlcXVlc3QaLC5oYXRjaC5wbGF0Zm9ybS52MS5MaXN0TG9naW5TZXNzaW9uc1Jlc3BvbnNlEnEKElJldm9rZUxvZ2luU2Vzc2lvbhIsLmhhdGNoLnBsYXRmb3JtLnYxLlJldm9rZUxvZ2luU2Vzc2lvblJlcXVlc3QaLS5oYXRjaC5wbGF0Zm9ybS52MS5SZXZva2VMb2dpblNlc3Npb25SZXNwb25zZWIGcHJvdG8z',
+    'Ch9oYXRjaC9wbGF0Zm9ybS92MS9hY2NvdW50LnByb3RvEhFoYXRjaC5wbGF0Zm9ybS52MSIQCg5HZXROYW1lUmVxdWVzdCIfCg9HZXROYW1lUmVzcG9uc2USDAoEbmFtZRgBIAEoCSInCg5TZXROYW1lUmVxdWVzdBIVCgRuYW1lGAEgASgJQge6SARyAhABIh8KD1NldE5hbWVSZXNwb25zZRIMCgRuYW1lGAEgASgJIk0KBkF2YXRhchIQCgNrZXkYASABKAlIAIgBARIRCgRwYXRoGAIgASgJSAGIAQESDQoFc2l6ZXMYAyADKA1CBgoEX2tleUIHCgVfcGF0aCISChBHZXRBdmF0YXJSZXF1ZXN0Ij4KEUdldEF2YXRhclJlc3BvbnNlEikKBmF2YXRhchgBIAEoCzIZLmhhdGNoLnBsYXRmb3JtLnYxLkF2YXRhciIvChBTZXRBdmF0YXJSZXF1ZXN0EhsKBWltYWdlGAEgASgMQgy6SAl6BxABGICAgAIiPgoRU2V0QXZhdGFyUmVzcG9uc2USKQoGYXZhdGFyGAEgASgLMhkuaGF0Y2gucGxhdGZvcm0udjEuQXZhdGFyIhQKEkNsZWFyQXZhdGFyUmVxdWVzdCJAChNDbGVhckF2YXRhclJlc3BvbnNlEikKBmF2YXRhchgBIAEoCzIZLmhhdGNoLnBsYXRmb3JtLnYxLkF2YXRhciK3AQoMTG9naW5TZXNzaW9uEgoKAmlkGAEgASgJEhIKCmNyZWF0ZWRfYXQYAiABKAkSEgoKdXBkYXRlZF9hdBgDIAEoCRISCgpleHBpcmVzX2F0GAQgASgJEhcKCmlwX2FkZHJlc3MYBSABKAlIAIgBARIXCgp1c2VyX2FnZW50GAYgASgJSAGIAQESDwoHY3VycmVudBgHIAEoCEINCgtfaXBfYWRkcmVzc0INCgtfdXNlcl9hZ2VudCJpChhMaXN0TG9naW5TZXNzaW9uc1JlcXVlc3QSGAoFbGltaXQYASABKAVCCbpIBhoEGGQoABIoCgZjdXJzb3IYAiABKAlCE7pIEHIOMgxeWzAtOV17MSw5fSRIAIgBAUIJCgdfY3Vyc29yIngKGUxpc3RMb2dpblNlc3Npb25zUmVzcG9uc2USMQoIc2Vzc2lvbnMYASADKAsyHy5oYXRjaC5wbGF0Zm9ybS52MS5Mb2dpblNlc3Npb24SGAoLbmV4dF9jdXJzb3IYAiABKAlIAIgBAUIOCgxfbmV4dF9jdXJzb3IiOwoZUmV2b2tlTG9naW5TZXNzaW9uUmVxdWVzdBIeCgpzZXNzaW9uX2lkGAEgASgJQgq6SAdyBRABGP8BIi0KGlJldm9rZUxvZ2luU2Vzc2lvblJlc3BvbnNlEg8KB3Jldm9rZWQYASABKAgiXwoVQ2hhbmdlUGFzc3dvcmRSZXF1ZXN0EiQKEGN1cnJlbnRfcGFzc3dvcmQYASABKAlCCrpIB3IFEAEYgAESIAoMbmV3X3Bhc3N3b3JkGAIgASgJQgq6SAdyBRABGIABIjUKFkNoYW5nZVBhc3N3b3JkUmVzcG9uc2USGwoTc2lnbmVkX291dF9zZXNzaW9ucxgBIAEoBSKqAQoGQXBpS2V5EgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkSDQoFc3RhcnQYAyABKAkSEgoKY3JlYXRlZF9hdBgEIAEoCRIXCgpleHBpcmVzX2F0GAUgASgJSACIAQESGQoMbGFzdF91c2VkX2F0GAYgASgJSAGIAQESDwoHY3VycmVudBgHIAEoCEINCgtfZXhwaXJlc19hdEIPCg1fbGFzdF91c2VkX2F0ImMKEkxpc3RBcGlLZXlzUmVxdWVzdBIYCgVsaW1pdBgBIAEoBUIJukgGGgQYZCgAEigKBmN1cnNvchgCIAEoCUITukgQcg4yDF5bMC05XXsxLDl9JEgAiAEBQgkKB19jdXJzb3IibAoTTGlzdEFwaUtleXNSZXNwb25zZRIrCghhcGlfa2V5cxgBIAMoCzIZLmhhdGNoLnBsYXRmb3JtLnYxLkFwaUtleRIYCgtuZXh0X2N1cnNvchgCIAEoCUgAiAEBQg4KDF9uZXh0X2N1cnNvciJ1ChNDcmVhdGVBcGlLZXlSZXF1ZXN0EhcKBG5hbWUYASABKAlCCbpIBnIEEAEYZBIuChJleHBpcmVzX2luX3NlY29uZHMYAiABKAVCDbpIChoIGICGsJYBKAFIAIgBAUIVChNfZXhwaXJlc19pbl9zZWNvbmRzIk8KFENyZWF0ZUFwaUtleVJlc3BvbnNlEioKB2FwaV9rZXkYASABKAsyGS5oYXRjaC5wbGF0Zm9ybS52MS5BcGlLZXkSCwoDa2V5GAIgASgJIjUKE1Jldm9rZUFwaUtleVJlcXVlc3QSHgoKYXBpX2tleV9pZBgBIAEoCUIKukgHcgUQARj/ASInChRSZXZva2VBcGlLZXlSZXNwb25zZRIPCgdyZXZva2VkGAEgASgIIocBCgdQYXNza2V5EgoKAmlkGAEgASgJEhEKBG5hbWUYAiABKAlIAIgBARIXCgpjcmVhdGVkX2F0GAMgASgJSAGIAQESGgoNYXV0aGVudGljYXRvchgEIAEoCUgCiAEBQgcKBV9uYW1lQg0KC19jcmVhdGVkX2F0QhAKDl9hdXRoZW50aWNhdG9yImQKE0xpc3RQYXNza2V5c1JlcXVlc3QSGAoFbGltaXQYASABKAVCCbpIBhoEGGQoABIoCgZjdXJzb3IYAiABKAlCE7pIEHIOMgxeWzAtOV17MSw5fSRIAIgBAUIJCgdfY3Vyc29yIm4KFExpc3RQYXNza2V5c1Jlc3BvbnNlEiwKCHBhc3NrZXlzGAEgAygLMhouaGF0Y2gucGxhdGZvcm0udjEuUGFzc2tleRIYCgtuZXh0X2N1cnNvchgCIAEoCUgAiAEBQg4KDF9uZXh0X2N1cnNvciJQChRSZW5hbWVQYXNza2V5UmVxdWVzdBIeCgpwYXNza2V5X2lkGAEgASgJQgq6SAdyBRABGP8BEhgKBG5hbWUYAiABKAlCCrpIB3IFEAEYyAEiRAoVUmVuYW1lUGFzc2tleVJlc3BvbnNlEisKB3Bhc3NrZXkYASABKAsyGi5oYXRjaC5wbGF0Zm9ybS52MS5QYXNza2V5IjYKFERlbGV0ZVBhc3NrZXlSZXF1ZXN0Eh4KCnBhc3NrZXlfaWQYASABKAlCCrpIB3IFEAEY/wEiKAoVRGVsZXRlUGFzc2tleVJlc3BvbnNlEg8KB2RlbGV0ZWQYASABKAgy1QoKDkFjY291bnRTZXJ2aWNlElAKB0dldE5hbWUSIS5oYXRjaC5wbGF0Zm9ybS52MS5HZXROYW1lUmVxdWVzdBoiLmhhdGNoLnBsYXRmb3JtLnYxLkdldE5hbWVSZXNwb25zZRJQCgdTZXROYW1lEiEuaGF0Y2gucGxhdGZvcm0udjEuU2V0TmFtZVJlcXVlc3QaIi5oYXRjaC5wbGF0Zm9ybS52MS5TZXROYW1lUmVzcG9uc2USVgoJR2V0QXZhdGFyEiMuaGF0Y2gucGxhdGZvcm0udjEuR2V0QXZhdGFyUmVxdWVzdBokLmhhdGNoLnBsYXRmb3JtLnYxLkdldEF2YXRhclJlc3BvbnNlElYKCVNldEF2YXRhchIjLmhhdGNoLnBsYXRmb3JtLnYxLlNldEF2YXRhclJlcXVlc3QaJC5oYXRjaC5wbGF0Zm9ybS52MS5TZXRBdmF0YXJSZXNwb25zZRJcCgtDbGVhckF2YXRhchIlLmhhdGNoLnBsYXRmb3JtLnYxLkNsZWFyQXZhdGFyUmVxdWVzdBomLmhhdGNoLnBsYXRmb3JtLnYxLkNsZWFyQXZhdGFyUmVzcG9uc2USbgoRTGlzdExvZ2luU2Vzc2lvbnMSKy5oYXRjaC5wbGF0Zm9ybS52MS5MaXN0TG9naW5TZXNzaW9uc1JlcXVlc3QaLC5oYXRjaC5wbGF0Zm9ybS52MS5MaXN0TG9naW5TZXNzaW9uc1Jlc3BvbnNlEnEKElJldm9rZUxvZ2luU2Vzc2lvbhIsLmhhdGNoLnBsYXRmb3JtLnYxLlJldm9rZUxvZ2luU2Vzc2lvblJlcXVlc3QaLS5oYXRjaC5wbGF0Zm9ybS52MS5SZXZva2VMb2dpblNlc3Npb25SZXNwb25zZRJlCg5DaGFuZ2VQYXNzd29yZBIoLmhhdGNoLnBsYXRmb3JtLnYxLkNoYW5nZVBhc3N3b3JkUmVxdWVzdBopLmhhdGNoLnBsYXRmb3JtLnYxLkNoYW5nZVBhc3N3b3JkUmVzcG9uc2USXAoLTGlzdEFwaUtleXMSJS5oYXRjaC5wbGF0Zm9ybS52MS5MaXN0QXBpS2V5c1JlcXVlc3QaJi5oYXRjaC5wbGF0Zm9ybS52MS5MaXN0QXBpS2V5c1Jlc3BvbnNlEl8KDENyZWF0ZUFwaUtleRImLmhhdGNoLnBsYXRmb3JtLnYxLkNyZWF0ZUFwaUtleVJlcXVlc3QaJy5oYXRjaC5wbGF0Zm9ybS52MS5DcmVhdGVBcGlLZXlSZXNwb25zZRJfCgxSZXZva2VBcGlLZXkSJi5oYXRjaC5wbGF0Zm9ybS52MS5SZXZva2VBcGlLZXlSZXF1ZXN0GicuaGF0Y2gucGxhdGZvcm0udjEuUmV2b2tlQXBpS2V5UmVzcG9uc2USXwoMTGlzdFBhc3NrZXlzEiYuaGF0Y2gucGxhdGZvcm0udjEuTGlzdFBhc3NrZXlzUmVxdWVzdBonLmhhdGNoLnBsYXRmb3JtLnYxLkxpc3RQYXNza2V5c1Jlc3BvbnNlEmIKDVJlbmFtZVBhc3NrZXkSJy5oYXRjaC5wbGF0Zm9ybS52MS5SZW5hbWVQYXNza2V5UmVxdWVzdBooLmhhdGNoLnBsYXRmb3JtLnYxLlJlbmFtZVBhc3NrZXlSZXNwb25zZRJiCg1EZWxldGVQYXNza2V5EicuaGF0Y2gucGxhdGZvcm0udjEuRGVsZXRlUGFzc2tleVJlcXVlc3QaKC5oYXRjaC5wbGF0Zm9ybS52MS5EZWxldGVQYXNza2V5UmVzcG9uc2ViBnByb3RvMw',
     [file_buf_validate_validate],
   );
 
@@ -386,6 +386,437 @@ export const RevokeLoginSessionResponseSchema: GenMessage<RevokeLoginSessionResp
   messageDesc(file_hatch_platform_v1_account, 15);
 
 /**
+ * @generated from message hatch.platform.v1.ChangePasswordRequest
+ */
+export type ChangePasswordRequest =
+  Message<'hatch.platform.v1.ChangePasswordRequest'> & {
+    /**
+     * @generated from field: string current_password = 1;
+     */
+    currentPassword: string;
+
+    /**
+     * 8 to 128 characters.
+     *
+     * @generated from field: string new_password = 2;
+     */
+    newPassword: string;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.ChangePasswordRequest.
+ * Use `create(ChangePasswordRequestSchema)` to create a new message.
+ */
+export const ChangePasswordRequestSchema: GenMessage<ChangePasswordRequest> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_account, 16);
+
+/**
+ * @generated from message hatch.platform.v1.ChangePasswordResponse
+ */
+export type ChangePasswordResponse =
+  Message<'hatch.platform.v1.ChangePasswordResponse'> & {
+    /**
+     * Active login sessions that were signed out: all but the one that
+     * authenticates the call, so all of them for an API key or a Run credential.
+     *
+     * @generated from field: int32 signed_out_sessions = 1;
+     */
+    signedOutSessions: number;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.ChangePasswordResponse.
+ * Use `create(ChangePasswordResponseSchema)` to create a new message.
+ */
+export const ChangePasswordResponseSchema: GenMessage<ChangePasswordResponse> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_account, 17);
+
+/**
+ * @generated from message hatch.platform.v1.ApiKey
+ */
+export type ApiKey = Message<'hatch.platform.v1.ApiKey'> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * Its first characters, to tell keys apart.
+   *
+   * @generated from field: string start = 3;
+   */
+  start: string;
+
+  /**
+   * @generated from field: string created_at = 4;
+   */
+  createdAt: string;
+
+  /**
+   * Absent when it never expires. An expired key is listed until it is
+   * revoked or another key is created.
+   *
+   * @generated from field: optional string expires_at = 5;
+   */
+  expiresAt?: string | undefined;
+
+  /**
+   * Absent until it is used.
+   *
+   * @generated from field: optional string last_used_at = 6;
+   */
+  lastUsedAt?: string | undefined;
+
+  /**
+   * The key that authenticates this call.
+   *
+   * @generated from field: bool current = 7;
+   */
+  current: boolean;
+};
+
+/**
+ * Describes the message hatch.platform.v1.ApiKey.
+ * Use `create(ApiKeySchema)` to create a new message.
+ */
+export const ApiKeySchema: GenMessage<ApiKey> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_account, 18);
+
+/**
+ * @generated from message hatch.platform.v1.ListApiKeysRequest
+ */
+export type ListApiKeysRequest =
+  Message<'hatch.platform.v1.ListApiKeysRequest'> & {
+    /**
+     * 0 returns every entry from the cursor on.
+     *
+     * @generated from field: int32 limit = 1;
+     */
+    limit: number;
+
+    /**
+     * The next_cursor of the previous page.
+     *
+     * @generated from field: optional string cursor = 2;
+     */
+    cursor?: string | undefined;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.ListApiKeysRequest.
+ * Use `create(ListApiKeysRequestSchema)` to create a new message.
+ */
+export const ListApiKeysRequestSchema: GenMessage<ListApiKeysRequest> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_account, 19);
+
+/**
+ * @generated from message hatch.platform.v1.ListApiKeysResponse
+ */
+export type ListApiKeysResponse =
+  Message<'hatch.platform.v1.ListApiKeysResponse'> & {
+    /**
+     * Newest first.
+     *
+     * @generated from field: repeated hatch.platform.v1.ApiKey api_keys = 1;
+     */
+    apiKeys: ApiKey[];
+
+    /**
+     * Absent on the last page.
+     *
+     * @generated from field: optional string next_cursor = 2;
+     */
+    nextCursor?: string | undefined;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.ListApiKeysResponse.
+ * Use `create(ListApiKeysResponseSchema)` to create a new message.
+ */
+export const ListApiKeysResponseSchema: GenMessage<ListApiKeysResponse> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_account, 20);
+
+/**
+ * @generated from message hatch.platform.v1.CreateApiKeyRequest
+ */
+export type CreateApiKeyRequest =
+  Message<'hatch.platform.v1.CreateApiKeyRequest'> & {
+    /**
+     * Surrounding whitespace is removed; a blank name is refused.
+     *
+     * @generated from field: string name = 1;
+     */
+    name: string;
+
+    /**
+     * How long it works, up to 3650 days. Absent: until it is revoked.
+     *
+     * @generated from field: optional int32 expires_in_seconds = 2;
+     */
+    expiresInSeconds?: number | undefined;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.CreateApiKeyRequest.
+ * Use `create(CreateApiKeyRequestSchema)` to create a new message.
+ */
+export const CreateApiKeyRequestSchema: GenMessage<CreateApiKeyRequest> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_account, 21);
+
+/**
+ * @generated from message hatch.platform.v1.CreateApiKeyResponse
+ */
+export type CreateApiKeyResponse =
+  Message<'hatch.platform.v1.CreateApiKeyResponse'> & {
+    /**
+     * @generated from field: hatch.platform.v1.ApiKey api_key = 1;
+     */
+    apiKey?: ApiKey | undefined;
+
+    /**
+     * The key itself, which no other call returns.
+     *
+     * @generated from field: string key = 2;
+     */
+    key: string;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.CreateApiKeyResponse.
+ * Use `create(CreateApiKeyResponseSchema)` to create a new message.
+ */
+export const CreateApiKeyResponseSchema: GenMessage<CreateApiKeyResponse> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_account, 22);
+
+/**
+ * @generated from message hatch.platform.v1.RevokeApiKeyRequest
+ */
+export type RevokeApiKeyRequest =
+  Message<'hatch.platform.v1.RevokeApiKeyRequest'> & {
+    /**
+     * @generated from field: string api_key_id = 1;
+     */
+    apiKeyId: string;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.RevokeApiKeyRequest.
+ * Use `create(RevokeApiKeyRequestSchema)` to create a new message.
+ */
+export const RevokeApiKeyRequestSchema: GenMessage<RevokeApiKeyRequest> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_account, 23);
+
+/**
+ * @generated from message hatch.platform.v1.RevokeApiKeyResponse
+ */
+export type RevokeApiKeyResponse =
+  Message<'hatch.platform.v1.RevokeApiKeyResponse'> & {
+    /**
+     * Whether the user had this key.
+     *
+     * @generated from field: bool revoked = 1;
+     */
+    revoked: boolean;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.RevokeApiKeyResponse.
+ * Use `create(RevokeApiKeyResponseSchema)` to create a new message.
+ */
+export const RevokeApiKeyResponseSchema: GenMessage<RevokeApiKeyResponse> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_account, 24);
+
+/**
+ * @generated from message hatch.platform.v1.Passkey
+ */
+export type Passkey = Message<'hatch.platform.v1.Passkey'> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * Absent until it is given one.
+   *
+   * @generated from field: optional string name = 2;
+   */
+  name?: string | undefined;
+
+  /**
+   * @generated from field: optional string created_at = 3;
+   */
+  createdAt?: string | undefined;
+
+  /**
+   * What keeps it, such as "iCloud Keychain", where that is known.
+   *
+   * @generated from field: optional string authenticator = 4;
+   */
+  authenticator?: string | undefined;
+};
+
+/**
+ * Describes the message hatch.platform.v1.Passkey.
+ * Use `create(PasskeySchema)` to create a new message.
+ */
+export const PasskeySchema: GenMessage<Passkey> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_account, 25);
+
+/**
+ * @generated from message hatch.platform.v1.ListPasskeysRequest
+ */
+export type ListPasskeysRequest =
+  Message<'hatch.platform.v1.ListPasskeysRequest'> & {
+    /**
+     * 0 returns every entry from the cursor on.
+     *
+     * @generated from field: int32 limit = 1;
+     */
+    limit: number;
+
+    /**
+     * The next_cursor of the previous page.
+     *
+     * @generated from field: optional string cursor = 2;
+     */
+    cursor?: string | undefined;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.ListPasskeysRequest.
+ * Use `create(ListPasskeysRequestSchema)` to create a new message.
+ */
+export const ListPasskeysRequestSchema: GenMessage<ListPasskeysRequest> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_account, 26);
+
+/**
+ * @generated from message hatch.platform.v1.ListPasskeysResponse
+ */
+export type ListPasskeysResponse =
+  Message<'hatch.platform.v1.ListPasskeysResponse'> & {
+    /**
+     * Newest first.
+     *
+     * @generated from field: repeated hatch.platform.v1.Passkey passkeys = 1;
+     */
+    passkeys: Passkey[];
+
+    /**
+     * Absent on the last page.
+     *
+     * @generated from field: optional string next_cursor = 2;
+     */
+    nextCursor?: string | undefined;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.ListPasskeysResponse.
+ * Use `create(ListPasskeysResponseSchema)` to create a new message.
+ */
+export const ListPasskeysResponseSchema: GenMessage<ListPasskeysResponse> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_account, 27);
+
+/**
+ * @generated from message hatch.platform.v1.RenamePasskeyRequest
+ */
+export type RenamePasskeyRequest =
+  Message<'hatch.platform.v1.RenamePasskeyRequest'> & {
+    /**
+     * @generated from field: string passkey_id = 1;
+     */
+    passkeyId: string;
+
+    /**
+     * @generated from field: string name = 2;
+     */
+    name: string;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.RenamePasskeyRequest.
+ * Use `create(RenamePasskeyRequestSchema)` to create a new message.
+ */
+export const RenamePasskeyRequestSchema: GenMessage<RenamePasskeyRequest> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_account, 28);
+
+/**
+ * @generated from message hatch.platform.v1.RenamePasskeyResponse
+ */
+export type RenamePasskeyResponse =
+  Message<'hatch.platform.v1.RenamePasskeyResponse'> & {
+    /**
+     * @generated from field: hatch.platform.v1.Passkey passkey = 1;
+     */
+    passkey?: Passkey | undefined;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.RenamePasskeyResponse.
+ * Use `create(RenamePasskeyResponseSchema)` to create a new message.
+ */
+export const RenamePasskeyResponseSchema: GenMessage<RenamePasskeyResponse> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_account, 29);
+
+/**
+ * @generated from message hatch.platform.v1.DeletePasskeyRequest
+ */
+export type DeletePasskeyRequest =
+  Message<'hatch.platform.v1.DeletePasskeyRequest'> & {
+    /**
+     * @generated from field: string passkey_id = 1;
+     */
+    passkeyId: string;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.DeletePasskeyRequest.
+ * Use `create(DeletePasskeyRequestSchema)` to create a new message.
+ */
+export const DeletePasskeyRequestSchema: GenMessage<DeletePasskeyRequest> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_account, 30);
+
+/**
+ * @generated from message hatch.platform.v1.DeletePasskeyResponse
+ */
+export type DeletePasskeyResponse =
+  Message<'hatch.platform.v1.DeletePasskeyResponse'> & {
+    /**
+     * Whether the user had this passkey.
+     *
+     * @generated from field: bool deleted = 1;
+     */
+    deleted: boolean;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.DeletePasskeyResponse.
+ * Use `create(DeletePasskeyResponseSchema)` to create a new message.
+ */
+export const DeletePasskeyResponseSchema: GenMessage<DeletePasskeyResponse> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_account, 31);
+
+/**
  * The calling user's own account. A Run credential acts for the user who
  * sent the prompt its run answers.
  *
@@ -455,5 +886,77 @@ export const AccountService: GenService<{
     methodKind: 'unary';
     input: typeof RevokeLoginSessionRequestSchema;
     output: typeof RevokeLoginSessionResponseSchema;
+  };
+  /**
+   * Replaces the password and signs out every other login session. API keys
+   * keep working.
+   *
+   * @generated from rpc hatch.platform.v1.AccountService.ChangePassword
+   */
+  changePassword: {
+    methodKind: 'unary';
+    input: typeof ChangePasswordRequestSchema;
+    output: typeof ChangePasswordResponseSchema;
+  };
+  /**
+   * The user's API keys, never with the key itself.
+   *
+   * @generated from rpc hatch.platform.v1.AccountService.ListApiKeys
+   */
+  listApiKeys: {
+    methodKind: 'unary';
+    input: typeof ListApiKeysRequestSchema;
+    output: typeof ListApiKeysResponseSchema;
+  };
+  /**
+   * The only answer that holds the key; the platform stores its hash.
+   *
+   * @generated from rpc hatch.platform.v1.AccountService.CreateApiKey
+   */
+  createApiKey: {
+    methodKind: 'unary';
+    input: typeof CreateApiKeyRequestSchema;
+    output: typeof CreateApiKeyResponseSchema;
+  };
+  /**
+   * For good, and at once. An ID the user has no key for changes nothing. The
+   * key that authenticates the call can be revoked too.
+   *
+   * @generated from rpc hatch.platform.v1.AccountService.RevokeApiKey
+   */
+  revokeApiKey: {
+    methodKind: 'unary';
+    input: typeof RevokeApiKeyRequestSchema;
+    output: typeof RevokeApiKeyResponseSchema;
+  };
+  /**
+   * The user's passkeys. A browser adds one, in the Web UI.
+   *
+   * @generated from rpc hatch.platform.v1.AccountService.ListPasskeys
+   */
+  listPasskeys: {
+    methodKind: 'unary';
+    input: typeof ListPasskeysRequestSchema;
+    output: typeof ListPasskeysResponseSchema;
+  };
+  /**
+   * Surrounding whitespace is removed; a blank name is refused.
+   *
+   * @generated from rpc hatch.platform.v1.AccountService.RenamePasskey
+   */
+  renamePasskey: {
+    methodKind: 'unary';
+    input: typeof RenamePasskeyRequestSchema;
+    output: typeof RenamePasskeyResponseSchema;
+  };
+  /**
+   * It no longer signs in. An ID the user has no passkey for changes nothing.
+   *
+   * @generated from rpc hatch.platform.v1.AccountService.DeletePasskey
+   */
+  deletePasskey: {
+    methodKind: 'unary';
+    input: typeof DeletePasskeyRequestSchema;
+    output: typeof DeletePasskeyResponseSchema;
   };
 }> = /*@__PURE__*/ serviceDesc(file_hatch_platform_v1_account, 0);

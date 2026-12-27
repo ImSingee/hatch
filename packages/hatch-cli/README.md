@@ -48,7 +48,7 @@ SIGINT/SIGTERM stops polling without saving. Only an online-verified ordinary
 session is saved. All valid sessions, user API keys and Run tokens currently
 have full public API authority; there are no CLI scopes or resource ACLs.
 
-Create an API key in Settings using an account session, then save it locally
+Create an API key in Settings or with `hatch account api-key create`, then save it locally
 from a **private regular file** (0600 on Unix):
 
 ```sh
@@ -58,9 +58,10 @@ hatch auth logout --profile automation --local-only --json
 ```
 
 `--api-key-file` accepts only an API key, verifies it with `x-api-key`, and saves
-`apiKey` rather than `token`. No session-token import option exists. API key
-management commands are unsupported; the CLI does not turn a key into an account
-session and does not invent atomic rotation. Revoke keys in Settings.
+`apiKey` rather than `token`. No session-token import option exists. The CLI
+does not turn a key into an account session and does not invent atomic
+rotation: create the new key, use it, then revoke the old one (see
+[Account](#account)).
 
 Cloud/CI callers inject a complete pair and invoke commands directly:
 
@@ -546,7 +547,7 @@ exit 7 except `http_error`, which maps 401/403/404 to 3/4/5); see
 | 8    | Explicitly unsupported command                       |
 | 130  | Cancellation; inspect any in-flight mutation         |
 
-Operation commands and API key management remain unsupported. The platform
+Operation commands remain unsupported. The platform
 Agent uses these commands for every platform capability. Run credentials come
 from the caller; host injection and renewal are outside this feature.
 
@@ -1556,6 +1557,14 @@ hatch account avatar set --file me.png
 hatch account avatar clear
 hatch account session list --limit 20 --json
 hatch account session revoke <session-id> --yes
+hatch account password set --file passwords.json --yes
+hatch account api-key list --json
+hatch account api-key create CI --expires-in-days 90 --json
+hatch account api-key create Backup --never-expires
+hatch account api-key revoke <api-key-id> --yes
+hatch account passkey list --json
+hatch account passkey rename <passkey-id> "My phone"
+hatch account passkey delete <passkey-id> --yes
 ```
 
 These act on the caller's own account (with a Run credential, on the account
@@ -1580,11 +1589,33 @@ itself signs in with is refused (`LOGIN_SESSION_CURRENT`, 6): use
 `hatch auth logout`. An API key or a Run is no session, so with one of those
 `current` is false everywhere and every session can be signed out.
 
+`password set` takes the passwords only from a file or stdin, as
+`{"currentPassword": "…", "newPassword": "…"}`, and never prints them. The new
+one has 8 to 128 characters. It signs out every other login session and prints
+how many as `signedOutSessions`. The session the command signs in with stays;
+an API key or a Run is no session, so with one of those every session is signed
+out. API keys keep working. A wrong current password is refused with
+`PASSWORD_INCORRECT` (6), an account without a password with
+`PASSWORD_NOT_SET` (6).
+
+`api-key list` prints `id`, `name`, `start` (the first characters),
+`createdAt`, `expiresAt`, `lastUsedAt` and `current`, the key the command uses.
+`api-key create` prints the same and, only this once, the `key` itself. Say how
+long it works: `--expires-in-days` (1 to 3650) or `--never-expires`. A key has
+the full authority of its user. `api-key revoke` ends one at once and prints
+`{id, revoked}`, also the key the command uses.
+
+`passkey list` prints `id`, `name`, `authenticator` (what keeps it, such as
+`1Password`, where that is known) and `createdAt`. `passkey delete` prints
+`{id, deleted}`. Adding a passkey needs a browser: Settings → Account in the
+Web UI.
+
 Local rejections exit 2: `invalid_arguments` (a missing or blank name, a missing `--file`,
-`--yes` or session id, a bad `--limit` or `--cursor`), `invalid_input` (not an image) and
-`input_too_large`. Platform errors: `BAD_REQUEST` (2) for an image that cannot
-be decoded or has unusable sides, and `CONFLICT` (6) for a Run credential
-whose run has no recorded user.
+`--yes` or id, a bad lifetime, `--limit` or `--cursor`), `invalid_input` (not an image, not
+the two passwords) and `input_too_large`. Platform errors: `BAD_REQUEST` (2) for an image
+that cannot be decoded or has unusable sides, `NOT_FOUND` (5) for a passkey to rename that
+the caller does not have, and `CONFLICT` (6) for a Run credential whose run has no recorded
+user.
 
 ## Server info
 

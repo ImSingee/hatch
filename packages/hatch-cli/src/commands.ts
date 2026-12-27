@@ -145,6 +145,49 @@ const definitions: readonly CliCommandDefinition[] = [
       "Sign out one of the caller's login sessions: that browser, app or CLI must sign in again. Prints {id, revoked}; revoked is false when the caller has no active session with that id, so repeating it is harmless. The session this command signs in with is refused with LOGIN_SESSION_CURRENT (exit 6): use auth logout. With an API key or a Run credential any session of the user can be signed out, also the browser they are using.",
   },
   {
+    path: ['account', 'password', 'set'],
+    usage: 'account password set --file <path|-> --yes',
+    description:
+      'Replace the caller\'s password. --file is a JSON object {"currentPassword", "newPassword"} (- reads stdin), so neither lands in the shell history; the new one has 8 to 128 characters. Signs every other browser, Hatch app and CLI of the caller out; the session this command signs in with stays, and API keys keep working. With an API key or a Run credential every session is signed out, also the browser the user is in. Prints {signedOutSessions}, never a password. A wrong current password is refused with PASSWORD_INCORRECT (exit 6).',
+  },
+  {
+    path: ['account', 'api-key', 'list'],
+    usage: 'account api-key list [--limit <1-100>] [--cursor <cursor>]',
+    description:
+      'List the API keys of the caller, newest first: id, name, start (its first characters), createdAt, expiresAt (null when it never expires), lastUsedAt and current, which marks the key this command uses. The keys themselves are never printed.',
+  },
+  {
+    path: ['account', 'api-key', 'create'],
+    usage:
+      'account api-key create <name> (--expires-in-days <1-3650> | --never-expires)',
+    description:
+      'Create an API key with the full authority of the caller. Prints the key once, as key: the platform keeps only its hash, and no other command shows it again. Also deletes keys that have expired.',
+  },
+  {
+    path: ['account', 'api-key', 'revoke'],
+    usage: 'account api-key revoke <api-key-id> --yes',
+    description:
+      'Revoke one API key of the caller, at once and for good, also the one this command uses. Prints {id, revoked}; revoked is false when the caller has no key with that id.',
+  },
+  {
+    path: ['account', 'passkey', 'list'],
+    usage: 'account passkey list [--limit <1-100>] [--cursor <cursor>]',
+    description:
+      'List the passkeys the caller can sign in with, newest first: id, name (null until it is given one), authenticator (what keeps it, null when unknown) and createdAt. Only a browser can add one, in Settings, Account.',
+  },
+  {
+    path: ['account', 'passkey', 'rename'],
+    usage: 'account passkey rename <passkey-id> <name>',
+    description:
+      'Rename one passkey of the caller. Quote a name with spaces. Prints the passkey as stored.',
+  },
+  {
+    path: ['account', 'passkey', 'delete'],
+    usage: 'account passkey delete <passkey-id> --yes',
+    description:
+      'Delete one passkey of the caller: it no longer signs in. The browser or password manager may still offer it. Prints {id, deleted}; deleted is false when the caller has no passkey with that id.',
+  },
+  {
     path: ['homepage', 'get'],
     usage: 'homepage get',
     description:
@@ -1259,10 +1302,14 @@ export const commandDefinitions = definitions.map((definition) => ({
 export const commandGroups: Readonly<Record<string, string>> = {
   auth: 'Sign in, inspect the current credential and sign out.',
   server: 'Inspect the connected platform server.',
-  account: 'Manage your nickname, your avatar and your login sessions.',
+  account:
+    'Your nickname, avatar, login sessions, password, API keys and passkeys.',
   'account name': 'Show or change your nickname.',
   'account avatar': 'Show, set or clear your avatar.',
   'account session': 'List your login sessions and sign one out.',
+  'account password': 'Change your password.',
+  'account api-key': 'List, create and revoke your API keys.',
+  'account passkey': 'List, rename and delete your passkeys.',
   homepage: 'Show or change the page the platform opens on.',
   'server tailscale': "The instance's own address in a Tailscale network.",
   user: 'Accounts of the instance, and who may sign up.',
