@@ -83,6 +83,7 @@ import { titleSearch } from './Search';
 import { errorText } from './context';
 import { createDesk } from './desk-state';
 import type { DeskState } from './desk-state';
+import type { PinsState } from './pins-state';
 import { Movable, MovableTiles } from './Movable';
 import { createPinDialog } from './pin-dialog';
 import { AttachedSurface } from './surface';
@@ -551,6 +552,8 @@ type Route =
 
 export function Desk(props: {
   ctx: Ctx;
+  /** The pinned Apps, which the sidebar has too. */
+  pins: PinsState;
   openApp: (target: AppTarget) => void;
   /** Shows the tasks of the App `app` (its id or slug), or a page about
    * them, in Apps. */
@@ -576,7 +579,7 @@ export function Desk(props: {
 }) {
   const nav = createNavStack<Route>([{ name: 'desk' }]);
   // The Desk and its Dashboards page show the same list.
-  const desk = createDesk(props.ctx);
+  const desk = createDesk(props.ctx, props.pins);
   cleanup(() => desk.dispose());
   props.ctx.holdsUnsaved(desk.anyUnsaved);
   cleanup(props.onChanged(desk.changed));

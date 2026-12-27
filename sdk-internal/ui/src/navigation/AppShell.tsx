@@ -1,6 +1,6 @@
 import { Scroll, Text, View, effect, signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
-import { Tab, Tabs as BaseTabs } from 'nsh/base';
+import { Button as BaseButton, Tab, Tabs as BaseTabs } from 'nsh/base';
 import { Each, If } from '../core/control';
 import {
   PaneContext,
@@ -17,6 +17,11 @@ import { ShellScopeContext, firstSegment } from '../core/shell';
 import type { RoutePath, ShellScope } from '../core/shell';
 import { BAR_TEXT, FOCUS_RING, FOCUS_RING_INSET } from '../core/styles';
 import type { IconData } from '../core/types';
+import { Avatar } from '../display/Display';
+import type { IconTileIcon } from '../display/IconTile';
+import { RowMenu } from '../display/RowActions';
+import { Menu } from '../feedback/Menu';
+import type { MenuEntry } from '../feedback/Menu';
 import { Glyph } from '../icons/Icon';
 import type { GlyphColor, IconSize } from '../icons/Icon';
 import {
@@ -37,6 +42,27 @@ export type AppSection = TabItem & {
   content: () => JSX.Element;
 };
 
+/** One of the `AppShell`'s shortcuts. */
+export type AppShortcut = {
+  id: string;
+  label: string;
+  /** The picture before the label: an image, else a monogram. */
+  icon: IconTileIcon;
+  onPress: () => void;
+  /** The row's context menu in the sidebar: a right click (or
+   * Control-click), a held finger on touch screens. */
+  menu?: readonly MenuEntry[];
+};
+
+/** What the user keeps at hand from every section, such as pinned things. */
+export type AppShortcuts = {
+  /** The heading over them, and the name of their menu: "Pinned". */
+  title: string;
+  /** The icon of the menu's button. */
+  icon: IconData;
+  items: readonly AppShortcut[];
+};
+
 export type AppShellProps = {
   /** The App's name, shown above the sidebar. */
   title: string;
@@ -51,6 +77,10 @@ export type AppShellProps = {
   /** Buttons at the foot of the sidebar, or at the end of the top tab row:
    * settings, account. */
   actions?: JSX.Element;
+  /** What the user opens from every section: a list under the sections in
+   * the sidebar, a menu at the end of the top tab row. A bottom tab bar has
+   * no room for them: show them on a page of the App too. */
+  shortcuts?: AppShortcuts;
 };
 
 type Selected = ReturnType<typeof selection>;
@@ -87,6 +117,9 @@ const WEB_SHELL: DeskShell = {
   rowBadge:
     'text-caption font-label text-muted-foreground group-selected:text-primary-tint-foreground',
   marker: false,
+  group:
+    'px-2.5 pb-1 pt-5 text-eyebrow font-heading uppercase tracking-eyebrow text-muted-foreground',
+  shortcutIcon: '-mx-0.75',
   actions: 'flex-row flex-wrap gap-1 border-t border-hairline p-2.5',
   content: 'flex-1 self-stretch',
   topBar:
@@ -124,6 +157,8 @@ const SHELL = byLook<DeskShell>({
       'flex-1 truncate text-mac-body font-medium text-foreground group-selected:font-semibold',
     rowBadge: 'text-mac-callout font-medium text-muted-foreground',
     marker: false,
+    group: 'px-2.5 pb-1 pt-4 text-mac-subhead font-bold text-muted-foreground',
+    shortcutIcon: '-mx-1',
     actions: 'flex-row flex-wrap gap-1 border-t border-hairline p-2.5',
     content: 'flex-1 self-stretch bg-surface-window',
     topBar:
@@ -153,6 +188,9 @@ const SHELL = byLook<DeskShell>({
       'flex-1 truncate text-win-label font-semibold text-foreground group-selected:font-bold',
     rowBadge: 'text-win-caption font-semibold text-muted-foreground',
     marker: true,
+    group:
+      'px-3 pb-1 pt-4 text-win-caption font-semibold text-muted-foreground',
+    shortcutIcon: '-mx-1',
     actions: 'flex-row flex-wrap gap-1 border-t border-hairline p-2',
     content:
       'flex-1 self-stretch overflow-hidden rounded-tl-(--radius-sm) border-l border-t border-hairline bg-surface-window',
@@ -186,6 +224,10 @@ type DeskShell = {
   rowBadge: string;
   /** Fluent's accent line at the start of the selected row. */
   marker: boolean;
+  /** The heading over the shortcuts. */
+  group: string;
+  /** Centres a shortcut's picture under the sections' smaller icons. */
+  shortcutIcon: string;
   actions: string;
   content: string;
   topBar: string;
@@ -268,11 +310,64 @@ function Sidebar(props: AppShellProps & { selected: Selected }): JSX.Element {
             )}
           </Each>
         </BaseTabs>
+        <If when={props.shortcuts?.items.length ? props.shortcuts : undefined}>
+          {(shortcuts) => <Shortcuts shortcuts={shortcuts()} />}
+        </If>
       </Scroll>
       {props.actions ? (
         <View class={SHELL.actions}>{props.actions}</View>
       ) : null}
     </View>
+  );
+}
+
+/** The shortcuts under the sidebar's sections, in rows as the sections'. */
+function Shortcuts(props: { shortcuts: AppShortcuts }): JSX.Element {
+  return (
+    <View role="list" accessibilityLabel={props.shortcuts.title}>
+      <Text class={SHELL.group} role="header">
+        {props.shortcuts.title}
+      </Text>
+      <View class={SHELL.rows}>
+        <Each of={props.shortcuts.items} key={(item) => item.id}>
+          {(item) => (
+            <RowMenu entries={item().menu ?? []}>
+              <BaseButton
+                onPress={() => item().onPress()}
+                accessibilityLabel={item().label}
+                class={`${SHELL.row} ${SHELL.rowRest}`}
+              >
+                <View class={SHELL.shortcutIcon}>
+                  <Avatar
+                    name={item().icon.name}
+                    src={item().icon.src}
+                    colorKey={item().icon.colorKey}
+                    shape="tile"
+                    size="sm"
+                    decorative
+                  />
+                </View>
+                <Text class={SHELL.rowText}>{item().label}</Text>
+              </BaseButton>
+            </RowMenu>
+          )}
+        </Each>
+      </View>
+    </View>
+  );
+}
+
+/** The same behind a button, at the end of the top tab row. */
+function ShortcutsMenu(props: { shortcuts: AppShortcuts }): JSX.Element {
+  return (
+    <Menu
+      label={props.shortcuts.title}
+      icon={props.shortcuts.icon}
+      items={props.shortcuts.items.map((item) => ({
+        label: item.label,
+        onSelect: item.onPress,
+      }))}
+    />
   );
 }
 
@@ -320,6 +415,9 @@ function TopTabs(props: AppShellProps & { selected: Selected }): JSX.Element {
           </Each>
         </BaseTabs>
       </Scroll>
+      <If when={props.shortcuts?.items.length ? props.shortcuts : undefined}>
+        {(shortcuts) => <ShortcutsMenu shortcuts={shortcuts()} />}
+      </If>
       {props.actions ? (
         <View class="flex-row items-center gap-1">{props.actions}</View>
       ) : null}
