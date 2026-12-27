@@ -45,6 +45,7 @@ import {
   tailscaleConfigSchema,
   tailscaleAuthKeySchema,
   tailscaleLoginUrlSchema,
+  tailscaleProblem,
   type TailscaleConfigureInput,
   type TailscaleStatus,
 } from '~/tailscale';
@@ -121,34 +122,6 @@ const HTTPS_PROBLEMS: Partial<
     dnsSettings: false,
   },
 };
-
-/**
- * A problem translates through its `error.<code>` key. The typed HTTPS phase
- * and DNS flags identify theirs; every other one carries its code. A message
- * without either, from another version of the helper, stays English in English
- * and becomes a generic translated sentence in other languages.
- */
-function statusMessageCode(status: TailscaleStatus): string | undefined {
-  if (status.state !== 'error') return undefined;
-  if (status.code) return status.code;
-  switch (status.https?.phase) {
-    case 'certificate-delayed':
-      return 'tailscale.status.certificateDelayed';
-    case 'rate-limited':
-      return 'tailscale.status.rateLimited';
-    case 'listener-error':
-      return 'tailscale.status.listenerError';
-  }
-  if (status.https || !status.dns) return undefined;
-  const { magicDnsEnabled, httpsCertificatesEnabled } = status.dns;
-  if (magicDnsEnabled === null) return 'tailscale.status.magicDnsUnknown';
-  if (magicDnsEnabled === false && httpsCertificatesEnabled === false)
-    return 'tailscale.status.dnsSettingsDisabled';
-  if (magicDnsEnabled === false) return 'tailscale.status.magicDnsDisabled';
-  if (httpsCertificatesEnabled === false)
-    return 'tailscale.status.httpsCertificatesDisabled';
-  return undefined;
-}
 
 function DnsSettingRow({
   name,
@@ -448,11 +421,13 @@ export function TailscalePanel({
           ? 'tailscale.problem.connectionFailed'
           : 'tailscale.problem.needsAttention'),
   );
+  // A message without a code, from another version of the helper, stays
+  // English in English and becomes a generic sentence in other languages.
   const problemMessage = status.message
     ? translateError(
         t,
         locale,
-        { code: statusMessageCode(status), message: status.message },
+        { code: tailscaleProblem(status), message: status.message },
         'tailscale.problem.fallback',
       )
     : null;

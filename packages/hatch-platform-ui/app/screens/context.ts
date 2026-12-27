@@ -62,6 +62,8 @@ export function errorText(error: unknown): string {
       return t('error.providerListRefused');
     case 'provider_list_unusable':
       return t('error.providerListUnusable');
+    case 'tailscale_unavailable':
+      return t('error.tailscaleUnavailable');
     case 'link_not_opened':
       return t('error.linkNotOpened');
     case 'download_not_started':
