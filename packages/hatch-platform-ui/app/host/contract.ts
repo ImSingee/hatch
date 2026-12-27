@@ -17,7 +17,7 @@ import {
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 25;
+export const HOST_CONTRACT_MINOR = 26;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
