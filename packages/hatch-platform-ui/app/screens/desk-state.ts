@@ -9,6 +9,7 @@ import { signal, untracked } from 'nsh';
 import type { AppSummary } from '../core/apps';
 import { shownDashboard } from '../core/desk';
 import type {
+  AvailableWidget,
   DashboardDetail,
   DashboardSummary,
   PinnedApp,
@@ -16,6 +17,8 @@ import type {
 import { isCancelled } from '../core/errors';
 import { newestAnswers, oneAtATime } from '../core/promises';
 import type { Ctx } from './ctx';
+import { createDashboardEditor } from './dashboard-editor-state';
+import type { DashboardEditor } from './dashboard-editor-state';
 import { createIcons } from './icons';
 import { createWidgets } from './widgets-state';
 
@@ -106,6 +109,16 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
     return work;
   };
 
+  /** The dashboards being edited, by id: a draft stays until it is saved or
+   * let go, wherever the user goes meanwhile. */
+  const editors = signal<Readonly<Record<string, DashboardEditor>>>({});
+  /** The widgets the Apps offer; `null` until they are read. */
+  const available = signal<AvailableWidget[] | null>(null);
+  const availableFailed = signal<unknown>(null);
+  /** Counts what the editors read and save: a read of the dashboard from
+   * before it is left out. */
+  let edits = 0;
+
   const detailOf = newestAnswers(() => {
     const id = untracked(current)?.id ?? null;
     return id === null
@@ -115,12 +128,14 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
   const readDetail = async () => {
     const id = untracked(current)?.id ?? null;
     const before = changes;
+    const beforeEdits = edits;
     try {
       const answer = await detailOf();
       if (disposed || answer === null) {
         if (!disposed && id === null) detail.set(null);
         return;
       }
+      if (beforeEdits !== edits && untracked(detail)?.id === answer.id) return;
       detail.set(answer);
       // A late answer for another dashboard leaves this one's failure.
       if (untracked(detailFailed)?.id === answer.id) detailFailed.set(null);
@@ -179,6 +194,19 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
       }),
   );
 
+  const readAvailable = oneAtATime(() =>
+    instance
+      .availableWidgets()
+      .then((list) => {
+        if (disposed) return;
+        available.set(list);
+        availableFailed.set(null);
+      })
+      .catch((error) => {
+        if (!disposed && !isCancelled(error)) availableFailed.set(error);
+      }),
+  );
+
   return {
     hostApps: ctx.host.apps,
     dashboards,
@@ -195,6 +223,39 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
     now,
     icons: iconReader.icons,
     widgets,
+    available,
+    availableFailed,
+
+    /** Reads the widgets to add and the Apps that have none. */
+    readToAdd: () => Promise.all([readAvailable(), readApps()]),
+
+    /** The draft of the dashboard `id`, if it is being edited. */
+    editor: (id: string): DashboardEditor | null => editors()[id] ?? null,
+
+    /** Edits the dashboard on show, going on with a draft it has; `null`
+     * before it is read. */
+    edit(): DashboardEditor | null {
+      const id = untracked(current)?.id;
+      const open = id === undefined ? undefined : untracked(editors)[id];
+      if (open) return open;
+      const read = untracked(detail);
+      if (read === null || read.id !== id) return null;
+      const editor = createDashboardEditor(instance, read.detail, (now) => {
+        edits += 1;
+        if (!disposed && untracked(current)?.id === read.id)
+          detail.set({ id: read.id, detail: now });
+      });
+      editors.set({ ...untracked(editors), [read.id]: editor });
+      return editor;
+    },
+
+    /** Lets the draft of the dashboard `id` go. */
+    endEdit(id: string) {
+      const { [id]: gone, ...rest } = untracked(editors);
+      if (disposed || !gone) return;
+      editors.set(rest);
+      void readDetail();
+    },
 
     /** Reads everything again: the dashboards, the one on show, the pins
      * and the Apps. */

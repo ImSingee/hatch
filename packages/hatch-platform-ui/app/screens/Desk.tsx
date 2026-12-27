@@ -4,13 +4,14 @@
  * refreshed now or every so often, and the pinned Apps. A native widget
  * runs as a session of its App on the host, shown in its
  * card; a web widget in a web view signed in to the instance. Widgets run
- * only while the Desk is on screen. The Dashboards page, pushed over it,
- * makes, orders and deletes dashboards; their widgets are laid out on the
- * Web.
+ * only while the Desk is on screen. Pushed over it, the Dashboards page
+ * makes, orders and deletes dashboards, and the editor changes the widgets
+ * of the one on show.
  */
 import { View, cleanup, effect, lifecycle, locale, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
+  Button,
   Card,
   Each,
   EmptyState,
@@ -18,6 +19,7 @@ import {
   IconApps,
   IconExternalLink,
   IconDashboard,
+  IconPencil,
   IconPin,
   IconPlus,
   IconX,
@@ -51,13 +53,20 @@ import {
 import type { MenuEntry } from '@hatch/ui';
 import type { AppTarget } from '../core/apps';
 import { AppDetails } from './AppDetails';
+import { DashboardEditor } from './DashboardEditor';
 import { Dashboards } from './Dashboards';
 import { createDashboardDialogs } from './dashboard-dialogs';
 import type { DetailsTarget } from './AppDetails';
 import { COLUMNS, REFRESH_PRESETS, breakpointOf, placesAt } from '../core/desk';
-import type { DeskWidget, PinnedApp, TilePlace } from '../core/desk';
+import type {
+  Breakpoint,
+  DeskWidget,
+  PinnedApp,
+  TilePlace,
+} from '../core/desk';
 import type { Ctx } from './context';
 import { errorText } from './context';
+import type { DashboardEditor as Editor } from './dashboard-editor-state';
 import { createDesk } from './desk-state';
 import type { DeskState } from './desk-state';
 import { AttachedSurface } from './surface';
@@ -445,6 +454,7 @@ function Pins(props: {
 type Route =
   | { name: 'desk' }
   | { name: 'dashboards' }
+  | { name: 'edit'; editor: Editor; breakpoint: Breakpoint; adding: boolean }
   | ({ name: 'app' } & DetailsTarget);
 
 export function Desk(props: {
@@ -501,6 +511,15 @@ export function Desk(props: {
               nav.popToRoot();
             }}
           />
+        ) : route.name === 'edit' ? (
+          <DashboardEditor
+            ctx={props.ctx}
+            desk={desk}
+            editor={route.editor}
+            breakpoint={route.breakpoint}
+            adding={route.adding}
+            onDone={() => nav.pop()}
+          />
         ) : (
           <DeskHome
             ctx={props.ctx}
@@ -508,6 +527,11 @@ export function Desk(props: {
             openApp={props.openApp}
             details={(app) => nav.push({ name: 'app', ...app })}
             manage={() => nav.push({ name: 'dashboards' })}
+            edit={(breakpoint, adding) => {
+              const editor = desk.edit();
+              if (editor)
+                nav.push({ name: 'edit', editor, breakpoint, adding });
+            }}
             wanted={wanted}
             onWanted={() => wanted.set(null)}
           />
@@ -524,6 +548,9 @@ function DeskHome(props: {
   details: (app: DetailsTarget) => void;
   /** Opens the page of all dashboards. */
   manage: () => void;
+  /** Edits the widgets of the dashboard on show; `adding` starts with the
+   * ones to add. */
+  edit: (breakpoint: Breakpoint, adding: boolean) => void;
   /** A dashboard to show, from a link. */
   wanted: () => string | null;
   onWanted: () => void;
@@ -581,6 +608,13 @@ function DeskHome(props: {
   const places = memo(() => {
     const detail = shown();
     return detail ? placesAt(detail, breakpoint()) : [];
+  });
+  const edit = (adding: boolean) => props.edit(untracked(breakpoint), adding);
+  /** What the user changed of the dashboard on show and has not saved. */
+  const unsaved = memo(() => {
+    const current = desk.current();
+    const editor = current && desk.editor(current.id);
+    return editor && (editor.dirty() || !editor.takes()) ? editor : null;
   });
   const placeOf = (id: string): TilePlace =>
     places().find((entry) => entry.widget.id === id)?.place ?? {
@@ -712,6 +746,12 @@ function DeskHome(props: {
                 })),
                 'separator' as const,
                 {
+                  label: t('dashboardEditor.edit'),
+                  icon: IconPencil,
+                  disabled: shown() === null,
+                  onSelect: () => edit(false),
+                },
+                {
                   label: t('dashboards.new'),
                   icon: IconPlus,
                   onSelect: make,
@@ -757,6 +797,30 @@ function DeskHome(props: {
             {desk.current()?.description ? (
               <Text tone="muted">{desk.current()?.description ?? ''}</Text>
             ) : null}
+            {unsaved() ? (
+              <Card
+                title={t('dashboardEditor.unsavedTitle')}
+                description={t('dashboardEditor.unsavedDescription')}
+                padding="sm"
+                actions={
+                  <Row gap="xs">
+                    <Button
+                      label={t('dashboardEditor.discard')}
+                      disabled={!unsaved()?.discardable()}
+                      onPress={() => {
+                        const editor = untracked(unsaved);
+                        if (editor) desk.endEdit(editor.id);
+                      }}
+                    />
+                    <Button
+                      label={t('dashboardEditor.continue')}
+                      kind="primary"
+                      onPress={() => edit(false)}
+                    />
+                  </Row>
+                }
+              />
+            ) : null}
             {desk.detailFailed()?.id === desk.current()?.id &&
             desk.detailFailed() ? (
               <EmptyState
@@ -776,6 +840,10 @@ function DeskHome(props: {
                 icon={IconDashboard}
                 title={t('desk.noWidgetsTitle')}
                 description={t('desk.noWidgetsDescription')}
+                action={{
+                  label: t('dashboardEditor.add'),
+                  onPress: () => edit(true),
+                }}
               />
             ) : (
               <TileGrid columns={COLUMNS[breakpoint()]}>

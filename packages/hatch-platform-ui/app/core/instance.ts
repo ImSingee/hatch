@@ -31,13 +31,20 @@ import type {
 } from './account';
 import { readAppDetail, readAppList } from './apps';
 import {
+  readAvailableWidgets,
   readDashboardDetail,
   readDashboardList,
   readDashboardUpdate,
   readPinned,
   readPins,
 } from './desk';
-import type { DashboardDetail, DashboardSummary, PinnedApp } from './desk';
+import type {
+  AvailableWidget,
+  DashboardDetail,
+  DashboardSummary,
+  PinnedApp,
+} from './desk';
+import type { LayoutRequest } from './dashboard-draft';
 import { readHandoff } from './handoff';
 import type { Handoff } from './handoff';
 import { messageParts } from './mentions';
@@ -509,6 +516,31 @@ export class Instance {
    * (`DeleteDashboard`). */
   async deleteDashboard(id: string, signal?: AbortSignal): Promise<void> {
     await this.rpc('DashboardService', 'DeleteDashboard', { id }, signal);
+  }
+
+  /** The widgets the Apps offer (`ListAvailableWidgets`, unpaged). */
+  async availableWidgets(signal?: AbortSignal): Promise<AvailableWidget[]> {
+    return readAvailableWidgets(
+      await this.rpc('DashboardService', 'ListAvailableWidgets', {}, signal),
+    );
+  }
+
+  /** Saves a dashboard's widgets and its layouts as one change; answers the
+   * dashboard as saved (`SaveDashboardLayout`, the CLI's `hatch dashboard
+   * save`). A `conflict` when it changed since the request's revision, or a
+   * widget is no longer offered: nothing is saved. */
+  async saveDashboardLayout(
+    request: LayoutRequest,
+    signal?: AbortSignal,
+  ): Promise<DashboardDetail> {
+    return readDashboardDetail(
+      await this.rpc(
+        'DashboardService',
+        'SaveDashboardLayout',
+        request,
+        signal,
+      ),
+    );
   }
 
   /** Pins or unpins a dashboard for the user (`SetDashboardPinned`). */
