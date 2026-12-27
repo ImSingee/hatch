@@ -1111,7 +1111,9 @@ the host sends the `push.opened` event with `{ notificationId: string }`.
 It switches the session first (`session.changed`) when the push came from
 another account it holds. The UI selects Notifications and shows that
 notification's detail on top of the page the section showed, so back
-returns there. A push that launched the app is sent once the UI is up:
+returns there. The UI itself starts at the page the user opens Hatch to
+(`docs/web-ui.md`, Homepage), unless the host sends a link or a push first.
+A push that launched the app is sent once the UI is up:
 the event waits until the UI listens, which it does as soon as it is
 signed in, before the Notifications section has ever shown. A
 notification deleted meanwhile shows as gone.
