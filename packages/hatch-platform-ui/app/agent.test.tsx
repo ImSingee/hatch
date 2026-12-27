@@ -3733,6 +3733,9 @@ for (const platform of ['macos', 'windows', 'web', 'ios', 'android'] as const) {
     });
     await app.waitFor('text:Watering plan');
     await app.press('text:Watering plan');
+    await app.waitFor('label:Worked, 3 steps');
+    expect(app.shows('label:Edit file, app/plan.ts')).toBe(false);
+    await app.press('label:Worked, 3 steps');
     await app.waitFor('label:Edit file, app/plan.ts');
     const holds = (part: string) =>
       app.texts().some((text) => text.includes(part));
@@ -3848,6 +3851,300 @@ test('a call opened while it runs stays open in the saved reply', async () => {
   expect(app.shows('label:Water the beds, water')).toBe(true);
 });
 
+for (const platform of ['web', 'macos', 'ios', 'android'] as const)
+  test(`${platform}: a reply counts its seconds, then folds its work away under its answer`, async () => {
+    const user = (text: string) => ({
+      role: 'user',
+      content: [{ type: 'text', text }],
+    });
+    const began = Date.now() - 65_000;
+    const run = {
+      id: 'r1',
+      status: 'running',
+      startedAt: new Date(began).toISOString(),
+      userTurn: 20,
+    };
+    const asked = Array.from({ length: 21 }, (_, index) =>
+      user(`Note ${index}`),
+    );
+    const chat: Chat = {
+      id: 'c1',
+      title: 'Beds',
+      updatedAt: at(5),
+      activity: 'working',
+      messages: asked,
+      activeRun: run,
+      runs: [run],
+    };
+    // More steps than the thread has room for.
+    const calls = Array.from({ length: 30 }, (_, index) => ({
+      id: `t${index}`,
+      name: 'run_command',
+    }));
+    const last = calls[calls.length - 1];
+    const args = { purpose: 'Water the beds', command: 'water' };
+    const ended = calls.slice(0, -1).flatMap((call) => [
+      { type: 'tool_start', ...call, args },
+      { type: 'tool_end', ...call, isError: false },
+    ]);
+    const working = [
+      { type: 'assistant_start' },
+      { type: 'thinking', delta: 'Dry beds first.' },
+      ...ended,
+      { type: 'tool_start', ...last, args },
+    ].map((event, index) => ({ seq: index + 1, event }));
+    let finish: () => void = () => undefined;
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const server = instance([chat], {
+      r1: (after) =>
+        after < working.length
+          ? sse(working)
+          : finished.then(() => {
+              chat.activeRun = undefined;
+              chat.activity = 'idle';
+              chat.runs = [
+                {
+                  ...run,
+                  status: 'completed',
+                  completedAt: new Date(began + 72_000).toISOString(),
+                },
+              ];
+              chat.messages = [
+                ...asked,
+                {
+                  role: 'assistant',
+                  content: [
+                    { type: 'thinking', thinking: 'Dry beds first.' },
+                    ...calls.map((call) => ({
+                      type: 'toolCall',
+                      ...call,
+                      arguments: args,
+                    })),
+                  ],
+                },
+                ...calls.map((call) => ({
+                  role: 'toolResult',
+                  toolCallId: call.id,
+                  isError: false,
+                  content: [{ type: 'text', text: 'every bed' }],
+                })),
+                {
+                  role: 'assistant',
+                  content: [{ type: 'text', text: 'All watered.' }],
+                },
+              ];
+              return sse(
+                [
+                  { type: 'tool_end', ...last, isError: false },
+                  { type: 'text', delta: 'All watered.' },
+                  { type: 'done' },
+                ].map((event, index) => ({
+                  seq: working.length + index + 1,
+                  event,
+                })),
+              );
+            }),
+    });
+    const app = await open('./main.tsx', {
+      platform,
+      network: server.network,
+      host: host(),
+      clock: {},
+    });
+    await app.waitFor('text:Beds');
+    await app.press('text:Beds');
+    // Its name holds no time: it would be read out with each second.
+    await app.waitFor('label:Working, Water the beds');
+    const seconds = () =>
+      Number(
+        app
+          .texts()
+          .map((text) => /^Working for 1m (\d+)s$/.exec(text)?.[1])
+          .find(Boolean) ?? Number.NaN,
+      );
+    const before = seconds();
+    expect(before).toBeGreaterThanOrEqual(5);
+    await app.clock?.runFor(2_000);
+    expect(seconds() - before).toBe(2);
+    expect(app.shows('label:Water the beds, water, running')).toBe(true);
+
+    finish();
+    const worked = 'label:Worked for 1m 12s, 30 steps';
+    await app.waitUntil(() => app.shows(worked));
+    await app.waitFor('text:All watered.');
+    expect(app.shows('label:Water the beds, water')).toBe(false);
+    // The end of the thread stays in view, for all that folded above it.
+    const inThread = (what: string) => {
+      const thread = app.layout('label:Conversation')!;
+      const row = app.layout(what);
+      return (
+        row !== null &&
+        row.y >= thread.y &&
+        row.y + row.height <= thread.y + thread.height
+      );
+    };
+    await app.waitUntil(() => inThread('text:All watered.'));
+    expect(inThread(worked)).toBe(true);
+    // The line keeps its place as it opens there.
+    const place = app.layout(worked)!.y;
+    await app.press(worked);
+    await app.waitFor('label:Water the beds, water');
+    expect(app.layout(worked)!.y).toBe(place);
+    // Its steps take more than the thread's height: they did fold.
+    expect(inThread('text:All watered.')).toBe(false);
+  });
+
+for (const platform of ['web', 'macos', 'ios', 'android'] as const)
+  test(`${platform}: a compaction is a step that says how much there was and what it kept`, async () => {
+    const run = {
+      id: 'r1',
+      status: 'completed',
+      startedAt: at(5),
+      completedAt: at(6),
+      userTurn: 0,
+    };
+    const chat: Chat = {
+      id: 'c1',
+      title: 'Beds',
+      updatedAt: at(6),
+      runs: [run],
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: 'Water the beds.' }] },
+        {
+          role: 'compactionSummary',
+          summary: 'Two beds, both dry.',
+          tokensBefore: 182_400,
+        },
+        { role: 'assistant', content: [{ type: 'text', text: 'Watered.' }] },
+      ],
+    };
+    const app = await open('./main.tsx', {
+      platform,
+      network: instance([chat]).network,
+      host: host(),
+    });
+    await app.waitFor('text:Beds');
+    await app.press('text:Beds');
+    await app.press('label:/^Worked for 1m 0s, 1 step$/');
+    await app.waitFor('text:~182K tokens');
+    expect(app.shows('text:Two beds, both dry.')).toBe(false);
+    await app.press('text:~182K tokens');
+    await app.waitFor('text:Two beds, both dry.');
+  });
+
+for (const before of ['nothing', 'a command'] as const)
+  test(`a compaction after ${before} says so while it goes on`, async () => {
+    const run = { id: 'r1', status: 'running', startedAt: at(5), userTurn: 0 };
+    const chat: Chat = {
+      id: 'c1',
+      title: 'Seed swap',
+      updatedAt: at(5),
+      activity: 'working',
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: 'Water the beds.' }] },
+      ],
+      activeRun: run,
+      runs: [run],
+    };
+    const call = { id: 't1', name: 'run_command' };
+    const args = { purpose: 'Water the beds', command: 'water' };
+    const stages = [
+      before === 'nothing'
+        ? []
+        : [
+            { type: 'assistant_start' },
+            { type: 'tool_start', ...call, args },
+            { type: 'tool_end', ...call, isError: false },
+          ],
+      [
+        {
+          type: 'compact',
+          reason: 'threshold',
+          phase: 'start',
+          tokensBefore: 182_400,
+        },
+      ],
+      [
+        {
+          type: 'compact',
+          reason: 'threshold',
+          phase: 'done',
+          tokensAfter: 41_000,
+        },
+      ],
+    ];
+    const events = stages.flat().map((event, index) => ({
+      seq: index + 1,
+      event,
+    }));
+    /** How many events went out by the end of each stage. */
+    const ends = stages.map((_, index) => stages.slice(0, index + 1).flat());
+    const next: (() => void)[] = [];
+    const gates = stages.map((_, index) =>
+      index === 0
+        ? Promise.resolve()
+        : new Promise<void>((resolve) => {
+            next[index] = resolve;
+          }),
+    );
+    let stage = 0;
+    const app = await open('./main.tsx', {
+      platform: 'web',
+      width: 1100,
+      height: 760,
+      network: instance([chat], {
+        r1: async (after) => {
+          const now = stage;
+          stage += 1;
+          await (gates[now] ?? new Promise(() => undefined));
+          return sse(
+            events.slice(0, ends[now].length).filter(({ seq }) => seq > after),
+          );
+        },
+      }).network,
+      host: host(),
+    });
+    await openChat(app);
+    // What it says until then, in the place the compaction takes.
+    await app.waitFor('text:Thinking');
+    next[1]();
+    await app.waitFor('text:~182K tokens');
+    expect(app.shows('text:Thinking')).toBe(false);
+    next[2]();
+    await app.waitFor('text:~182K → ~41K tokens');
+  });
+
+test('a long message of the user shows in part, and stays open once opened', async () => {
+  const chat = quietChat();
+  const long = Array.from({ length: 24 }, (_, bed) => `Bed ${bed}`).join('\n');
+  chat.messages = [
+    ...Array.from({ length: 60 }, (_, index) => ({
+      role: 'user',
+      content: [{ type: 'text', text: `Note ${index}` }],
+    })),
+    { role: 'user', content: [{ type: 'text', text: long }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'Swapped.' }] },
+  ];
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    network: instance([chat]).network,
+    host: host(),
+  });
+  await openChat(app);
+  await app.press('label:Show all');
+  await app.waitFor('label:Show less');
+  // Far away its row goes; made again, it is as the user left it.
+  await app.scroll('label:Conversation', -4000);
+  await app.waitFor('text:Note 0');
+  await app.waitUntil(() => app.layout('label:Show less') === null);
+  await app.scroll('label:Conversation', 4000);
+  await app.waitFor('text:Swapped.');
+  await app.waitFor('label:Show less');
+  expect(app.shows('label:Show all')).toBe(false);
+});
+
 /** A chat of some notes, and a reply whose one step prints a lot. */
 const watered = (notes: number): Chat => ({
   id: 'c1',
@@ -3890,7 +4187,12 @@ for (const platform of ['ios', 'macos'] as const)
       await app.waitFor('text:Beds');
       await app.press('text:Beds');
       const step = 'label:Water the beds, water';
+      const line = 'label:Worked, 1 step';
+      await app.waitFor(line);
+      const place = app.layout(line)!.y;
+      await app.press(line);
       await app.waitFor(step);
+      expect(app.layout(line)!.y).toBe(place);
       const before = app.layout(step)!.y;
       // Again, for what the first time leaves behind.
       for (let round = 0; round < 2; round += 1) {
@@ -3912,6 +4214,8 @@ test('a short thread lets go of the blank space scrolled out of view', async () 
   await app.waitFor('text:Beds');
   await app.press('text:Beds');
   const step = 'label:Water the beds, water';
+  await app.waitFor('label:Worked, 1 step');
+  await app.press('label:Worked, 1 step');
   await app.waitFor(step);
   await app.press(step);
   await app.waitFor('text:Output');

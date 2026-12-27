@@ -110,6 +110,16 @@ const QUESTIONS: AskQuestion[] = [
 
 const HISTORY: Message[] = [
   {
+    id: 'm0',
+    kind: 'user',
+    text: [
+      'Notes from the last season:',
+      ...TOPICS.map((topic, index) => `${index + 1}. ${topic}`),
+      'Keep what worked, and tell me what you would leave out.',
+    ].join('\n'),
+    meta: '09:10',
+  },
+  {
     id: 'm1',
     kind: 'user',
     text: 'Plan the spring planting for the allotment. Keep the beans away from the onions.',
@@ -173,6 +183,13 @@ function Conversation(props: { conversation: () => Session }) {
   // Kept here, not in the card: the thread remakes a row that scrolled far
   // away.
   const draft = signal<AskDraft>({});
+  /** The long messages that are open. */
+  const open = signal<ReadonlySet<string>>(new Set());
+  const toggle = (id: string) => {
+    const next = new Set(open());
+    if (!next.delete(id)) next.add(id);
+    open.set(next);
+  };
   // Each new file gets the next number, whatever was removed before it.
   const added = signal(0);
   const attachments = signal<Attachment[]>([
@@ -211,6 +228,11 @@ function Conversation(props: { conversation: () => Session }) {
               text={message().text ?? ''}
               mentions={message().mentions}
               meta={message().meta}
+              fold={{
+                open: open().has(message().id),
+                onToggle: () => toggle(message().id),
+                labels: { open: 'Show all', close: 'Show less' },
+              }}
               streaming={message().streaming}
             />
           );
