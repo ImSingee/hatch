@@ -270,12 +270,13 @@ test('shows the state of the backend and stops it', async () => {
   expect(server.asked('StopAppBackend')).toEqual([{ id: 'a1', force: false }]);
 });
 
-test('asks for no backend of an App that is archived', async () => {
+test('neither opens an archived App nor asks for its backend', async () => {
   const server = instance();
   server.state.app.status = 'archived';
   const app = await openManage(server);
   await app.waitFor('text:An archived App does not run.');
   expect(server.asked('GetAppBackend')).toEqual([]);
+  expect(app.enabled('label:Open')).toBe(false);
 });
 
 test('says what the backend may reach, and that a permission reaches the whole computer', async () => {
