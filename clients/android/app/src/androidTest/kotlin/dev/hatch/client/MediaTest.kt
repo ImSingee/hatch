@@ -230,6 +230,11 @@ class MediaTest {
         eventually("the one that is seen has it") { isWatched(seen) && !isWatched(other) }
         onMain { tab.visibility = View.VISIBLE }
         eventually("the one that came has it") { isWatched(other) && !isWatched(seen) }
+        // Each is told again whenever anything changes, and may not take it from the other then.
+        onMain {
+            seen.show(true)
+            assertTrue(isWatched(other) && !isWatched(seen), "it stays there")
+        }
         onMain { tab.visibility = View.GONE }
         eventually("it is back") { isWatched(seen) && !isWatched(other) }
     }

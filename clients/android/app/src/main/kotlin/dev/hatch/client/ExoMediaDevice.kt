@@ -145,14 +145,12 @@ class ExoMediaDevice(private val context: Context, private val network: Executor
 
     /** Shows the picture on [screen], and no more where it was. */
     fun show(screen: Screen) {
-        if (screens.lastOrNull() === screen) return
-        screens.remove(screen)
         screens += screen
         draw()
     }
 
     fun hide(screen: Screen) {
-        if (!screens.remove(screen)) return
+        screens.remove(screen)
         player?.clearVideoTextureView(screen.texture)
         screen.shaped(0f)
         screen.watched(false)

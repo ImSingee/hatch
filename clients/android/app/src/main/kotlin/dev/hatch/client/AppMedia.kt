@@ -69,6 +69,9 @@ class MediaPictureComponent(context: Context, private val device: ExoMediaDevice
     private var ratio = 0f
     private var shows = false
 
+    /** It is one of the places the player may draw on. */
+    private var placed = false
+
     private val frame =
         object : FrameLayout(context) {
             override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) = place()
@@ -105,11 +108,15 @@ class MediaPictureComponent(context: Context, private val device: ExoMediaDevice
 
     /**
      * The texture is there only while it is needed: one that is hidden gives the player nothing to draw on, and one that
-     * stays keeps the last frame of the video before.
+     * stays keeps the last frame of the video before. It takes the picture as it comes into view and never again: another
+     * place may have it by then, and to take it is itself a change that every place is told of.
      */
     private fun draw(attached: Boolean = frame.isAttachedToWindow) {
-        if (shows && attached && isSeen()) {
-            if (texture.parent == null) frame.addView(texture)
+        val places = shows && attached && isSeen()
+        if (places == placed) return
+        placed = places
+        if (places) {
+            frame.addView(texture)
             device.show(this)
         } else {
             device.hide(this)
