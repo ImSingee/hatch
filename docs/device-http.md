@@ -186,7 +186,7 @@ the phones answer 400:
 Android gives an app little memory, often 256 MB, and ends one that needs more.
 So the bodies on their way in and the answers on their way out, of all servers
 together, have a quarter of it at most. Beyond that a sender gets 503, also for
-an answer that the App has given; small ones still go out.
+an answer that the App has given. What has no body still goes on.
 
 There is no limit on wrong keys: 128 random bits need none, and it would lock
 out devices that share an address.
@@ -329,8 +329,8 @@ neither.
 - **A device that sleeps** takes a request as its Wi-Fi wakes it, which not
   every one does at once. After more than a few seconds asleep it asks for the
   grant first, and lets nobody in before the instance answered. Hatch keeps it
-  awake while someone who was let in is connected, and at most 3 seconds for
-  anyone else. Its log counts the connections that asked nothing.
+  awake while someone who was let in is connected; for anyone else until the
+  grant is read, and 3 seconds more. Its log counts the connections that asked nothing.
 - **A revoke may be missed** by a device that sleeps: it hears of one as it
   wakes or as a request comes. Granted again before that, the App keeps the
   consent and the key, and links given away before go on working. For a link

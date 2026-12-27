@@ -40,7 +40,7 @@ internal interface DeviceHttpOutside {
 internal data class DeviceHttpTimes(
     /** A connection on which nothing moves. */
     val idle: Long = 15_000,
-    /** How long the device stays awake for a sender that was not let in. */
+    /** How long the device stays awake for a sender that may ask and was not let in yet. */
     val unknown: Long = 3_000,
     /** A body on its way in, and the App's work on an answer. */
     val request: Long = 25_000,

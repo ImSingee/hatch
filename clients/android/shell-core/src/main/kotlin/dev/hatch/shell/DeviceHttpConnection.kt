@@ -127,11 +127,6 @@ internal class DeviceHttpConnection(
 
     fun start() {
         limit(times.idle, ::finish)
-        dozing =
-            scope.launch {
-                delay(times.unknown)
-                servers.connections.doze(this@DeviceHttpConnection)
-            }
         idle =
             scope.launch {
                 while (true) {
@@ -144,6 +139,13 @@ internal class DeviceHttpConnection(
             if (phase != Phase.Head) return@whenSure
             moved = servers.now()
             limit(times.idle, ::finish)
+            // Not before: the instance may take longer to say what the grant is,
+            // and a device that sleeps again would never hear it.
+            dozing =
+                scope.launch {
+                    delay(times.unknown)
+                    servers.connections.doze(this@DeviceHttpConnection)
+                }
             stream.start(::received, ::senderEnded)
         }
     }

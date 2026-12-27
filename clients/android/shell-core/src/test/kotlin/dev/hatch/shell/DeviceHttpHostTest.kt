@@ -84,6 +84,9 @@ class DeviceHttpHostTest {
 
     /** How long the device slept, in which no timer moves. */
     private var asleep = 0L
+
+    /** Somebody is connected for whom the device stays awake. */
+    private var busy = false
     private var onScreen = true
     private var mayListen: Boolean? = true
     private var places = listOf(PlayedSockets.HERE)
@@ -111,7 +114,7 @@ class DeviceHttpHostTest {
                     ask = { account, app -> standing.ask(account, app) },
                     networks = { places },
                     changed = { changes += it },
-                    busy = {},
+                    busy = { busy = it },
                     now = { thread.now + asleep },
                     mayListen = { mayListen },
                 ),
@@ -450,6 +453,24 @@ class DeviceHttpHostTest {
             assertTrue(sender.closed, "$answered")
             assertEquals(emptyList(), host.served)
         }
+    }
+
+    /** The instance has more time for its answer than a stranger has for a request. */
+    @Test
+    fun `the device stays awake until a grant is read for a request`() {
+        allow()
+        val port = start(background = true)["port"] as Int
+        thread.pass(1_000)
+        asleep += 30_000
+        slow = 5_000
+        val sender = assertNotNull(sockets.connect(port))
+        thread.pass(4_900)
+        assertTrue(busy)
+        thread.pass(3_000)
+        assertTrue(busy)
+        thread.pass(200)
+        assertFalse(busy)
+        assertFalse(sender.closed)
     }
 
     /** It says what the grant was before the device slept. */
