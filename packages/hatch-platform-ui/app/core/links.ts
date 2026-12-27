@@ -173,6 +173,48 @@ export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 export const settingsPage = (word: string): SettingsPage | null =>
   SETTINGS_PAGES.find((page) => page === word.toLowerCase()) ?? null;
 
+/** A page about an App's tasks. */
+export type TasksPage =
+  | { name: 'tasks' }
+  | { name: 'task'; task: string }
+  /** Every run, or those of one `task`. */
+  | { name: 'runs'; task?: string }
+  | { name: 'run'; runId: string };
+
+/** The path of a page about the tasks of the App `slug`. */
+export function tasksPath(slug: string, page: TasksPage): string {
+  const tasks = `/app/${encodeURIComponent(slug)}/tasks`;
+  switch (page.name) {
+    case 'tasks':
+      return tasks;
+    case 'task':
+      return `${tasks}/${encodeURIComponent(page.task)}`;
+    case 'runs':
+      return page.task === undefined
+        ? `${tasks}/runs`
+        : `${tasks}/runs?task=${encodeURIComponent(page.task)}`;
+    case 'run':
+      return `${tasks}/runs/${encodeURIComponent(page.runId)}`;
+  }
+}
+
+/** The page the words after `/app/<slug>/tasks` name; `null`: none has them.
+ * `runs` is the list, whatever the App's tasks are called. */
+export function tasksPage(
+  words: readonly string[],
+  search: string,
+): TasksPage | null {
+  const [first, second] = words;
+  if (words.length === 0) return { name: 'tasks' };
+  if (!words.every((word) => ID.test(word))) return null;
+  if (first !== 'runs')
+    return words.length === 1 ? { name: 'task', task: first } : null;
+  if (words.length === 2) return { name: 'run', runId: second };
+  if (words.length > 2) return null;
+  const task = new URLSearchParams(search).get('task');
+  return { name: 'runs', ...(task ? { task } : {}) };
+}
+
 /** The page a `link.open` path names, on the instance the UI shows. */
 export type LinkTarget =
   /** The Desk; `dashboardId`: that dashboard; `list`: the page of all of
@@ -185,6 +227,7 @@ export type LinkTarget =
   | { kind: 'app'; slug: string; route: string; appId?: string }
   /** The App's details: the web's management page. */
   | { kind: 'appDetails'; slug: string }
+  | { kind: 'appTasks'; slug: string; page: TasksPage }
   /** The Agent; `chatId`: that chat. `prompt` and `appId`: a new chat
    * with these words in its message, and that App mentioned before them. */
   | { kind: 'agent'; chatId?: string; prompt?: string; appId?: string }
@@ -204,7 +247,8 @@ export const ID = /^[A-Za-z0-9_-]{1,256}$/;
  * The page `path` names on `origin`, by the `hatch:` link grammar the Web
  * and the Mobile app share (`platformTarget` in
  * `mobile/src/core/deep-link.ts`): `/` the Desk, `/dashboard/<id>`,
- * `/app/<slug>[#route]`, `/app/<slug>/manage`, `/agent/<id>`,
+ * `/app/<slug>[#route]`, `/app/<slug>/manage`, `/app/<slug>/tasks[/…]`,
+ * `/agent/<id>`,
  * `/agent?prompt=<words>&appId=<id>`,
  * `/notifications/log[/<id>]`, the sections at `/apps`, `/agent`,
  * `/notifications`, the settings (`/settings[/<page>]`), the phone's
@@ -261,6 +305,10 @@ export function linkTarget(path: string, origin: string): LinkTarget | null {
       }
       if (count === 3 && third === 'manage')
         return { kind: 'appDetails', slug: second };
+      if (third === 'tasks') {
+        const page = tasksPage(segments.slice(3), link.search ?? '');
+        if (page) return { kind: 'appTasks', slug: second, page };
+      }
       return outside();
     case 'agent':
       if (count === 1) {

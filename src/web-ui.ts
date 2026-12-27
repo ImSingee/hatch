@@ -9,14 +9,18 @@ import {
   pagePlace,
 } from '../packages/hatch-platform-ui/app/core/pages';
 
-/** The first word of a path as the routes match it. */
-function firstWord(url: URL): string {
-  const [first = ''] = url.pathname.split('/').filter(Boolean);
-  try {
-    return decodeURIComponent(first).toLowerCase();
-  } catch {
-    return first;
-  }
+/** The words of a path as the routes match the fixed ones. */
+function wordsOf(url: URL): string[] {
+  return url.pathname
+    .split('/')
+    .filter(Boolean)
+    .map((word) => {
+      try {
+        return decodeURIComponent(word).toLowerCase();
+      } catch {
+        return word;
+      }
+    });
 }
 
 /**
@@ -27,8 +31,8 @@ function firstWord(url: URL): string {
 export function nshShows(url: URL): boolean {
   if (!hasScreen(url.href, url.origin)) return false;
   // `/app/<slug>/embed` is the App itself, which its frames load.
-  const depth = url.pathname.split('/').filter(Boolean).length;
-  return !(depth === 3 && firstWord(url) === 'app');
+  const [first, , third] = wordsOf(url);
+  return !(first === 'app' && third === 'embed');
 }
 
 /** Whether `url` is a page of the signed-in web UI, whichever answers it. */
@@ -36,7 +40,7 @@ export function isPlatformPage(url: URL): boolean {
   return (
     nshShows(url) ||
     // `/s/<slug>`: an App's page for the home screen, not the platform's.
-    (pagePlace(url.href, url.origin) === 'page' && firstWord(url) !== 's')
+    (pagePlace(url.href, url.origin) === 'page' && wordsOf(url)[0] !== 's')
   );
 }
 

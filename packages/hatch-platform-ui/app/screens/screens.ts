@@ -20,6 +20,7 @@ import type { Me } from './Me';
 import type { NewChat } from './NewChat';
 import type { Notifications } from './Notifications';
 import type { Standalone, StandaloneSignIn } from './Standalone';
+import type { Tasks } from './Tasks';
 
 /** The pages of the settings, which Me shows. */
 export type SettingsScreens = {
@@ -44,4 +45,5 @@ export type Screens = SettingsScreens & {
   Notifications: typeof Notifications;
   Standalone: typeof Standalone;
   StandaloneSignIn: typeof StandaloneSignIn;
+  Tasks: typeof Tasks;
 };

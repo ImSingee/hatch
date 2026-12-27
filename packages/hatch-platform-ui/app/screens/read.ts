@@ -43,6 +43,32 @@ export function onReturn(ctx: Pick<Ctx, 'host'>, again: () => void): void {
   });
 }
 
+/** Runs `again` while the page is on screen: at once, then `every` so many
+ * milliseconds after each time it is done. Made while the page is. */
+export function whileShown(
+  ctx: Pick<Ctx, 'host'>,
+  again: () => Promise<void>,
+  every: () => number,
+): void {
+  const seen = onScreen();
+  const visible = () =>
+    seen() && !ctx.host.covered() && lifecycle() !== 'background';
+  effect(() => {
+    if (!visible()) return;
+    let left = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const next = () =>
+      void untracked(again).then(() => {
+        if (!left) timer = setTimeout(next, untracked(every));
+      });
+    next();
+    cleanup(() => {
+      left = true;
+      clearTimeout(timer);
+    });
+  });
+}
+
 export function createRead<T>(
   ctx: Ctx,
   read: (signal: AbortSignal) => Promise<T>,
@@ -74,23 +100,7 @@ export function createRead<T>(
   let refreshing: Promise<void> | null = null;
   const { every } = options;
   if (every) {
-    const seen = onScreen();
-    const visible = () =>
-      seen() && !ctx.host.covered() && lifecycle() !== 'background';
-    effect(() => {
-      if (!visible()) return;
-      let left = false;
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const next = () =>
-        void untracked(follow).then(() => {
-          if (!left) timer = setTimeout(next, every(untracked(value)));
-        });
-      next();
-      cleanup(() => {
-        left = true;
-        clearTimeout(timer);
-      });
-    });
+    whileShown(ctx, follow, () => every(untracked(value)));
   } else {
     void follow();
     // Another device, the CLI or the Agent may have changed it meanwhile.

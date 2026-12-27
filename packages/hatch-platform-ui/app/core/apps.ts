@@ -46,6 +46,12 @@ export type AppSummary = {
   /** What the live App without a page has instead; left out for one with a
    * page, and while the instance does not say. */
   pageless?: 'tasks' | 'backend';
+  /** The live deployment has tasks to run. */
+  hasTasks?: true;
+  /** The live deployment cannot run on this version of the platform: it was
+   * built for an `older` one or a `newer` one. Absent in `ListApps`'
+   * entries. */
+  unsupported?: 'older' | 'newer';
 };
 
 /** An App another screen asks the Apps screen to open: a pin, a widget's
@@ -130,6 +136,16 @@ function readApp(value: unknown): AppSummary | null {
     hasPage: can.includes('frontend'),
     ...(can.length > 0 && !can.includes('frontend')
       ? { pageless: can.includes('tasks') ? 'tasks' : 'backend' }
+      : {}),
+    ...(can.includes('tasks') ? { hasTasks: true } : {}),
+    ...(record(view.compatibility) && view.compatibility.isSupported === false
+      ? {
+          unsupported:
+            Number(view.compatibility.version) >
+            Number(view.compatibility.latestVersion)
+              ? 'newer'
+              : 'older',
+        }
       : {}),
     ...(reserved.length > 0 ? { reserved } : {}),
   };

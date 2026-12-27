@@ -55,8 +55,8 @@ import { appPath } from '../core/apps';
 import type { AppSummary, AppTarget } from '../core/apps';
 import type { DeskChange } from '../core/desk';
 import { Instance } from '../core/instance';
-import { linkTarget } from '../core/links';
-import type { SettingsPage } from '../core/links';
+import { linkTarget, tasksPath } from '../core/links';
+import type { SettingsPage, TasksPage } from '../core/links';
 import { hasMoved, pagePlace, screenPath } from '../core/pages';
 import type { HostApi } from '../host/api';
 import { browser } from '../host/browser';
@@ -356,7 +356,12 @@ function Signed(props: {
     list: boolean;
     at: number;
   } | null>(null);
-  const appDetails = signal<{ appId: string | null; at: number } | null>(null);
+  const appDetails = signal<{
+    appId: string | null;
+    /** A page about its tasks, not its details. */
+    tasks?: TasksPage;
+    at: number;
+  } | null>(null);
   const settingsOpening = signal<{ page: SettingsPage | null } | null>(null);
   /** Shows what `path` names. An App without a route in it shows where it is,
    * unless `home` is meant. */
@@ -389,6 +394,10 @@ function Signed(props: {
         return;
       case 'appDetails':
         appDetails.set({ appId: target.slug, at });
+        section.set('apps');
+        return;
+      case 'appTasks':
+        appDetails.set({ appId: target.slug, tasks: target.page, at });
         section.set('apps');
         return;
       case 'agent':
@@ -668,6 +677,9 @@ function Signed(props: {
                         openApp={openApp}
                         askAgent={(prompt) => newChat({ prompt })}
                         browseApps={() => openLink(SECTION_PATHS.apps)}
+                        openTasks={(appId) =>
+                          openLink(tasksPath(appId, { name: 'tasks' }))
+                        }
                         opening={dashboardOpening}
                         onOpening={() => dashboardOpening.set(null)}
                         onChanged={onDeskChanged}
@@ -700,6 +712,7 @@ function Signed(props: {
                         ctx={ctx}
                         apps={appsOf}
                         beside={beside}
+                        Tasks={props.screens.Tasks}
                         onAppShown={(shown) => appShown.set(shown)}
                         request={request}
                         details={appDetails}

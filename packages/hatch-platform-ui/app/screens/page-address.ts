@@ -34,7 +34,9 @@ function leaves(from: string, to: string, origin: string): boolean {
     linkTarget(screenPath(url), origin),
   );
   const section = (target: typeof was) =>
-    target?.kind === 'app' || target?.kind === 'appDetails'
+    target?.kind === 'app' ||
+    target?.kind === 'appDetails' ||
+    target?.kind === 'appTasks'
       ? 'apps'
       : target?.kind;
   if (section(was) !== section(is)) return true;

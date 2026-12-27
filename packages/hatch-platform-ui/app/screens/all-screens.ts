@@ -15,6 +15,7 @@ import { NewChat } from './NewChat';
 import { Notifications } from './Notifications';
 import type { Screens } from './screens';
 import { Standalone, StandaloneSignIn } from './Standalone';
+import { Tasks } from './Tasks';
 
 export const allScreens: Screens = {
   AboutHatch,
@@ -35,4 +36,5 @@ export const allScreens: Screens = {
   Notifications,
   Standalone,
   StandaloneSignIn,
+  Tasks,
 };

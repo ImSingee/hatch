@@ -1002,7 +1002,9 @@
       "accentDescription": "Used for buttons, links and selection in this App, over the theme above.",
       "accentNotDrawn": "%{accent} is too faint to read on “%{theme}”, so the App shows that theme’s own colour.",
       "reset": "Look the same as Hatch"
-    }
+    },
+    "tasks": "Tasks",
+    "tasksDescription": "Run them, and see how their runs went"
   },
   "application": {
     "title": "On this Mac",
@@ -1388,5 +1390,132 @@
       "signOutDescription": "The session last active %{when} ends immediately and must sign in again. Other sessions on the same device are not affected.",
       "signOutFailed": "Could not sign the session out"
     }
+  },
+  "tasks": {
+    "title": "Tasks",
+    "titleOf": "%{app} · Tasks",
+    "runs": "Runs",
+    "runsOf": "%{app} · Runs",
+    "run": "Run",
+    "runOf": "%{app} · Run",
+    "loadFailed": "Could not load the tasks",
+    "runsFailed": "Could not load the runs",
+    "runLoadFailed": "Could not load the run",
+    "editWithAgent": "Edit with the Agent",
+    "concurrency": {
+      "one": "One run at a time, in a backend of its own.",
+      "other": "Up to %{count} runs at once, each in a backend of its own."
+    },
+    "schedules": "%{count} schedules",
+    "activity": "%{running} running · %{queued} queued",
+    "lastRun": "Last run %{when}",
+    "neverRun": "Never run",
+    "status": {
+      "queued": "Queued",
+      "running": "Running",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "canceled": "Canceled"
+    },
+    "trigger": {
+      "manual": "Manual",
+      "cron": "Schedule",
+      "webhook": "Webhook",
+      "app": "App"
+    },
+    "error": {
+      "canceled": "Canceled",
+      "failed": "Run failed",
+      "restarted": "The platform restarted",
+      "interrupted": "The run was interrupted because the platform restarted.",
+      "timedOut": {
+        "one": "The run timed out after 1 minute",
+        "other": "The run timed out after %{count} minutes"
+      }
+    },
+    "steps": {
+      "one": "1 step",
+      "other": "%{count} steps"
+    },
+    "recent": "Recent runs",
+    "allRuns": "All runs",
+    "allTasks": "All tasks",
+    "noRuns": "No task has run yet",
+    "noRunsOfTask": "This task has not run yet",
+    "none": {
+      "archivedTitle": "This App is archived",
+      "archived": "Restore it to run its tasks again: App details lead to its management page.",
+      "newerTitle": "Update Hatch",
+      "newer": "This App was built for a newer version of Hatch than this instance runs. Update the instance, then run its tasks.",
+      "olderTitle": "This App needs an update",
+      "older": "It was built for a version of Hatch that no longer runs. Ask the Agent to update and deploy it.",
+      "notDeployedTitle": "Not deployed yet",
+      "notDeployed": "Ask the Agent to deploy this App, then run its tasks here.",
+      "noTasksTitle": "No tasks yet",
+      "noTasks": "A task is a method of the App's backend that keeps a history of its runs. Ask the Agent to add one."
+    },
+    "notDeclared": "This App has no task “%{task}”",
+    "input": "Input",
+    "inputNote": "What the task is started with. Every run is kept under Runs.",
+    "inputRejected": "The task did not take this input",
+    "runQueued": "Run queued",
+    "runFailed": "Could not start the run",
+    "runNow": "Run now",
+    "form": {
+      "required": "This cannot be empty.",
+      "invalidJson": "This is not valid JSON.",
+      "noObject": "Write a JSON object: { … }.",
+      "asJson": "Written as JSON",
+      "raw": "Input (JSON)",
+      "rawDescription": "This task takes an input that has no form: write it as JSON.",
+      "none": "This task takes no input."
+    },
+    "changeTitle": "Want it to work differently?",
+    "changeDescription": "A task is a method of the App's backend. Tell the Agent what to change: it updates the App and deploys it.",
+    "triggers": "Triggers",
+    "manualNote": "From this page, or with the hatch command.",
+    "noSchedules": "No schedule starts it. Ask the Agent to add one.",
+    "nextRun": "next on %{when}",
+    "notScheduled": "not scheduled",
+    "webhook": {
+      "off": "Others cannot start it. Ask the Agent to turn its webhook on.",
+      "note": "POST a JSON object here, or GET with query parameters: it is the input of a run. The request needs the App's webhook secret as ?secret=, or an API key.",
+      "copy": "Copy address",
+      "copied": "Address copied",
+      "copyFailed": "Could not copy the address",
+      "newSecret": "New secret",
+      "newSecretTitle": "Replace the webhook secret?",
+      "newSecretDescription": "All webhooks of %{app} share one secret: the App's own and those of its tasks. Whoever calls them with the old one is refused at once.",
+      "newSecretFailed": "Could not replace the secret",
+      "secretTitle": "Webhook address with its secret",
+      "secretDescription": "It is shown only now. Whoever has it can start the task.",
+      "done": "Done"
+    },
+    "filter": "Task",
+    "anyTask": "All tasks",
+    "canceled": "Run canceled",
+    "alreadyEnded": "The run had ended already",
+    "cancelFailed": "Could not cancel the run",
+    "cancel": "Cancel run",
+    "queue": {
+      "next": "Next to start",
+      "one": "1 run ahead",
+      "other": "%{count} runs ahead"
+    },
+    "errorTitle": "Error",
+    "output": "Output",
+    "stepsTitle": "Steps",
+    "stepsWaiting": "Waiting for the first step…",
+    "stepsNone": "This run recorded no steps.",
+    "attempt": "attempt %{count}",
+    "summary": "Summary",
+    "task": "Task",
+    "triggerTitle": "Trigger",
+    "schedule": "Schedule",
+    "version": "Version",
+    "queuedAt": "Queued",
+    "startedAt": "Started",
+    "duration": "Duration",
+    "log": "Log"
   }
 }
