@@ -223,7 +223,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 23 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 25 }, ui: '0.1.0' }
 ```
 
 Answer:
