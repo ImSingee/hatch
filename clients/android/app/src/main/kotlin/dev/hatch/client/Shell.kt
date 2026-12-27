@@ -686,7 +686,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     /** What users shared from the Apps of [origin] goes with its session. */
     private fun dropShared(origin: String) {
-        scope.launch(Dispatchers.IO) { NativeDevice.dropShared(origin) }
+        val delete = NativeDevice.dropShared(origin)
+        scope.launch(Dispatchers.IO) { delete() }
     }
 
     override suspend fun willSignOut(origin: String, token: String?) {

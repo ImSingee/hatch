@@ -86,9 +86,16 @@ public final class AppDevice: DeviceCallHandler {
     nonisolated static let maxTransfers = 4
     nonisolated private static let maxEarly = 100
 
-    private struct Held {
+    /// A file the App holds, and how many of its calls use it now.
+    @MainActor private final class Held {
         let copy: PickedCopy
         let size: Int
+        var uses = 0
+        var isReleased = false
+        init(copy: PickedCopy, size: Int) {
+            self.copy = copy
+            self.size = size
+        }
     }
 
     /// An upload, a save or a file to share under way.
@@ -159,11 +166,12 @@ public final class AppDevice: DeviceCallHandler {
         guard !ended else { throw Self.over }
         switch call {
         case .pick(let pick): return ["ok": true, "files": try await self.pick(pick)]
-        case .read(let id): return ["ok": true, "content": try await read(held(id))]
+        case .read(let id): return ["ok": true, "content": try await using(id) { try await self.read($0) }]
         case .upload(let id, let file, let path, let method):
             let url = try webhook(path)
-            let held = try held(file)
-            return try await transferred(id) { try await self.upload(id, held, to: url, method, $0) }
+            return try await using(file) { held in
+                try await self.transferred(id) { try await self.upload(id, held, to: url, method, $0) }
+            }
         case .save(let id, let source, let name):
             var url: URL?
             if case .backend(let path) = source { url = try webhook(path) }
@@ -178,8 +186,8 @@ public final class AppDevice: DeviceCallHandler {
         case .release(let ids):
             for id in ids {
                 guard let held = files.removeValue(forKey: id) else { continue }
-                // One on its way holds the file open.
-                try? FileManager.default.removeItem(at: held.copy.url)
+                held.isReleased = true
+                delete(held)
             }
         case .open(let url):
             try shown()
@@ -193,16 +201,17 @@ public final class AppDevice: DeviceCallHandler {
             try shown()
             try await self.share(.words(text: text, url: url)) { true }
         case .sharePicked(let id, let file):
-            let held = try held(file)
-            try shown()
-            return try await transferred(id) { transfer in
-                try await self.share(transfer) { directory in
-                    let (from, copy) = (held.copy.url, directory.appendingPathComponent(held.copy.url.lastPathComponent))
-                    // The session's own copy goes with it.
-                    do {
-                        try await Task.detached { try FileManager.default.copyItem(at: from, to: copy) }.value
-                    } catch { throw Self.gone(from.lastPathComponent) }
-                    return .file(copy)
+            return try await using(file) { held in
+                try self.shown()
+                return try await self.transferred(id) { transfer in
+                    try await self.share(transfer) { directory in
+                        let (from, copy) = (held.copy.url, directory.appendingPathComponent(held.copy.url.lastPathComponent))
+                        // The session's own copy goes with it.
+                        do {
+                            try await Task.detached { try FileManager.default.copyItem(at: from, to: copy) }.value
+                        } catch { throw Self.gone(from.lastPathComponent) }
+                        return .file(copy)
+                    }
                 }
             }
         case .shareFile(let id, let source, let name):
@@ -220,9 +229,20 @@ public final class AppDevice: DeviceCallHandler {
         guard shell.isOnScreen else { throw Self.unseen }
     }
 
-    private func held(_ id: String) throws -> Held {
+    /// The file `id`, which stays until `work` is done with it though the App
+    /// lets go of it meanwhile: a request opens its file later than it begins.
+    private func using<T>(_ id: String, _ work: (Held) async throws -> T) async throws -> T {
         guard let held = files[id] else { throw Refused("file_gone", "The App does not hold this file.") }
-        return held
+        held.uses += 1
+        defer {
+            held.uses -= 1
+            delete(held)
+        }
+        return try await work(held)
+    }
+
+    private func delete(_ held: Held) {
+        if held.isReleased, held.uses == 0 { try? FileManager.default.removeItem(at: held.copy.url) }
     }
 
     private func webhook(_ path: String) throws -> URL {

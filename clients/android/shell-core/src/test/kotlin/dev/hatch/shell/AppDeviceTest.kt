@@ -21,6 +21,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -30,7 +31,13 @@ class AppDeviceTest {
         override val type = if (name.endsWith(".csv")) "text/csv" else ""
         @Volatile var released = false
 
-        override fun open() = if (released) throw IOException("gone") else content.inputStream()
+        /** What happens before it opens. */
+        var opening: () -> Unit = {}
+
+        override fun open() = content.inputStream().also {
+            opening()
+            if (released) throw IOException("gone")
+        }
 
         override fun release() {
             released = true
@@ -180,6 +187,21 @@ class AppDeviceTest {
         device.end()
         assertTrue(picked.all { it.released })
         assertEquals("unavailable", device.call(DeviceCall.Read(ids[1]))["code"])
+    }
+
+    /** Calls are answered apart, so one may let go of a file before another that uses it opened it. */
+    @Test
+    fun aFileInUseIsReleasedOnceItsUseEnds() {
+        val file = Picked("a.csv", "a".toByteArray())
+        val id = pick(file).files().single()["id"] as String
+        file.opening = {
+            device.call(DeviceCall.Release(listOf(id)))
+            assertFalse(file.released)
+        }
+        assertEquals(200, upload("t", id)["status"])
+        assertContentEquals("a".toByteArray(), requests.single().body)
+        assertTrue(file.released)
+        assertEquals("file_gone", upload("t", id)["code"])
     }
 
     @Test

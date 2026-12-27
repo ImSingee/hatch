@@ -152,6 +152,32 @@ final class AppDeviceTests: XCTestCase {
         XCTAssertEqual(code(after), "unavailable")
     }
 
+    /// Calls are answered apart, so one may let go of a file before another
+    /// that uses it opened it.
+    func testAFileInUseIsReleasedOnceItsUseEnds() async throws {
+        for _ in 0..<10 {
+            let id = try await hold("a.csv", Data("a".utf8))
+            async let sent = upload("t", id)
+            while shell.running == 0 { await Task.yield() }
+            _ = await device.call(.release(ids: [id]))
+            let answer = await sent
+            XCTAssertEqual(answer["ok"] as? Bool, true, "\(answer)")
+            XCTAssertEqual(server.requests.last?.body, Data("a".utf8))
+            let gone = await device.call(.read(id: id))
+            XCTAssertEqual(code(gone), "file_gone")
+        }
+        for round in 1...10 {
+            let id = try await hold("a.csv", Data(count: 4 << 20))
+            async let shared = device.call(.sharePicked(transfer: "t", id: id))
+            while shell.toShare.count < round { await Task.yield() }
+            _ = await device.call(.release(ids: [id]))
+            let answer = await shared
+            XCTAssertEqual(answer["ok"] as? Bool, true, "\(answer)")
+        }
+        let left = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil)?.allObjects as? [URL]
+        XCTAssertEqual(left?.filter { $0.pathExtension == "csv" }, [])
+    }
+
     func testAPickThatGivesNothing() async {
         for (pick, expected) in [
             (.failure(.busy), "busy"), (.failure(.failed("no")), "failed"),

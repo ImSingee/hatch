@@ -649,7 +649,8 @@ for the user or the network are sent without a timeout.
 `transfer` is an id the App makes, so that a cancel can overtake the answer.
 A cancel ends its transfer however soon it comes after the call, until a
 phone's system picker asks the user where a saved file goes: that file is theirs
-to place, and the call still answers what became of it.
+to place. The call then answers `saved` if they saved it, and `cancelled` as an
+error (the SDK rejects with the signal's reason) if they did not.
 The event `hatch.files.progress` `{ transfer, sent, total }` comes at most four
 times a second for each upload, and once more when all of it is sent.
 
@@ -748,10 +749,10 @@ file earlier; an upload of it that runs goes on.
   `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` and says why.
 - **Sharing.** On a phone a file goes to the share sheet as a copy, which
   signing out of its instance deletes too. A name without an ending gets that
-  of the file's type, as for saving: the `type` the App gave a file it made, or
+  of the file's type, as for saving, where the system knows one for it: the `type` the App gave a file it made, or
   the `Content-Type` of the backend's answer. So `report` of `application/pdf`
-  goes out as `report.pdf`. On Android the copy is readable
-  for the app the user picks and for no other. On the Mac the menu hangs where
+  goes out as `report.pdf`. On Android the copy is readable for the app the
+  user picks and for no other. On the Mac the menu hangs where
   the pointer is, and goes away with its App as a picker does. On Windows the
   window is the system's, and it can outlast the App: Hatch does not close it.
   In a browser `supports('share')` is true only where the page has

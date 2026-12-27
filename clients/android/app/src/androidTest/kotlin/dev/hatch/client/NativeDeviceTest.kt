@@ -81,6 +81,7 @@ class NativeDeviceTest {
                 "/made" -> openPipeHelper(uri, "text/plain", null, "made") { out, _, _, _, text ->
                     ParcelFileDescriptor.AutoCloseOutputStream(out).use { it.write(text!!.toByteArray()) }
                 }
+                "/stalled" -> ParcelFileDescriptor.createPipe().let { (from, to) -> from.also { stalled = to } }
                 else -> throw FileNotFoundException()
             }
 
@@ -95,6 +96,9 @@ class NativeDeviceTest {
 
         override fun delete(uri: Uri, selection: String?, arguments: Array<String>?) = 0
     }
+
+    /** The end of `/stalled` that nobody writes to. */
+    @Volatile private var stalled: ParcelFileDescriptor? = null
 
     /** The screens of other apps the App opened. */
     private val started = CopyOnWriteArrayList<Intent>()
@@ -239,6 +243,20 @@ class NativeDeviceTest {
         assertEquals(emptyList(), told)
     }
 
+    /** An app that serves a file may stop halfway. */
+    @Test
+    fun anAppThatEndsWaitsForNoOtherApp() {
+        val session = HttpCancellation()
+        val picked = pick(DevicePick(false, emptyList(), false), session)
+        answer("stalled")
+        until { NativeDevice.copies(context).list().orEmpty().isNotEmpty() }
+        Thread.sleep(300)
+        session.cancel()
+        assertFailsWith<java.util.concurrent.ExecutionException> { picked.get(10, TimeUnit.SECONDS) }
+        assertEquals(0, NativeDevice.copies(context).list()!!.size)
+        stalled!!.close()
+    }
+
     /** Too late to stop: the file goes where the user wants it. */
     @Test
     fun aCancelWhileTheUserIsAskedChangesNothing() {
@@ -320,12 +338,13 @@ class NativeDeviceTest {
     @Test
     fun whatIsSharedGoesWithItsOwnInstanceOnly() {
         val (mine, theirs) = device.beginShare() to other.beginShare()
-        NativeDevice.dropShared("https://hatch.example")
+        val delete = NativeDevice.dropShared("https://hatch.example")
+        // The user may sign in again and share before that is done.
+        val again = device.beginShare()
+        delete()
         assertFalse(mine.exists())
-        assertTrue(theirs.exists())
-        // The user may sign in again.
-        assertTrue(device.beginShare().exists())
-        for (origin in listOf("https://hatch.example", "https://other.example")) NativeDevice.dropShared(origin)
+        assertTrue(theirs.exists() && again.exists())
+        for (origin in listOf("https://hatch.example", "https://other.example")) NativeDevice.dropShared(origin)()
         assertFalse(theirs.exists())
     }
 

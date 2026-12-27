@@ -119,8 +119,14 @@ class AppDevice(private val origin: String, private val appId: String, private v
         }
     }
 
+    /** A file the App holds, and how many of its calls use it now. */
+    private class Held(val file: PickedFile) {
+        var uses = 0
+        var isReleased = false
+    }
+
     private val session = HttpCancellation()
-    private val files = mutableMapOf<String, PickedFile>()
+    private val files = mutableMapOf<String, Held>()
     private val transfers = mutableMapOf<String, Transfer>()
 
     /** Transfers cancelled before their own call came here, which may take longer to read than the cancel; the oldest first. */
@@ -144,7 +150,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
         val (held, moving) =
             synchronized(files) { (files.values.toList() to transfers.values.toList()).also { files.clear() } }
         moving.forEach { it.stop(over()) }
-        held.forEach(PickedFile::release)
+        held.forEach { it.file.release() }
     }
 
     private fun cancelled() = DeviceRefusal("cancelled", "The App cancelled this.")
@@ -154,11 +160,10 @@ class AppDevice(private val origin: String, private val appId: String, private v
     private fun answer(call: DeviceCall): Map<String, Any?> {
         when (call) {
             is DeviceCall.Pick -> return mapOf("ok" to true, "files" to pick(call.pick))
-            is DeviceCall.Read -> return mapOf("ok" to true, "content" to read(held(call.id)))
+            is DeviceCall.Read -> return mapOf("ok" to true, "content" to using(call.id, ::read))
             is DeviceCall.Upload -> {
                 val url = webhook(call.path)
-                val file = held(call.id)
-                return transferred(call.transfer) { upload(call.transfer, file, url, call.method, it) }
+                return using(call.id) { file -> transferred(call.transfer) { upload(call.transfer, file, url, call.method, it) } }
             }
             is DeviceCall.SaveFrom -> {
                 val url = webhook(call.path)
@@ -177,7 +182,10 @@ class AppDevice(private val origin: String, private val appId: String, private v
                         if (it == null && early.add(call.transfer) && early.size > MAX_EARLY) early.remove(early.first())
                     }
                 }?.stop(cancelled())
-            is DeviceCall.Release -> synchronized(files) { call.ids.mapNotNull(files::remove) }.forEach(PickedFile::release)
+            is DeviceCall.Release ->
+                synchronized(files) {
+                    call.ids.mapNotNull(files::remove).onEach { it.isReleased = true }.filter { it.uses == 0 }
+                }.forEach { it.file.release() }
             is DeviceCall.Open -> {
                 shown()
                 if (!shell.open(call.url)) throw DeviceRefusal("no_handler", "Nothing on this device opens this link.")
@@ -191,17 +199,18 @@ class AppDevice(private val origin: String, private val appId: String, private v
                 shell.share(DeviceShare.Words(call.text, call.url)) { true }
             }
             is DeviceCall.SharePicked -> {
-                val file = held(call.id)
-                shown()
-                return transferred(call.transfer) { transfer ->
-                    share(transfer, file.type) { directory ->
-                        val copy = File(directory, DownloadFile.name(file.name))
-                        try {
-                            file.open().use { from -> copy.outputStream().use { to -> from.copyInto(to, transfer.cancellation) } }
-                        } catch (_: Exception) {
-                            throw gone(file)
+                return using(call.id) { file ->
+                    shown()
+                    transferred(call.transfer) { transfer ->
+                        share(transfer, file.type) { directory ->
+                            val copy = File(directory, DownloadFile.name(file.name))
+                            try {
+                                file.open().use { from -> copy.outputStream().use { to -> from.copyInto(to, transfer.cancellation) } }
+                            } catch (_: Exception) {
+                                throw gone(file)
+                            }
+                            Fetched(copy)
                         }
-                        Fetched(copy)
                     }
                 }
             }
@@ -224,8 +233,18 @@ class AppDevice(private val origin: String, private val appId: String, private v
         if (!shell.isOnScreen) throw DeviceRefusal("not_in_front", "The App is not on screen.")
     }
 
-    private fun held(id: String): PickedFile =
-        synchronized(files) { files[id] } ?: throw DeviceRefusal("file_gone", "The App does not hold this file.")
+    /** The file [id], which stays until [work] is done with it though the App lets go of it meanwhile. */
+    private fun <T> using(id: String, work: (PickedFile) -> T): T {
+        val held =
+            synchronized(files) { files[id]?.also { it.uses += 1 } }
+                ?: throw DeviceRefusal("file_gone", "The App does not hold this file.")
+        try {
+            return work(held.file)
+        } finally {
+            val isDone = synchronized(files) { --held.uses == 0 && held.isReleased }
+            if (isDone) held.file.release()
+        }
+    }
 
     private fun gone(file: PickedFile) = DeviceRefusal("file_gone", "${file.name} can no longer be read.")
 
@@ -244,7 +263,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
         val ids =
             synchronized(files) {
                 if (!session.isCancelled && picked.size <= MAX_PICKED && files.size + picked.size <= MAX_HELD) {
-                    picked.map { file -> UUID.randomUUID().toString().also { files[it] = file } }
+                    picked.map { file -> UUID.randomUUID().toString().also { files[it] = Held(file) } }
                 } else null
             }
         if (ids != null) return picked.zip(ids) { file, id -> mapOf("id" to id, "name" to file.name, "size" to file.size, "type" to file.type) }

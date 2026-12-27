@@ -213,7 +213,15 @@ class NativeDevice(
             // One that is made as it is read tells its size to no one before.
             val copy = File(copies(context), UUID.randomUUID().toString()).apply { parentFile?.mkdirs() }
             try {
-                it.createInputStream().use { from -> copy.outputStream().use { to -> copy(from, to, session) } }
+                it.createInputStream().use { from ->
+                    // The other app may write no more and not say so: only this ends the read.
+                    val forget = session.onCancel { runCatching(from::close) }
+                    try {
+                        copy.outputStream().use { to -> copy(from, to, session) }
+                    } finally {
+                        forget()
+                    }
+                }
             } catch (error: Exception) {
                 copy.delete()
                 throw error
@@ -277,9 +285,14 @@ class NativeDevice(
             for (own in listOf(copies(context), shared(context))) own.parentFile?.listFiles { it != own }.orEmpty().forEach { it.deleteRecursively() }
         }
 
-        /** Its session ended: what users shared from the Apps of [origin] goes. Off the main thread. */
-        fun dropShared(origin: String) {
-            places.remove(origin)?.deleteRecursively()
+        /**
+         * Its session ended: what users shared from the Apps of [origin] goes,
+         * as the answer deletes it, off the main thread. What they share from
+         * now on is kept apart.
+         */
+        fun dropShared(origin: String): () -> Unit {
+            val place = places.remove(origin)
+            return { place?.deleteRecursively() }
         }
 
         /** Copies of what users picked in Apps. */
