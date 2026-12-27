@@ -73,7 +73,7 @@ impl Shell for FakeShell {
     fn languages(&self) -> Vec<String> {
         self.0.lock().unwrap().languages.clone()
     }
-    fn ask_consent(&self, question: ConsentQuestion, answer: Answered) {
+    fn ask_consent(&self, _: u64, question: ConsentQuestion, answer: Answered) {
         self.0.lock().unwrap().consents.push((question, answer));
     }
     fn forget_instance(&self, storage: &str) {

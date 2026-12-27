@@ -98,9 +98,11 @@ hatch app native revoke <app> health --json
 - A shell applies a grant or revoke when it next starts the App: when the
   user opens it while it is not running, or reloads it. An App already
   running keeps the grant it started with. `device-http` is the exception: a
-  revoke stops the App's server at once and deletes the user's consent and the
-  server's key, so links given away before never work again, also after a new
-  grant. Say so before you revoke it.
+  revoke stops the App's server at once on every Mac that is online and deletes
+  the user's consent and the server's key there, so links given away before
+  never work again, also after a new grant. Say so before you revoke it. A Mac
+  that is offline follows when it is back, unless the capability is granted
+  again by then: its links go on working.
 
 ## Using a capability
 

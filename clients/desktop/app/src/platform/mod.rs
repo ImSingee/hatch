@@ -37,8 +37,8 @@
 //! - `open_url(url)`: hands a URL to the system.
 //! - `ask(question, answer)`: shows a dialog on the window, from any thread,
 //!   and answers whether the user agreed.
-//! - `ask_consent(question, answer)`, `unask_consent()`: asks whether an App
-//!   may do something, and takes the question away unanswered, from any
+//! - `ask_consent(id, question, answer)`, `unask_consent(id)`: asks whether an
+//!   App may do something, and takes that question away unanswered, from any
 //!   thread (macOS alone, where Apps can have a server).
 //! - `languages()`: the languages the user prefers, best first, for that
 //!   question (macOS alone).

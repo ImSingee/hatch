@@ -48,6 +48,7 @@ async function load(answers: Record<string, () => unknown> = {}) {
       body: '',
       encoding: 'utf8',
       from: '192.168.1.9',
+      access: 'link',
       ...fields,
     });
     return vi.waitFor(() => {
@@ -66,6 +67,7 @@ async function load(answers: Record<string, () => unknown> = {}) {
 
 const link = 'http://192.168.1.7:8421/?key=abc';
 const started = () => ({
+  running: true,
   link,
   addresses: ['http://192.168.1.7:8421'],
   port: 8421,
@@ -141,7 +143,7 @@ describe('deviceServer', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { deviceServer, calls, request, leave } = await load({
       start: started,
-      status: () => ({ running: true, ...started() }),
+      status: started,
       respond: () => ({ ok: false, code: 'not_found', message: 'No.' }),
     });
     const signals: AbortSignal[] = [];
@@ -225,6 +227,38 @@ describe('deviceServer', () => {
     await reply(refused);
     expect(await Promise.all(more)).toEqual(['not_consented', 'not_consented']);
     expect(await request()).toMatchObject({ body: 'first' });
+  });
+
+  it('hands nobody without the key to a handler for those who have it', async () => {
+    const answers: ((reply: unknown) => void)[] = [];
+    const { deviceServer, request } = await load({
+      start: () => new Promise((done) => answers.push(done)),
+    });
+    const first = deviceServer.start(() => ({ text: 'for the link' }));
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    answers.shift()!(started());
+    await first;
+
+    // The shell lets everyone in before the App hears that it does.
+    const second = deviceServer.start(() => ({ text: 'for all' }), {
+      access: 'open',
+    });
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    const open = { access: 'open' };
+    expect(await request(open)).toMatchObject({ body: 'for all' });
+    answers.shift()!({ ok: false, code: 'failed', message: 'no port' });
+    await expect(second).rejects.toMatchObject({ code: 'failed' });
+    expect(await request()).toMatchObject({ body: 'for the link' });
+    expect(await request(open)).toMatchObject({ status: 503, body: '' });
+  });
+
+  it('does not take a server for running that ended as it started', async () => {
+    const { deviceServer, useDeviceServer } = await load({
+      start: () => ({ running: false }),
+    });
+    const server = await deviceServer.start(() => ({}));
+    expect(server.running).toBe(false);
+    expect(useDeviceServer()().running).toBe(false);
   });
 
   it('follows what the shell says of the server', async () => {

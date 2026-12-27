@@ -272,6 +272,8 @@ async fn it_lets_in_what_every_client_lets_in_and_nothing_else() {
         for request in &mut heard {
             assert_eq!(request["from"], json!(from.to_string()), "{name}");
             let request = request.as_object_mut().unwrap();
+            let access = case.access.as_deref().unwrap_or("link");
+            assert_eq!(request.remove("access"), Some(json!(access)), "{name}");
             request.remove("requestId");
             request.remove("from");
         }
@@ -550,24 +552,32 @@ async fn a_sender_who_left_makes_no_room_for_another_request() {
 /// nothing at all.
 #[tokio::test]
 async fn an_app_that_says_nothing_is_told_from_a_slow_one() {
-    for speaks in [true, false] {
+    for (speaks, moves) in [(true, false), (false, false), (true, true), (false, true)] {
         let mut fx = fixture();
         fx.server.start(OPEN).await.unwrap();
         tokio::time::pause();
         let (mut client, at, _open) = pipe(&fx);
         let request = format!("GET / HTTP/1.1\r\nHost: {at}\r\n\r\n");
         client.write_all(request.as_bytes()).await.unwrap();
-        // It waited as long as it does.
+        if moves {
+            // The device leaves the network under it.
+            fx.request().await;
+            fx.places.lock().unwrap().clear();
+            fx.server.network_changed(true);
+        }
+        // Else it waited as long as it does.
         client.read_to_end(&mut Vec::new()).await.unwrap();
         if speaks {
             fx.server.heard();
         }
         tokio::time::sleep(Duration::from_secs(15)).await;
-        let mut silent = false;
-        while let Ok(heard) = fx.heard.try_recv() {
-            silent |= heard == Heard::Silent;
+        let mut heard = Vec::new();
+        while let Ok(next) = fx.heard.try_recv() {
+            heard.push(next);
         }
-        assert_eq!(silent, !speaks);
+        let count = |is: fn(&Heard) -> bool| heard.iter().filter(|&heard| is(heard)).count();
+        assert_eq!(count(|it| matches!(it, Heard::Left(_))), 1);
+        assert_eq!(count(|it| *it == Heard::Silent), usize::from(!speaks));
         tokio::time::resume();
     }
 }

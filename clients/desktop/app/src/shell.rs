@@ -194,8 +194,8 @@ impl Shell for DesktopShell {
     }
 
     #[cfg(target_os = "macos")]
-    fn ask_consent(&self, question: ConsentQuestion, answer: Answered) {
-        platform::ask_consent(question, answer);
+    fn ask_consent(&self, id: u64, question: ConsentQuestion, answer: Answered) {
+        platform::ask_consent(id, question, answer);
     }
 
     #[cfg(target_os = "macos")]
@@ -204,8 +204,8 @@ impl Shell for DesktopShell {
     }
 
     #[cfg(target_os = "macos")]
-    fn unask_consent(&self) {
-        platform::unask_consent();
+    fn unask_consent(&self, id: u64) {
+        platform::unask_consent(id);
     }
 
     fn forget_instance(&self, storage: &str) {

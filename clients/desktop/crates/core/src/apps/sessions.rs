@@ -205,12 +205,12 @@ pub trait AccountEvents: Send + Sync + 'static {
     fn navigate(&self, session: &str, slug: &str, route: &str);
     /// What a widget session says (`widgets.*`).
     fn widget(&self, session: &str, report: WidgetReport);
-    /// Asks the user of this device whether an App may do something; not
-    /// while another question shows.
-    fn ask(&self, asks: Asks, answer: Answered);
-    /// The question goes away unanswered, if it still shows: the user left
+    /// Asks the user of this device whether an App may do something, by a
+    /// question of a number no other has; not while another one shows.
+    fn ask(&self, question: u64, asks: Asks, answer: Answered);
+    /// That question goes away unanswered, if it still shows: the user left
     /// the App.
-    fn unask(&self);
+    fn unask(&self, question: u64);
     /// The Apps that have a server now (`servers.changed`).
     fn servers(&self, servers: &[Reachable]);
 }
@@ -1450,7 +1450,6 @@ mod tests {
     use crate::apps::device_http::net::Place;
     use crate::test_server::{Reply as Answer, StubInstance};
     use std::net::Ipv4Addr;
-    use std::sync::atomic::AtomicUsize;
     use std::sync::mpsc;
     use std::time::Duration;
 
@@ -1525,8 +1524,8 @@ mod tests {
         closed: Mutex<Vec<(String, Ended)>>,
         unauthorized: AtomicBool,
         reports: Mutex<Vec<(String, WidgetReport)>>,
-        asks: Mutex<Vec<(Asks, Answered)>>,
-        unasked: AtomicUsize,
+        asks: Mutex<Vec<(u64, Asks, Answered)>>,
+        unasked: Mutex<Vec<u64>>,
         servers: Mutex<Vec<Reachable>>,
     }
 
@@ -1549,11 +1548,11 @@ mod tests {
             let mut reports = self.reports.lock().unwrap();
             reports.push((session.to_owned(), report));
         }
-        fn ask(&self, asks: Asks, answer: Answered) {
-            self.asks.lock().unwrap().push((asks, answer));
+        fn ask(&self, question: u64, asks: Asks, answer: Answered) {
+            self.asks.lock().unwrap().push((question, asks, answer));
         }
-        fn unask(&self) {
-            self.unasked.fetch_add(1, Ordering::SeqCst);
+        fn unask(&self, question: u64) {
+            self.unasked.lock().unwrap().push(question);
         }
         fn servers(&self, servers: &[Reachable]) {
             *self.servers.lock().unwrap() = servers.to_vec();

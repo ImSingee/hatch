@@ -1020,7 +1020,8 @@ revoke stops the App's server on every Mac that is online and deletes the
 user's consent and the server's key there, so links given away before never
 work again, also after a new grant. A grant without `access=open` stops a
 server that is open to everyone; links stay valid. A Mac that is offline
-follows when it is back.
+follows when it is back, unless the capability is granted again by then: it
+never hears of the revoke, and the links given away there go on working.
 
 `app native list` prints `{ appId, catalogVersion, native, capabilities }`.
 Each capability has `capability`, `state` (`granted`: declared and granted;

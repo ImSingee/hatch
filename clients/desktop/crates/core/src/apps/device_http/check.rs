@@ -59,6 +59,13 @@ impl Access {
         Params::from([("access".to_owned(), values)])
     }
 
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Link => "link",
+            Self::Open => "open",
+        }
+    }
+
     pub fn read(value: &str) -> Option<Self> {
         match value {
             "link" => Some(Self::Link),

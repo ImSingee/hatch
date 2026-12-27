@@ -137,17 +137,18 @@ pub trait Shell: Send + Sync + 'static {
     fn ask(&self, question: Question, answer: Agreed);
     /// Asks the user whether they allow an App something, in a dialog of the
     /// app: an App says when, so no key and no click counts that they may
-    /// have meant for the App. It must not wait for the answer.
-    fn ask_consent(&self, _question: ConsentQuestion, answer: Answered) {
+    /// have meant for the App. It must not wait for the answer. `id` is this
+    /// question's alone.
+    fn ask_consent(&self, _id: u64, _question: ConsentQuestion, answer: Answered) {
         answer(Answer::Unanswered);
     }
     /// The languages the user prefers on this device, best first.
     fn languages(&self) -> Vec<String> {
         Vec::new()
     }
-    /// The question of [`Self::ask_consent`] goes away unanswered, if it
-    /// still shows.
-    fn unask_consent(&self) {}
+    /// The question `id` of [`Self::ask_consent`] goes away unanswered, if it
+    /// still shows: another one may by now.
+    fn unask_consent(&self, _id: u64) {}
     /// Deletes what the host kept under a removed instance's storage name
     /// ([`EngineStart::storage`]): the platform UI's storage. The list no
     /// longer names it, so what stays is deleted at the next start. (The
@@ -2191,13 +2192,13 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
         host.shell.send(self.engine, event, data);
     }
 
-    fn ask(&self, asks: Asks, answer: Answered) {
-        self.ask_consent(&asks, answer);
+    fn ask(&self, question: u64, asks: Asks, answer: Answered) {
+        self.ask_consent(question, &asks, answer);
     }
 
-    fn unask(&self) {
+    fn unask(&self, question: u64) {
         if let Some(host) = self.host.upgrade() {
-            host.shell.unask_consent();
+            host.shell.unask_consent(question);
         }
     }
 

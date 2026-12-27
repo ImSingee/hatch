@@ -416,6 +416,12 @@ impl Server {
             self.outside.left(id);
             state.heard
         };
+        self.expect_word(before);
+    }
+
+    /// Whoever waited is gone, and the App knows: an engine that runs says
+    /// something then, after the `before` it said until now.
+    fn expect_word(self: &Arc<Self>, before: u64) {
         let server = Arc::downgrade(self);
         self.servers.runtime.spawn(async move {
             tokio::time::sleep(SILENT).await;
@@ -479,23 +485,34 @@ impl Server {
         })
     }
 
-    /// Nothing listens from now on, and nobody waits for an answer.
-    fn closed(&self, state: &mut State) {
+    /// Nothing listens from now on, and nobody waits for an answer; whether
+    /// anyone did.
+    fn closed(&self, state: &mut State) -> bool {
+        let mut waited = false;
         for (id, handed) in &mut state.handed {
             if handed.sender.take().is_some() {
                 self.outside.left(id);
+                waited = true;
             }
         }
         if let Some(listening) = state.listening.take() {
             state.closing.extend(listening.accepts);
             self.outside.listens(false);
         }
+        waited
+    }
+
+    /// [`Self::closed`] for a server that goes on, if the App still runs.
+    fn paused(self: &Arc<Self>, state: &mut State) {
+        if self.closed(state) {
+            self.expect_word(state.heard);
+        }
     }
 
     /// Closes at once what should not listen, and has the rest opened.
     fn reconsider(self: &Arc<Self>, mut state: MutexGuard<'_, State>) {
         if !state.is_settled() {
-            self.closed(&mut state);
+            self.paused(&mut state);
         }
         if state.is_settled() {
             self.tell(&mut state);
@@ -527,7 +544,7 @@ impl Server {
                     self.tell(&mut state);
                     return;
                 }
-                self.closed(&mut state);
+                self.paused(&mut state);
                 let wished = state.port_wished();
                 let ports = [wished, self.servers.keys.port(&self.app)];
                 let closing = std::mem::take(&mut state.closing);

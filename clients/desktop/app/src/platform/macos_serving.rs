@@ -25,6 +25,7 @@ const STEADY: Duration = Duration::from_secs(1);
 const CHECK: Duration = Duration::from_millis(100);
 
 struct Shown {
+    id: u64,
     alert: Retained<NSAlert>,
     /// Allow, and the one that does not.
     buttons: [Retained<NSButton>; 2],
@@ -41,7 +42,7 @@ thread_local! {
 
 /// A sheet on the window. It shows only over nothing else: what is on the
 /// window already stays.
-pub fn ask_consent(question: ConsentQuestion, answer: Answered) {
+pub fn ask_consent(id: u64, question: ConsentQuestion, answer: Answered) {
     on_main(Box::new(move || {
         let mtm = MainThreadMarker::new().expect("on the main thread");
         let free = |window: &Retained<_>| macos::is_free(window);
@@ -82,6 +83,7 @@ pub fn ask_consent(question: ConsentQuestion, answer: Answered) {
         macos::asked(Some(sheet));
         alert.beginSheetModalForWindow_completionHandler(&window, Some(&ended));
         SHOWN.set(Some(Shown {
+            id,
             alert,
             buttons,
             since: None,
@@ -96,10 +98,14 @@ pub fn languages() -> Vec<String> {
     languages.iter().map(|tag| tag.to_string()).collect()
 }
 
-/// Takes the question away, if it still shows: it goes unanswered.
-pub fn unask_consent() {
-    on_main(Box::new(|| {
-        let sheet = SHOWN.with_borrow(|shown| shown.as_ref().map(|shown| shown.alert.window()));
+/// Takes the question `id` away, if it still shows: it goes unanswered.
+/// Another one may show since the user answered it.
+pub fn unask_consent(id: u64) {
+    on_main(Box::new(move || {
+        let sheet = SHOWN.with_borrow(|shown| {
+            let shown = shown.as_ref().filter(|shown| shown.id == id);
+            shown.map(|shown| shown.alert.window())
+        });
         if let Some(sheet) = sheet
             && let Some(window) = sheet.sheetParent()
         {
