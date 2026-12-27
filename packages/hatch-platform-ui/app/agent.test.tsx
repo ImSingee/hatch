@@ -3695,6 +3695,9 @@ for (const platform of ['macos', 'windows', 'web', 'ios', 'android'] as const) {
     });
     await app.waitFor('text:Watering plan');
     await app.press('text:Watering plan');
+    await app.waitFor('label:Worked, 3 steps');
+    expect(app.shows('label:Edit file, app/plan.ts')).toBe(false);
+    await app.press('label:Worked, 3 steps');
     await app.waitFor('label:Edit file, app/plan.ts');
     const holds = (part: string) =>
       app.texts().some((text) => text.includes(part));
@@ -3810,6 +3813,122 @@ test('a call opened while it runs stays open in the saved reply', async () => {
   expect(app.shows('label:Water the beds, water')).toBe(true);
 });
 
+for (const platform of ['web', 'macos', 'ios', 'android'] as const)
+  test(`${platform}: a reply counts its seconds, then folds its work away under its answer`, async () => {
+    const user = (text: string) => ({
+      role: 'user',
+      content: [{ type: 'text', text }],
+    });
+    const began = Date.now() - 65_000;
+    const run = {
+      id: 'r1',
+      status: 'running',
+      startedAt: new Date(began).toISOString(),
+      userTurn: 20,
+    };
+    const asked = Array.from({ length: 21 }, (_, index) =>
+      user(`Note ${index}`),
+    );
+    const chat: Chat = {
+      id: 'c1',
+      title: 'Beds',
+      updatedAt: at(5),
+      activity: 'working',
+      messages: asked,
+      activeRun: run,
+      runs: [run],
+    };
+    const call = { id: 't1', name: 'run_command' };
+    const args = { purpose: 'Water the beds', command: 'water' };
+    let finish: () => void = () => undefined;
+    const finished = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const server = instance([chat], {
+      r1: (after) =>
+        after < 3
+          ? sse([
+              { seq: 1, event: { type: 'assistant_start' } },
+              { seq: 2, event: { type: 'thinking', delta: 'Dry beds first.' } },
+              { seq: 3, event: { type: 'tool_start', ...call, args } },
+            ])
+          : finished.then(() => {
+              chat.activeRun = undefined;
+              chat.activity = 'idle';
+              chat.runs = [
+                {
+                  ...run,
+                  status: 'completed',
+                  completedAt: new Date(began + 72_000).toISOString(),
+                },
+              ];
+              chat.messages = [
+                ...asked,
+                {
+                  role: 'assistant',
+                  content: [
+                    { type: 'thinking', thinking: 'Dry beds first.' },
+                    { type: 'toolCall', ...call, arguments: args },
+                  ],
+                },
+                {
+                  role: 'toolResult',
+                  toolCallId: 't1',
+                  isError: false,
+                  content: [{ type: 'text', text: 'every bed' }],
+                },
+                {
+                  role: 'assistant',
+                  content: [{ type: 'text', text: 'All watered.' }],
+                },
+              ];
+              return sse([
+                {
+                  seq: 4,
+                  event: { type: 'tool_end', ...call, isError: false },
+                },
+                { seq: 5, event: { type: 'text', delta: 'All watered.' } },
+                { seq: 6, event: { type: 'done' } },
+              ]);
+            }),
+    });
+    const app = await open('./main.tsx', {
+      platform,
+      network: server.network,
+      host: host(),
+      clock: {},
+    });
+    await app.waitFor('text:Beds');
+    await app.press('text:Beds');
+    // Its name holds no time: it would be read out with each second.
+    const working = 'label:Working, Water the beds';
+    await app.waitFor(working);
+    const seconds = () =>
+      Number(
+        app
+          .texts()
+          .map((text) => /^Working for 1m (\d+)s$/.exec(text)?.[1])
+          .find(Boolean) ?? Number.NaN,
+      );
+    const before = seconds();
+    expect(before).toBeGreaterThanOrEqual(5);
+    await app.clock?.runFor(2_000);
+    expect(seconds() - before).toBe(2);
+    expect(app.shows('label:Water the beds, water, running')).toBe(true);
+
+    finish();
+    const worked = 'label:Worked for 1m 12s, 1 step';
+    await app.waitUntil(() => app.shows(worked));
+    await app.waitFor('text:All watered.');
+    expect(app.shows('label:Water the beds, water')).toBe(false);
+    // The end of the thread stays in view, and the line in its place as it
+    // opens there.
+    const place = app.layout(worked)!.y;
+    await app.press(worked);
+    await app.waitFor('label:Water the beds, water');
+    expect(app.layout(worked)!.y).toBe(place);
+  });
+
 /** A chat of some notes, and a reply whose one step prints a lot. */
 const watered = (notes: number): Chat => ({
   id: 'c1',
@@ -3852,7 +3971,12 @@ for (const platform of ['ios', 'macos'] as const)
       await app.waitFor('text:Beds');
       await app.press('text:Beds');
       const step = 'label:Water the beds, water';
+      const line = 'label:Worked, 1 step';
+      await app.waitFor(line);
+      const place = app.layout(line)!.y;
+      await app.press(line);
       await app.waitFor(step);
+      expect(app.layout(line)!.y).toBe(place);
       const before = app.layout(step)!.y;
       // Again, for what the first time leaves behind.
       for (let round = 0; round < 2; round += 1) {
@@ -3874,6 +3998,8 @@ test('a short thread lets go of the blank space scrolled out of view', async () 
   await app.waitFor('text:Beds');
   await app.press('text:Beds');
   const step = 'label:Water the beds, water';
+  await app.waitFor('label:Worked, 1 step');
+  await app.press('label:Worked, 1 step');
   await app.waitFor(step);
   await app.press(step);
   await app.waitFor('text:Output');

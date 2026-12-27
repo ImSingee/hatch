@@ -14,6 +14,7 @@ import {
 import type { AgentStreamEvent, StreamState } from '../app/core/stream';
 import { stepOutput, stepTarget } from '../app/core/steps';
 import { liveItems, replySaved, storedItems } from '../app/core/transcript';
+import { workDuration } from '../app/core/work';
 import {
   readSessionDetail,
   readSessionPage,
@@ -121,10 +122,21 @@ describe('live reply', () => {
     );
     const first = liveItems('r1', early, new Set());
     const rows = liveItems('r1', later, new Set());
-    expect(first).toEqual([
+    expect(first).toMatchObject([
+      { kind: 'work', key: 'work/r1/0', phase: 'running', now: 'writing' },
       { kind: 'agent', key: 'r1:agent/0', text: 'Let me ', streaming: true },
     ]);
     expect(rows).toEqual([
+      {
+        kind: 'work',
+        key: 'work/r1/0',
+        phase: 'running',
+        timing: null,
+        steps: 1,
+        now: 'waiting',
+        open: true,
+        choice: 'work/r1/0:live',
+      },
       {
         kind: 'agent',
         key: 'r1:agent/0',
@@ -169,7 +181,8 @@ describe('live reply', () => {
       later,
     );
     const after = liveItems('r1', answered, new Set());
-    expect(after.map((row) => row.kind)).toEqual(['agent', 'steps', 'agent']);
+    // Only the answer stays: the work before it is under its line.
+    expect(after.map((row) => row.kind)).toEqual(['work', 'agent']);
     // A thread keeps a row's kind by its key: the reply after the question
     // must not take the question's key.
     const kinds = new Map(rows.map((row) => [row.key, row.kind]));
@@ -197,22 +210,23 @@ describe('live reply', () => {
     expect(next.lastSeq).toBe(3);
   });
 
-  it('ends a stopped, failed or cut-short reply with a notice', () => {
+  it('says how a reply that was stopped, failed or cut short ended', () => {
     const stopped = fold([
       { type: 'text', delta: 'Wor' },
       { type: 'cancelled' },
     ]);
-    expect(liveItems('r', stopped, new Set()).at(-1)).toMatchObject({
-      kind: 'notice',
-      notice: 'stopped',
-    });
+    expect(liveItems('r', stopped, new Set())).toMatchObject([
+      { kind: 'work', phase: 'cancelled' },
+      { kind: 'agent', text: 'Wor' },
+    ]);
     expect(
       liveItems(
         'r',
         fold([{ type: 'error', message: 'Out of credit' }]),
         new Set(),
       ),
-    ).toEqual([
+    ).toMatchObject([
+      { kind: 'work', phase: 'failed', open: null },
       {
         kind: 'notice',
         key: 'r:notice/end',
@@ -235,9 +249,87 @@ describe('live reply', () => {
       { type: 'tool_start', id: 't', name: 'bash', args: {} },
       { type: 'cancelled' },
     ]);
-    expect(liveItems('r', cut, new Set())[0]).toMatchObject({
+    expect(liveItems('r', cut, new Set())[1]).toMatchObject({
       steps: [{ kind: 'tool', name: 'bash', state: 'failed' }],
     });
+  });
+
+  it('shows that it thinks whenever nothing else shows it works', () => {
+    const call = { id: 't1', name: 'bash' };
+    const at = (events: AgentStreamEvent[]) => {
+      const rows = liveItems('r', fold(events), new Set());
+      const line = rows[0];
+      const last = rows.at(-1);
+      return {
+        now: line.kind === 'work' && line.now,
+        step: last?.kind === 'steps' ? last.steps.at(-1) : null,
+      };
+    };
+    const thinks = (key: string, text = '') => ({
+      kind: 'thinking',
+      key,
+      text,
+      state: 'running',
+    });
+    // Before its first word, in the row that word's thinking will take.
+    expect(at([]).step).toEqual(thinks('r:0'));
+    expect(at([{ type: 'thinking', delta: '\n' }]).step).toEqual(thinks('r:0'));
+    expect(at([{ type: 'thinking', delta: 'Hm' }]).step).toEqual(
+      thinks('r:0', 'Hm'),
+    );
+    const ran: AgentStreamEvent[] = [
+      { type: 'tool_start', ...call, args: {} },
+      { type: 'tool_end', ...call, isError: false },
+    ];
+    expect(at(ran.slice(0, 1)).now).toMatchObject({ key: 'call/t1' });
+    expect(at(ran)).toEqual({ now: 'thinking', step: thinks('r:1') });
+    expect(at([...ran, { type: 'text', delta: 'Done.' }])).toEqual({
+      now: 'writing',
+      step: null,
+    });
+    // The next message has not begun.
+    expect(
+      at([
+        ...ran,
+        { type: 'text', delta: 'Next.' },
+        { type: 'assistant_start' },
+      ]),
+    ).toEqual({ now: 'thinking', step: thinks('r:2') });
+  });
+
+  it('frames the work before and after a message it took in apart', () => {
+    const state = fold([
+      { type: 'tool_start', id: 't1', name: 'bash', args: {} },
+      { type: 'tool_end', id: 't1', name: 'bash', isError: false },
+      { type: 'text', delta: 'Half.' },
+      {
+        type: 'user_message',
+        pendingId: 'p1',
+        text: 'Shorter.',
+        injectedAt: '2026-12-07T09:00:20.000Z',
+      },
+      { type: 'text', delta: 'Short.' },
+    ]);
+    const began = Date.parse('2026-12-07T09:00:00.000Z');
+    const timing = { startedAt: began, endedAt: null };
+    expect(liveItems('r', state, new Set(), timing)).toMatchObject([
+      {
+        key: 'work/r/0',
+        phase: 'completed',
+        timing: { startedAt: began, endedAt: began + 20_000 },
+        steps: 1,
+        open: false,
+      },
+      { kind: 'agent', text: 'Half.' },
+      { kind: 'user', text: 'Shorter.' },
+      {
+        key: 'work/r/1',
+        phase: 'running',
+        timing: { startedAt: began + 20_000, endedAt: null },
+        open: true,
+      },
+      { kind: 'agent', text: 'Short.' },
+    ]);
   });
 
   it('reads a stream split anywhere, and refuses a gap', async () => {
@@ -356,6 +448,17 @@ describe('stored transcript', () => {
         mentions: [],
         files: [{ id: NOTES.id, name: 'notes.txt' }],
         images: [],
+      },
+      // Cut short, so its work stays open.
+      {
+        kind: 'work',
+        key: 'work/m1/0',
+        phase: 'incomplete',
+        timing: null,
+        steps: 2,
+        now: null,
+        open: true,
+        choice: 'work/m1/0:ended',
       },
       {
         kind: 'steps',
@@ -497,7 +600,120 @@ describe('stored transcript', () => {
       'm:user/1',
       'm:agent/2.0',
       'm:user/3',
+      'work/r1/0',
       'm:notice/3.run',
+    ]);
+  });
+
+  const saved = (content: JsonValue[], stopReason = 'stop'): JsonValue[] => [
+    { role: 'user', content: 'Water the beds.' },
+    { role: 'assistant', content, stopReason },
+  ];
+  const ended = (
+    status: 'completed' | 'cancelled' | 'interrupted',
+    error: string | null = null,
+  ) => ({
+    id: 'r1',
+    status,
+    userTurn: 0,
+    startedAt: '2026-12-07T09:00:00.000Z',
+    completedAt: '2026-12-07T09:01:12.000Z',
+    error,
+  });
+
+  it('folds the work of a finished reply away, all but its answer', () => {
+    const reply = saved([
+      { type: 'text', text: 'Let me look.' },
+      { type: 'toolCall', id: 't1', name: 'bash', arguments: {} },
+      { type: 'text', text: 'All ' },
+      { type: 'text', text: 'watered.' },
+    ]);
+    const rows = storedItems(reply, [ended('completed')]);
+    expect(rows.slice(1)).toMatchObject([
+      { kind: 'work', key: 'work/r1/0', steps: 1, open: false },
+      // The parts of one message's text are one text, as they streamed.
+      { kind: 'agent', text: 'All watered.' },
+    ]);
+    const line = rows[1];
+    if (line.kind !== 'work' || !line.timing) throw new Error('No line');
+    expect(workDuration(line.timing.endedAt! - line.timing.startedAt)).toBe(
+      '1m 12s',
+    );
+    const open = { [line.choice]: true };
+    expect(
+      storedItems(reply, [ended('completed')], null, open).map(
+        (row) => row.kind,
+      ),
+    ).toEqual(['user', 'work', 'agent', 'steps', 'agent']);
+    // A reply that is its answer alone has nothing to fold; without a run
+    // to time it, it needs no line.
+    const short = saved([{ type: 'text', text: 'Yes.' }]);
+    expect(storedItems(short, [ended('completed')])[1]).toMatchObject({
+      kind: 'work',
+      open: null,
+    });
+    expect(storedItems(short).map((row) => row.kind)).toEqual([
+      'user',
+      'agent',
+    ]);
+  });
+
+  it('tells a reply the user stopped from one that broke off', () => {
+    const partial = saved([{ type: 'text', text: 'Half' }], 'aborted');
+    expect(storedItems(partial, [ended('cancelled')]).slice(1)).toMatchObject([
+      { phase: 'cancelled' },
+      { kind: 'agent' },
+    ]);
+    // An interrupted run saves its reply as aborted too.
+    expect(
+      storedItems(partial, [ended('interrupted', 'No Runner.')]).slice(1),
+    ).toMatchObject([
+      { phase: 'failed' },
+      { kind: 'agent' },
+      { notice: 'failed', detail: 'No Runner.' },
+    ]);
+    expect(
+      storedItems(saved([{ type: 'text', text: 'I will' }], 'toolUse')).at(-1),
+    ).toMatchObject({ notice: 'ended_before_tools' });
+    // Stopped before it said anything.
+    expect(
+      storedItems(partial.slice(0, 1), [ended('cancelled')])[1],
+    ).toMatchObject({ kind: 'work', phase: 'cancelled', open: null });
+  });
+
+  it('leaves out what is saved of a reply that shows live', () => {
+    const partial = saved([{ type: 'text', text: 'Half' }]);
+    expect(storedItems(partial, [ended('completed')], 'r1')).toHaveLength(1);
+  });
+
+  it('counts a compaction as a step, with its summary', () => {
+    const rows = storedItems(
+      [
+        { role: 'user', content: 'Go on.' },
+        {
+          role: 'compactionSummary',
+          summary: ' Beds were planned. ',
+          tokensBefore: 120_000,
+        },
+        { role: 'assistant', content: [{ type: 'text', text: 'Going.' }] },
+      ],
+      [],
+      null,
+      { 'work/m1/0:ended': true },
+    );
+    expect(rows.slice(1)).toMatchObject([
+      { kind: 'work', steps: 1 },
+      {
+        steps: [
+          {
+            kind: 'compaction',
+            state: 'done',
+            before: 120_000,
+            summary: 'Beds were planned.',
+          },
+        ],
+      },
+      { kind: 'agent' },
     ]);
   });
 
@@ -700,10 +916,17 @@ describe('a run that ends', () => {
   it('closes a compaction it left open as not finished', () => {
     const state = fold([
       { type: 'assistant_start' },
-      { type: 'compact', reason: 'threshold', phase: 'start' },
+      {
+        type: 'compact',
+        reason: 'threshold',
+        phase: 'start',
+        tokensBefore: 90,
+      },
       { type: 'cancelled' },
     ]);
-    expect(state.blocks).toEqual([{ kind: 'compact', status: 'failed' }]);
+    expect(state.blocks).toEqual([
+      { kind: 'compact', status: 'failed', before: 90, after: null },
+    ]);
   });
 });
 
