@@ -109,17 +109,28 @@ impl Acting {
 
     /// The request an open App was sent in `session`, once it was.
     fn sent(&self, session: &str) -> String {
-        self.event(session, catalog::ACTION_EVENT)
+        let action = self.event(session, catalog::ACTION_EVENT);
+        assert_eq!(action["actionId"], "add");
+        assert_eq!(action["source"], json!({ "kind": "menu-bar" }));
+        action["requestId"].as_str().unwrap().to_owned()
     }
 
-    fn event(&self, session: &str, event: &str) -> String {
+    fn wait_started(&self, session: &str) {
+        let end = Instant::now() + Duration::from_secs(20);
+        while !self.fx.sessions.state().running[session].started {
+            assert!(Instant::now() < end, "it did not start");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn event(&self, session: &str, event: &str) -> Value {
         let end = Instant::now() + Duration::from_secs(20);
         loop {
             let sent = std::mem::take(&mut *self.fx.runner.sent.lock().unwrap());
             for (to, name, data) in sent {
                 if name == event {
                     assert_eq!(to, session);
-                    return data["requestId"].as_str().unwrap().to_owned();
+                    return data;
                 }
             }
             assert!(Instant::now() < end, "the App was sent no action");
@@ -267,6 +278,42 @@ fn an_action_that_takes_too_long_gives_way() {
     assert!(result(&it.press("water")).is_err());
 }
 
+/// What the App answered stands, whatever ends while its engine runs on for
+/// what the App did not wait for.
+#[test]
+fn an_answer_stands_whatever_ends_after_it() {
+    let it = acting();
+    let (acted, late) = it.press_until("water");
+    let answers = |acted: &Pressed, end: &dyn Fn()| {
+        let start = it.fx.start_native();
+        it.wait_started(&start.session);
+        let said = Acting::done(&start, &Acting::request(&start), true);
+        assert_eq!(said["ok"], true);
+        end();
+        assert_eq!(result(acted), Ok(()));
+        assert!(it.stopped(&start.session));
+    };
+    let late = std::cell::Cell::new(Some(late));
+    answers(&acted, &|| {
+        let _ = late.take().unwrap().send(());
+    });
+
+    // The user opens the App, and waits no longer.
+    let patience = Duration::from_millis(1);
+    it.fx
+        .sessions
+        .set_action_times(Duration::from_secs(60), patience);
+    let opened = std::cell::Cell::new(None);
+    answers(&it.press("water"), &|| opened.set(Some(it.open("water"))));
+    let app = it.fx.start_native();
+    answer(&opened.take().unwrap());
+    it.fx.sessions.close(&app.session);
+
+    answers(&it.press("water"), &|| {
+        it.fx.sessions.end_all(Ended::SignedOut);
+    });
+}
+
 #[test]
 fn few_engines_act_at_once() {
     let it = acting();
@@ -308,11 +355,7 @@ fn an_engine_that_ends_fails_its_action_alone() {
     let acted = it.press("water");
     let start = it.fx.start_native();
     // One that still starts is stopped unheard whoever it is for.
-    let end = Instant::now() + Duration::from_secs(20);
-    while !it.fx.sessions.state().running[&start.session].started {
-        assert!(Instant::now() < end, "it did not start");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    it.wait_started(&start.session);
     it.fx.sessions.end(&start.session, Ended::Crashed);
     assert!(result(&acted).is_err());
     assert!(it.stopped(&start.session));
@@ -325,7 +368,8 @@ impl Acting {
         let (tx, rx) = mpsc::channel();
         let (sessions, id) = (self.fx.sessions.clone(), id.to_owned());
         self.fx.runtime.spawn(async move {
-            let action = json!({ "name": "add", "values": {}, "source": "shortcuts" });
+            let values = json!({ "amount": 1 });
+            let action = json!({ "name": "add", "values": values, "source": "shortcuts" });
             let act = Act {
                 acts: &catalog::APP_ACTS,
                 action: action.as_object().unwrap().clone(),
@@ -403,7 +447,12 @@ fn the_menu_bar_and_a_shortcut_take_turns() {
     let app = it.fx.start_native();
     answer(&opened);
     let asked = it.ask("water");
-    let id = it.event(&app.session, catalog::APP_ACTS.event);
+    let action = it.event(&app.session, catalog::APP_ACTS.event);
+    let id = action["requestId"].clone();
+    let expected = json!({
+        "requestId": id, "name": "add", "values": { "amount": 1 }, "source": "shortcuts",
+    });
+    assert_eq!(action, expected);
     let done = json!({ "requestId": id, "ok": true });
     let wrong = Acting::says(&app, catalog::ACTION_DONE, done.clone());
     assert_eq!(wrong["code"], "not_found");

@@ -1,7 +1,11 @@
+import { AboutHatch } from './AboutHatch';
 import { AnnouncementTexts } from './AnnouncementTexts';
 import { Agent } from './Agent';
+import { AgentRunner } from './AgentRunner';
 import { Apps } from './Apps';
+import { Backends } from './Backends';
 import { BesideApp } from './BesideApp';
+import { Builder } from './Builder';
 import { Chat } from './Chat';
 import { Desk } from './Desk';
 import { ChooseInstance, Instances } from './Instances';
@@ -12,10 +16,14 @@ import type { Screens } from './screens';
 import { Standalone, StandaloneSignIn } from './Standalone';
 
 export const allScreens: Screens = {
+  AboutHatch,
   Agent,
+  AgentRunner,
   AnnouncementTexts,
   Apps,
+  Backends,
   BesideApp,
+  Builder,
   Chat,
   ChooseInstance,
   Desk,

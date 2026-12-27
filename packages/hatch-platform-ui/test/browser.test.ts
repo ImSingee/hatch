@@ -9,7 +9,7 @@ const files = {
 
 const none = () => undefined;
 
-function page(fetch: Page['fetch']) {
+function page(fetch: Page['fetch'], more: Partial<Page> = {}) {
   return browserOf({
     location: { href: '/', assign: none, reload: none },
     localStorage: { getItem: () => null, setItem: none },
@@ -21,7 +21,9 @@ function page(fetch: Page['fetch']) {
     },
     fetch,
     AbortController,
-  });
+    navigator: {},
+    ...more,
+  } as Page);
 }
 
 it('tells a page whose files are gone from one without a connection', async () => {
@@ -61,4 +63,28 @@ it('tells it without waiting for a file that gets no answer', async () => {
   // What is still under way would keep the connections from the next try.
   expect(signals).toHaveLength(6);
   expect(signals.every(({ aborted }) => aborted)).toBe(true);
+});
+
+it('copies where the browser has no clipboard, as over plain HTTP', async () => {
+  const copied: string[] = [];
+  const over = (allowed: boolean) => {
+    let field = { value: '' };
+    return page(() => Promise.reject(new Error('unused')), {
+      document: {
+        getElementById: () => null,
+        createElement: () => {
+          field = { value: '', style: {}, select: none, remove: none } as never;
+          return field as never;
+        },
+        body: { append: none },
+        execCommand: () => {
+          if (allowed) copied.push(field.value);
+          return allowed;
+        },
+      },
+    });
+  };
+  await over(true).copy('0123abc');
+  expect(copied).toEqual(['0123abc']);
+  await expect(over(false).copy('0123abc')).rejects.toThrow('not copied');
 });

@@ -156,6 +156,16 @@ const definitions = {
     409,
     'The current session cannot be signed out here.',
   ],
+  PASSWORD_INCORRECT: [
+    Code.FailedPrecondition,
+    409,
+    'The current password is not correct.',
+  ],
+  PASSWORD_NOT_SET: [
+    Code.FailedPrecondition,
+    409,
+    'This account has no password.',
+  ],
   DEVICE_NOT_REGISTERED: [
     Code.FailedPrecondition,
     409,
@@ -195,6 +205,8 @@ const DOMAIN_CODES = {
   'appShortcut.off': 'APP_SHORTCUT_OFF',
   'homepage.unavailable': 'HOMEPAGE_UNAVAILABLE',
   'account.currentSessionRevoke': 'LOGIN_SESSION_CURRENT',
+  'account.INVALID_PASSWORD': 'PASSWORD_INCORRECT',
+  'account.CREDENTIAL_ACCOUNT_NOT_FOUND': 'PASSWORD_NOT_SET',
   'tailscale.unavailable': 'TAILSCALE_UNAVAILABLE',
   DEVICE_NOT_REGISTERED: 'DEVICE_NOT_REGISTERED',
   GLANCE_ACTIVITY_ENDED: 'LIVE_ACTIVITY_ENDED',

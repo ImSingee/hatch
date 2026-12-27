@@ -6,6 +6,7 @@
 use super::{Host, Shell};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::sync::Notify;
 
 /// How long it stays after the last use.
 const STAYS: Duration = Duration::from_secs(120);
@@ -20,6 +21,8 @@ pub(super) struct Uses {
     ending: bool,
     /// [`STAYS`], shorter in tests.
     pub stays: Option<Duration>,
+    /// Told once the user brought it out.
+    appeared: Arc<Notify>,
 }
 
 struct Quiet {
@@ -33,6 +36,15 @@ impl Uses {
         let stays = self.stays.unwrap_or(STAYS);
         let quiet = self.quiet.as_ref();
         self.now == 0 && !self.ending && quiet.is_some_and(|it| it.last.elapsed() >= stays)
+    }
+}
+
+#[cfg(test)]
+impl Uses {
+    /// As if the last use was `by` longer ago.
+    pub fn age(&mut self, by: Duration) {
+        let quiet = self.quiet.as_mut().unwrap();
+        quiet.last = quiet.last.checked_sub(by).unwrap();
     }
 }
 
@@ -108,6 +120,22 @@ impl<S: Shell> Host<S> {
     /// caller shows the window, then calls [`Self::launch`]. What runs for a
     /// shortcut goes on.
     pub fn appear(&self) {
-        self.state().uses.quiet = None;
+        let mut state = self.state();
+        state.uses.quiet = None;
+        state.uses.appeared.notify_waiters();
+    }
+
+    /// Ends once Hatch is no quiet one: at once if it never was.
+    pub(super) async fn appeared(&self) {
+        let appeared = self.state().uses.appeared.clone();
+        loop {
+            let now = appeared.notified();
+            tokio::pin!(now);
+            now.as_mut().enable();
+            if self.state().uses.quiet.is_none() {
+                return;
+            }
+            now.await;
+        }
     }
 }

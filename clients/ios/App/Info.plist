@@ -74,6 +74,8 @@
 	<string>To connect to a Hatch instance on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>To record sound with a video that you upload.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>To save a picture or video that you share to your photos.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>

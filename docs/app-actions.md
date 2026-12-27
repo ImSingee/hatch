@@ -202,7 +202,11 @@ through one function, in JSON (`app/src/platform/macos_shortcuts.rs`).
   ends 2 minutes after the last run, question or search, and not while an App
   plays. Opening Hatch meanwhile makes it as the user starts it, and what runs
   goes on. Where Hatch opens at login it stays, as it does then: whether the
-  system tells the two starts apart is not known.
+  system tells the two starts apart is not known. Open App shows Hatch in any
+  case, and does so before the session is read: the Keychain may then ask.
+- **The Keychain** asks once for a session, however many runs and lists wait for
+  it. The 25 s of a run go on meanwhile; an answer that comes later counts for
+  the next one.
 - **Icons.** An App's icon is beside its name, of the 60 Apps shown first; they
   are kept with the list and go with it at a sign-out.
 - **The list** is read at the start and in the front only for sessions this

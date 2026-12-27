@@ -13,7 +13,7 @@ import java.io.File
 import java.io.FileNotFoundException
 
 /** The device's one document, [file], as the system's picker gives it: at [uri], to who resolves with [context]. */
-class OneDocument(private val file: File) : ContentProvider() {
+class OneDocument(val file: File) : ContentProvider() {
     val uri: Uri = Uri.parse("content://$AUTHORITY/document/document")
 
     /** The document takes no writing. */

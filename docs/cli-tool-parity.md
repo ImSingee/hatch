@@ -63,6 +63,9 @@ The capabilities below never had an Agent Tool.
 | Nickname               | account name get / set                                                                                                  | AccountService/GetName, SetName; the caller's own nickname with the rule of the Web form, written as Better Auth's `/update-user` writes it, which needs a login session                                                                                                                                                                                 |
 | Avatar                 | account avatar get / set / clear                                                                                        | AccountService/GetAvatar, SetAvatar, ClearAvatar; the caller's own avatar, validated and re-encoded                                                                                                                                                                                                                                                      |
 | Login sessions         | account session list / revoke                                                                                           | AccountService/ListLoginSessions, RevokeLoginSession; the caller's signed-in browsers, apps and CLIs without tokens, the same service as Settings → Account; the session of the call itself is refused                                                                                                                                                   |
+| Password               | account password set                                                                                                    | AccountService/ChangePassword; the rules of Better Auth's `/change-password`, which the Web form uses and which needs a login session. The calling session stays, every other one is signed out                                                                                                                                                          |
+| API keys               | account api-key list / create / revoke                                                                                  | AccountService/ListApiKeys, CreateApiKey, RevokeApiKey; the keys of Settings → Account, made by Better Auth. The key itself is in the answer that creates it only                                                                                                                                                                                        |
+| Passkeys               | account passkey list / rename / delete                                                                                  | AccountService/ListPasskeys, RenamePasskey, DeletePasskey; adding one is a WebAuthn ceremony, so only a browser can                                                                                                                                                                                                                                      |
 | Runs of every App      | app task runs --all                                                                                                     | AppService/ListTaskRuns; status filter and paging over the same query as the Executions page, which shows the newest 100                                                                                                                                                                                                                                 |
 | Build log of a version | app deployments build-log                                                                                               | AppService/GetAppReleaseBuildLog; the log stored with a version in the history, also for versions older than deployment requests                                                                                                                                                                                                                         |
 | Platform UI            | server platform-ui                                                                                                      | ServerService/GetPlatformUiPackage; the signed platform UI package the native hosts load (version, host contract, build, digest, release key), and the package itself with `--out`                                                                                                                                                                       |
@@ -168,8 +171,11 @@ storage/key management or durable operation service is part of this feature.
 Me in the platform UI (`packages/hatch-platform-ui`) reads and sets only
 what the CLI already covers: the account (`auth status`), the instance's commit
 (`server info`), the language and how messages reach a working Agent
-(`preferences get` / `set`), and the theme and accent (`theme get` / `set` /
-`list`). App details read what `app get` and `pin list` print. Two of its
+(`preferences get` / `set`), the theme and accent (`theme get` / `set` /
+`list`), the Apps' backends (`app backend list` / `start` / `stop` /
+`restart`), the Builders and the deployment queue (`server info`,
+`app deployments queue` / `cancel`) and the Agent Runner
+(`server agent-runner`). App details read what `app get` and `pin list` print. Two of its
 actions belong to the native host and have no CLI command:
 
 - Sign out (`hatch.host.session.signOut`) ends the host's own login on the
@@ -803,8 +809,8 @@ together, so Run credentials gain the same authority. `AuthService.CreateHandoff
 stays session-only because it exchanges the caller's native login session for
 a browser session.
 
-The account's nickname, avatar and login sessions are covered (`account name`,
-`account avatar`, `account session`); a Run credential acts there for the user
+The account's nickname, avatar, login sessions, password, API keys and passkeys
+are covered (`hatch account …`), except adding a passkey, which needs a browser; a Run credential acts there for the user
 who sent the prompt its run answers, as with `PreferenceService`.
 
 The desk menu bar's "Runner offline" warning reads the same Agent Runner

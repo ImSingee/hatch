@@ -262,11 +262,11 @@ describe.runIf(Boolean(process.env.HATCH_BUILT_SERVER_TEST))(
       expect(await head([...files][0])).toBe(200);
       expect(await head('/api/platform-ui/app.0123456789.js')).toBe(404);
 
-      // Only React has Settings; its page then leads back to the NSH UI.
-      const settings = await get('/settings', { cookie });
-      expect(settings.headers['content-security-policy']).toBeUndefined();
+      // The CLI's sign-in page is React's in both; it leads back to the NSH UI.
+      const authorize = await get('/cli/authorize', { cookie });
+      expect(authorize.headers['content-security-policy']).toBeUndefined();
       const marked = /<html data-web-ui="nsh" data-nsh-files="([^"]+)"/.exec(
-        settings.body.toString(),
+        authorize.body.toString(),
       );
       const ahead = marked![1].split(' ');
       expect(ahead.length).toBeGreaterThan(4);

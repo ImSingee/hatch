@@ -1,7 +1,8 @@
 //! What the user picks from, on all instances at once
 //! (`docs/app-actions.md`, "What the user picks from").
 
-use super::{Action, ActionRef, AppRef, List, Locale};
+use super::{Action, ActionRef, AppRef, List, Locale, Offer};
+use std::collections::HashMap;
 
 /// How many Apps are offered before the user searches.
 const SUGGESTED: usize = 50;
@@ -15,9 +16,37 @@ pub struct Item<Id> {
     pub subtitle: Option<String>,
 }
 
+/// The list of one account, with what each item looks up in it.
 pub struct Account<'a> {
-    pub origin: &'a str,
-    pub list: &'a List,
+    origin: &'a str,
+    list: &'a List,
+    offers: HashMap<&'a str, &'a Offer>,
+    /// The name and slug of each App.
+    apps: HashMap<&'a str, (&'a str, &'a str)>,
+    /// How many Apps have a name.
+    named: HashMap<&'a str, usize>,
+}
+
+impl<'a> Account<'a> {
+    pub fn new(origin: &'a str, list: &'a List) -> Self {
+        let offers = list.offers.iter().map(|it| (&*it.app_id, it));
+        let offers: HashMap<_, _> = offers.collect();
+        let apps = list.apps.iter().map(|it| (&*it.id, (&*it.name, &*it.slug)));
+        let mut apps: HashMap<_, _> = apps.collect();
+        // What an App says with its actions goes first, as in `List::names`.
+        apps.extend(offers.iter().map(|(id, it)| (*id, (&*it.name, &*it.slug))));
+        let mut named = HashMap::new();
+        for (name, _) in apps.values() {
+            *named.entry(*name).or_default() += 1;
+        }
+        Self {
+            origin,
+            list,
+            offers,
+            apps,
+            named,
+        }
+    }
 }
 
 /// The lists of every account, put together.
@@ -68,8 +97,7 @@ impl Choices<'_> {
         let limit = text.map_or(SUGGESTED, |_| usize::MAX);
         let mut found = Vec::new();
         for app in self.ranked(of).into_iter().take(limit) {
-            let offer = self.list(&app).and_then(|it| it.offer(&app.app_id));
-            for action in offer.into_iter().flat_map(|it| &it.actions) {
+            for action in self.offer(&app).into_iter().flat_map(|it| &it.actions) {
                 let item = self.action(ActionRef {
                     app: app.clone(),
                     name: action.name.clone(),
@@ -104,39 +132,35 @@ impl Choices<'_> {
     }
 
     pub fn declared(&self, id: &ActionRef) -> Option<&Action> {
-        let offer = self.list(&id.app)?.offer(&id.app.app_id)?;
-        offer.actions.iter().find(|it| it.name == id.name)
+        self.offer(&id.app)?
+            .actions
+            .iter()
+            .find(|it| it.name == id.name)
     }
 
     pub fn name(&self, id: &AppRef) -> Option<&str> {
-        self.list(id)?.names(&id.app_id).map(|it| it.0)
+        Some(self.account(id)?.apps.get(&*id.app_id)?.0)
     }
 
-    fn list(&self, id: &AppRef) -> Option<&List> {
-        let mut accounts = self.accounts.iter();
-        accounts.find(|it| it.origin == id.origin).map(|it| it.list)
+    fn offer(&self, id: &AppRef) -> Option<&Offer> {
+        self.account(id)?.offers.get(&*id.app_id).copied()
+    }
+
+    fn account(&self, id: &AppRef) -> Option<&Account<'_>> {
+        self.accounts.iter().find(|it| it.origin == id.origin)
     }
 
     /// What tells the App from others of its name: its slug on the same
     /// instance, its host among several.
     fn detail<'b>(&'b self, id: &'b AppRef, name: &str) -> Vec<&'b str> {
-        let of_name = |list: &List| {
-            let offers = list.offers.iter().map(|it| &*it.app_id);
-            let apps = list.apps.iter().map(|it| &*it.id);
-            let apps = apps.filter(|id| list.offer(id).is_none());
-            offers
-                .chain(apps)
-                .filter(|id| list.names(id).is_some_and(|it| it.0 == name))
-                .count()
-        };
         let mut parts = Vec::new();
-        if let Some(list) = self.list(id)
-            && of_name(list) > 1
+        if let Some(account) = self.account(id)
+            && account.named.get(name).is_some_and(|it| *it > 1)
         {
-            parts.extend(list.names(&id.app_id).map(|it| it.1));
+            parts.extend(account.apps.get(&*id.app_id).map(|it| it.1));
         }
         let mut others = self.accounts.iter().filter(|it| it.origin != id.origin);
-        if others.any(|it| of_name(it.list) > 0) {
+        if others.any(|it| it.named.contains_key(name)) {
             parts.push(id.host());
         }
         parts
@@ -212,7 +236,9 @@ mod tests {
     }
 
     fn with<T>(lists: &[(&str, &List)], look: impl FnOnce(&Choices<'_>) -> T) -> T {
-        let accounts = lists.iter().map(|(origin, list)| Account { origin, list });
+        let accounts = lists
+            .iter()
+            .map(|(origin, list)| Account::new(origin, list));
         look(&Choices {
             accounts: accounts.collect(),
             locale: &Plain,

@@ -19,6 +19,9 @@ export type Attachment = {
   detail?: string;
   /** An image shows its own icon. Default `file`. */
   kind?: 'file' | 'image';
+  /** The image itself, small in place of the icon: its address, or a `data:`
+   * URL of a picked one. Keep one string for as long as it shows. */
+  src?: string;
   /** How much of it has been uploaded, from 0 to 1, while it uploads. A
    * message cannot be sent while an attachment uploads. */
   progress?: number;

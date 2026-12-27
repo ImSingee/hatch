@@ -48,6 +48,7 @@ type RowProps = Omit<ListItemProps, 'onPress' | 'selected'>;
 const ROW_PROPS = [
   'title',
   'description',
+  'wrap',
   'icon',
   'avatar',
   'value',

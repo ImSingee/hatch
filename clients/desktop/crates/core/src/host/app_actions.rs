@@ -7,7 +7,7 @@ use super::menu_bar::app_link;
 use super::{Host, Shell, State};
 use crate::apps::app_actions::choices::{Account, Choices, Item};
 use crate::apps::app_actions::outcome::{self, Failure, Named};
-use crate::apps::app_actions::{ActionRef, App, AppRef, Fields, Input, List, Locale, Offer};
+use crate::apps::app_actions::{ActionRef, App, AppRef, Fields, Input, Kind, List, Locale, Offer};
 use crate::apps::catalog::APP_ACTS;
 use crate::apps::data as app_data;
 use crate::apps::sessions::{ACTION_DEADLINE, Act, Why};
@@ -158,7 +158,7 @@ impl<S: Shell> Host<S> {
     pub fn shortcut_options(&self, id: &ActionRef) -> Vec<String> {
         let options = self.choose(&[&id.app], |it| {
             let mut inputs = it.declared(id)?.inputs.iter();
-            let choice = inputs.find(|it| !it.options.is_empty())?;
+            let choice = inputs.find(|it| it.kind == Kind::Choice)?;
             Some(choice.options.clone())
         });
         options.flatten().unwrap_or_default()
@@ -239,7 +239,7 @@ impl<S: Shell> Host<S> {
         let accounts = origins.iter().filter_map(|origin| {
             let user = state.store.account(origin)?.to_owned();
             let list = state.actions.kept.get(&(origin.clone(), user))?;
-            Some(Account { origin, list })
+            Some(Account::new(origin, list))
         });
         Some(look(&Choices {
             accounts: accounts.collect(),
@@ -560,15 +560,20 @@ impl<S: Shell> Host<S> {
     // ---- The session ----
 
     /// The session of `origin`, read from the credential store if this run
-    /// has not yet.
+    /// has not yet. What the user answers the Keychain is kept, also when the
+    /// caller waits no longer.
     async fn session_now(self: &Arc<Self>, origin: &str) -> Result<Session, Failure> {
         let read = self.state().store.session_read(origin);
         let mut locked = false;
         if let Some(read) = read {
-            let done = self.runtime.spawn_blocking(move || read.run()).await;
-            let done = done.map_err(|_| Failure::CouldNot)?;
-            locked = done.is_refused();
-            self.state().store.keep_session_read(done);
+            let host = self.clone();
+            let reads = self.runtime.spawn_blocking(move || {
+                let done = read.run();
+                let refused = done.is_refused();
+                host.state().store.keep_session_read(done);
+                refused
+            });
+            locked = reads.await.map_err(|_| Failure::CouldNot)?;
         }
         let mut state = self.state();
         if state.signing_out.as_deref() != Some(origin) && state.store.has_read_session(origin) {
@@ -774,9 +779,11 @@ impl<S: Shell> Host<S> {
     /// the link, as on iOS: not a word that the App opened.
     pub async fn open_shortcut(self: &Arc<Self>, app: &AppRef) -> Result<(), Unmet> {
         let name = self.shortcut_name(app);
+        // Before the session is read: the Keychain may ask once Hatch shows.
+        self.shell.come_forward();
+        let _ = timeout(PATIENCE, self.appeared()).await;
         match self.slug_now(app).await {
             Ok(slug) => {
-                self.shell.come_forward();
                 self.open_link_from(app_link(&app.origin, &slug, ""), false);
                 Ok(())
             }

@@ -6,6 +6,7 @@ const words = {
   reply: (markdown: string) => markdown.replaceAll('*', ''),
   step: (step: { key: string }) => `step ${step.key}`,
   notice: () => 'Stopped',
+  work: () => 'Worked for 5s',
   app: (id: string) => (id === 'a1' ? 'Notes' : null),
 };
 const say = (item: unknown) => rowText(item as ChatItem, words);
@@ -50,6 +51,13 @@ it('says what a chat’s rows show, and nothing of a request for secrets', () =>
       entries: [{ key: 'API_KEY', value: 'secret' }],
     }),
   ).toBe('');
+});
+
+it('says how long a reply took once it ended', () => {
+  const line = (phase: string) => say({ kind: 'work', key: 'w', phase });
+  // Its time counts on: what is read of it now is soon wrong.
+  expect(line('running')).toBe('');
+  expect(line('completed')).toBe('Worked for 5s');
 });
 
 it('tells a row that still grows', () => {
