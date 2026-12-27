@@ -12,7 +12,7 @@
  * menu (`goBack`, `toggleSidebar`), keeps a text's mentions while another
  * field edits it (`moveMentions`, `trimMentioned`) and tells whether it holds
  * anything else (`onlyMentions`), shows the steps of an Agent's reply
- * (`StepRow`), reads an Agent's Markdown as plain text (`markdownAsCopied`),
+ * (`StepRow`) under the line of its work (`WorkLine`), reads an Agent's Markdown as plain text (`markdownAsCopied`),
  * lets a button's label take several lines (`WrapLabelsContext`) and draws a
  * part of its screen in another theme (`defineTheme`, `ThemeScope`,
  * `DetailThemeContext`), for which it asks what `AppShell` has around a page
@@ -36,7 +36,7 @@ export { PaneLayout } from './core/pane';
 export type { PaneLayoutProps } from './core/pane';
 export { moveMentions, onlyMentions, trimMentioned } from './chat/mentions';
 export { markdownAsCopied } from './chat/Markdown';
-export { StepDiff, StepRow, StepText } from './chat/Steps';
+export { StepDiff, StepRow, StepText, WorkLine } from './chat/Steps';
 export type { StepMark } from './chat/Steps';
 export { MarkdownDocument } from './card/card';
 export { OverPage } from './navigation/OverPage';
