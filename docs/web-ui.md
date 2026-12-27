@@ -71,8 +71,8 @@ the parts of NSH's engine only it needs. A native package holds them all
 
 | Opened at                     | First download (Brotli) |
 | ----------------------------- | ----------------------- |
-| the Desk, Apps, the chats, Me | about 1.66 MB           |
-| a chat, Notifications         | about 2.5 MB            |
+| the Desk, Apps, the chats, Me | about 1.8 MB            |
+| a chat, Notifications         | about 2.6 MB            |
 
 - **Markdown is the difference**: the engine's `TextView` with what it shares
   with math is 0.73 MB, more than all its other parts together. The build

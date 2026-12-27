@@ -1,7 +1,7 @@
 /**
  * The screens in a browser: each is a file of its own, loaded with the parts
  * of NSH's engine only it needs. The first download then holds neither, which
- * takes a third off it (`docs/web-ui.md`).
+ * takes 30 % off it (`docs/web-ui.md`).
  */
 // oxlint-disable local/no-dynamic-import -- `nsh` makes a file of each.
 import { View, untracked } from 'nsh';
