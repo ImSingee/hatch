@@ -181,9 +181,9 @@ the phones answer 400:
   a query, not `中`.
 - Lines that end with a line feed alone. A small device has to send `\r\n`.
 - A method that is not registered for HTTP, such as `FOO`.
-- `Content-Length` twice with the same value. Android first redirects a browser
-  that has the key in the address, as every shell does, and nothing of that
-  request reaches the App.
+- `Content-Length` twice with the same value. A browser that has the key in the
+  address gets the redirect instead on Android, as on the Mac. On iOS it gets
+  400 too.
 
 Android gives an app little memory, often 256 MB, and ends one that needs more.
 So the bodies on their way in and the answers on their way out, of all servers

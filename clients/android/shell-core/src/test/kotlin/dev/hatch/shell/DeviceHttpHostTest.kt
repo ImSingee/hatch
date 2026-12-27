@@ -512,6 +512,29 @@ class DeviceHttpHostTest {
         assertEquals(emptyList(), host.served)
     }
 
+    /** Nor does it end the wait for an instance that has long said nothing. */
+    @Test
+    fun `an answer from before the device slept confirms no server`() {
+        allow()
+        start(background = true)
+        grants = Result.failure(IOException("offline"))
+        thread.pass(200_000)
+        assertEquals("unconfirmed", call("status")["reason"])
+        grants = Result.success(emptyList())
+        // Between two steps of the time that is counted.
+        slow = 4_500
+        reads = 0
+        while (reads == 0) thread.pass(1_000)
+        asleep += 3_600_000
+        val before = events.size
+        thread.pass(5_000)
+        assertEquals(2, reads)
+        assertEquals(emptyList(), events.drop(before))
+        assertEquals("unconfirmed", call("status")["reason"])
+        thread.pass(5_000)
+        assertNull(call("status")["reason"])
+    }
+
     /** Only time in which the grant was asked for says that nobody knows it. */
     @Test
     fun `an old failure keeps no server waiting`() {
