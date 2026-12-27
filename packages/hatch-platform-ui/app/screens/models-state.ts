@@ -40,6 +40,19 @@ export function levelOf(
     : model.defaultThinkingLevel;
 }
 
+/** The models whose name, provider or id holds every word of `query`. */
+export function searchModels(
+  models: readonly ModelChoice[],
+  query: string,
+): readonly ModelChoice[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return models;
+  return models.filter(({ name, providerName, modelId }) => {
+    const text = `${providerName} ${name} ${modelId}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}
+
 /** Where the model the user picked is kept. */
 export type PickedModel = {
   read: () => Promise<ModelSelection | null>;

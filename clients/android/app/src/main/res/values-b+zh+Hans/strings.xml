@@ -84,4 +84,18 @@
     <string name="fullscreen_note">“%1$s”正在全屏显示。返回即可退出。</string>
     <string name="settings">设置</string>
     <string name="not_now">以后再说</string>
+    <string name="actions">App 操作</string>
+    <string name="action_run">运行</string>
+    <string name="action_running">正在运行</string>
+    <string name="action_done">“%1$s”已完成。</string>
+    <string name="action_unanswered">“%1$s”需要你先回答问题，因此没有执行。</string>
+    <string name="action_could_not">“%1$s”未能完成此操作。</string>
+    <string name="action_too_much">“%1$s”返回的内容过多。</string>
+    <string name="action_reopen">请重新打开“%1$s”，再使用此操作。</string>
+    <string name="action_too_long">“%1$s”用时过长。</string>
+    <string name="action_gone">“%1$s”不再提供此操作。</string>
+    <string name="action_signed_out">请在 %2$s 中登录 %1$s。</string>
+    <string name="action_expired">请打开 %1$s 重新登录。</string>
+    <string name="action_unreachable">无法连接 %1$s。</string>
+    <string name="action_unavailable">此操作已不可用。</string>
 </resources>

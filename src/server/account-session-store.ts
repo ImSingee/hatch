@@ -5,7 +5,9 @@
  * Run credential acts for a user without being one of their sessions. Session
  * tokens never leave this module.
  */
+import { and, eq, gt } from 'drizzle-orm';
 import { auth } from '~auth/server';
+import { db, schema } from '~/db';
 import { AppError } from './errors';
 
 export type AccountSession = {
@@ -66,11 +68,16 @@ export async function revokeUserSession(
       code: 'account.currentSessionRevoke',
     });
   }
-  const target = (await activeSessions(userId)).find(
-    (session) => session.id === sessionId,
-  );
-  if (!target) return false;
-  const { internalAdapter } = await auth.$context;
-  await internalAdapter.deleteSession(target.token);
-  return true;
+  // By its id and at once: a password change gives a session another token.
+  const revoked = await db
+    .delete(schema.session)
+    .where(
+      and(
+        eq(schema.session.id, sessionId),
+        eq(schema.session.userId, userId),
+        gt(schema.session.expiresAt, new Date()),
+      ),
+    )
+    .returning({ id: schema.session.id });
+  return revoked.length > 0;
 }

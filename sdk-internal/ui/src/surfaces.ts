@@ -9,8 +9,10 @@
  * (`holdsHostedView`), shows the language its user picked
  * (`showLanguage`), draws Markdown outside a card (`MarkdownDocument`),
  * shows a page in place of all its sections (`OverPage`), answers a desktop
- * menu (`goBack`, `toggleSidebar`), keeps a text's mentions while another
- * field edits it (`moveMentions`, `trimMentioned`) and tells whether it holds
+ * menu (`goBack`, `toggleSidebar`), finds a page by its name
+ * (`SearchPalette`, with `overlayShown` for its shortcut), keeps a text's
+ * mentions while another field edits it (`MentionField`, `trimMentioned`) and
+ * tells whether it holds
  * anything else (`onlyMentions`), shows the steps of an Agent's reply
  * (`StepRow`) under the line of its work (`WorkLine`), reads an Agent's
  * Markdown as plain text (`markdownAsCopied`), lets a button's label take
@@ -29,13 +31,15 @@ export type { WidgetSurfaceHost } from './core/mount';
 export { windowSides } from './core/corner';
 export { SectionsContext, currentPane } from './core/env';
 export { showLanguage } from './core/language';
-export { WrapLabelsContext } from './core/overlay';
+export { WrapLabelsContext, overlayShown } from './core/overlay';
 export { holdsHostedView } from './core/hosted-view';
 export { ListTopContext } from './core/list-top';
 export type { ListTop } from './core/list-top';
 export { PaneLayout } from './core/pane';
 export type { PaneLayoutProps } from './core/pane';
-export { moveMentions, onlyMentions, trimMentioned } from './chat/mentions';
+export { MentionField } from './chat/MentionField';
+export type { MentionFieldProps } from './chat/MentionField';
+export { onlyMentions, trimMentioned } from './chat/mentions';
 export { markdownAsCopied } from './chat/Markdown';
 export { StepDiff, StepRow, StepText, WorkLine } from './chat/Steps';
 export type { StepMark } from './chat/Steps';
@@ -43,6 +47,9 @@ export { MarkdownDocument } from './card/card';
 export { OverPage } from './navigation/OverPage';
 export { goBack } from './navigation/back';
 export { toggleSidebar } from './navigation/nav-context';
+export { SearchPalette } from './navigation/SearchPalette';
+export type { SearchPaletteProps } from './navigation/SearchPalette';
+export type { SearchGroup, SearchOption } from './navigation/search';
 export {
   DetailThemeContext,
   ThemeScope,

@@ -30,6 +30,12 @@ export type UiErrorCode =
   | 'model_unavailable'
   /** The model a message named no longer offers its thinking level. */
   | 'level_unavailable'
+  /** The user's current password was not the one they typed. */
+  | 'password_incorrect'
+  /** The user signs in some other way and has no password. */
+  | 'password_not_set'
+  /** The page or App picked as the homepage is gone. */
+  | 'homepage_unavailable'
   /** No app on the device opened a link. */
   | 'link_not_opened'
   | 'download_not_started'
@@ -72,8 +78,16 @@ export function errorCodeOf(
   connectCode?: unknown,
   publicCode?: string,
 ): UiErrorCode {
-  if (publicCode === 'DASHBOARD_WIDGET_UNAVAILABLE')
-    return 'widget_unavailable';
+  switch (publicCode) {
+    case 'DASHBOARD_WIDGET_UNAVAILABLE':
+      return 'widget_unavailable';
+    case 'PASSWORD_INCORRECT':
+      return 'password_incorrect';
+    case 'PASSWORD_NOT_SET':
+      return 'password_not_set';
+    case 'HOMEPAGE_UNAVAILABLE':
+      return 'homepage_unavailable';
+  }
   switch (connectCode) {
     case 'agent.modelUnavailable':
       return 'model_unavailable';

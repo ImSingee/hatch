@@ -148,7 +148,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['account', 'password', 'set'],
     usage: 'account password set --file <path|-> --yes',
     description:
-      'Replace the caller\'s password. --file is a JSON object {"currentPassword", "newPassword"} (- reads stdin), so neither lands in the shell history; the new one has 8 to 128 characters. Signs every other browser, Hatch app and CLI of the caller out; the session this command signs in with stays, and API keys keep working. With an API key or a Run credential every session is signed out, also the browser the user is in. Prints {signedOutSessions}, never a password. A wrong current password is refused with PASSWORD_INCORRECT (exit 6).',
+      'Replace the caller\'s password. --file is a JSON object {"currentPassword", "newPassword"} (- reads stdin), so neither lands in the shell history; the new one has 8 to 128 characters. Signs every other browser, Hatch app and CLI of the caller out; the session this command signs in with stays with its token (sign out of it if that token may have leaked), and API keys keep working. With an API key or a Run credential every session is signed out, also the browser the user is in. Prints {signedOutSessions}, never a password. A wrong current password is refused with PASSWORD_INCORRECT (exit 6).',
   },
   {
     path: ['account', 'api-key', 'list'],
@@ -956,7 +956,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['dashboard', 'get'],
     usage: 'dashboard get <dashboard-id>',
     description:
-      "Show one dashboard: its settings, the widgets placed on it (id is the placement id that widget layout and widget remove take; supportedSizes lists the only footprints the widget accepts, empty means any; runtime is web for a React widget or native for one the App's native bundle renders) and their x, y, w, h in grid units at each breakpoint (desktop 12 columns, tablet 8, mobile 4).",
+      "Show one dashboard: its settings, the widgets placed on it (id is the placement id that widget layout and widget remove take; supportedSizes lists the only footprints the widget accepts, empty means any; runtime is web for a React widget or native for one the App's native bundle renders; reservedShortcuts lists the keyboard chords its App handles itself) and their x, y, w, h in grid units at each breakpoint (desktop 12 columns, tablet 8, mobile 4).",
   },
   {
     path: ['dashboard', 'create'],
@@ -987,7 +987,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['dashboard', 'widget', 'available'],
     usage: 'dashboard widget available [--limit <n>] [--cursor <cursor>]',
     description:
-      'List the widgets deployed Apps offer: appId, appSlug, widgetId, name, defaultSize, supportedSizes and runtime (web or native). Without --limit it prints every widget; --limit (1-100) prints one page and a nextCursor to pass as --cursor; no nextCursor means the last page.',
+      'List the widgets deployed Apps offer: appId, appSlug, widgetId, name, defaultSize, supportedSizes, runtime (web or native) and reservedShortcuts. Without --limit it prints every widget; --limit (1-100) prints one page and a nextCursor to pass as --cursor; no nextCursor means the last page.',
   },
   {
     path: ['dashboard', 'widget', 'add'],

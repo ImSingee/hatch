@@ -174,13 +174,18 @@ what the CLI already covers: the account (`auth status`), the instance's commit
 (`preferences get` / `set`), the theme and accent (`theme get` / `set` /
 `list`), the Apps' backends (`app backend list` / `start` / `stop` /
 `restart`), the Builders and the deployment queue (`server info`,
-`app deployments queue` / `cancel`) and the Agent Runner
-(`server agent-runner`). App details read what `app get` and `pin list` print. Two of its
-actions belong to the native host and have no CLI command:
+`app deployments queue` / `cancel`), the Agent Runner
+(`server agent-runner`) and the account page (`account name` / `avatar` /
+`password` / `passkey` / `api-key` / `session`, `homepage get` / `set`,
+`preferences set --background-app-minutes`; `app get` prints the pages an App
+names for the homepage). App details read what `app get` and `pin list` print. Three of its
+actions belong to a host or a browser and have no CLI command:
 
 - Sign out (`hatch.host.session.signOut`) ends the host's own login on the
   device: its push registration, its token and its App sessions. The CLI
   signs its own profile out with `hatch auth logout`.
+- Add passkey opens the Web's `/passkeys/add`: making one is a WebAuthn
+  ceremony, which only a browser page of the instance can do.
 - Open source licenses (`hatch.host.licenses.show`) shows the notices of
   what the host app bundles, which only the app has.
 
@@ -652,8 +657,9 @@ this command. It works with every credential.
 
 An App reserves platform shortcut chords with `keyboard.reserve` in its source
 manifest and changes them by deploying. `hatch app get` shows the live
-deployment's chords under `manifest.keyboard.reserve`, which the Web UI reads
-from the same normalized manifest. There is no separate command or Agent Tool.
+deployment's chords under `manifest.keyboard.reserve`, and `hatch dashboard get
+--json` those of each widget's App as `reservedShortcuts`. The Web UI reads both,
+in React and in NSH. There is no separate command or Agent Tool.
 
 ## App-to-App access: manifest only
 
@@ -754,7 +760,9 @@ clients read ([app-actions.md](app-actions.md)), with every field and paged.
 There is no Web UI for it. Actions change only with a deployment, so there is
 nothing to write; the capability is granted with `hatch app native grant`.
 Running an action is bound to the device: it runs the App's own frontend code
-in the client, which the platform has no copy of to run. The backend method a
+in the client, which the platform has no copy of to run. So is adding one to an
+Android home screen, from the App's page in the client: the launcher asks its
+user. The backend method a
 handler calls is reached with `hatch app invoke backend`. No Agent Tool is
 added.
 

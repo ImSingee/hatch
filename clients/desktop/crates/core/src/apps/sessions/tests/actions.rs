@@ -4,7 +4,7 @@ use super::*;
 use crate::trust::tests::Keys;
 use tokio::sync::oneshot;
 
-type Acted = mpsc::Receiver<Result<(), OpenFailure>>;
+type Pressed = mpsc::Receiver<Result<(), OpenFailure>>;
 
 const SHORT: Duration = Duration::from_millis(400);
 
@@ -31,7 +31,7 @@ impl Acting {
 
     fn grant(&self, id: &str, granted: bool) {
         let grants = match granted {
-            true => json!([{ "capability": "menu-bar" }]),
+            true => json!([{ "capability": "menu-bar" }, { "capability": "actions" }]),
             false => json!([]),
         };
         self.fx.stub.route(
@@ -48,7 +48,7 @@ impl Acting {
         );
     }
 
-    fn press(&self, id: &str) -> Acted {
+    fn press(&self, id: &str) -> Pressed {
         let (tx, rx) = mpsc::channel();
         let (sessions, id) = (self.fx.sessions.clone(), id.to_owned());
         self.fx.runtime.spawn(async move {
@@ -58,7 +58,7 @@ impl Acting {
     }
 
     /// A press whose time is over once the sender is used.
-    fn press_until(&self, id: &str) -> (Acted, oneshot::Sender<()>) {
+    fn press_until(&self, id: &str) -> (Pressed, oneshot::Sender<()>) {
         let (tx, rx) = mpsc::channel();
         let (late, deadline) = oneshot::channel();
         let (sessions, id) = (self.fx.sessions.clone(), id.to_owned());
@@ -109,14 +109,28 @@ impl Acting {
 
     /// The request an open App was sent in `session`, once it was.
     fn sent(&self, session: &str) -> String {
+        let action = self.event(session, catalog::ACTION_EVENT);
+        assert_eq!(action["actionId"], "add");
+        assert_eq!(action["source"], json!({ "kind": "menu-bar" }));
+        action["requestId"].as_str().unwrap().to_owned()
+    }
+
+    fn wait_started(&self, session: &str) {
+        let end = Instant::now() + Duration::from_secs(20);
+        while !self.fx.sessions.state().running[session].started {
+            assert!(Instant::now() < end, "it did not start");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn event(&self, session: &str, event: &str) -> Value {
         let end = Instant::now() + Duration::from_secs(20);
         loop {
             let sent = std::mem::take(&mut *self.fx.runner.sent.lock().unwrap());
             for (to, name, data) in sent {
-                if name == ACTION_EVENT {
+                if name == event {
                     assert_eq!(to, session);
-                    assert_eq!(data["actionId"], "add");
-                    return data["requestId"].as_str().unwrap().to_owned();
+                    return data;
                 }
             }
             assert!(Instant::now() < end, "the App was sent no action");
@@ -125,11 +139,11 @@ impl Acting {
     }
 }
 
-fn result(acted: &Acted) -> Result<(), OpenFailure> {
+fn result(acted: &Pressed) -> Result<(), OpenFailure> {
     acted.recv_timeout(Duration::from_secs(20)).expect("an end")
 }
 
-fn nothing(acted: &Acted) {
+fn nothing(acted: &Pressed) {
     assert!(acted.recv_timeout(Duration::from_millis(300)).is_err());
 }
 
@@ -264,6 +278,42 @@ fn an_action_that_takes_too_long_gives_way() {
     assert!(result(&it.press("water")).is_err());
 }
 
+/// What the App answered stands, whatever ends while its engine runs on for
+/// what the App did not wait for.
+#[test]
+fn an_answer_stands_whatever_ends_after_it() {
+    let it = acting();
+    let (acted, late) = it.press_until("water");
+    let answers = |acted: &Pressed, end: &dyn Fn()| {
+        let start = it.fx.start_native();
+        it.wait_started(&start.session);
+        let said = Acting::done(&start, &Acting::request(&start), true);
+        assert_eq!(said["ok"], true);
+        end();
+        assert_eq!(result(acted), Ok(()));
+        assert!(it.stopped(&start.session));
+    };
+    let late = std::cell::Cell::new(Some(late));
+    answers(&acted, &|| {
+        let _ = late.take().unwrap().send(());
+    });
+
+    // The user opens the App, and waits no longer.
+    let patience = Duration::from_millis(1);
+    it.fx
+        .sessions
+        .set_action_times(Duration::from_secs(60), patience);
+    let opened = std::cell::Cell::new(None);
+    answers(&it.press("water"), &|| opened.set(Some(it.open("water"))));
+    let app = it.fx.start_native();
+    answer(&opened.take().unwrap());
+    it.fx.sessions.close(&app.session);
+
+    answers(&it.press("water"), &|| {
+        it.fx.sessions.end_all(Ended::SignedOut);
+    });
+}
+
 #[test]
 fn few_engines_act_at_once() {
     let it = acting();
@@ -305,13 +355,144 @@ fn an_engine_that_ends_fails_its_action_alone() {
     let acted = it.press("water");
     let start = it.fx.start_native();
     // One that still starts is stopped unheard whoever it is for.
-    let end = Instant::now() + Duration::from_secs(20);
-    while !it.fx.sessions.state().running[&start.session].started {
-        assert!(Instant::now() < end, "it did not start");
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    it.wait_started(&start.session);
     it.fx.sessions.end(&start.session, Ended::Crashed);
     assert!(result(&acted).is_err());
     assert!(it.stopped(&start.session));
     assert!(it.fx.events.closed.lock().unwrap().is_empty());
+}
+
+impl Acting {
+    /// Shortcuts runs an action of App `id`.
+    fn ask(&self, id: &str) -> mpsc::Receiver<Result<Acted, Unacted>> {
+        let (tx, rx) = mpsc::channel();
+        let (sessions, id) = (self.fx.sessions.clone(), id.to_owned());
+        self.fx.runtime.spawn(async move {
+            let values = json!({ "amount": 1 });
+            let action = json!({ "name": "add", "values": values, "source": "shortcuts" });
+            let act = Act {
+                acts: &catalog::APP_ACTS,
+                action: action.as_object().unwrap().clone(),
+            };
+            let deadline = tokio::time::sleep(Duration::from_secs(20));
+            let _ = tx.send(sessions.run_action(&id, act, deadline).await);
+        });
+        rx
+    }
+
+    fn says(start: &NativeStart, done: &'static str, answer: Value) -> Value {
+        let (tx, rx) = mpsc::channel();
+        let reply = Box::new(move |said| tx.send(said).unwrap());
+        start.bridge.call(done, &answer, reply);
+        rx.recv_timeout(Duration::from_secs(20)).unwrap()
+    }
+}
+
+/// An action of Shortcuts is asked and answered in its own words, and all the
+/// App says reaches the caller, also an answer that does not say `ok`.
+#[test]
+fn a_shortcut_gets_all_the_app_answers() {
+    let it = acting();
+    let acted = it.ask("water");
+    let start = it.fx.start_native();
+    assert_eq!(start.params["surface"], "app-action");
+    assert!(!start.params.contains_key("glanceAction"));
+    let action = &start.params["appAction"];
+    assert_eq!(
+        (&action["name"], &action["source"]),
+        (&json!("add"), &json!("shortcuts"))
+    );
+    let id = action["requestId"].clone();
+    // Nothing of the menu bar's, though the App holds that too.
+    assert!(!start.calls.contains(&catalog::ACTION_DONE));
+    let host = start.grant["host"].as_array().unwrap();
+    assert!(host.contains(&json!(catalog::APP_ACTION_DONE)));
+    assert!(!host.contains(&json!(catalog::ACTION_DONE)));
+    let refused = Acting::says(&start, catalog::APP_ACTION_DONE, json!({ "ok": true }));
+    assert_eq!(refused["code"], "invalid_argument");
+
+    let answer = json!({ "requestId": id, "say": "Later." });
+    let said = Acting::says(&start, catalog::APP_ACTION_DONE, answer.clone());
+    assert_eq!(said["ok"], true);
+    let acted = acted.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert_eq!(
+        acted,
+        Ok(Acted {
+            answer,
+            open: false
+        })
+    );
+}
+
+/// A press in the menu bar and a shortcut never have the App run twice at
+/// once, and neither is answered by the other's call.
+#[test]
+fn the_menu_bar_and_a_shortcut_take_turns() {
+    let it = acting();
+    let pressed = it.press("water");
+    let start = it.fx.start_native();
+    let asked = it.ask("water");
+    nothing(&pressed);
+    assert!(it.fx.runner.natives.lock().unwrap().is_empty());
+    Acting::done(&start, &Acting::request(&start), true);
+    assert_eq!(result(&pressed), Ok(()));
+    let second = it.fx.start_native();
+    let id = second.params["appAction"]["requestId"].clone();
+    let done = json!({ "requestId": id, "ok": true });
+    Acting::says(&second, catalog::APP_ACTION_DONE, done);
+    assert!(asked.recv_timeout(Duration::from_secs(20)).unwrap().is_ok());
+
+    // In the open App, which answers both kinds.
+    let opened = it.open("water");
+    let app = it.fx.start_native();
+    answer(&opened);
+    let asked = it.ask("water");
+    let action = it.event(&app.session, catalog::APP_ACTS.event);
+    let id = action["requestId"].clone();
+    let expected = json!({
+        "requestId": id, "name": "add", "values": { "amount": 1 }, "source": "shortcuts",
+    });
+    assert_eq!(action, expected);
+    let done = json!({ "requestId": id, "ok": true });
+    let wrong = Acting::says(&app, catalog::ACTION_DONE, done.clone());
+    assert_eq!(wrong["code"], "not_found");
+    Acting::says(&app, catalog::APP_ACTION_DONE, done);
+    let acted = asked.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert!(acted.unwrap().open);
+}
+
+#[test]
+fn why_an_app_gave_no_answer_is_told_apart() {
+    let it = acting();
+    let why = |acted: mpsc::Receiver<Result<Acted, Unacted>>| {
+        let acted = acted.recv_timeout(Duration::from_secs(20)).unwrap();
+        acted.unwrap_err().why
+    };
+    it.grant("water", false);
+    assert_eq!(why(it.ask("water")), Why::Gone);
+    let opened = it.open("water");
+    let start = it.fx.start_native();
+    answer(&opened);
+    it.grant("water", true);
+    assert_eq!(why(it.ask("water")), Why::OpenedBefore);
+    it.fx.sessions.close(&start.session);
+
+    let acted = it.ask("water");
+    let start = it.fx.start_native();
+    it.fx.sessions.close(&start.session);
+    assert_eq!(why(acted), Why::Unfinished);
+
+    let get = "POST /api/rpc/hatch.platform.v1.AppService/GetApp";
+    let refused = json!({ "code": "unauthenticated" });
+    it.fx.stub.route(get, Answer::json(401, refused));
+    assert_eq!(why(it.ask("water")), Why::Refused);
+    // A proxy that shuts the door says nothing about the App.
+    it.fx.stub.route(get, Answer::json(403, Value::Null));
+    assert_eq!(why(it.ask("water")), Why::Unreachable);
+
+    it.grant("water", true);
+    let acted = it.ask("water");
+    it.fx.start_native();
+    it.fx.sessions.end_all(Ended::SignedOut);
+    assert_eq!(why(acted), Why::Ended);
 }

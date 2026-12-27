@@ -30,9 +30,13 @@ export type Page = {
     getItem: (key: string) => string | null;
     setItem: (key: string, value: string) => void;
   };
-  addEventListener: (type: string, listener: () => void) => void;
-  removeEventListener: (type: string, listener: () => void) => void;
+  /** `null` when the browser does not let it. */
+  open: (url: string, target: '_blank') => unknown;
+  addEventListener: (type: string, listener: PageListener) => void;
+  removeEventListener: (type: string, listener: PageListener) => void;
 };
+
+type PageListener = (event: { preventDefault: () => void }) => void;
 
 export type Browser = {
   /** Shows this page's address in the React UI instead, and remembers the
@@ -44,6 +48,12 @@ export type Browser = {
   write: (key: string, value: string) => void;
   /** After each step through the history, by the user or the page. */
   onHistoryStep: (listener: () => void) => () => void;
+  /** Has the browser ask the user before the page goes: its tab closed, a
+   * reload, a link in the same tab. Answers how to stop. */
+  askBeforeLeaving: () => () => void;
+  /** Opens `url` in a tab of its own, so what is typed here stays. Only a
+   * press may; whether the browser did. */
+  openTab: (url: string) => boolean;
   /** Loads the page again. */
   reload: () => void;
   /** Whether the instance no longer has a file this page may still load: it
@@ -97,6 +107,12 @@ export function browserOf(page: Page): Browser {
       page.addEventListener('popstate', listener);
       return () => page.removeEventListener('popstate', listener);
     },
+    askBeforeLeaving() {
+      const ask: PageListener = (event) => event.preventDefault();
+      page.addEventListener('beforeunload', ask);
+      return () => page.removeEventListener('beforeunload', ask);
+    },
+    openTab: (url) => page.open(url, '_blank') !== null,
     reload: () => page.location.reload(),
     async copy(text) {
       const { clipboard } = page.navigator;

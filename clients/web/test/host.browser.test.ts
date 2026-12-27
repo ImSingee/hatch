@@ -129,6 +129,8 @@ test('answers the calls its capabilities promise and refuses the rest', () => {
   // A call added to the contract lands here until this host decides on it.
   expect(refused.map((name) => name.replace('hatch.host.', '')).sort()).toEqual(
     [
+      'actions.list',
+      'actions.pin',
       'camera.capture',
       'consents.list',
       'consents.withdraw',
@@ -980,25 +982,30 @@ test('the browser draws around the App that has the whole page', async () => {
   expect(drawn()).toEqual(['dark', '#101010']);
 });
 
-test('opens only what is safe to open', () => {
-  const opened = vi.spyOn(window, 'open').mockReturnValue(null);
+test('opens only what is safe to open, each in a tab of its own', () => {
+  const opened: (string | null)[][] = [];
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, 'click')
+    .mockImplementation(function (this: HTMLAnchorElement) {
+      opened.push([this.href, this.target, this.rel]);
+    });
   const call = (url: string, mode?: string) =>
     host.call(HOST_CALLS.urlOpen, { url, mode });
   expect(() => call('javascript:alert(1)')).toThrow('javascript:');
   expect(() => call('https://elsewhere.test/f.zip', 'download')).toThrow(
     'this instance',
   );
+  // A mail link too: with a web mail in charge, this page would go for it.
+  const urls = ['https://elsewhere.test/', 'mailto:a@example.test', 'tel:123'];
   vi.stubGlobal('navigator', { userActivation: { isActive: false } });
-  expect(call('https://elsewhere.test/')).toEqual({ opened: false });
-  expect(opened).not.toHaveBeenCalled();
+  for (const url of urls) expect(call(url)).toEqual({ opened: false });
+  expect(opened).toEqual([]);
   vi.stubGlobal('navigator', { userActivation: { isActive: true } });
-  expect(call('https://elsewhere.test/')).toEqual({ opened: true });
-  expect(opened).toHaveBeenCalledWith(
-    'https://elsewhere.test/',
-    '_blank',
-    'noopener,noreferrer',
+  for (const url of urls) expect(call(url)).toEqual({ opened: true });
+  expect(opened).toEqual(
+    urls.map((url) => [url, '_blank', 'noopener noreferrer']),
   );
-  opened.mockRestore();
+  click.mockRestore();
 });
 
 test('does not load the page it came with again and again', () => {
@@ -1036,4 +1043,98 @@ test('a press inside a frame reaches the page as one on its view', async () => {
   );
   document.removeEventListener('pointerdown', listen);
   expect(pressed).toEqual([element, element]);
+});
+
+test("a UI's shortcut pressed inside an App reaches the UI, unless the App keeps it", async () => {
+  const mac = /mac/i.test(navigator.platform);
+  const chord = (more: KeyboardEventInit = {}): KeyboardEventInit => ({
+    key: 'k',
+    code: 'KeyK',
+    metaKey: mac,
+    ctrlKey: !mac,
+    bubbles: true,
+    cancelable: true,
+    ...more,
+  });
+  /** Each press the page heard, on what; the UI takes them while `takes`. */
+  const heard: EventTarget[] = [];
+  let takes = true;
+  const listen = (event: Event) => {
+    heard.push(event.target!);
+    if (takes) event.preventDefault();
+  };
+  document.addEventListener('keydown', listen);
+  const start = async (slug: string, reserved?: string[]) => {
+    const sessionId = await open(app(slug, { reserved }));
+    const viewId = `view-${slug}`;
+    const { element } = mount(viewId);
+    await host.call(HOST_CALLS.appsAttach, { sessionId, viewId });
+    const win = frameOf(slug)!.contentWindow as Window & typeof globalThis;
+    /** Whether the App heard the press. */
+    const press = (init: KeyboardEventInit, on = win) => {
+      let reached = false;
+      const mark = () => {
+        reached = true;
+      };
+      on.addEventListener('keydown', mark, { once: true });
+      on.document.body.dispatchEvent(
+        new (on as typeof win).KeyboardEvent('keydown', init),
+      );
+      on.removeEventListener('keydown', mark);
+      return reached;
+    };
+    return { element, win, press };
+  };
+
+  const plain = await start('plain');
+  expect(plain.press(chord())).toBe(false);
+  expect(heard).toEqual([plain.element]);
+  // Other keys, and those an input method has, are the App's.
+  expect(plain.press(chord({ key: 'j', code: 'KeyJ' }))).toBe(true);
+  expect(plain.press(chord({ shiftKey: true }))).toBe(true);
+  expect(plain.press(chord({ isComposing: true }))).toBe(true);
+  expect(heard).toHaveLength(1);
+  // The UI did not take it: it listens for this one no longer.
+  takes = false;
+  expect(plain.press(chord())).toBe(true);
+  takes = true;
+
+  // A widget runs in a frame of its page's own.
+  const nested = plain.win.document.createElement('iframe');
+  const loaded = new Promise((resolve) => {
+    nested.addEventListener('load', resolve);
+  });
+  nested.srcdoc = '<p>widget</p>';
+  plain.win.document.body.append(nested);
+  await loaded;
+  heard.length = 0;
+  expect(
+    plain.press(chord(), nested.contentWindow as Window & typeof globalThis),
+  ).toBe(false);
+  expect(heard).toEqual([plain.element]);
+
+  // The page it loads next has another document in the same frame.
+  const again = new Promise((resolve) => {
+    nested.addEventListener('load', resolve, { once: true });
+  });
+  nested.srcdoc = '<p>the widget, reloaded</p>';
+  await again;
+  heard.length = 0;
+  expect(
+    plain.press(chord(), nested.contentWindow as Window & typeof globalThis),
+  ).toBe(false);
+  expect(heard).toEqual([plain.element]);
+
+  heard.length = 0;
+  const keeps = await start('keeps', ['mod+k']);
+  expect(keeps.press(chord())).toBe(true);
+  expect(heard).toEqual([]);
+
+  // Deployed again while it runs, an App keeps others.
+  await open(app('plain', { reserved: ['mod+k'] }));
+  expect(plain.press(chord())).toBe(true);
+  await open(app('keeps'));
+  expect(keeps.press(chord())).toBe(false);
+  expect(heard).toEqual([keeps.element]);
+  document.removeEventListener('keydown', listen);
 });

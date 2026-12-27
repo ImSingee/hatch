@@ -5,6 +5,7 @@
  * of a browser, so it must not import these but for their types.
  */
 import type { AboutHatch } from './AboutHatch';
+import type { Account } from './Account';
 import type { AnnouncementTexts } from './AnnouncementTexts';
 import type { Agent } from './Agent';
 import type { AgentRunner } from './AgentRunner';
@@ -23,6 +24,7 @@ import type { Standalone, StandaloneSignIn } from './Standalone';
 /** The pages of the settings, which Me shows. */
 export type SettingsScreens = {
   AboutHatch: typeof AboutHatch;
+  Account: typeof Account;
   AgentRunner: typeof AgentRunner;
   Backends: typeof Backends;
   Builder: typeof Builder;

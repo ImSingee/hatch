@@ -2,8 +2,8 @@ package dev.hatch.shell
 
 import dev.hatch.app.core.AppDescription
 import dev.hatch.app.core.AppScope
-import dev.hatch.app.core.GlanceActionRequest
-import dev.hatch.app.core.GlanceActionResult
+import dev.hatch.app.core.AppRequest
+import dev.hatch.app.core.AppRequestOutcome
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.OpenAppResult
 import dev.hatch.app.core.PlatformException
@@ -230,15 +230,14 @@ interface AppSessionRunner {
     /** Runs a background task in the App's engine, as it is open. */
     suspend fun backgroundTask(request: BackgroundTaskRequest): BackgroundTaskResult = BackgroundTaskResult.SKIPPED
 
-    /** Whether the App, as it is open, can run and answer a tap on a glance of [capability] (`widget`, `live-activity`). */
-    fun takesGlanceActions(capability: String): Boolean = false
+    /** Whether the App, as it is open, can run and answer requests for [capability] (a tap's `widget` or `live-activity`, `actions`). */
+    fun takesRequests(capability: String): Boolean = false
 
-    /** Runs a glance tap in the App's engine, as it is open; cancelled, nothing waits for its answer any more. */
-    suspend fun glanceAction(request: GlanceActionRequest): GlanceActionResult =
-        GlanceActionResult.Failed("unavailable", "This App runs no glance actions.")
+    /** Runs [request] in the App's engine, as it is open; cancelled, nothing waits for its answer any more. */
+    suspend fun request(request: AppRequest): AppRequestOutcome = AppRequestOutcome.Failed("unavailable", "This App runs no actions.")
 }
 
-/** What runs an App now, for a background task or a glance tap: only one engine of an App may. */
+/** What runs an App now, for a background task, a glance tap or an action: only one engine of an App may. */
 sealed class AppEngine {
     /** The App is not open: the work needs an engine of its own. */
     data object None : AppEngine()

@@ -77,11 +77,12 @@ if (await native.supports('health')) {
 - A record of `menstruation` is a moment on Android, `end` is `start`: draw a
   day, not a bar. `cycleStart` is null for what another app recorded there. Work
   cycles out from the gaps between days, or let the user mark the first day.
-- Only the open App reads. A Desk widget, a button on a [glance](glance.md) and
-  a background task have no health data, also after the user allowed it:
-  `native.supports('health')` is false there. For a widget with today's steps,
-  send them to the backend while the App is open and let the widget read them
-  from there, with the time they are from.
+- Only the open App reads. A Desk widget, a button on a [glance](glance.md), an
+  [action](app-actions.md) run while the App is closed and a background task have
+  no health data, also after the user allowed it: `native.supports('health')` is
+  false there. For a widget with today's steps, send them to the backend while
+  the App is open and let the widget read them from there, with the time they are
+  from.
 
 ## Asking the user
 

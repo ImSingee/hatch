@@ -22,7 +22,7 @@ import {
   isAbsolute,
 } from 'node:path';
 import { CliError } from './error';
-import type { Profile } from './config';
+import { selectionFlags, type Profile } from './config';
 import { platformClient } from './client';
 import { prepareApp } from './preparation';
 
@@ -514,10 +514,7 @@ export async function configureOrigin(
   const helper = `credential.${credential.url}.helper`;
   // Git runs the helper through a shell; plain git must resolve the same
   // credential source this checkout was created with.
-  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-  const selection =
-    (config ? `--config ${quote(config)} ` : '') +
-    (credential.profile ? `--profile ${quote(credential.profile)} ` : '');
+  const selection = selectionFlags(config, credential.profile);
   await git(root, signal, ['remote', 'add', 'origin', url]);
   // The empty entry drops helpers inherited from user config, so a keychain
   // cannot store a short-lived token and replay it after it expires.
@@ -526,7 +523,7 @@ export async function configureOrigin(
     'config',
     '--add',
     helper,
-    `!hatch ${selection}git-credential`,
+    `!hatch ${selection && `${selection} `}git-credential`,
   ]);
   await git(root, signal, ['config', 'branch.master.remote', 'origin']);
   await git(root, signal, [

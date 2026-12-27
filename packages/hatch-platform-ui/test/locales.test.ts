@@ -11,6 +11,7 @@ const LOCALES = path.join(ROOT, 'locales');
 /** Values that stay the same in every language: product names, and
  * formats made only of placeholders and symbols. */
 const SAME_EVERYWHERE = new Set([
+  'account.homepage.page.agent',
   'agent.title',
   'app.name',
   'chat.modelChoice',

@@ -248,6 +248,7 @@ async function dashboardDetail(
       defaultSize: widget.defaultSize,
       supportedSizes: widget.supportedSizes,
       runtime: widget.runtime,
+      reservedShortcuts: widget.reservedShortcuts,
     })),
     layouts: current.layouts,
     revision: current.revision,
@@ -1501,6 +1502,7 @@ export function registerPlatformApi(
             defaultSize: widget.defaultSize,
             supportedSizes: widget.supportedSizes,
             runtime: widget.runtime,
+            reservedShortcuts: widget.reservedShortcuts,
           })),
           nextCursor: page.nextCursor,
         };

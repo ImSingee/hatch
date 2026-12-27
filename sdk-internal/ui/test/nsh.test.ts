@@ -9,7 +9,7 @@
  * pages keep the shell's route and
  * title, links open outside where the shell does that, notification cards draw what the platform compiles on every look
  * and take answers, an App shows in the device's language, Android's back
- * closes a list page's detail, a long button label ends in its button, labels
+ * closes a list page's detail, only the App closes a locked dialog, a long button label ends in its button, labels
  * and buttons hold the largest text, a stack's pages keep clear of the insets,
  * composers send only outside a composition, list rows share their width
  * between title and value, swipe, open menus and page, a page that does not
@@ -137,6 +137,12 @@ describe.skipIf(!nsh)('with NSH', () => {
     );
   }, 240_000);
 
+  it('finds a place by its name with the keyboard, on every look', () => {
+    expect(run(['test', 'app/search.test.tsx'], fixture('search'))).toMatch(
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
+    );
+  }, 240_000);
+
   it("shows an App in the language of the device's tag, whatever script it names", () => {
     expect(run(['test', 'app/language.test.tsx'], fixture('language'))).toMatch(
       /^ok\n[\s\S]*\b[1-9]\d* passed/,
@@ -145,6 +151,12 @@ describe.skipIf(!nsh)('with NSH', () => {
 
   it("closes a list page's detail on Android's back", () => {
     expect(run(['test', 'app/back.test.tsx'], fixture('back'))).toMatch(
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
+    );
+  }, 240_000);
+
+  it('lets only the App close a locked dialog or sheet, whatever the look', () => {
+    expect(run(['test', 'app/dialog.test.tsx'], fixture('dialog'))).toMatch(
       /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
