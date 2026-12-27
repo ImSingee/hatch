@@ -2,7 +2,7 @@
 //! them, the App answers what it let in. Every wait here has an end, since
 //! whoever is on the network may open a connection.
 
-use super::check::{Access, Judged, Let, MAX_BODY, judge};
+use super::check::{Access, Judged, Let, MAX_BODY, judge, name_cookies};
 use super::net::Place;
 use super::{COOKIES, DeviceAnswer, Handed, MAX_WAITING, Server, WORK};
 use base64::Engine as _;
@@ -205,7 +205,9 @@ impl Server {
             Ok(body) => body,
             Err(status) => return refusal(status),
         };
-        self.ask(parts, heard, access, body, from, closing).await
+        let mut answer = self.ask(parts, heard, access, body, from, closing).await;
+        name_cookies(answer.headers_mut(), at.port());
+        answer
     }
 
     /// Hands the App a request that was let in, and waits for its answer.

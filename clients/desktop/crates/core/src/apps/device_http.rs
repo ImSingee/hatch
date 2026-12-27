@@ -24,8 +24,8 @@ use tokio::sync::{Semaphore, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-/// What the names of Hatch's own cookies start with: no App hears of them,
-/// and none sets one.
+/// What the names of the cookies of every server start with: a browser sends
+/// those of a host to all its ports.
 const COOKIES: &str = "hatch-";
 /// Requests an App works on at the same time.
 const MAX_WAITING: usize = 8;

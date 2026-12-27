@@ -1,5 +1,6 @@
 {
-  "about": "What becomes of an App's answer (`respond`). `headers` are those it has at least, each with all its values, `without` those it must not have; `body` is base64. A refused one fails the call, and the sender gets 500.",
+  "about": "What becomes of an App's answer (`respond`). `headers` are those it has at least, each with all its values, `without` those it must not have, from a server on `port`; `body` is base64. A refused one fails the call, and the sender gets 500.",
+  "port": 8421,
   "cases": [
     {
       "name": "a page",
@@ -105,18 +106,22 @@
       }
     },
     {
-      "name": "the App's cookies, and none of Hatch's",
+      "name": "cookies that no other server on the device hears, nor takes for its own",
       "given": {
         "status": 200,
         "headers": {
-          "Set-Cookie": ["a=1", " hatch-8421=x", "HATCH-8421=x", "b=2"]
+          "Set-Cookie": ["a=1; Path=/a", " hatch-8421=x", "=x", "x", "b="]
         },
         "body": ""
       },
       "expect": {
         "status": 200,
         "headers": {
-          "set-cookie": ["a=1", "b=2"]
+          "set-cookie": [
+            "hatch-8421-a=1; Path=/a",
+            "hatch-8421-hatch-8421=x",
+            "hatch-8421-b="
+          ]
         },
         "body": ""
       }

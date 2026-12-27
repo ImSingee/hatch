@@ -88,7 +88,7 @@ function Share() {
   const state = useDeviceServer();
   return (
     <Page title="Drop a note">
-      {state().link ? <Text>{state().link}</Text> : null}
+      {state().link ? <Text selectable>{state().link}</Text> : null}
       {can() ? (
         <Button
           label={state().running ? 'Stop sharing' : 'Share'}
@@ -141,8 +141,12 @@ function Share() {
 - `request.signal` aborts once nobody waits any more: the sender hung up, or
   the time is over. The request counts among the 8 until the handler returns,
   2 minutes at most: after that another one runs beside a handler that still
-  does. So pass the signal to what takes long (`fetch(url, { signal })`) and check
-  it in loops.
+  does. So check `request.signal.aborted` in loops and between the steps of what
+  takes long. A call to the App's own server that is under way goes on.
+- Set cookies with `Set-Cookie` in an answer; `request.headers.cookie` has those
+  and no others. One that a page's script sets does not reach the handler, and
+  pages of other Apps' servers can read a cookie that is not `HttpOnly`. A page
+  keeps what only it needs in `localStorage`.
 - Hatch lets no other site show the App's pages in a frame. A
   `Content-Security-Policy` of your own keeps that unless it names
   `frame-ancestors`.

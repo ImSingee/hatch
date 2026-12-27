@@ -57,9 +57,17 @@ Hatch checks each request, in this order, before the App hears of it:
 5. **Size.** `Transfer-Encoding` gets 411, a body over 1 MiB 413.
 
 The App never gets the key: not in the query, the headers, a `Referer` or a
-cookie. No cookie whose name begins with `hatch-` reaches it, and it can set
-none: a browser sends a host's cookies to all its ports, so the servers of two
-Apps would hear each other's.
+cookie.
+
+A browser sends a host's cookies to all its ports, so the servers of two Apps
+would hear each other's, and those of any other service on the device. A
+cookie `theme` the App sets is therefore `hatch-<port>-theme` in the browser;
+the App hears it as `theme`, and no other cookie. A cookie without a name is
+dropped. One that a script of a page sets does not reach the App. The pages of
+all these servers do see each other's cookies in `document.cookie`, and can set
+ones by any name: `HttpOnly` hides a cookie from them, and what a cookie says
+proves nothing unless the App can check it. After a change of port they start
+anew.
 
 The log has the method, the status and the sender of a request, never its
 path, its body or the key.
@@ -187,7 +195,8 @@ until Hatch restarts, and gone for good with the next write that works. Until
 then the App stays in "App permissions", which says that it failed.
 
 A question open as the grant ends goes away, and a yes to it is none, also when
-the grant is back by then.
+the grant is back by then. The same goes for one open as the user takes back
+what they allowed the App.
 
 A device that was offline while a grant ended and was given again knows of
 neither.

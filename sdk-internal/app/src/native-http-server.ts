@@ -57,8 +57,8 @@ export type DeviceRequest = {
   /**
    * Aborts once nobody waits for the answer: the sender hung up, their 25
    * seconds are over, or the server stopped. The request counts among the 8
-   * an App works on until the handler is done, so give this to what takes
-   * long, such as `fetch`.
+   * an App works on until the handler is done, so check `aborted` between the
+   * steps of what takes long. A call to the App's server under way goes on.
    */
   signal: AbortSignal;
 };
@@ -351,6 +351,8 @@ function server(): DeviceServer {
         'renewLink',
       );
       if (events === before) hear({ ...state(), link });
+      // What was said meanwhile may be of before the new key, or later.
+      else await askState();
       return link;
     },
   };

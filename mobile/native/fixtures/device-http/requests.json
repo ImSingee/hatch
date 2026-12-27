@@ -98,11 +98,11 @@
       }
     },
     {
-      "name": "the key as a cookie, and the App's own cookies",
+      "name": "the key as a cookie, and of the others only the App's own",
       "head": [
         "GET / HTTP/1.1",
         "Host: 192.168.1.7:8421",
-        "Cookie: theme=dark; hatch-8421=Zm9vYmFyMTIzNDU2Nzg5MA; hatch-9000=other"
+        "Cookie: hatch-8421-theme=dark; hatch-8421=Zm9vYmFyMTIzNDU2Nzg5MA; hatch-9000=other; hatch-9000-theme=light; session=of-another-service"
       ],
       "expect": {
         "status": 200,
@@ -124,7 +124,7 @@
       "head": [
         "GET / HTTP/1.1",
         "Host: 192.168.1.7:8421",
-        "Cookie: name=José; hatch-8421=Zm9vYmFyMTIzNDU2Nzg5MA; theme=dark"
+        "Cookie: name=Zoë; hatch-8421-name=José; hatch-8421=Zm9vYmFyMTIzNDU2Nzg5MA; hatch-8421-theme=dark"
       ],
       "expect": {
         "status": 200,
@@ -435,7 +435,7 @@
       "head": [
         "GET /a?key=x&b=1 HTTP/1.1",
         "Host: 192.168.1.7:8421",
-        "Cookie: hatch-8421=x; a=1"
+        "Cookie: hatch-8421=x; hatch-8421-a=1"
       ],
       "expect": {
         "status": 200,

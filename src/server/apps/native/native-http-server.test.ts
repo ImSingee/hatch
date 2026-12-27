@@ -277,4 +277,24 @@ describe('deviceServer', () => {
     await server.stop();
     expect(state()).toMatchObject({ running: false, link: null });
   });
+
+  it('has the new link also when something else changed meanwhile', async () => {
+    let now: object = started();
+    const { deviceServer, useDeviceServer, change } = await load({
+      start: started,
+      status: () => now,
+      renewLink: () => {
+        // Said before the shell made the key.
+        change({ ...started(), inBackground: true });
+        now = { ...started(), link: `${link}2`, inBackground: true };
+        return { link: `${link}2` };
+      },
+    });
+    const server = await deviceServer.start(() => ({}));
+    expect(await server.renewLink()).toBe(`${link}2`);
+    expect(useDeviceServer()()).toMatchObject({
+      link: `${link}2`,
+      inBackground: true,
+    });
+  });
 });
