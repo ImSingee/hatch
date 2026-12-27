@@ -2367,13 +2367,12 @@ read, as only then is it known which are pinned). The Dashboards page (from the
 switcher's Manage dashboards) makes, renames, describes, pins, orders and
 deletes dashboards on the Desk's own state, so that the Desk already shows
 a change on the way back; the order is changed with Move up and Move down, or by
-dragging a row with the mouse. The
-description of the dashboard on show is above its widgets. Edit widgets, in the
-same menu, reads the dashboard and opens its editor: widgets are added,
-removed, moved and sized on the desktop, tablet or mobile layout from each
-card's menu, with the arrow keys or by dragging (a card with the mouse, its
-handle on a touch screen, its corner to size it), and Done saves it all as one change. The
-draft outlives the editor's page, not the app. When the dashboard changed
+dragging a row with the mouse. The description of the dashboard on show is above
+its widgets. Edit widgets, in the same menu, reads the dashboard and opens its
+editor: widgets are added, removed, moved and sized on the desktop, tablet or
+mobile layout from each card's menu, with the arrow keys or by dragging (a card
+with the mouse, its handle on a touch screen, its corner to size it), and Done
+saves it all as one change. The draft outlives the editor's page, not the app. When the dashboard changed
 elsewhere it cannot be saved; when an App no longer offers one of its widgets,
 the editor marks the widget, and the rest can be saved once it is removed.
 
