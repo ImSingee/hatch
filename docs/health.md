@@ -241,8 +241,8 @@ it is the user's record. They delete it in the Health app, or in Health Connect.
   type, and `daily` has no day that ends before it. The system does not say
   when it was; the client goes by when it saw the first permission, which may
   be later: then days are missing, and none is wrongly empty.
-- The system reads for an app only while it is in front. `write` works behind,
-  too.
+- The system reads for an app only while it is in front, and for some seconds
+  after. `write` works behind, too.
 - Daily numbers of `amount` and `intake` types and of `heart-rate` are the
   store's own, which count a moment once by the order of apps the user set
   there. They are asked for by the moments a day begins and ends: grouped by
