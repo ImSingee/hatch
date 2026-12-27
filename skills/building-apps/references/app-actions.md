@@ -1,14 +1,12 @@
-# Actions in Siri and Shortcuts
+# Actions in Siri, Shortcuts and behind the icon
 
 Read this reference when the user wants to do something in a native App
 (`app.runtime: 'native'`) without opening it: by voice, from a shortcut or an
 automation, or from the Hatch icon.
 
-Hatch for iPhone and iPad runs them, on iOS 17.2 or later. Hatch for Android
-does not yet, and Hatch for Mac only in a build that a developer signed with a
-certificate, not in the one people download: tell the user so before you build
-this for one of them. Android will have no voice: there the actions appear when
-the user holds the Hatch icon.
+Hatch for iPhone and iPad runs them, on iOS 17.2 or later, and Hatch for Android.
+Hatch for Mac does only in a build that a developer signed with a certificate,
+not in the one people download: tell the user so before you build this for it.
 
 On the iPhone, and on such a Mac from macOS 14, the user finds them in the
 Shortcuts app under Hatch, as "Run App Action": they pick the action, and fill or
@@ -16,6 +14,15 @@ leave empty the fields Text, Number, Date and Choice. The fields always have
 these names, so an input's `ask` has to say what it is about. Siri runs a
 shortcut by the name the user gave it, and without one "Run Log water in Hatch".
 New actions appear there once the user opened Hatch again after the deploy.
+
+On Android there is no voice and no automation. Touching and holding the Hatch
+icon shows up to four actions, of each App **the first two it declares**, from
+the App opened last on; from there the user can drag one to the home screen, and any other of the
+App's from its page in Hatch: Apps, the App's details, "Add to home screen". So
+put the most used first, and keep titles short: a launcher cuts them after about
+12 letters. A press opens a small card that asks for what has no default, runs
+the action and shows `say`. Inputs with a default are not asked for there: where
+the user should choose each time on Android, leave the default out.
 
 ## Declaring
 

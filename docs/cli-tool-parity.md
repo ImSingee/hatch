@@ -657,8 +657,9 @@ this command. It works with every credential.
 
 An App reserves platform shortcut chords with `keyboard.reserve` in its source
 manifest and changes them by deploying. `hatch app get` shows the live
-deployment's chords under `manifest.keyboard.reserve`, which the Web UI reads
-from the same normalized manifest. There is no separate command or Agent Tool.
+deployment's chords under `manifest.keyboard.reserve`, and `hatch dashboard get
+--json` those of each widget's App as `reservedShortcuts`. The Web UI reads both,
+in React and in NSH. There is no separate command or Agent Tool.
 
 ## App-to-App access: manifest only
 
@@ -761,7 +762,9 @@ nothing to write; the capability is granted with `hatch app native grant`.
 Running an action is bound to the device: it runs the App's own frontend code
 in the client, which the platform has no copy of to run. What Shortcuts and
 Siri show is the same list: on the iPhone, and on a Mac only from a build signed
-with a developer certificate, which no published one is. The backend method a
+with a developer certificate, which no published one is. Adding one to an
+Android home screen, from the App's page in the client, is bound to the device
+too: the launcher asks its user. The backend method a
 handler calls is reached with `hatch app invoke backend`. No Agent Tool is
 added.
 

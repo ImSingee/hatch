@@ -383,7 +383,7 @@ describe('dashboard save', () => {
 });
 
 describe('dashboard command output', () => {
-  it('names each widget runtime, web for one the platform left unset', async () => {
+  it('names each widget runtime, web for one the platform left unset, and the shortcuts its App keeps', async () => {
     const widget = {
       appId: 'app-notes',
       appSlug: 'notes',
@@ -397,7 +397,13 @@ describe('dashboard command output', () => {
             detail: {
               dashboard: { id: 'home', name: 'Home' },
               widgets: [
-                { ...widget, id: 'p1', widgetId: 'beds', runtime: 'native' },
+                {
+                  ...widget,
+                  id: 'p1',
+                  widgetId: 'beds',
+                  runtime: 'native',
+                  reservedShortcuts: ['mod+k'],
+                },
                 { ...widget, id: 'p2', widgetId: 'paths', runtime: 'web' },
                 { ...widget, id: 'p3', widgetId: 'older' },
               ],
@@ -405,7 +411,12 @@ describe('dashboard command output', () => {
           }),
           listAvailableWidgets: () => ({
             widgets: [
-              { ...widget, widgetId: 'beds', runtime: 'native' },
+              {
+                ...widget,
+                widgetId: 'beds',
+                runtime: 'native',
+                reservedShortcuts: ['mod+k'],
+              },
               { ...widget, widgetId: 'older' },
             ],
           }),
@@ -420,10 +431,14 @@ describe('dashboard command output', () => {
       ['paths', 'web'],
       ['older', 'web'],
     ]);
+    const kept = (all: { reservedShortcuts: string[] }[]) =>
+      all.map(({ reservedShortcuts }) => reservedShortcuts);
+    expect(kept(detail.widgets)).toEqual([['mod+k'], [], []]);
     const available = await client.dashboards.availableWidgets({ limit: 10 });
     expect(available.widgets.map(({ runtime }) => runtime)).toEqual([
       'native',
       'web',
     ]);
+    expect(kept(available.widgets)).toEqual([['mod+k'], []]);
   });
 });

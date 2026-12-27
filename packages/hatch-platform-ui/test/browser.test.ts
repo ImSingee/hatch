@@ -88,3 +88,14 @@ it('copies where the browser has no clipboard, as over plain HTTP', async () => 
   expect(copied).toEqual(['0123abc']);
   await expect(over(false).copy('0123abc')).rejects.toThrow('not copied');
 });
+
+it('has the browser ask before the page goes, for as long as it is asked to', () => {
+  const page = new EventTarget();
+  const { askBeforeLeaving } = browserOf(page as unknown as Page);
+  const asks = () =>
+    !page.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+  const stop = askBeforeLeaving();
+  expect(asks()).toBe(true);
+  stop();
+  expect(asks()).toBe(false);
+});

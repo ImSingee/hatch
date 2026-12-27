@@ -20,5 +20,21 @@
         <item name="android:windowBackground">@android:color/black</item>
     </style>
 
+    <!-- An App's action, over the home screen, as a dialog on a window of the whole screen (ActionActivity.frame); dark in values-night. -->
+    <style name="Theme.Hatch.Action" parent="android:Theme.DeviceDefault.Light.Dialog.MinWidth">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
+
+    <!-- Where the dialog has its background from. -->
+    <style name="Theme.Hatch.Action.Card" parent="android:Theme.DeviceDefault.Light.Dialog.MinWidth" />
+
+    <!-- A shortcut's icon, as those of the app made for one App (ic_shortcut_reload). -->
+    <color name="shortcut_plate">#F1F1F1</color>
+    <color name="shortcut_glyph">#1F1F1F</color>
+
     <color name="shell_background">#EDEBE6</color>
 </resources>
