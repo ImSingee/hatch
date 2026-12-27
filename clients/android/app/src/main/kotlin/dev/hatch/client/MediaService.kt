@@ -82,6 +82,7 @@ class SystemMediaControls(private val context: Context) : MediaControls {
         this.shown = shown
         // Another App's queue may take this one's place at once.
         if (shown == null) {
+            pressed = false
             main.post { if (this.shown == null) end() }
             return
         }
@@ -91,11 +92,14 @@ class SystemMediaControls(private val context: Context) : MediaControls {
         val session = session ?: makeSession(player).also { session = it }
         if (session.mediaButtonPreferences.size != buttons.size) session.setMediaButtonPreferences(buttons)
         if (shown.status.sounds && service == null && !starting) start()
-        // It did not come to it: the next app may have the sound for good, or the item failed.
-        if (!shown.status.sounds && took) {
-            took = false
-            main.post { service?.triggerNotificationUpdate() }
-        }
+        if (!shown.status.sounds) leave()
+    }
+
+    /** It did not come to it: the next app may have the sound for good, the item failed, or another queue took its place. */
+    private fun leave() {
+        if (!took) return
+        took = false
+        main.post { service?.triggerNotificationUpdate() }
     }
 
     private fun makeSession(player: Player): MediaSession {
@@ -186,9 +190,10 @@ class SystemMediaControls(private val context: Context) : MediaControls {
     fun placed() {
         owes = false
         took = true
-        if (!pressed) return
+        val plays = pressed
         pressed = false
-        command(MediaCommand.Play)
+        if (plays) command(MediaCommand.Play)
+        if (!sounds) leave()
     }
 
     /** The session goes on without [service], and to the next one: what listens for the old one would stop that. */
@@ -361,9 +366,9 @@ class MediaService : MediaSessionService() {
     override fun onUpdateNotificationAsync(session: MediaSession, startInForegroundRequired: Boolean): ListenableFuture<Void?> =
         if (ended) Futures.immediateVoidFuture() else super.onUpdateNotificationAsync(session, startInForegroundRequired)
 
-    /** Hatch was swiped away. Media3 would also end what still loads. */
+    /** Hatch was swiped away. Media3 would also end what still loads, and leave a paused queue in the controls. */
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (!controls.sounds) super.onTaskRemoved(rootIntent)
+        if (!controls.sounds) controls.command(MediaCommand.Stop)
     }
 
     override fun onDestroy() {

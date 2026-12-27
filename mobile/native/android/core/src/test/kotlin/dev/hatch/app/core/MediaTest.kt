@@ -58,6 +58,16 @@ class MediaTest {
         assertNull(MediaAddresses.of("https://hatch.example", "../notes"))
     }
 
+    /** An App writes the path, and the host's main thread reads it. */
+    @Test
+    fun escapesNestedWithoutEnd() {
+        fun nested(times: Int) = addresses().request("/%" + "25".repeat(times) + "61", MediaAddresses.Use.PATH)
+        assertNotNull(nested(3))
+        val started = System.nanoTime()
+        assertNull(nested(100_000))
+        assertTrue(System.nanoTime() - started < 2_000_000_000, "it is not read to its end")
+    }
+
     @Test
     fun whatPlayTakes() {
         for (case in fixture("player").cases("read")) {

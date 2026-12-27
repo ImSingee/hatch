@@ -144,7 +144,9 @@ An address is refused before any request when its text holds
 - in a `path`, before its `?`: no `/` at the start, an empty segment other
   than the last, or a segment that is `.` or `..`, has a `/` or `\` in it or
   is not UTF-8, as it is or after decoding it any number of times. Each time
-  every escape is decoded, and a `%` that begins none stays as it is;
+  every escape is decoded, and a `%` that begins none stays as it is. A client
+  may refuse a path that takes more than 16 times, as Android does: the time
+  it takes would grow with the square of the length;
 - in a `url`: an `@` before the path, or no host.
 
 Then the client builds the URL, and checks the **finished URL** again: the
@@ -256,7 +258,9 @@ there.
   sound: a `ClipPlayer`, or a `ClipVideo` that is not muted, pauses the queue
   for good, and a queue that starts pauses them. `Sound` plays over it.
 - Hatch swiped away from the recent apps goes on playing, also while an item
-  loads; a queue that is paused, ended or failed ends.
+  loads; a queue that is paused, ended or failed ends, and `last` keeps the
+  place. Once Android ended the service nothing hears of the swipe, and the
+  queue stays in the controls while the process lives.
 
 ## Clips
 

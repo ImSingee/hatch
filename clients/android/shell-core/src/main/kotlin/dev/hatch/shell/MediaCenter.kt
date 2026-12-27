@@ -146,6 +146,9 @@ sealed class MediaCommand {
 
     data object Pause : MediaCommand()
 
+    /** The queue ends, and its place is kept: Hatch was swiped away. */
+    data object Stop : MediaCommand()
+
     data object Next : MediaCommand()
 
     data object Previous : MediaCommand()
@@ -187,7 +190,7 @@ class MediaCenter(
     /** An App on one instance, for one account. */
     data class Owner(val account: DeviceAccount, val appId: String)
 
-    private class Queue(val owner: Owner, val token: String, val addresses: MediaAddresses, val playback: MediaPlayback) {
+    private class Queue(val owner: Owner, var token: String, val addresses: MediaAddresses, val playback: MediaPlayback) {
         /** Counts its loads; artwork of an older one is dropped. */
         var load = 0
 
@@ -348,6 +351,8 @@ class MediaCenter(
     /** Loads the queue's item, once the App may still play: its webhook does not know of the grant. */
     private fun load() {
         val queue = queue ?: return
+        // Its account may have signed in anew.
+        apps.session(queue.owner.account.origin)?.let { (token, user) -> if (user.id == queue.owner.account.user) queue.token = token }
         device.unload()
         queue.load += 1
         queue.waits = true
@@ -433,16 +438,20 @@ class MediaCenter(
         device.position?.let { queue.playback.at(it.seconds, it.duration) }
     }
 
-    private fun commanded(command: MediaCommand) = perform {
+    private fun commanded(command: MediaCommand) {
+        if (command == MediaCommand.Stop) queue?.let { stop(it.owner) } else perform { move(command) }
+    }
+
+    private fun MediaPlayback.move(command: MediaCommand): MediaPlayback.Effect =
         when (command) {
             MediaCommand.Play -> resume()
             MediaCommand.Pause -> pause()
+            MediaCommand.Stop -> MediaPlayback.Effect.NONE
             MediaCommand.Next -> next()
             MediaCommand.Previous -> previous()
             is MediaCommand.Seek -> seek(command.seconds)
             is MediaCommand.Skip -> seek(state.seconds + command.seconds)
         }
-    }
 
     // Telling of it
 

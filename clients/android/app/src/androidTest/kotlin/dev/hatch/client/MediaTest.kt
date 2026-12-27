@@ -214,8 +214,15 @@ class MediaTest {
         staysOn("it plays", true)
         onMain { component.show(false) }
         staysOn("its picture is gone", false)
+        onMain { component.show(true) }
+        staysOn("it is back", true)
+        lateinit var place: FrameLayout
         onMain {
-            component.show(true)
+            place = component.view().parent as FrameLayout
+            place.removeView(component.view())
+            assertEquals(false, component.view().keepScreenOn, "its place left the window")
+            assertNull(component.texture.parent)
+            place.addView(component.view(), FrameLayout.LayoutParams(300, 300))
             device.pause()
             device.seek(0.0)
         }
@@ -285,7 +292,7 @@ class MediaTest {
             controls.command = {
                 // The notification says so a moment later.
                 pressed += it to (Build.VERSION.SDK_INT < 29 || controls.service?.foregroundServiceType == ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-                controls.show(if (it == MediaCommand.Play) shown else paused)
+                controls.show(if (it == MediaCommand.Play) shown else paused.takeIf { _ -> it != MediaCommand.Stop })
             }
             controls.show(shown)
             system = MediaController(app, controls.session!!.platformToken)
@@ -319,7 +326,19 @@ class MediaTest {
             controls.show(paused)
             second.onTaskRemoved(null)
         }
-        eventually("it ended") { controls.service == null }
+        assertEquals(MediaCommand.Stop, pressed.poll(10, TimeUnit.SECONDS)?.first)
+        eventually("it ended") { controls.service == null && flags() == null }
+
+        // Play is of the queue it was pressed for, not of one that takes its place meanwhile.
+        onMain {
+            controls.show(paused)
+            controls.session!!.player.play()
+            controls.show(null)
+            controls.show(paused.copy(itemId = "7"))
+        }
+        eventually("the service came for it") { controls.service != null }
+        assertNull(pressed.poll(2, TimeUnit.SECONDS))
+        eventually("it is not held for nothing") { flags() != null && !isInForeground() }
     }
 
     private companion object {

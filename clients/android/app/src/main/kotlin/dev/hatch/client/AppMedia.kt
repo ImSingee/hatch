@@ -78,7 +78,8 @@ class MediaPictureComponent(context: Context, private val device: ExoMediaDevice
 
             override fun onDetachedFromWindow() {
                 super.onDetachedFromWindow()
-                draw()
+                // Until this returns it still counts as attached.
+                draw(attached = false)
             }
         }
 
@@ -99,8 +100,8 @@ class MediaPictureComponent(context: Context, private val device: ExoMediaDevice
      * The texture is there only while it is needed: one that is hidden gives the player nothing to draw on, and one that
      * stays keeps the last frame of the video before.
      */
-    private fun draw() {
-        if (shows && frame.isAttachedToWindow) {
+    private fun draw(attached: Boolean = frame.isAttachedToWindow) {
+        if (shows && attached) {
             if (texture.parent == null) frame.addView(texture)
             device.show(this)
         } else {
