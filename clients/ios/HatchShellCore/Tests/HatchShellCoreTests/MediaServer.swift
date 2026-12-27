@@ -18,6 +18,9 @@ final class MediaServer: @unchecked Sendable {
         /// the client had the time to take them: a reset throws away what it
         /// has not read yet.
         var dropsAfter: Int?
+        /// Sends nothing more once this many bytes of the body are sent, and
+        /// leaves the connection open.
+        var standsAfter: Int?
         /// Bytes a second; as fast as it goes when nil.
         var pace: Int?
     }
@@ -96,6 +99,11 @@ final class MediaServer: @unchecked Sendable {
         var head = "HTTP/1.1 \(answer.status) x\r\ncontent-length: \(answer.body.count)\r\nconnection: close\r\n"
         for (name, value) in answer.headers { head += "\(name): \(value)\r\n" }
         connection.send(content: Data((head + "\r\n").utf8), completion: .contentProcessed { _ in })
+        if let stands = answer.standsAfter {
+            return connection.send(
+                content: answer.body.prefix(stands), contentContext: .defaultMessage, isComplete: false,
+                completion: .contentProcessed { _ in })
+        }
         let body = answer.dropsAfter.map { answer.body.prefix($0) } ?? answer.body
         let lingers = (answer.dropsAfter ?? 0) > 0 ? 0.5 : 0
         stream(Data(body), pace: answer.pace, lingers: lingers, on: connection)

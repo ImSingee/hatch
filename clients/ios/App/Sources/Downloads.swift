@@ -377,9 +377,8 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
 
     /// Shows `controller` over what is on screen, once a dialog on its way
     /// in or out is there or gone, unless it is no longer `wanted` by then.
-    /// It waits for an alert to be answered: the answer would take what
-    /// stands above it away too, a picker still on its way in without a word.
-    /// Only the progress is no question, and a failure shows over it.
+    /// It waits for an alert to be answered, which it would hide unread. Only
+    /// the progress is no question, and a failure shows over it.
     /// UIKit makes a save picker ready for a moment before it shows, and
     /// drops without a word what else is to show meanwhile: so this asks
     /// again until `controller` came up.

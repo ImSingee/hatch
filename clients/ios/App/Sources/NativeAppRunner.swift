@@ -40,8 +40,8 @@ final class NativeAppRunner: ShownRunner {
     private let media: MediaCalls?
     /// Files, links, the clipboard and sharing; a widget has none.
     private let device: AppDevice?
-    /// The glance actions the open App runs, and the capabilities they may
-    /// come from.
+    /// The glance taps and actions the open App runs, and the capabilities
+    /// they may come from.
     private let taps: OpenAppTaps
     private let tapCapabilities: Set<String>
 
@@ -140,9 +140,11 @@ final class NativeAppRunner: ShownRunner {
         if let alarms { handlers[Alarm.capability] = alarms }
         let taps = OpenAppTaps()
         self.taps = taps
-        let glance = widget == nil ? offered.intersection([GlanceCenter.widget, GlanceCenter.liveActivity]) : []
-        tapCapabilities = glance.filter(app.nativeGrants.holds)
-        for capability in glance { handlers[capability] = GlanceTapCalls(capability: capability, open: taps) }
+        let tapped =
+            widget == nil
+            ? offered.intersection([GlanceCenter.widget, GlanceCenter.liveActivity, AppAction.capability]) : []
+        tapCapabilities = tapped.filter(app.nativeGrants.holds)
+        for capability in tapped { handlers[capability] = GlanceTapCalls(capability: capability, open: taps) }
         let device = downloads.flatMap { [engine] in
             AppDevice(
                 origin: origin, appId: app.appId, token: token,
@@ -293,13 +295,13 @@ final class NativeAppRunner: ShownRunner {
         return await task.run(request) { engine.send(BackgroundTasks.event, $0) }
     }
 
-    func takesGlanceActions(from capability: String) -> Bool {
+    func takesRequests(of capability: String) -> Bool {
         token.value != nil && tapCapabilities.contains(capability)
     }
 
-    func glanceAction(_ action: GlanceActionRequest) async -> GlanceActionOutcome {
-        guard takesGlanceActions(from: action.source.capability) else { return .failed }
-        return await taps.run(action) { engine.send(GlanceActionRequest.event, $0) }
+    func request(_ request: AppRequest) async -> AppRequestOutcome {
+        guard takesRequests(of: request.capability) else { return .failed }
+        return await taps.run(request) { engine.send($0, $1) }
     }
 
     var isOnScreen: Bool { engine.isOnScreen }
