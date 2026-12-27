@@ -3,8 +3,10 @@ package dev.hatch.client
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.Configuration
+import android.health.connect.HealthConnectManager
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -16,6 +18,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.RequiresApi
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import dev.hatch.shell.ThemeGround
@@ -70,6 +73,37 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
             exitFullscreen()
             alarmNotifications.launch(Glances.NOTIFICATIONS)
         }
+        answer.await()
+    }
+
+    /** Who waits for the user to be done with the system's sheet about health data, or with its settings. [HealthQuestions] asks one thing at a time. */
+    private var askingHealth: CompletableDeferred<Unit>? = null
+    private val health = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { askedHealth() }
+    private val healthSettings = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { askedHealth() }
+
+    private fun askedHealth() {
+        askingHealth?.complete(Unit)
+        askingHealth = null
+    }
+
+    /** Has the system ask for the health [permissions], and returns once its sheet is gone, answered or not. */
+    suspend fun askForHealth(permissions: List<String>) = askHealth { health.launch(permissions.toTypedArray()) }
+
+    /** The page of the system's settings with what Hatch may do with health data; returns once the user left it. */
+    @RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+    suspend fun openHealthSettings() = askHealth {
+        try {
+            healthSettings.launch(Intent(HealthConnectManager.ACTION_MANAGE_HEALTH_PERMISSIONS).putExtra(Intent.EXTRA_PACKAGE_NAME, packageName))
+        } catch (_: ActivityNotFoundException) {
+            askedHealth()
+        }
+    }
+
+    private suspend fun askHealth(launch: () -> Unit) {
+        val answer = CompletableDeferred<Unit>()
+        askingHealth = answer
+        exitFullscreen()
+        launch()
         answer.await()
     }
 
@@ -217,6 +251,7 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
         // parent's own detach.
         shell.detach(this)
         asking?.complete(Unit)
+        askingHealth?.complete(Unit)
         super.onDestroy()
     }
 

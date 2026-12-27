@@ -17,6 +17,7 @@ import dev.hatch.app.core.FullscreenRule
 import dev.hatch.app.core.GlanceActionRequest
 import dev.hatch.app.core.GlanceActionResult
 import dev.hatch.app.core.HandOff
+import dev.hatch.app.core.Health
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.HostEvents
 import dev.hatch.app.core.HttpCancellation
@@ -106,6 +107,8 @@ class NativeAppRunner(
         val questions: (onScreen: () -> Boolean) -> ConsentQuestions.Run,
         val consents: NativeConsentStore,
         val handlers: (onScreen: () -> Boolean) -> Map<String, NativeCapabilityHandler>,
+        /** The device's health data, for an engine in a window; null where there is none. */
+        val health: ((onScreen: () -> Boolean, running: () -> Boolean) -> NativeCapabilityHandler)?,
         /** The App's background tasks, for an engine that runs them; not offered to a Desk widget's. */
         val tasks: (OpenAppTask) -> NativeCapabilityHandler,
     )
@@ -167,6 +170,7 @@ class NativeAppRunner(
         val shown = Glances.offered(activity)
         // A Desk widget's engine is not the App's: it runs neither its tasks nor its taps.
         val glanceTaps = if (widget == null) shown.associateWith { GlanceTapCalls(it, taps) } else emptyMap()
+        val health = shell.device.health?.takeIf { widget == null }?.invoke(::asksOnScreen) { this.token != null }
         tapCapabilities = glanceTaps.keys.filter(app.nativeGrants::holds).toSet()
         bridge =
             HostBridge(
@@ -175,10 +179,11 @@ class NativeAppRunner(
                 { this.token },
                 http,
                 Bridge(),
-                offered = shown + shell.device.offered + if (widget == null) setOf(BackgroundTasks.CAPABILITY) else emptySet(),
+                offered = shown + shell.device.offered + if (widget == null) setOf(BackgroundTasks.CAPABILITY) + setOfNotNull(Health.CAPABILITY.takeIf { health != null }) else emptySet(),
                 capabilityHandlers =
                     shell.device.handlers(::asksOnScreen) + glanceTaps + (FullscreenRule.CAPABILITY to fullscreen) +
-                        if (widget == null) mapOf(BackgroundTasks.CAPABILITY to shell.device.tasks(task)) else emptyMap(),
+                        (if (widget == null) mapOf(BackgroundTasks.CAPABILITY to shell.device.tasks(task)) else emptyMap()) +
+                        (if (health != null) mapOf(Health.CAPABILITY to health) else emptyMap()),
                 consent = NativeConsentGate(shell.device.consents, questions ?: NativeConsentPrompt.NEVER),
             )
         val glances = shown.any(app.nativeGrants::holds)

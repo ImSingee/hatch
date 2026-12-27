@@ -83,6 +83,7 @@ export function prepare(android: string, folder: string, now: Date) {
     versionCode: versionCode(now),
     // Only a Debug build reaches such an instance.
     debugOnly: isDevelopmentOrigin(config.app.origin),
+    health: config.native.includes('health'),
   });
   console.log(
     `Prepared ${config.name} (${applicationId}) for ${config.app.origin}`,

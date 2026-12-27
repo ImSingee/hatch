@@ -16,6 +16,7 @@ import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.AppEngine
 import dev.hatch.shell.AppSessions
 import dev.hatch.shell.EngineEvents
+import dev.hatch.shell.HealthCalls
 import dev.hatch.shell.HostEvent
 import dev.hatch.shell.HostContract
 import dev.hatch.shell.HostUser
@@ -28,6 +29,7 @@ import dev.hatch.shell.PlatformUiChoice
 import dev.hatch.shell.Role
 import dev.hatch.shell.StartWatch
 import dev.hatch.shell.WindowFolds
+import dev.hatch.shell.allowsHealth
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import androidx.window.layout.WindowMetricsCalculator
@@ -260,6 +262,13 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                         { onScreen -> shell.questions.Run(origin, onScreen) },
                         shell.alarms.consents(account),
                         { onScreen -> mapOf(AlarmHost.CAPABILITY to shell.alarms.calls(account, slug, onScreen)) },
+                        shell.health?.let { store ->
+                            { onScreen, running ->
+                                HealthCalls(
+                                    store, shell.scope, shell.alarms.consents(account)::allowsHealth, { shell.instances.session(origin)?.first == token }, onScreen, running,
+                                )
+                            }
+                        },
                         { task -> shell.tasks.calls(account, token, task) },
                     )
                 },

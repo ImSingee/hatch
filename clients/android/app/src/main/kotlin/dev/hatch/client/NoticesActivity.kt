@@ -14,12 +14,15 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
 /**
- * The open source notices of what the app bundles (`hatch.host.licenses.show`):
- * each text file in the assets' `notices` folder, written by
- * scripts/build.sh prepare. Edge to edge like the rest of the app (Android 15
- * and later always draw so), keeping its title and text clear of the system bars.
+ * A page of the app's own text. Edge to edge like the rest of the app (Android
+ * 15 and later always draw so), keeping its title and text clear of the system
+ * bars.
  */
-class NoticesActivity : ComponentActivity() {
+abstract class TextActivity(private val size: Float) : ComponentActivity() {
+    protected abstract fun title(): String
+
+    protected abstract fun text(): String
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
@@ -29,21 +32,21 @@ class NoticesActivity : ComponentActivity() {
         val padding = (16 * resources.displayMetrics.density).toInt()
         val title =
             TextView(this).apply {
-                text = HostText.get(this@NoticesActivity, R.string.notices_title)
+                text = title()
                 textSize = 22f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(TEXT)
                 setPadding(padding, padding, padding, padding / 2)
             }
-        val notices =
+        val body =
             TextView(this).apply {
-                text = load(this@NoticesActivity) ?: ""
+                text = text()
                 setTextIsSelectable(true)
                 setPadding(padding, 0, padding, padding)
-                textSize = 12f
+                textSize = size
                 setTextColor(TEXT)
             }
-        val scroll = ScrollView(this).apply { clipToPadding = false; addView(notices) }
+        val scroll = ScrollView(this).apply { clipToPadding = false; addView(body) }
         val page =
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -60,9 +63,22 @@ class NoticesActivity : ComponentActivity() {
         setContentView(page)
     }
 
-    companion object {
-        private val TEXT = Color.rgb(0x1F, 0x24, 0x30)
+    private companion object {
+        val TEXT = Color.rgb(0x1F, 0x24, 0x30)
+    }
+}
 
+/**
+ * The open source notices of what the app bundles (`hatch.host.licenses.show`):
+ * each text file in the assets' `notices` folder, written by
+ * scripts/build.sh prepare.
+ */
+class NoticesActivity : TextActivity(size = 12f) {
+    override fun title() = HostText.get(this, R.string.notices_title)
+
+    override fun text() = load(this).orEmpty()
+
+    companion object {
         /** The notices as one text, or null when the app bundles none. */
         fun load(activity: Activity): String? {
             val names = activity.assets.list("notices")?.filter { it.endsWith(".txt") }?.sorted().orEmpty()

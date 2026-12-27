@@ -870,7 +870,7 @@ generic feature; no App ever needs a shell build of its own.
     it again knows of no end, and does not ask.
   - Every shell runs the cases of
     `mobile/native/fixtures/native-consent/gate.json`. The Android and
-    iOS clients ask for [alarms](alarms.md), the iOS client for
+    iOS clients ask for [alarms](alarms.md) and
     [health data](health.md), naming each type, and Hatch for Mac and the iOS
     client for the [server](device-http.md) an App has there. The user withdraws a consent
     in Me, "App permissions"

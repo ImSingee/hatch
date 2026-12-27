@@ -34,6 +34,7 @@ import dev.hatch.shell.HatchLinks
 import dev.hatch.shell.HostCall
 import dev.hatch.shell.HostContract
 import dev.hatch.shell.HostOpen
+import dev.hatch.shell.HealthStore
 import dev.hatch.shell.InstanceClient
 import dev.hatch.shell.InstanceHost
 import dev.hatch.shell.InstanceHostDelegate
@@ -122,6 +123,9 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     /** The Apps' alarms, of every instance, and what the device's user lets the Apps use. */
     val alarms = Alarms(app, this)
     val questions = ConsentQuestions(this)
+
+    /** The health data on this device; null where the Apps get none. */
+    val health: HealthStore? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) SystemHealth.of(app) { shownScreen } else null
 
     /** The Apps' background tasks, of every instance. */
     val tasks = BackgroundApps(app, this)

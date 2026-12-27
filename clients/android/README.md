@@ -190,13 +190,13 @@ The Apps' alarms (`docs/alarms.md`, with what Android allows from version to
 version). `AlarmHost` in `shell-core` keeps them and says when they go;
 `NativeStanding` there learns that an App may not have them any more.
 
-| File                  | What it is                                                                                  |
-| --------------------- | ------------------------------------------------------------------------------------------- |
-| `Alarms.kt`           | Setting them in the system, the ringing notification, what the phone's settings allow       |
-| `AlarmService.kt`     | Keeps the process while one rings                                                           |
-| `AlarmSound.kt`       | The sound and vibration of all that ring                                                    |
-| `AlarmActivity.kt`    | The ring screen over the lock, and opening an App from its alarm                            |
-| `ConsentQuestions.kt` | Asks the phone's user before an App first uses a sensitive capability; alarms are the first |
+| File                  | What it is                                                                            |
+| --------------------- | ------------------------------------------------------------------------------------- |
+| `Alarms.kt`           | Setting them in the system, the ringing notification, what the phone's settings allow |
+| `AlarmService.kt`     | Keeps the process while one rings                                                     |
+| `AlarmSound.kt`       | The sound and vibration of all that ring                                              |
+| `AlarmActivity.kt`    | The ring screen over the lock, and opening an App from its alarm                      |
+| `ConsentQuestions.kt` | Asks the phone's user before an App first uses a sensitive capability                 |
 
 In a Debug build, this prints what is kept, and what the system has:
 
@@ -204,6 +204,24 @@ In a Debug build, this prints what is kept, and what the system has:
 adb shell "run-as app.hatch.mobile.next.dev sh -c 'cat files/apps/*/accounts/*/alarms.json'"
 adb shell dumpsys alarm | grep -A3 ALARM_DUE
 ```
+
+## Health data
+
+What an App with `health` reads and adds in the phone's Health Connect
+(`docs/health.md`, "Android"), from Android 14 on. `HealthCalls` in
+`shell-core` says what an App may do and when the user is asked.
+
+| File in `app`                    | What it does                                                             |
+| -------------------------------- | ------------------------------------------------------------------------ |
+| `SystemHealth.kt`                | The calls of Health Connect: reading, daily totals, adding, removing     |
+| `HealthRecords.kt`               | Health Connect's record for each type, and the way between the two       |
+| `HealthQuestions.kt`             | The system's sheet, and what the user answered                           |
+| `HealthText.kt`                  | The names of the types, and the page that says what Hatch does with them |
+| `src/health/AndroidManifest.xml` | The permissions: left out of the app of one App that does not declare it |
+
+`HealthTest` runs against the Health Connect of the device. It answers the
+system's sheet itself, in English, and clears what this app has there from March
+18 to April 2, 2026.
 
 ## Full screen
 
