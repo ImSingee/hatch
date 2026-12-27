@@ -874,14 +874,7 @@ fn a_page_is_read_out() {
 const READS: &str = "window.r='';navigator.clipboard.readText()\
     .then((text)=>{r='read '+text},(e)=>{r=e.name+': '+e.message});0";
 
-/// Puts what [`has_read`] expects in the clipboard.
-fn copy() {
-    let copies = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-Command", "Set-Clipboard copied"])
-        .status();
-    assert!(copies.unwrap().success());
-}
-
+/// Whether the page could read; the clipboard has `copied` in it.
 #[track_caller]
 fn has_read(app: &WebApp) -> bool {
     let mut said = String::new();
@@ -899,9 +892,9 @@ fn has_read(app: &WebApp) -> bool {
 /// however long they took. A key that was meant for the page allows nothing.
 #[test]
 fn a_page_reads_the_clipboard_once_allowed() {
-    copy();
     on_ui(|| {
         let desk = Desk::new();
+        desk.copies("copied");
         let instance = Instance::new();
         let (app, _) = open(instance.start(""));
         super::super::win_apps::attach("web", "v1");
@@ -993,7 +986,6 @@ fn a_press_meant_for_the_page_allows_nothing() {
             mouse(MOUSEEVENTF_LEFTUP, 0);
         }
     };
-    copy();
     // SAFETY: a plain call.
     unsafe { InitializeTouchInjection(1, TOUCH_FEEDBACK_NONE) }.unwrap();
     let tap = |button| finger(button, Duration::ZERO);
@@ -1009,6 +1001,7 @@ fn a_press_meant_for_the_page_allows_nothing() {
     ] {
         on_ui(move || {
             let desk = Desk::new();
+            desk.copies("copied");
             let instance = Instance::new();
             let (app, _) = open(instance.start(""));
             super::super::win_apps::attach("web", "v1");
