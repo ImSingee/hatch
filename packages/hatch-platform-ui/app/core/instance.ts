@@ -679,38 +679,28 @@ export class Instance {
   /** The user's picture at 128 pixels, as `appIcon` reads one; `null`
    * while they have none. */
   async avatar(signal?: AbortSignal): Promise<string | null> {
-    return this.avatarAt(
+    const path = readAvatarPath(
       await this.rpc('AccountService', 'GetAvatar', {}, signal),
-      signal,
     );
+    return path
+      ? this.image(`${path}&size=128`, signal, { missing: null })
+      : null;
   }
 
   /** `base64`: a PNG, JPEG or WebP image of `MAX_AVATAR_BYTES` at most, which
    * the instance crops to a square. */
-  async setAvatar(base64: string): Promise<string | null> {
-    return this.avatarAt(
-      await this.rpc(
-        'AccountService',
-        'SetAvatar',
-        { image: base64 },
-        undefined,
-        uploadDeadlineMs(base64.length),
-      ),
+  async setAvatar(base64: string): Promise<void> {
+    await this.rpc(
+      'AccountService',
+      'SetAvatar',
+      { image: base64 },
+      undefined,
+      uploadDeadlineMs(base64.length),
     );
   }
 
   async clearAvatar(): Promise<void> {
     await this.rpc('AccountService', 'ClearAvatar', {});
-  }
-
-  private async avatarAt(
-    answer: unknown,
-    signal?: AbortSignal,
-  ): Promise<string | null> {
-    const path = readAvatarPath(answer);
-    return path
-      ? this.image(`${path}&size=128`, signal, { missing: null })
-      : null;
   }
 
   /** A stored image as a `data:` URL; `null` when it is not a PNG, JPEG or

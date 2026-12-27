@@ -14,10 +14,15 @@ vi.mock('~auth/client', () => ({
 }));
 vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }));
 
+const onSwitchAccount = vi.fn<() => Promise<void>>();
 const renderWindow = (appOrigin = window.location.origin) =>
   render(
     <MantineProvider>
-      <AddPasskeyWindow appOrigin={appOrigin} account="avery@example.test" />
+      <AddPasskeyWindow
+        appOrigin={appOrigin}
+        account="avery@example.test"
+        onSwitchAccount={onSwitchAccount}
+      />
     </MantineProvider>,
   );
 
@@ -53,4 +58,16 @@ test('says why it cannot where passkeys do not work', async () => {
   await expect
     .element(screen.getByText(/IP addresses are not supported/))
     .toBeVisible();
+});
+
+test('leads to another account, and says so when it cannot', async () => {
+  onSwitchAccount
+    .mockRejectedValueOnce(new Error('No.'))
+    .mockResolvedValueOnce();
+  const screen = await renderWindow();
+  const other = screen.getByRole('button', { name: 'Use a different account' });
+  await other.click();
+  await vi.waitFor(() => expect(mocks.toastError).toHaveBeenCalledOnce());
+  await other.click();
+  expect(onSwitchAccount).toHaveBeenCalledTimes(2);
 });

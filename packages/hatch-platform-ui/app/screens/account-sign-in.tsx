@@ -1,6 +1,6 @@
 /** How the user signs in: their password, their passkeys, and where they are
  * signed in now. */
-import { effect, lifecycle, signal, untracked } from 'nsh';
+import { signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
@@ -28,6 +28,7 @@ import {
 import type { FormValues } from '@hatch/ui';
 import { PASSWORD_LENGTH } from '../core/own-account';
 import type { LoginSession, Passkey } from '../core/own-account';
+import { browser } from '../host/browser';
 import { readUserAgent } from '../core/shared/user-agent.gen';
 import type { DeviceKind } from '../core/shared/user-agent.gen';
 import { dateText, errorText, exactTime, isCancelled } from './context';
@@ -40,6 +41,7 @@ import { createRowWork } from './work';
 export function Password(props: { ctx: Ctx; onChanged: () => void }) {
   const { instance } = props.ctx;
   const open = signal(false);
+  const busy = signal(false);
   const { min, max } = PASSWORD_LENGTH;
   const validate = (values: FormValues) => {
     const next = String(values.next ?? '');
@@ -53,15 +55,16 @@ export function Password(props: { ctx: Ctx; onChanged: () => void }) {
     return found;
   };
   const change = async (values: FormValues) => {
+    busy.set(true);
     try {
       await instance.changePassword(
         String(values.current),
         String(values.next),
       );
     } catch (error) {
-      if (untracked(open)) throw new Error(errorText(error));
-      Toast.error(t('account.password.failed'), errorText(error));
-      return;
+      throw new Error(errorText(error));
+    } finally {
+      busy.set(false);
     }
     open.set(false);
     Toast.success(t('account.password.changed'));
@@ -82,6 +85,7 @@ export function Password(props: { ctx: Ctx; onChanged: () => void }) {
       <Dialog
         open={open()}
         onOpenChange={open.set}
+        locked={busy()}
         title={t('account.password.change')}
         description={t('account.password.signsOut')}
         size="sm"
@@ -134,24 +138,19 @@ const passkeyName = (passkey: Passkey) =>
 export function Passkeys(props: { ctx: Ctx }) {
   const { ctx } = props;
   const read = createRead(ctx, (stop) => ctx.instance.passkeys(stop));
-  // The user may be back from the browser, where they added one.
-  let away = false;
-  effect(() => {
-    const active = lifecycle() === 'active';
-    if (active && away) void untracked(read.follow);
-    away = !active;
-  });
   const work = createRowWork();
   const renaming = signal<Passkey | null>(null);
+  const saving = signal(false);
   const rename = async (values: FormValues) => {
     const passkey = untracked(renaming);
     if (!passkey) return;
+    saving.set(true);
     try {
       await ctx.instance.renamePasskey(passkey.id, String(values.name).trim());
     } catch (error) {
-      if (untracked(renaming)) throw new Error(errorText(error));
-      Toast.error(t('account.passkeys.renameFailed'), errorText(error));
-      return;
+      throw new Error(errorText(error));
+    } finally {
+      saving.set(false);
     }
     renaming.set(null);
     await read.follow();
@@ -171,14 +170,19 @@ export function Passkeys(props: { ctx: Ctx }) {
         ctx.instance.deletePasskey(passkey.id).finally(read.follow),
       );
   };
-  // Not `ctx.openUrl`: an app would show the page in itself.
-  const add = () =>
-    void ctx.host
-      .openUrl(`${ctx.instance.origin}${ADD_PASSKEY}`)
-      .catch((error: unknown) => {
-        if (!isCancelled(error))
-          Toast.error(t('me.webNotOpened'), errorText(error));
-      });
+  const add = () => {
+    const url = `${ctx.instance.origin}${ADD_PASSKEY}`;
+    // In a tab of its own: in this one, what is typed and not saved would go.
+    if (browser) {
+      if (!browser.openTab(url)) Toast.error(t('me.webNotOpened'));
+      return;
+    }
+    // Not `ctx.openUrl`: an app would show the page in itself.
+    ctx.host.openUrl(url).catch((error: unknown) => {
+      if (!isCancelled(error))
+        Toast.error(t('me.webNotOpened'), errorText(error));
+    });
+  };
   return (
     <>
       <ReadPart
@@ -242,6 +246,7 @@ export function Passkeys(props: { ctx: Ctx }) {
         onOpenChange={(open) => {
           if (!open) renaming.set(null);
         }}
+        locked={saving()}
         title={t('account.passkeys.rename')}
         size="sm"
       >

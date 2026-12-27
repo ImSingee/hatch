@@ -12,11 +12,12 @@ import { Profile } from './account-profile';
 import { Passkeys, Password, Sessions } from './account-sign-in';
 import type { AccountState } from './account-state';
 import type { Ctx } from './context';
-import { createRead } from './read';
+import { createRead, onReturn } from './read';
 
 export function Account(props: { ctx: Ctx; account: AccountState }) {
   const { ctx } = props;
   const sessions = createRead(ctx, (stop) => ctx.instance.loginSessions(stop));
+  onReturn(ctx, props.account.read);
   return (
     <Page
       title={t('account.title')}

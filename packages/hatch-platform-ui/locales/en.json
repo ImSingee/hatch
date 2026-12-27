@@ -1114,7 +1114,7 @@
     },
     "homepage": {
       "title": "Homepage",
-      "description": "Choose where Hatch opens for your account. Your homepage follows you across devices.",
+      "description": "Where the classic version of Hatch opens, on every device you use it on. This version opens at the Desk.",
       "loadFailed": "Could not load your homepage",
       "failed": "Could not save your homepage",
       "label": "Open Hatch to",
@@ -1122,7 +1122,7 @@
       "unavailable": "Unavailable",
       "gone": "Previously chosen homepage (unavailable)",
       "goneTitle": "Your saved homepage is unavailable",
-      "goneDescription": "Hatch opens the default dashboard until it is available again or you choose another homepage.",
+      "goneDescription": "The classic version opens the default dashboard until it is available again or you choose another homepage.",
       "entry": "Page of the App",
       "entryDescription": "Leave blank to open the App where it starts.",
       "routes": "Pages the App names",
@@ -1138,7 +1138,7 @@
     },
     "background": {
       "title": "Apps in the background",
-      "description": "An App you leave keeps running in the background for this long, then it is closed. Opening it again reloads it.",
+      "description": "In the Hatch apps and the classic version, an App you leave keeps running in the background for this long, then it is closed. Opening it again reloads it.",
       "label": "Keep running for",
       "unit": "min",
       "range": "Enter a whole number of minutes from %{min} to %{max}.",
@@ -1158,8 +1158,7 @@
       "tooShort": "Use at least %{min} characters",
       "tooLong": "Use no more than %{max} characters",
       "mismatch": "The passwords do not match",
-      "changed": "Password changed",
-      "failed": "Could not change your password"
+      "changed": "Password changed"
     },
     "passkeys": {
       "title": "Passkeys",
@@ -1173,7 +1172,6 @@
       "nameRequired": "Enter a name",
       "rename": "Rename passkey",
       "renameOne": "Rename %{name}",
-      "renameFailed": "Could not rename the passkey",
       "delete": "Delete passkey",
       "deleteOne": "Delete %{name}",
       "deleteTitle": "Delete %{name}?",
@@ -1211,6 +1209,7 @@
       "done": "I have saved it",
       "lastUsed": "last used %{when}",
       "neverUsed": "never used",
+      "created": "Created %{date}",
       "expires": "Expires %{date}",
       "expiredOn": "Expired %{date}",
       "expired": "Expired",

@@ -72,7 +72,8 @@ list`, `create` and `revoke`. So an API key or a Run token can create another
 key, also one that outlives it, and revoke any key of the same user, itself
 included. After a key leaked, look through the list for keys you did not make.
 
-The Web's Settings use Better Auth's native `/api/auth/api-key/*` endpoints:
+The account page of the NSH UI uses it too, in the apps and in a browser. The
+React UI's Settings use Better Auth's native `/api/auth/api-key/*` endpoints:
 
 - `GET /list` returns `{ apiKeys, total, limit, offset }`.
 - `POST /create` accepts, for example,

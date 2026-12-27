@@ -81,7 +81,11 @@ const keyLine = (key: ApiKey) =>
       ? t('account.keys.lastUsed', { when: agoText(key.lastUsedAt) })
       : t('account.keys.neverUsed'),
     expiry(key).text,
-  ].join(' · ');
+    key.createdAt &&
+      t('account.keys.created', { date: dateText(key.createdAt) }),
+  ]
+    .filter((part) => part)
+    .join(' · ');
 
 export function ApiKeys(props: { ctx: Ctx }) {
   const { instance } = props.ctx;
@@ -166,7 +170,7 @@ function NewKey(props: {
   const lifetime = signal<string>(DEFAULT_LIFETIME);
   const day = signal<string | null>(null);
   const busy = signal(false);
-  const made = signal<{ name: string; key: string } | null>(null);
+  const made = signal<{ apiKey: ApiKey; key: string } | null>(null);
   const close = () => {
     props.onClose();
     // Never on screen again, not even while the dialog leaves.
@@ -196,15 +200,15 @@ function NewKey(props: {
     const name = String(values.name).trim();
     busy.set(true);
     try {
-      const answer = await props.ctx.instance.createApiKey(name, seconds());
-      made.set({ name, key: answer.key });
+      made.set(await props.ctx.instance.createApiKey(name, seconds()));
     } catch (error) {
-      // No answer, or one that could not be read: a key may be there that
-      // nobody has.
+      // No answer, one that could not be read, or a failure on the way (a
+      // proxy's too): a key may be there that nobody has.
       const unsure =
         !(error instanceof UiError) ||
         error.code === 'network' ||
-        error.code === 'invalid_response';
+        error.code === 'invalid_response' ||
+        error.code === 'server';
       throw new Error(unsure ? t('account.keys.unsure') : errorText(error));
     } finally {
       busy.set(false);
@@ -280,9 +284,17 @@ function NewKey(props: {
         {(shown) => (
           <Stack gap="lg" align="stretch">
             <Card padding="md">
-              <Text mono selectable>
-                {shown().key}
-              </Text>
+              <Stack gap="xs" align="stretch">
+                <Text size="sm" weight="strong">
+                  {shown().apiKey.name}
+                </Text>
+                <Text size="sm" tone="muted">
+                  {expiry(shown().apiKey).text}
+                </Text>
+                <Text mono selectable>
+                  {shown().key}
+                </Text>
+              </Stack>
             </Card>
             <Text size="sm" tone="muted">
               {t('account.keys.header')}
@@ -292,10 +304,17 @@ function NewKey(props: {
                 label={t('account.keys.copy')}
                 icon={IconCopy}
                 kind="primary"
+                // oxlint-disable-next-line jsx-a11y/no-autofocus -- the form that had it is gone
+                autoFocus
                 onPress={() => void copy(shown().key)}
               />
             ) : null}
-            <Button label={t('account.keys.done')} onPress={close} />
+            <Button
+              label={t('account.keys.done')}
+              // oxlint-disable-next-line jsx-a11y/no-autofocus -- the form that had it is gone
+              autoFocus={!browser}
+              onPress={close}
+            />
           </Stack>
         )}
       </If>

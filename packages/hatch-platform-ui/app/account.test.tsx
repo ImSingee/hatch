@@ -32,6 +32,8 @@ function instance() {
   const state = {
     fails: new Map<string, StubResponse>(),
     slow: new Map<string, number>(),
+    /** Calls that get no answer before the test lets them. */
+    held: new Map<string, Promise<void>>(),
     name: 'Avery Example',
     picture: null as string | null,
     minutes: 60,
@@ -42,7 +44,12 @@ function instance() {
       { id: 'p2', authenticator: 'iCloud Keychain' },
     ] as Json[],
     keys: [
-      { id: 'k1', name: 'Laptop CLI', start: 'hatch_ab' },
+      {
+        id: 'k1',
+        name: 'Laptop CLI',
+        start: 'hatch_ab',
+        createdAt: '2026-03-04T12:00:00.000Z',
+      },
       {
         id: 'k2',
         name: 'Old script',
@@ -133,7 +140,12 @@ function instance() {
       case 'ListApiKeys':
         return { apiKeys: state.keys };
       case 'CreateApiKey': {
-        const apiKey = { id: 'k9', name: body.name, start: 'hatch_zz' };
+        const apiKey = {
+          id: 'k9',
+          name: body.name,
+          start: 'hatch_zz',
+          expiresAt: '2036-01-02T12:00:00.000Z',
+        };
         state.keys = [apiKey, ...state.keys];
         return { apiKey, key: 'hatch_zz-the-whole-value' };
       }
@@ -158,10 +170,13 @@ function instance() {
     }
   };
   const network: OpenOptions['network'] = {
-    [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
+    [`POST ${ORIGIN}/*`]: async (
+      request: StubRequest,
+    ): Promise<StubResponse> => {
       const method = /\.v1\.\w+\/(\w+)$/.exec(request.url)?.[1] ?? '';
       const body = JSON.parse(request.body ?? '{}') as Json;
       calls.push({ method, body });
+      await state.held.get(method);
       const delay = state.slow.get(method);
       const failure = state.fails.get(method);
       if (failure) return { ...failure, delay };
@@ -170,17 +185,31 @@ function instance() {
         ? { ...(said as StubResponse), delay }
         : { body: said as StubResponse['body'], delay };
     },
-    [`GET ${ORIGIN}/api/users/*`]: {
-      headers: { 'content-type': 'image/png' },
-      body: Uint8Array.from(atob(PIXEL), (one) => one.charCodeAt(0)),
-    },
+    [`GET ${ORIGIN}/api/users/*`]: () =>
+      state.fails.get('picture') ?? {
+        headers: { 'content-type': 'image/png' },
+        body: Uint8Array.from(atob(PIXEL), (one) => one.charCodeAt(0)),
+      },
     [`GET ${ORIGIN}/*`]: { status: 404, body: '' },
   };
   const asked = (method: string) =>
     calls.filter((call) => call.method === method).map((call) => call.body);
-  return { state, network, asked };
+  /** Leaves `method` without an answer until what it returns is called. */
+  const hold = (method: string) => {
+    let answerNow = () => undefined as void;
+    state.held.set(
+      method,
+      new Promise((resolve) => {
+        answerNow = resolve;
+      }),
+    );
+    return () => answerNow();
+  };
+  return { state, network, asked, hold };
 }
 
+/** What a reverse proxy says of an instance that did not answer it. */
+const PROXY: StubResponse = { status: 502, body: '<h1>Bad gateway</h1>' };
 const DOWN: StubResponse = {
   status: 503,
   body: { code: 'unavailable', message: 'Down.' },
@@ -216,6 +245,38 @@ async function openAccount(
   });
   await app.waitFor('label:Me');
   await app.host.send('hatch.host.link.open', { path: '/settings/account' });
+  await app.waitFor('text:Active sessions');
+  return app;
+}
+
+/** The same page in a browser, as the instance serves it. */
+async function openInBrowser(
+  server: ReturnType<typeof instance>,
+): Promise<App> {
+  const base = host();
+  const app = await open('./dev/web-page.tsx', {
+    platform: 'web',
+    width: 1100,
+    height: 4000,
+    network: server.network,
+    host: {
+      params: { address: `${ORIGIN}/settings/account` },
+      handlers: {
+        ...base?.handlers,
+        'hatch.host.hello': {
+          contract: { min: 1, max: 1 },
+          host: { name: 'Hatch', version: '1.0.0', platform: 'web' },
+          capabilities: ['url.open'],
+        },
+        'hatch.host.session.get': {
+          origin: ORIGIN,
+          token: null,
+          user: { id: 'u1', name: 'Avery', email: null },
+        },
+        'hatch.host.session.expired': null,
+      },
+    },
+  });
   await app.waitFor('text:Active sessions');
   return app;
 }
@@ -290,11 +351,34 @@ test('says so when the picture is none the instance takes', async () => {
   await app.waitFor('text:Could not change the picture');
 });
 
+test('keeps a stored picture that could not be read back yet', async () => {
+  const server = instance();
+  const app = await openAccount(server);
+  app.onPick(() => [
+    { name: 'me.png', type: 'image/png', data: new Uint8Array([1, 2]) },
+  ]);
+  server.state.fails.set('picture', DOWN);
+  await app.press('text:Upload a picture');
+  await app.waitUntil(() => server.asked('GetAvatar').length > 1);
+  await app.waitUntil(() => app.enabled('label:Upload a picture'));
+  expect(app.shows('text:Could not change the picture')).toBe(false);
+  server.state.fails.clear();
+  await app.setLifecycle('background');
+  await app.setLifecycle('active');
+  await app.waitFor('text:Replace the picture');
+});
+
 test("makes a page of an App the homepage, with the App's own suggestions", async () => {
   const server = instance();
   const app = await openAccount(server);
   await app.press('label:/^Open Hatch to/');
   await app.press('text:Garden desk');
+  await app.waitFor('label:/^Pages the App names/');
+  for (const key of '/set') {
+    await app.type('label:Page of the App', key);
+    expect(app.shows('label:/^Pages the App names/')).toBe(true);
+  }
+  expect(server.asked('GetApp')).toHaveLength(1);
   await app.press('label:/^Pages the App names/');
   await app.press('text:/beds');
   await app.press('label:Save homepage');
@@ -344,7 +428,12 @@ test('changes the password, and shows who that signed out', async () => {
   await app.waitFor('text:That is not your current password.');
   await app.clear('label:Current password');
   await app.type('label:Current password', server.state.password);
+  // Closed meanwhile, its answer would act on the one opened next.
+  const answerNow = server.hold('ChangePassword');
   await submit();
+  await app.back();
+  expect(app.shows('label:Current password')).toBe(true);
+  answerNow();
   await app.waitFor('text:Password changed');
   await app.waitUntil(() => !app.shows('text:Firefox on Linux'));
 });
@@ -367,6 +456,46 @@ test('opens the browser to add a passkey, and reads them again after', async () 
   await app.waitFor('text:Phone');
 });
 
+test('reads again what changed elsewhere when the user is back', async () => {
+  const server = instance();
+  const app = await openAccount(server);
+  await app.waitFor('text:Laptop CLI');
+  await app.waitFor('text:Firefox on Linux');
+  await app.clear('label:Keep running for');
+  await app.type('label:Keep running for', '90');
+  await app.setLifecycle('background');
+  server.state.keys = [{ id: 'k8', name: 'From the CLI', start: 'hatch_gh' }];
+  server.state.sessions = server.state.sessions.filter((one) => one.current);
+  server.state.homepage = { target: { page: 'agent' }, available: true };
+  server.state.minutes = 5;
+  await app.setLifecycle('active');
+  await app.waitFor('text:From the CLI');
+  await app.waitUntil(() => !app.shows('text:Firefox on Linux'));
+  await app.waitUntil(() => !app.shows('text:Default dashboard'));
+  // What they typed is still theirs.
+  expect(app.value('label:Keep running for')).toBe('90');
+});
+
+test('adds a passkey in a tab of its own, so nothing typed is lost', async () => {
+  const server = instance();
+  const app = await openInBrowser(server);
+  await app.clear('label:Nickname');
+  await app.type('label:Nickname', 'Ash');
+  await app.press('text:Add passkey');
+  await app.waitUntil(() =>
+    app.host.posts().some((post) => post.name === 'hatch.host.url.open'),
+  );
+  const opened = app.host
+    .posts()
+    .filter((post) => post.name === 'hatch.host.url.open')
+    .at(-1);
+  expect(opened?.data).toEqual({
+    url: `${ORIGIN}/passkeys/add`,
+    target: '_blank',
+  });
+  expect(app.value('label:Nickname')).toBe('Ash');
+});
+
 test('renames a passkey and deletes one', async () => {
   const server = instance();
   const app = await openAccount(server);
@@ -374,8 +503,14 @@ test('renames a passkey and deletes one', async () => {
   await app.waitFor('label:Name');
   await app.clear('label:Name');
   await app.type('label:Name', 'Everywhere');
+  const answerNow = server.hold('RenamePasskey');
   await app.press('role:button >> text:Rename passkey');
+  await app.back();
+  expect(app.shows('label:Name')).toBe(true);
+  answerNow();
   await app.waitFor('text:Everywhere');
+  // The dialog lies over the page until it is out of sight.
+  await app.waitUntil(() => !app.shows('role:dialog'));
   expect(server.asked('RenamePasskey')).toEqual([
     { passkeyId: 'p2', name: 'Everywhere' },
   ]);
@@ -391,12 +526,15 @@ test("shows a new key's value once, which only Done closes", async () => {
   const app = await openAccount(server);
   await app.waitFor('text:Expired');
   await app.waitFor('text:Expires soon');
+  await app.waitFor('text:/hatch_ab.*Created Mar 4, 2026/');
   await app.press('text:Create API key');
   await app.waitFor('label:Name');
   await app.type('label:Name', 'Robot');
   await app.press('text:Create key');
   await app.back();
   await app.waitFor('text:hatch_zz-the-whole-value');
+  await app.waitFor('text:Robot');
+  await app.waitFor('text:Expires Jan 2, 2036');
   expect(server.asked('CreateApiKey')).toEqual([
     { name: 'Robot', expiresInSeconds: 30 * 86_400 },
   ]);
@@ -410,18 +548,38 @@ test("shows a new key's value once, which only Done closes", async () => {
   expect(app.shows('text:hatch_zz-the-whole-value')).toBe(false);
 });
 
-test('says that a key may be there when nothing confirmed it', async () => {
+test('gives a new key the focus on Copy in a browser', async () => {
   const server = instance();
-  server.state.fails.set('CreateApiKey', DOWN);
-  const app = await openAccount(server);
-  await app.waitFor('text:Laptop CLI');
-  const reads = server.asked('ListApiKeys').length;
+  const app = await openInBrowser(server);
   await app.press('text:Create API key');
   await app.waitFor('label:Name');
   await app.type('label:Name', 'Robot');
   await app.press('text:Create key');
-  await app.waitFor('text:/did not confirm the key/');
-  await app.waitUntil(() => server.asked('ListApiKeys').length > reads);
+  await app.waitFor('text:hatch_zz-the-whole-value');
+  await app.keyboard.press('enter');
+  await app.waitFor('text:API key copied');
+  expect(
+    app.host
+      .posts()
+      .filter((post) => post.name === 'hatch.host.url.open')
+      .at(-1)?.data,
+  ).toEqual({ copied: 'hatch_zz-the-whole-value' });
+});
+
+test('says that a key may be there when nothing confirmed it', async () => {
+  for (const failure of [DOWN, PROXY]) {
+    const server = instance();
+    server.state.fails.set('CreateApiKey', failure);
+    const app = await openAccount(server);
+    await app.waitFor('text:Laptop CLI');
+    const reads = server.asked('ListApiKeys').length;
+    await app.press('text:Create API key');
+    await app.waitFor('label:Name');
+    await app.type('label:Name', 'Robot');
+    await app.press('text:Create key');
+    await app.waitFor('text:/did not confirm the key/');
+    await app.waitUntil(() => server.asked('ListApiKeys').length > reads);
+  }
 });
 
 test('revokes a key and signs another session out, not this one', async () => {
