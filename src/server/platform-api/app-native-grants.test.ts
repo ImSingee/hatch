@@ -167,7 +167,7 @@ beforeEach(async () => {
   await deployment(
     'd1',
     nativeManifest([
-      { id: 'health', params: { types: ['sleep', 'steps'] } },
+      { id: 'health', params: { read: ['sleep', 'steps'] } },
       { id: 'media', params: {} },
       { id: 'widget', params: {} },
     ]),
@@ -196,7 +196,7 @@ describe('native capability grants', () => {
         state: 'granted',
         sensitive: true,
         grant: {
-          effectiveParams: [{ name: 'types', values: ['sleep', 'steps'] }],
+          effectiveParams: [{ name: 'read', values: ['sleep', 'steps'] }],
           grantedBy: credential === 'run' ? 'agent' : 'u1',
         },
       });
@@ -220,9 +220,11 @@ describe('native capability grants', () => {
       }),
     ).toBe('NATIVE_CAPABILITY_UNKNOWN');
     for (const params of [
-      [{ name: 'types', values: ['heart-rate'] }],
-      [{ name: 'types', values: ['no-such-type'] }],
+      [{ name: 'read', values: ['heart-rate'] }],
+      [{ name: 'read', values: ['no-such-type'] }],
       [{ name: 'format', values: ['raw'] }],
+      // Health of no type at all would be a grant of nothing.
+      [],
     ])
       expect(
         await failure('GrantNativeCapability', {
@@ -271,11 +273,11 @@ describe('native capability grants', () => {
     await call('GrantNativeCapability', {
       id: 'tracker',
       capability: 'health',
-      params: { params: [{ name: 'types', values: ['steps'] }] },
+      params: { params: [{ name: 'read', values: ['steps'] }] },
     });
     await call('GrantNativeCapability', { id: 'tracker', capability: 'media' });
     expect(await shellGrants()).toEqual([
-      { capability: 'health', params: { types: ['steps'] } },
+      { capability: 'health', params: { read: ['steps'] } },
       { capability: 'media', params: {} },
     ]);
     const states = Object.fromEntries(
@@ -298,7 +300,7 @@ describe('native capability grants', () => {
     ).toBe('undeclared');
     await makeLive('d1');
     expect(await shellGrants()).toEqual([
-      { capability: 'health', params: { types: ['steps'] } },
+      { capability: 'health', params: { read: ['steps'] } },
       { capability: 'media', params: {} },
     ]);
 
@@ -319,13 +321,16 @@ describe('native capability grants', () => {
     await call('GrantNativeCapability', {
       id: 'tracker',
       capability: 'health',
-      params: { params: [{ name: 'types', values: ['steps'] }] },
+      params: { params: [{ name: 'read', values: ['steps'] }] },
     });
     // The next deployment still declares health, with other data types:
     // the shell must not get health with none.
     await deployment(
       'd2',
-      nativeManifest([{ id: 'health', params: { types: ['sleep'] } }]),
+      nativeManifest([
+        { id: 'health', params: { read: ['sleep'] } },
+        { id: 'media', params: { capture: ['camera'] } },
+      ]),
     );
     await makeLive('d2');
     expect(await shellGrants()).toEqual([]);
@@ -333,15 +338,15 @@ describe('native capability grants', () => {
       (await capabilities()).find((entry) => entry.capability === 'health'),
     ).toMatchObject({
       state: 'lapsed',
-      grant: { params: [{ name: 'types', values: ['steps'] }] },
+      grant: { params: [{ name: 'read', values: ['steps'] }] },
     });
     // A grant that names no values is a grant without them, still in effect.
     await call('GrantNativeCapability', {
       id: 'tracker',
-      capability: 'health',
+      capability: 'media',
       params: { params: [] },
     });
-    expect(await shellGrants()).toEqual([{ capability: 'health', params: {} }]);
+    expect(await shellGrants()).toEqual([{ capability: 'media', params: {} }]);
   });
 
   it('keeps the lesser access when a deployment gives up a value for more', async () => {

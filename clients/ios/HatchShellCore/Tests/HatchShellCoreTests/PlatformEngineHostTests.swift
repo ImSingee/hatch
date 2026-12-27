@@ -163,7 +163,7 @@ final class PlatformEngineHostTests: XCTestCase {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = directory.appendingPathComponent(NativeConsentStore.fileName)
         let kept = """
-            { "notes": { "alarm": { "params": {}, "at": "2026-12-25T10:00:00Z" } }, "tea": { "alarm": { "params": {} } } }
+            { "notes": { "alarm": { "params": {}, "at": "2026-12-25T10:00:00Z" } }, "tea": { "health": { "params": { "read": ["steps"] } } } }
             """
         try Data(kept.utf8).write(to: file)
         services.consents = NativeConsentStore(directory: directory)
@@ -172,8 +172,8 @@ final class PlatformEngineHostTests: XCTestCase {
             NSDictionary(dictionary: list),
             [
                 "consents": [
-                    ["appId": "notes", "capability": "alarm", "at": "2026-12-25T10:00:00Z"],
-                    ["appId": "tea", "capability": "alarm", "at": NSNull()],
+                    ["appId": "notes", "capability": "alarm", "params": [:], "at": "2026-12-25T10:00:00Z"],
+                    ["appId": "tea", "capability": "health", "params": ["read": ["steps"]], "at": NSNull()],
                 ]
             ])
         // The account is the engine's own, whatever the call names.

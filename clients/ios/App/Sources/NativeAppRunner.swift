@@ -101,9 +101,9 @@ final class NativeAppRunner: ShownRunner {
     /// call to the backend of an App with a glance capability: the call may
     /// have written a widget or a Live Activity. `tasks` keeps the App's
     /// background tasks, `questions` ask the user for this App; a widget has
-    /// neither. `alarms` answers for them, where the system has them.
-    /// `media` plays its sound and video, which it starts while `inFront`.
-    /// `servers` gives it a server for other devices on the network
+    /// neither. `alarms` and `health` answer for them, where the system has
+    /// them. `media` plays its sound and video, which it starts while
+    /// `inFront`. `servers` gives it a server for other devices on the network
     /// (`docs/device-http.md`); nil where it can have none, as in a widget.
     init(
         package: NshPackage, running: RunningPackage, app: AppDescription, route: String,
@@ -112,7 +112,7 @@ final class NativeAppRunner: ShownRunner {
         consents: NativeConsentStore, shell: Shell,
         report: @escaping @MainActor (WidgetReport) -> Void = { _ in },
         acted: @escaping @MainActor () -> Void = {}, tasks: BackgroundTaskCenter? = nil,
-        questions: ConsentQuestions.Run? = nil, alarms: AlarmCalls? = nil,
+        questions: ConsentQuestions.Run? = nil, alarms: AlarmCalls? = nil, health: HealthCalls? = nil,
         media: AppMedia? = nil, servers: Servers? = nil, inFront: @escaping @MainActor () -> Bool = { false }
     ) throws {
         let box = TokenBox(token)
@@ -146,6 +146,7 @@ final class NativeAppRunner: ShownRunner {
         self.media = calls
         handlers[Media.capability] = calls
         if let alarms { handlers[Alarm.capability] = alarms }
+        if let health { handlers[Health.capability] = health }
         let server = servers?(app, onScreen) { [weak engine] in engine?.send($0, $1) }
         self.server = server
         handlers[DeviceHttp.capability] = server

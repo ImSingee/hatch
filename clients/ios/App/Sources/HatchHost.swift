@@ -85,9 +85,12 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     /// the instances about.
     static var sensitive: Set<String> {
         var out: Set<String> = [DeviceHttp.capability]
+        if SystemHealth.isAvailable { out.insert(Health.capability) }
         if #available(iOS 26.0, *) { out.insert(Alarm.capability) }
         return out
     }
+    /// The device's health data; nil where there is none.
+    private(set) lazy var health: SystemHealth? = SystemHealth.isAvailable ? SystemHealth() : nil
     /// The Apps' alarms; nil where the system has none for other apps.
     private(set) lazy var alarms: AlarmHost? = {
         guard #available(iOS 26.0, *) else { return nil }
