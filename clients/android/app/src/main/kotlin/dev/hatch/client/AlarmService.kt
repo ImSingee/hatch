@@ -55,7 +55,7 @@ class AlarmService : Service() {
     }
 
     private fun show(alarm: Alarms.Shown?) {
-        val id = if (alarm == null) Alarms.NO_NOTICE else alarms.notice
+        val id = if (alarm == null) ServiceNotice.ALARM_OVER.id else alarms.notice
         shown = id
         try {
             ServiceCompat.startForeground(this, id, alarms.notification(alarm), ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)

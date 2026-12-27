@@ -44,7 +44,7 @@ class ServerService : Service() {
             return START_NOT_STICKY
         }
         try {
-            ServiceCompat.startForeground(this, NOTICE, notification(held), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            ServiceCompat.startForeground(this, ServiceNotice.SERVERS.id, notification(held), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         } catch (error: RuntimeException) {
             // The user left as it started, and the system lets it no more.
             Log.w(TAG, "a server cannot go on off screen", error)
@@ -63,7 +63,7 @@ class ServerService : Service() {
         val held = servers.held
         if (held.isEmpty()) return
         try {
-            NotificationManagerCompat.from(this).notify(NOTICE, notification(held))
+            NotificationManagerCompat.from(this).notify(ServiceNotice.SERVERS.id, notification(held))
         } catch (error: SecurityException) {
             Log.w(TAG, "a server could not be shown", error)
         }
@@ -81,7 +81,7 @@ class ServerService : Service() {
     override fun onDestroy() {
         if (running === this) running = null
         // One of [show] that the service never took for its own.
-        if (running == null) NotificationManagerCompat.from(this).cancel(NOTICE)
+        if (running == null) NotificationManagerCompat.from(this).cancel(ServiceNotice.SERVERS.id)
         super.onDestroy()
     }
 
@@ -132,9 +132,6 @@ class ServerService : Service() {
         private const val TAG = "HatchServers"
         private const val CHANNEL = "servers"
         private const val STOP = "stop"
-
-        /** Not one of those that [Alarms] and [SystemMediaControls] use. */
-        private const val NOTICE = 1_002
 
         var running: ServerService? = null
             private set

@@ -492,9 +492,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
         private const val MISSED = "alarms-missed"
         private const val ID_MISSED = 2
 
-        /** Without a tag, as a service shows them: nothing else of the app's may use these ids without one. */
-        private val NOTICES = listOf(1_000, 1_001)
-        const val NO_NOTICE = 999
+        private val NOTICES = listOf(ServiceNotice.ALARM.id, ServiceNotice.ALARM_NEXT.id)
         private const val EXTRA = "dev.hatch.client.alarm"
         private const val TAG_PREFIX = "alarm/"
         private const val ASKED = "asked-for-notifications"
