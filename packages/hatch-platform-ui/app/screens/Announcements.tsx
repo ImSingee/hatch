@@ -9,77 +9,33 @@ import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { t } from 'nsh/i18n';
 import {
-  Button,
-  Each,
-  Heading,
   Icon,
   IconAlertTriangle,
   IconChevronRight,
   IconSpeakerphone,
   If,
   Sheet,
-  Stack,
-  Toast,
   signal,
 } from '@hatch/ui';
 import {
   ListTopContext,
-  MarkdownDocument,
   PaneLayout,
-  WrapLabelsContext,
   currentPane,
   windowSides,
 } from '@hatch/ui/surfaces';
-import { announcementText, isWebLink } from '../core/announcements';
+import { announcementText } from '../core/announcements';
 import type { HostAnnouncement } from '../host/contract';
-import { errorText, isCancelled } from './context';
+import type { Screens } from './screens';
 
-type Links = {
+export type Links = {
   /** Opens a web page outside the UI. */
   openUrl: (url: string) => Promise<void>;
 };
 
-type Languages = {
+export type Languages = {
   /** The user's languages, most preferred first. */
   languages: () => readonly string[];
 };
-
-/** Opens a link of an announcement: a web page, and nothing else. */
-function open(props: Links, url: string): void {
-  if (!isWebLink(url)) return;
-  props.openUrl(url).catch((error: unknown) => {
-    if (!isCancelled(error))
-      Toast.error(t('announcements.linkFailed'), errorText(error));
-  });
-}
-
-/** One announcement in the sheet: its title, its Markdown and its links. */
-function Announcement(
-  props: Links & Languages & { announcement: () => HostAnnouncement },
-) {
-  return (
-    <Stack gap="sm">
-      <Heading level={3}>
-        {announcementText(props.announcement().title, props.languages())}
-      </Heading>
-      <MarkdownDocument onLinkPress={(href) => open(props, href)}>
-        {announcementText(props.announcement().body, props.languages())}
-      </MarkdownDocument>
-      <Each of={props.announcement().actions}>
-        {(action) => (
-          // The whole label: the protocol allows more than one line.
-          <WrapLabelsContext.Provider value>
-            <Button
-              fullWidth
-              label={announcementText(action().label, props.languages())}
-              onPress={() => open(props, action().url)}
-            />
-          </WrapLabelsContext.Provider>
-        )}
-      </Each>
-    </Stack>
-  );
-}
 
 /** The strip: the most urgent announcement's title, over the window's top
  * inset and level with an iPad window's controls. */
@@ -162,6 +118,7 @@ export function BelowAnnouncements(
   props: Links &
     Languages & {
       announcements: () => readonly HostAnnouncement[];
+      Texts: Screens['AnnouncementTexts'];
       /** The screens show an App itself. */
       appShown?: () => boolean;
       /** An App has the window's right side, beside the screens. */
@@ -221,17 +178,11 @@ export function BelowAnnouncements(
         <Scroll class="-mb-6 min-h-0 shrink grow-0 self-stretch">
           <View class="pb-[env(safe-area-inset-bottom)]">
             <View class="pb-6">
-              <Stack gap="xl">
-                <Each of={props.announcements()} key={(item) => item.id}>
-                  {(item) => (
-                    <Announcement
-                      announcement={item}
-                      languages={props.languages}
-                      openUrl={props.openUrl}
-                    />
-                  )}
-                </Each>
-              </Stack>
+              <props.Texts
+                announcements={props.announcements}
+                languages={props.languages}
+                openUrl={props.openUrl}
+              />
             </View>
           </View>
         </Scroll>

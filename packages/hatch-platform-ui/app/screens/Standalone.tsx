@@ -38,7 +38,8 @@ import type {
   InstancesListResponse,
   StandaloneApp,
 } from '../host/contract';
-import { Detail, appActions, viewOf } from './Apps';
+import { appActions } from './app-actions';
+import { Detail, viewOf } from './Apps';
 import { createApps } from './apps-state';
 import { errorText } from './context';
 import { SignIn } from './Instances';

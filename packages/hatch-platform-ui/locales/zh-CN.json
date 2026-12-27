@@ -12,6 +12,11 @@
     "signedOutTitle": "已退出登录",
     "signedOutDescription": "在应用中登录你的 Hatch 实例后即可查看对话。",
     "retry": "重试",
+    "updatedTitle": "Hatch 已更新",
+    "updatedDescription": "这个页面还是更新前的版本，重新加载后即可继续。此标签页中打开的 App 会关闭。",
+    "reload": "重新加载",
+    "loadFailedTitle": "此页面没有加载成功",
+    "loadFailedDescription": "请检查网络后重试。",
     "name": "Hatch"
   },
   "announcements": {

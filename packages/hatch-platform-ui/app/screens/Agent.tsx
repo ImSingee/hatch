@@ -42,9 +42,9 @@ import {
 import type { AppTarget } from '../core/apps';
 import type { ReadState, SessionList } from '../core/sessions';
 import type { SessionSummary } from '../core/types';
-import { Chat } from './Chat';
 import { createChat, createDraft } from './chat-state';
 import type { ChatDraft, ChatState } from './chat-state';
+import type { Screens } from './screens';
 import type { Ctx } from './context';
 import {
   chatErrorText,
@@ -94,6 +94,7 @@ export type ChatRequest = {
 
 export function Agent(props: {
   ctx: Ctx;
+  Chat: Screens['Chat'];
   /** Opens an App a chat built. */
   openApp: (target: AppTarget) => void;
   /** A chat to open, from a link or New App: kept until the Agent takes it. */
@@ -581,7 +582,9 @@ export function Agent(props: {
         detailScroll={false}
         renderDetail={(row) => (
           <Each of={chatOf(row().id)}>
-            {(chat) => <Chat ctx={ctx} chat={chat()} openApp={props.openApp} />}
+            {(chat) => (
+              <props.Chat ctx={ctx} chat={chat()} openApp={props.openApp} />
+            )}
           </Each>
         )}
       />

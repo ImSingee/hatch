@@ -53,7 +53,7 @@ import {
   languagePicker,
 } from './me-parts';
 import { NotificationSettings } from './NotificationSettings';
-import { RetryNote } from './notification-parts';
+import { RetryNote } from './RetryNote';
 import { Permissions } from './Permissions';
 import { SwatchList, accentOption, themeOption } from './theme-parts';
 
