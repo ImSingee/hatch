@@ -415,6 +415,14 @@ function instance(unread = 4): Server {
               ],
             },
           };
+        // Nothing is set up: the settings' own tests have more.
+        case 'ListDestinations':
+        case 'ListGroups':
+        case 'ListChannels':
+        case 'ListRoutes':
+        case 'ListResponseRoutes':
+        case 'ListApnsCredentials':
+          return { body: {} };
         case 'RetryDelivery':
           server.retried.push(String(body.deliveryId));
           return { body: {} };
@@ -2256,9 +2264,7 @@ test('opens the delivery log a link names, over the stream', async () => {
 
 test('deletes a notification from the log, and offers the settings where it lists none', async () => {
   const server = instance();
-  const app = await openNotifications(server, {
-    host: host(['url.open'], { 'hatch.host.url.open': { opened: true } }),
-  });
+  const app = await openNotifications(server);
   server.items = server.items.filter((item) => item.id === 'n1');
   await app.press('label:Delivery log');
   await app.rightClick('text:Weekly report: 5 waterings');
@@ -2271,10 +2277,7 @@ test('deletes a notification from the log, and offers the settings where it list
   await app.waitUntil(() => server.rpc('DeleteNotification').length === 1);
   await app.waitUntil(() => !app.shows('text:Weekly report: 5 waterings'));
   await app.press('text:Set up delivery');
-  await app.waitUntil(() =>
-    app.host.calls().some((call) => call.name === 'hatch.host.url.open'),
-  );
-  expect(
-    app.host.calls().find((call) => call.name === 'hatch.host.url.open')?.data,
-  ).toEqual({ url: `${ORIGIN}/settings/notifications`, mode: 'browser' });
+  await app.waitFor('text:Notification settings');
+  await app.back();
+  await app.waitFor('text:Set up delivery');
 });

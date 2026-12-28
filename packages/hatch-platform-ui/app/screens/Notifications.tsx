@@ -62,7 +62,6 @@ import { errorText } from './context';
 import { NotificationDetail } from './NotificationDetail';
 import { NotificationHistory } from './NotificationHistory';
 import { NotificationLog } from './NotificationLog';
-import { NotificationSettings } from './NotificationSettings';
 import {
   NotificationBody,
   answerText,
@@ -74,6 +73,7 @@ import {
 } from './notification-parts';
 import type { CardDraft } from './notification-parts';
 import type { NotificationsState } from './notifications-state';
+import type { Screens } from './screens';
 
 /** How long the newest must stay on screen before it counts as read. */
 const READ_AFTER_MS = 600;
@@ -110,6 +110,8 @@ export type NotificationActions = {
 
 export function Notifications(props: {
   ctx: Ctx;
+  /** The notification settings. */
+  Settings: Screens['DeliverySettings'];
   state: NotificationsState;
   /** Opens an App in the Apps section, at its route. */
   openApp: (target: AppTarget) => void;
@@ -121,7 +123,7 @@ export function Notifications(props: {
   /** The notification was shown. */
   onOpening?: () => void;
 }) {
-  const { ctx, state } = props;
+  const { ctx, state, Settings } = props;
   const nav = createNavStack<Route>([{ name: 'stream' }]);
   /** The section shows (whichever of its pages is on top). */
   const section = onScreen();
@@ -278,9 +280,16 @@ export function Notifications(props: {
               <NotificationHistory ctx={ctx} id={route.id} actions={actions} />
             );
           case 'log':
-            return <NotificationLog ctx={ctx} actions={actions} />;
+            return (
+              <NotificationLog
+                ctx={ctx}
+                actions={actions}
+                onSettings={() => nav.push({ name: 'settings' })}
+              />
+            );
           case 'settings':
-            return <NotificationSettings ctx={ctx} />;
+            ctx.showsAt(() => '/settings/notifications');
+            return <Settings ctx={ctx} />;
           default:
             return (
               <Stream

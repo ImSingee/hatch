@@ -38,6 +38,8 @@ export type FormProps = {
   onSubmit: (values: FormValues) => unknown;
   /** Values the fields start with, by `name`. */
   initialValues?: FormValues;
+  /** The user changed a field that has a `name`. */
+  onChange?: () => void;
   /** Extra checks on submit: an error message by field `name`, or nothing. */
   validate?: (values: FormValues) => Record<string, string> | undefined;
   /** Keeps unsent input on the device so it survives the shell stopping a
@@ -336,6 +338,7 @@ export function Form(props: FormProps): JSX.Element {
           errors.set(rest);
         }
       });
+      props.onChange?.();
     },
     move: (from, to) => {
       const current = untracked(values);

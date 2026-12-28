@@ -338,6 +338,16 @@ answered, though not with a model list, as at a wrong base URL), all
 `PROVIDER_LIST_REFUSED` holds the HTTP status and the provider's own words,
 without the key.
 
+### Notification settings errors
+
+`NotificationService` answers what a client cannot know beforehand with codes
+of their own: `NOTIFICATION_DEVICE_PUSH_OFF` (`UpdateDestination` would enable
+a device whose user turned push off in its app) and
+`NOTIFICATION_AGENT_NO_MODEL` (`CreateResponseRoute`, or an
+`UpdateResponseRoute` that changes the target, to the Agent without any AI
+model) are `aborted`, logical HTTP 409. `APNS_KEY_INVALID` (the private key
+is not an APNs `.p8` key) is `invalid_argument`, 400.
+
 ### Dashboard layouts
 
 `SaveDashboardLayout` saves the widgets and all three layouts of a dashboard as

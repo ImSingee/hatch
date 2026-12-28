@@ -22,6 +22,7 @@ import { QuickChat } from './QuickChat';
 import type { Screens } from './screens';
 import { Standalone, StandaloneSignIn } from './Standalone';
 import { Tailscale } from './Tailscale';
+import { DeliverySettings } from './DeliverySettings';
 import { Tasks } from './Tasks';
 import { Users } from './Users';
 
@@ -51,6 +52,7 @@ export const allScreens: Screens = {
   Standalone,
   StandaloneSignIn,
   Tailscale,
+  DeliverySettings,
   Tasks,
   Users,
 };

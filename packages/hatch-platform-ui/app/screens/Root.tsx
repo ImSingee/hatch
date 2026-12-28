@@ -86,6 +86,7 @@ import type { NewChatSeed } from './new-chat-state';
 import { createPins } from './pins-state';
 import { createRead } from './read';
 import { createStart } from './start';
+import { ShownOnce } from './once';
 import type { Screens } from './screens';
 import { WebPage } from './WebPage';
 import { createMentionApps } from './mentions-state';
@@ -829,6 +830,7 @@ function Signed(props: {
                     content: () => (
                       <Notifications
                         ctx={ctx}
+                        Settings={props.screens.DeliverySettings}
                         state={notifications}
                         openApp={openApp}
                         opening={pushOpened}
@@ -857,6 +859,7 @@ function Signed(props: {
           </SearchContext.Provider>
         </OverPage>
       </BelowAnnouncements>
+      <ShownOnce ctx={ctx} />
       <Search ctx={ctx} search={search} goTo={goTo} openApp={openFound} />
     </BesideLayout>
   );

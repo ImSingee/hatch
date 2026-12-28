@@ -64,11 +64,7 @@ describe('pages of the instance', () => {
       // Not as the web's page over the sections.
       expect(pagePath(address, vectors.origin)).toBeNull();
     }
-    for (const path of [
-      '/settings/notifications',
-      '/settings/backends/x',
-      '/executions/x',
-    ])
+    for (const path of ['/settings/backends/x', '/executions/x'])
       expect(hasScreen(`${vectors.origin}${path}`, vectors.origin)).toBe(false);
   });
 

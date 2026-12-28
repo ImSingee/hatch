@@ -15,14 +15,13 @@ import {
   ListItem,
   Page,
   Select,
-  Toast,
 } from '@hatch/ui';
 import type { SelectOption } from '@hatch/ui';
 import { kindsOf } from '../core/notifications';
 import type { NotificationSummary } from '../core/notifications';
 import { notificationHeadline } from '../core/shared/content.gen';
 import type { Ctx } from './context';
-import { errorText, isCancelled } from './context';
+import { errorText } from './context';
 import type { NotificationActions } from './Notifications';
 import { createNotificationLog } from './notification-log-state';
 import {
@@ -60,6 +59,7 @@ function rowLine(item: NotificationSummary): string {
 export function NotificationLog(props: {
   ctx: Ctx;
   actions: NotificationActions;
+  onSettings: () => void;
 }) {
   const { ctx, actions } = props;
   ctx.showsAt(() => '/notifications/log');
@@ -102,14 +102,6 @@ export function NotificationLog(props: {
         }))
       : [];
   };
-
-  const setUp = () =>
-    void ctx
-      .openUrl(`${ctx.instance.origin}/settings/notifications`)
-      .catch((error) => {
-        if (!isCancelled(error))
-          Toast.error(t('notifications.linkFailed'), errorText(error));
-      });
 
   const nothing = () =>
     !log.loading() && log.items().length === 0 && !log.hasMore();
@@ -200,7 +192,10 @@ export function NotificationLog(props: {
               icon={IconBell}
               title={t('notifications.emptyTitle')}
               description={t('notifications.log.emptyDescription')}
-              action={{ label: t('notifications.log.setUp'), onPress: setUp }}
+              action={{
+                label: t('notifications.log.setUp'),
+                onPress: props.onSettings,
+              }}
             />
           )
         }

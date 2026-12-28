@@ -190,6 +190,7 @@ export const SETTINGS_PAGES = [
   'appearance',
   'backends',
   'builder',
+  'notifications',
   'providers',
   'tailscale',
   'users',

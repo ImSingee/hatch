@@ -233,6 +233,21 @@ const definitions = {
     400,
     'The provider did not answer with a model list. Check its base URL.',
   ],
+  NOTIFICATION_DEVICE_PUSH_OFF: [
+    Code.Aborted,
+    409,
+    'Push was turned off on this device; turn it back on in the Hatch app.',
+  ],
+  NOTIFICATION_AGENT_NO_MODEL: [
+    Code.Aborted,
+    409,
+    'Add an AI provider with a model before sending answers to the Agent.',
+  ],
+  APNS_KEY_INVALID: [
+    Code.InvalidArgument,
+    400,
+    'The private key must be the .p8 file Apple gives for an APNs key.',
+  ],
   GATEWAY_TIMEOUT: [
     Code.DeadlineExceeded,
     504,
@@ -267,6 +282,9 @@ const DOMAIN_CODES = {
   'account.INVALID_PASSWORD': 'PASSWORD_INCORRECT',
   'account.CREDENTIAL_ACCOUNT_NOT_FOUND': 'PASSWORD_NOT_SET',
   'tailscale.unavailable': 'TAILSCALE_UNAVAILABLE',
+  'notifications.devicePushOff': 'NOTIFICATION_DEVICE_PUSH_OFF',
+  'notifications.agentNoModel': 'NOTIFICATION_AGENT_NO_MODEL',
+  'notifications.apnsPrivateKeyInvalid': 'APNS_KEY_INVALID',
   'providers.duplicateModel': 'PROVIDER_MODEL_EXISTS',
   'providers.apiTypeDropsImageModels': 'PROVIDER_HAS_IMAGE_MODELS',
   'providers.noChatModel': 'PROVIDER_NEEDS_CHAT_MODEL',

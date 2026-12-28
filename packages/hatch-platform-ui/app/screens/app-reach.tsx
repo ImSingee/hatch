@@ -22,7 +22,6 @@ import { ACCESS_KINDS } from '../core/app-parts';
 import type { AccessKind, AppLink } from '../core/app-parts';
 import type { DetailsTarget } from './AppDetails';
 import type { Ctx } from './context';
-import { openWebPage } from './manage';
 import { createRead } from './read';
 import { ReadPage } from './ReadPage';
 
@@ -199,7 +198,7 @@ export function AppNotificationKinds(props: { ctx: Ctx; appId: string }) {
               <Row>
                 <Button
                   label={t('appNotifications.settings')}
-                  onPress={() => openWebPage(ctx, '/settings/notifications')}
+                  onPress={() => ctx.openHere('/settings/notifications')}
                 />
               </Row>
             </Stack>

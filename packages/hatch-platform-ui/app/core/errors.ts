@@ -66,6 +66,12 @@ export type UiErrorCode =
   | 'builder_offline'
   /** A later restore took the commit off the App's history. */
   | 'commit_gone'
+  /** Push was turned off on the device itself. */
+  | 'device_push_off'
+  /** The Agent has no model to answer with. */
+  | 'agent_no_model'
+  /** The file is no key of Apple's push service. */
+  | 'apns_key_invalid'
   /** The App's name in the version is longer than the instance takes now. */
   | 'version_name_too_long'
   /** What the version was built into is not what was released. */
@@ -170,6 +176,12 @@ export function errorCodeOf(
       return 'builder_offline';
     case 'COMMIT_NOT_ON_MASTER':
       return 'commit_gone';
+    case 'NOTIFICATION_DEVICE_PUSH_OFF':
+      return 'device_push_off';
+    case 'NOTIFICATION_AGENT_NO_MODEL':
+      return 'agent_no_model';
+    case 'APNS_KEY_INVALID':
+      return 'apns_key_invalid';
     case 'DEPLOYMENT_APP_NAME_TOO_LONG':
       return 'version_name_too_long';
     case 'DEPLOYMENT_ARTIFACT_MISMATCH':
