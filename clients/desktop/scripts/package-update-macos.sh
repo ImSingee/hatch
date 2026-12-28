@@ -13,6 +13,7 @@
 # architecture (docs/desktop-release.md): signed, notarized and with Apple's
 # ticket in it, which an app built here is not. Without it the archives are
 # built here, for acceptance.
+#
 # The key pair is `nsh keygen`'s, made once: the public one goes in the app,
 # the secret one signs the manifest and never leaves the machine that
 # releases. --key's public half is read from the `.pub` beside it, and must be

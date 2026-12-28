@@ -100,21 +100,23 @@ another team does not.
 
 ### Replacing the notary key
 
-It does not end by itself. To make one: App Store Connect → Users and Access →
-Integrations → App Store Connect API → **Team Keys**, with the access
-"Developer". An individual key cannot notarize. The file can be downloaded once
-only. Set the secret and the key ID, then revoke the old key there. What was
-notarized with it stays so.
+App Store Connect shows no end date for it; replace it when it was revoked or
+got into other hands. An Admin makes one: App Store Connect → Users and Access →
+Integrations → App Store Connect API → **Team Keys**. Only a team key has the
+issuer ID the script needs. The access "Developer" is said to be enough
+([Apple's forum](https://developer.apple.com/forums/thread/133063)); Apple's
+documentation names none. The file can be downloaded once only. Set the secret
+and the key ID, then revoke the old key there. What was notarized with it stays
+so.
 
 ## Publishing an update
 
 The updates' own key is on the machine that releases, never in CI. So CI makes
 no manifest, and the manifest is made last: it holds the digest of each
-archive, which the ticket is part of. Download the archives of the release and
-pack them, on a Mac:
+archive, which the ticket is part of. Download the archives from the page of
+the release's "Desktop Host" run and pack them, on a Mac:
 
 ```sh
-gh run download <run id> --pattern 'Hatch-*'
 HATCH_CENTRAL_SERVER_URL=<origin> HATCH_UPDATE_PUBLIC_KEY="$(cat hatch-updates.pub)" \
   clients/desktop/scripts/package-update-macos.sh --key hatch-updates.secret \
   --mac <aarch64 archive> --mac <x86_64 archive> --with <Windows archive> \
@@ -142,7 +144,7 @@ Every Hatch for Mac before the first signed release is signed ad hoc.
 - **Permissions** that macOS keeps by signature, such as the one for the
   Downloads folder, may be asked for once more. The data, which is kept by the
   bundle id, stays.
-- **Back to an ad hoc build** the same question comes again, at each build.
+- **Back to an ad hoc build**, the same question comes again, at each build.
 - **The applications of one App** keep their own signature, sessions and
   permissions: an update of Hatch does not touch them.
 

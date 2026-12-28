@@ -46,6 +46,8 @@ else
   sign+=(--sign - --timestamp=none)
 fi
 # Inside out: the app's signature seals the library's. No entitlements: the
-# Apps' engine and the web pages run without any.
+# Apps' engine and the web pages run without any. The hardened runtime keeps
+# the camera, the microphone and the location from an app that has none for
+# them, so whoever adds one of those adds its entitlement here.
 "${sign[@]}" "$app/Contents/Frameworks/libhatch_desktop_shell.dylib"
 "${sign[@]}" "$app"
