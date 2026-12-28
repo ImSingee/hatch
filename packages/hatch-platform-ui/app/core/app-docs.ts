@@ -109,6 +109,20 @@ export function readApiReference(value: unknown): ApiReference {
 export const shortName = (name: string): string =>
   name.slice(name.lastIndexOf('.') + 1);
 
+/** Why the live version has none to show: there is no live version, as when
+ * the App is archived, or it has no API. */
+export type NothingLive = 'notLive' | 'noApi';
+
+/** What `work` reads of the live version, or why there is nothing. */
+export async function ofLive<T>(work: Promise<T>): Promise<T | NothingLive> {
+  try {
+    return await work;
+  } catch (error) {
+    if (error instanceof UiError && error.code === 'conflict') return 'notLive';
+    throw error;
+  }
+}
+
 export type AppDoc = { id: string; title: string; description: string | null };
 
 export function docsRequests(instance: Pick<Instance, 'rpc'>, id: string) {
@@ -126,24 +140,38 @@ export function docsRequests(instance: Pick<Instance, 'rpc'>, id: string) {
     };
   };
   return {
-    async api(signal?: AbortSignal): Promise<ApiReference> {
-      return readApiReference(await call('GetAppRpcReference', {}, signal));
+    async api(signal?: AbortSignal): Promise<ApiReference | NothingLive> {
+      try {
+        return await ofLive(
+          call('GetAppRpcReference', {}, signal).then(readApiReference),
+        );
+      } catch (error) {
+        if (error instanceof UiError && error.code === 'not_found')
+          return 'noApi';
+        throw error;
+      }
     },
     /** In the App's order. */
-    async docs(signal?: AbortSignal): Promise<AppDoc[]> {
-      const answer = await call('ListAppDocs', {}, signal);
-      return (
-        record(answer) && Array.isArray(answer.docs) ? answer.docs : []
-      ).map(readDoc);
+    docs(signal?: AbortSignal): Promise<AppDoc[] | NothingLive> {
+      return ofLive(
+        call('ListAppDocs', {}, signal).then((answer) =>
+          (record(answer) && Array.isArray(answer.docs) ? answer.docs : []).map(
+            readDoc,
+          ),
+        ),
+      );
     },
     /** `content`: Markdown. */
-    async doc(
+    doc(
       docId: string,
       signal?: AbortSignal,
-    ): Promise<AppDoc & { content: string }> {
-      const answer = await call('GetAppDoc', { docId }, signal);
-      if (!record(answer)) throw wrong('document');
-      return { ...readDoc(answer.doc), content: string(answer.content) };
+    ): Promise<(AppDoc & { content: string }) | NothingLive> {
+      return ofLive(
+        call('GetAppDoc', { docId }, signal).then((answer) => {
+          if (!record(answer)) throw wrong('document');
+          return { ...readDoc(answer.doc), content: string(answer.content) };
+        }),
+      );
     },
   };
 }

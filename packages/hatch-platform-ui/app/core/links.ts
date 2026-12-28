@@ -113,6 +113,29 @@ function instancePage(
   return null;
 }
 
+/** What a link in an App's own Markdown opens: a page of this instance here
+ * (`path`), by its `hatch:` link, and anything else as in a chat. `null`: it
+ * must not open. */
+export function markdownLink(
+  value: string,
+  origin: string,
+): { path: string } | { url: string } | null {
+  if (!isDeepLink(value)) {
+    const url = openableLink(value, origin);
+    return url ? { url } : null;
+  }
+  const base = parse(`${origin}/`);
+  const link =
+    base &&
+    parseHatchLink(value, { allowLoopbackHttp: base.protocol === 'http:' });
+  if (!link) return null;
+  const instance = link.instance ?? base.origin;
+  const path = hatchLinkPath(link);
+  const url = openableLink(new URL(path, instance).href, instance);
+  if (!url) return null;
+  return instance === base.origin ? { path } : { url };
+}
+
 /**
  * What a notification's link (its own, or one in its content) opens, as
  * the Mobile app decides it (`notificationUrlAction`): an App or a

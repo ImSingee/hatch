@@ -482,7 +482,9 @@
     "commitGone": "This version's commit is no longer on the App's master branch.",
     "tooLarge": "This is larger than the instance takes.",
     "tooMany": "The instance takes no more of these for now. Try again later.",
-    "tablesBusy": "The tables are being changed by a deployment. Try again in a moment."
+    "tablesBusy": "The tables are being changed by a deployment. Try again in a moment.",
+    "versionNameTooLong": "The App's name in this version is longer than Hatch takes now. Shorten it in the source and deploy that.",
+    "versionFilesChanged": "The files kept for this version are not the ones that were released, so it cannot be restored. Redeploy its commit instead."
   },
   "apps": {
     "title": "Apps",
@@ -2214,7 +2216,8 @@
     "followFailed": "Could not follow the deployment",
     "cancel": "Cancel the deployment",
     "builtLocally": "Built where the CLI ran",
-    "builtByBuilder": "Built on a Builder"
+    "builtByBuilder": "Built on a Builder",
+    "rebuildQueued": "Version %{version} is queued to be built again"
   },
   "appApi": {
     "title": "API",
@@ -2235,7 +2238,9 @@
     "response": "Response · %{type}",
     "noFields": "No fields.",
     "optional": "optional",
-    "oneof": "oneof %{name}"
+    "oneof": "oneof %{name}",
+    "none": "The live version has no API",
+    "fieldsUnknown": "This version was built before the platform kept the fields of its messages. Its proto files have them."
   },
   "appDocs": {
     "title": "Documents",
@@ -2245,7 +2250,9 @@
     "none": "The live version publishes no documents",
     "linkFailed": "Could not open the link",
     "command": "Read it with the CLI",
-    "copyCommand": "Copy the command"
+    "copyCommand": "Copy the command",
+    "notLive": "Restore or deploy the App to see it",
+    "linkBlocked": "This link can't be opened."
   },
   "tasks": {
     "title": "Tasks",

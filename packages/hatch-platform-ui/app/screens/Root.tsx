@@ -683,6 +683,7 @@ function Signed(props: {
                     content: () => (
                       <Desk
                         ctx={ctx}
+                        AppMarkdown={props.screens.AppMarkdown}
                         AppPart={props.screens.AppPart}
                         openApp={openApp}
                         askAgent={(prompt) => newChat({ prompt })}
@@ -720,6 +721,7 @@ function Signed(props: {
                     content: () => (
                       <Apps
                         ctx={ctx}
+                        AppMarkdown={props.screens.AppMarkdown}
                         AppPart={props.screens.AppPart}
                         apps={appsOf}
                         beside={beside}

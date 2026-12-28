@@ -215,14 +215,6 @@ export function releaseRequests(
       );
       return record(answer) ? text(answer.log) : null;
     },
-    /** `tablesDiffer`: the App's tables stay as they are now. */
-    async restore(version: number): Promise<{ tablesDiffer: boolean }> {
-      const answer = await call('RollbackApp', { version });
-      const restored = record(answer) ? answer.restored : null;
-      return {
-        tablesDiffer: record(restored) && restored.dataSchemaMismatch === true,
-      };
-    },
     /** Has a Builder build a commit again, and tells by a notification how it
      * ended. `generation`: when the App was made. */
     async rebuild(commit: string, message: string, generation: string) {

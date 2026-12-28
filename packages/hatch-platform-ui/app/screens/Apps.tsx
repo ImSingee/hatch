@@ -376,6 +376,7 @@ const targetOf = ({ appId, slug }: DetailsTarget): DetailsTarget => ({
 
 export function Apps(props: {
   ctx: Ctx;
+  AppMarkdown: Screens['AppMarkdown'];
   AppPart: Screens['AppPart'];
   /** The Apps' state and what the screen does with them, shared with the
    * App beside the sections; made when Apps first shows. */
@@ -471,7 +472,9 @@ export function Apps(props: {
     <PartRoute
       ctx={props.ctx}
       AppPart={props.AppPart}
+      Markdown={props.AppMarkdown}
       target={target}
+      onChanged={props.onChanged}
       onPart={(next) => nav.push({ name: 'appPart', ...next })}
       onApp={(app) => show(app)}
     />

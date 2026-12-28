@@ -548,6 +548,7 @@ type Route =
 
 export function Desk(props: {
   ctx: Ctx;
+  AppMarkdown: Screens['AppMarkdown'];
   AppPart: Screens['AppPart'];
   openApp: (target: AppTarget) => void;
   /** Shows the tasks of the App `appId`, in Apps. */
@@ -592,7 +593,9 @@ export function Desk(props: {
     <PartRoute
       ctx={props.ctx}
       AppPart={props.AppPart}
+      Markdown={props.AppMarkdown}
       target={target}
+      onChanged={props.onChanged}
       onPart={(next) => nav.push({ name: 'appPart', ...next })}
       onApp={(app) => nav.push({ name: 'app', ...app })}
     />

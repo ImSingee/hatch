@@ -4,16 +4,16 @@ import { t } from 'nsh/i18n';
 import { EmptyState, IconFileText, If, List, ListItem } from '@hatch/ui';
 import { docsRequests } from '../core/app-docs';
 import { AppCommand } from './app-command';
-import { AppMarkdown } from './app-markdown';
 import type { PartPageProps } from './AppPart';
+import { LivePage, liveValue } from './live-page';
 import { createRead } from './read';
-import { ReadPage } from './ReadPage';
 
 export function AppDocs(props: PartPageProps) {
   const { ctx, appId, open } = props;
   const docs = createRead(ctx, docsRequests(ctx.instance, appId).docs);
   return (
-    <ReadPage
+    <LivePage
+      icon={IconFileText}
       title={t('appDocs.title')}
       description={t('appDocs.description')}
       read={docs}
@@ -39,7 +39,7 @@ export function AppDocs(props: PartPageProps) {
           />
         </If>
       )}
-    </ReadPage>
+    </LivePage>
   );
 }
 
@@ -50,21 +50,22 @@ export function AppDocument(props: PartPageProps & { item: string }) {
     docsRequests(ctx.instance, appId).doc(docId, stop),
   );
   return (
-    <ReadPage
-      title={doc.value()?.title ?? t('appDocs.title')}
-      description={doc.value()?.description ?? undefined}
+    <LivePage
+      icon={IconFileText}
+      title={liveValue(doc)?.title ?? t('appDocs.title')}
+      description={liveValue(doc)?.description ?? undefined}
       read={doc}
       failedTitle={t('appDocs.documentFailed')}
     >
       {(shown) => (
         <>
-          <AppMarkdown ctx={ctx} text={shown().content} />
+          <props.Markdown ctx={ctx} text={shown().content} />
           <AppCommand
             ctx={ctx}
             command={`hatch app docs get ${slug} ${docId}`}
           />
         </>
       )}
-    </ReadPage>
+    </LivePage>
   );
 }

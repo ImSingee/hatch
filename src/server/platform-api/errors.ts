@@ -83,6 +83,16 @@ const definitions = {
     409,
     'The deployment does not accept a build package now.',
   ],
+  DEPLOYMENT_APP_NAME_TOO_LONG: [
+    Code.Aborted,
+    409,
+    "The App's name in this version is longer than the platform takes now.",
+  ],
+  DEPLOYMENT_ARTIFACT_MISMATCH: [
+    Code.Aborted,
+    409,
+    'The files kept for this version are not the ones that were released.',
+  ],
   COMMIT_NOT_ON_MASTER: [
     Code.Aborted,
     409,
@@ -235,6 +245,8 @@ export type PublicErrorCode = keyof typeof definitions;
 const DOMAIN_CODES = {
   'app.slug.taken': 'APP_SLUG_TAKEN',
   'dashboard.widgetUnavailable': 'DASHBOARD_WIDGET_UNAVAILABLE',
+  'deployment.nameTooLong': 'DEPLOYMENT_APP_NAME_TOO_LONG',
+  'deployment.artifactMismatch': 'DEPLOYMENT_ARTIFACT_MISMATCH',
   'deployments.commitNotOnMaster': 'COMMIT_NOT_ON_MASTER',
   'ops.database.notProvisioned': 'APP_DATABASE_NOT_PROVISIONED',
   'nativePackages.appNotDeployed': 'APP_NOT_DEPLOYED',

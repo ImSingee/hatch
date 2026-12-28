@@ -168,7 +168,8 @@ export const isSlug = (value: string): boolean =>
   value.length <= SLUG_MAX_LENGTH && /^[a-z0-9][a-z0-9-]*$/.test(value);
 
 /** Archiving and deleting end what runs of the App and delete its data and
- * files first: the answer may take minutes. */
+ * files first, and restoring a version waits for a release under way and
+ * starts what runs: the answer may take minutes. */
 const LONG_CHANGE_MS = 5 * 60_000;
 
 /** The answer of a change was lost, and the App does not show it yet: it may
@@ -213,6 +214,32 @@ export function manageRequests(instance: Pick<Instance, 'rpc' | 'image'>) {
       uploadDeadlineMs(base64.length),
     );
   return {
+    /** Makes `release` the live version. `tablesDiffer`: the App's tables stay
+     * as they are now. */
+    async restore(
+      id: string,
+      release: Release,
+    ): Promise<{ tablesDiffer: boolean }> {
+      let { tablesDiffer } = release;
+      await settle(
+        async () => {
+          const answer = await call(
+            'RollbackApp',
+            { id, version: release.version },
+            undefined,
+            LONG_CHANGE_MS,
+          );
+          const restored = record(answer) ? answer.restored : null;
+          tablesDiffer =
+            record(restored) && restored.dataSchemaMismatch === true;
+        },
+        async () =>
+          (await read(id)).releases.some(
+            (one) => one.id === release.id && one.isCurrent,
+          ),
+      );
+      return { tablesDiffer };
+    },
     /** `id`: its slug too, also one it had before. */
     read,
     /** How many pins each App has, archived ones too. */

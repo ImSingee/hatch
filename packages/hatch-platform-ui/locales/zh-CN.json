@@ -482,7 +482,9 @@
     "commitGone": "这个版本的提交已不在 App 的 master 分支上。",
     "tooLarge": "内容超过了实例允许的大小。",
     "tooMany": "实例暂时不再接受这类请求，请稍后再试。",
-    "tablesBusy": "正在部署的版本正在更改数据表，请稍后重试。"
+    "tablesBusy": "正在部署的版本正在更改数据表，请稍后重试。",
+    "versionNameTooLong": "这个版本里的 App 名称超过了 Hatch 现在允许的长度。请在源码里改短名称，再部署一次。",
+    "versionFilesChanged": "为这个版本保存的文件与发布时的不一致，无法恢复。请改为重新部署它的提交。"
   },
   "apps": {
     "title": "App",
@@ -2214,7 +2216,8 @@
     "followFailed": "无法跟踪这次部署",
     "cancel": "取消部署",
     "builtLocally": "在运行 CLI 的地方构建",
-    "builtByBuilder": "在构建器上构建"
+    "builtByBuilder": "在构建器上构建",
+    "rebuildQueued": "版本 %{version} 已排队等待重新构建"
   },
   "appApi": {
     "title": "API",
@@ -2235,7 +2238,9 @@
     "response": "响应 · %{type}",
     "noFields": "没有字段。",
     "optional": "可选",
-    "oneof": "属于 oneof %{name}"
+    "oneof": "属于 oneof %{name}",
+    "none": "线上版本没有 API",
+    "fieldsUnknown": "这个版本构建时，平台还不记录消息的字段。可以在它的 proto 文件里查看。"
   },
   "appDocs": {
     "title": "文档",
@@ -2245,7 +2250,9 @@
     "none": "线上版本没有发布文档",
     "linkFailed": "无法打开链接",
     "command": "用命令行读取",
-    "copyCommand": "复制命令"
+    "copyCommand": "复制命令",
+    "notLive": "恢复或部署 App 后即可查看",
+    "linkBlocked": "这个链接无法打开。"
   },
   "tasks": {
     "title": "任务",

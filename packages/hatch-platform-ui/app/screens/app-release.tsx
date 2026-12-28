@@ -1,6 +1,6 @@
 /** One version of an App: what it is, what can be done with it, its files and
  * the log of its build. */
-import { signal, untracked } from 'nsh';
+import { cleanup, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
@@ -20,16 +20,19 @@ import {
   Stack,
   Text,
   Toast,
+  onScreen,
 } from '@hatch/ui';
-import { manageRequests } from '../core/app-manage';
+import { UnsettledError, manageRequests } from '../core/app-manage';
 import type { AppManage } from '../core/app-manage';
 import { releaseFiles, releaseRequests } from '../core/app-releases';
 import type { Release } from '../core/app-releases';
+import { mayBeDone } from '../core/errors';
 import { contractText, releaseBadge } from './app-deployments';
 import type { PartPageProps } from './AppPart';
 import { errorText, exactTime, isCancelled } from './context';
 import { copier } from './copy';
 import { LogText } from './log-text';
+import { changeErrorText } from './managed-app';
 import { createRead } from './read';
 import { ReadPage } from './ReadPage';
 import { ReadBody } from './ReadPart';
@@ -50,6 +53,12 @@ export function AppRelease(props: PartPageProps & { item: string }) {
   const releaseId = untracked(() => props.item);
   const app = createRead(ctx, (stop) =>
     manageRequests(ctx.instance).read(appId, stop),
+  );
+  // Another version may go live meanwhile.
+  cleanup(
+    props.onChanged((what) => {
+      if (what === 'apps' || what === 'all') void app.follow();
+    }),
   );
   const release = () =>
     app.value()?.releases.find(({ id }) => id === releaseId) ?? null;
@@ -77,6 +86,7 @@ export function AppRelease(props: PartPageProps & { item: string }) {
               app={current}
               release={shown}
               changed={app.follow}
+              put={app.put}
             />
           )}
         </If>
@@ -90,15 +100,17 @@ function ReleaseBody(
     app: () => AppManage;
     release: () => Release;
     changed: () => Promise<void>;
+    put: (app: AppManage) => void;
   },
 ) {
   const { ctx, appId, app, release } = props;
   const requests = releaseRequests(ctx.instance, appId);
   const builder = createRead(ctx, (stop) => ctx.instance.builderOverview(stop));
   const { version, id } = untracked(release);
-  const busy = signal<'restore' | 'rebuild' | null>(null);
+  const manage = manageRequests(ctx.instance);
+  const busy = signal<'check' | 'restore' | 'rebuild' | null>(null);
   const work = async (
-    what: 'restore' | 'rebuild',
+    what: 'check' | 'rebuild',
     failedTitle: string,
     run: () => Promise<void>,
   ) => {
@@ -107,25 +119,38 @@ function ReleaseBody(
     try {
       await run();
     } catch (error) {
-      if (!isCancelled(error)) Toast.error(failedTitle, errorText(error));
+      if (error instanceof UnsettledError)
+        Toast.show({
+          title: t('appDetails.unsettledTitle'),
+          description: changeErrorText(error),
+          tone: 'warning',
+        });
+      else if (!isCancelled(error)) Toast.error(failedTitle, errorText(error));
       // What is offered here may have been out of date.
       void props.changed();
     } finally {
       busy.set(null);
     }
   };
-  const restore = async () => {
-    if (
-      untracked(release).tablesDiffer &&
-      !(await AlertDialog.confirm({
-        title: t('appDeployments.tablesTitle'),
-        description: t('appDeployments.tablesDescription'),
-        confirmLabel: t('appDeployments.restoreAnyway'),
-      }))
-    )
-      return;
-    await work('restore', t('appDeployments.restoreFailed'), async () => {
-      const { tablesDiffer } = await requests.restore(version);
+  const restore = () =>
+    work('check', t('appDeployments.restoreFailed'), async () => {
+      // A release since this page was read may have changed the tables, or
+      // made this version the live one.
+      const now = await manage.read(appId);
+      props.put(now);
+      const found = now.releases.find((one) => one.id === id);
+      if (!found?.canRestore) return;
+      if (
+        found.tablesDiffer &&
+        !(await AlertDialog.confirm({
+          title: t('appDeployments.tablesTitle'),
+          description: t('appDeployments.tablesDescription'),
+          confirmLabel: t('appDeployments.restoreAnyway'),
+        }))
+      )
+        return;
+      busy.set('restore');
+      const { tablesDiffer } = await manage.restore(appId, found);
       if (tablesDiffer)
         Toast.show({
           tone: 'warning',
@@ -136,15 +161,26 @@ function ReleaseBody(
       await props.changed();
       ctx.appChanged(untracked(app));
     });
-  };
+  const seen = onScreen();
+  let left = false;
+  cleanup(() => {
+    left = true;
+  });
   const rebuild = (commit: string) =>
     work('rebuild', t('appDeployments.rebuildFailed'), async () => {
-      const deployment = await requests.rebuild(
-        commit,
-        t('appDeployments.rebuildMessage', { version }),
-        untracked(app).createdAt,
-      );
-      props.open('deployment-activity', deployment.id);
+      const deployment = await requests
+        .rebuild(
+          commit,
+          t('appDeployments.rebuildMessage', { version }),
+          untracked(app).createdAt,
+        )
+        .catch((error: unknown) => {
+          throw mayBeDone(error) ? new UnsettledError(error) : error;
+        });
+      // Not over what the user has gone on to meanwhile.
+      if (left || !untracked(seen))
+        Toast.success(t('appDeployments.rebuildQueued', { version }));
+      else props.open('deployment-activity', deployment.id);
     });
   /** Only the Agent restores a version the platform does not run. */
   const byAgent = () =>

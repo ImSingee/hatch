@@ -17,7 +17,7 @@ import {
   Stack,
   signal,
 } from '@hatch/ui';
-import type { LinkTarget, SettingsPage } from '../core/links';
+import type { AppPartPlace, LinkTarget, SettingsPage } from '../core/links';
 import { browser } from '../host/browser';
 import type { Screens } from './screens';
 
@@ -131,6 +131,9 @@ export const lazyScreens = {
   AnnouncementTexts: lazy(() =>
     import('./AnnouncementTexts').then((file) => file.AnnouncementTexts),
   ),
+  AppMarkdown: lazy(() =>
+    import('./app-markdown').then((file) => file.AppMarkdown),
+  ),
   AppPart: lazy(
     () => import('./AppPart').then((file) => file.AppPartPage),
     () => t('appDetails.title'),
@@ -202,10 +205,14 @@ const settings: Record<SettingsPage, Lazy<never>> = {
   users: lazyScreens.Users,
 };
 
+/** The parts of an App whose pages have Markdown. */
+const READS: AppPartPlace['part'][] = ['api', 'docs'];
+
 /** What a page opened at `target` shows first. */
 function firstOf(target: LinkTarget | null): Lazy<never>[] {
   const {
     Agent,
+    AppMarkdown,
     AppPart,
     Apps,
     Chat,
@@ -219,7 +226,10 @@ function firstOf(target: LinkTarget | null): Lazy<never>[] {
     case 'agent':
       return [Agent, target.chatId ? Chat : NewChat];
     case 'appDetails':
-      return target.place ? [Apps, AppPart] : [Apps];
+      if (!target.place) return [Apps];
+      return READS.includes(target.place.part)
+        ? [Apps, AppPart, AppMarkdown]
+        : [Apps, AppPart];
     case 'app':
     case 'apps':
       return [Apps];

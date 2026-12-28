@@ -16,7 +16,9 @@ export function PartRoute(
   return (
     <props.AppPart
       ctx={props.ctx}
+      Markdown={props.Markdown}
       target={target}
+      onChanged={props.onChanged}
       onPart={props.onPart}
       onApp={props.onApp}
       onSlug={slug.set}

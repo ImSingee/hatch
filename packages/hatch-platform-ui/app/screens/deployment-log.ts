@@ -4,10 +4,21 @@ import { onScreen } from '@hatch/ui';
 import { releaseRequests } from '../core/app-releases';
 import type { Deployment } from '../core/app-releases';
 import { UiError, isCancelled } from '../core/errors';
+import type { UiErrorCode } from '../core/errors';
 import type { Ctx } from './ctx';
 
 /** Before each try to connect again; the last one from then on. */
 const WAITS_MS = [500, 1000, 2000, 5000, 10_000];
+
+/** What asking again does not change. After anything else it goes on: also a
+ * proxy's own page while the instance starts again. */
+const REFUSALS: ReadonlySet<UiErrorCode> = new Set([
+  'forbidden',
+  'invalid',
+  'not_found',
+  'outdated',
+  'unauthenticated',
+]);
 
 export type DeploymentLog = {
   deployment: () => Deployment | null;
@@ -78,13 +89,12 @@ export function createDeploymentLog(
           },
           (error: unknown) => {
             if (isCancelled(error)) return;
-            const broken =
-              error instanceof UiError &&
-              (error.code === 'stream_interrupted' || error.code === 'network');
+            const refused =
+              error instanceof UiError && REFUSALS.has(error.code);
             // A break is no news until it lasts.
-            if (!broken || tries > 1 || !untracked(deployment))
+            if (refused || tries > 1 || !untracked(deployment))
               failed.set(error);
-            if (!broken) return;
+            if (refused) return;
             timer = setTimeout(
               connect,
               WAITS_MS[Math.min(tries++, WAITS_MS.length - 1)],

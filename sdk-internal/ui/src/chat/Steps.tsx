@@ -1,5 +1,5 @@
 import { Scroll, Text, View } from 'nsh';
-import type { JSX, ScrollRef } from 'nsh';
+import type { JSX, ScrollEvent, ScrollRef } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { Each, If } from '../core/control';
 import { byLook } from '../core/env';
@@ -237,15 +237,21 @@ export function WorkLine(props: WorkLineProps): JSX.Element {
   );
 }
 
-/** The end of a scroll view, once it is mounted. */
+/** Keeps the end of a growing scroll view in view, while the user has not
+ * scrolled up from it to read. */
 function endHandle() {
   let view: ScrollRef | null = null;
+  let atEnd = true;
   return {
     bind(ref: ScrollRef) {
       view = ref;
     },
-    show(height: number) {
-      view?.scrollTo({ y: height, animated: false });
+    scrolled({ offset, size, contentSize }: ScrollEvent) {
+      // A line or so above it still counts.
+      atEnd = offset.y + size.height >= contentSize.height - 24;
+    },
+    grown(height: number) {
+      if (atEnd) view?.scrollTo({ y: height, animated: false });
     },
   };
 }
@@ -270,12 +276,13 @@ function StepBox(props: {
           ref={(node) => end.bind(node)}
           class="max-h-64 grow-0 self-stretch"
           keyboardShouldPersistTaps="handled"
+          onScroll={end.scrolled}
         >
           <View
             selectable
             class="self-stretch py-2"
             onLayout={({ bounds }) => {
-              if (props.follow) end.show(bounds.size.height);
+              if (props.follow) end.grown(bounds.size.height);
             }}
           >
             {props.children}
