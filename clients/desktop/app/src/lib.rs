@@ -196,14 +196,40 @@ fn end_session() -> ExitCode {
     }
 }
 
-/// Whether this run shows nothing until the user brings the app out: never
-/// the released app, whatever profile it runs.
+/// Whether this run shows nothing until the user brings the app out: the
+/// system started it `for_shortcut`, or `HATCH_DESKTOP_QUIET` says to, which
+/// the released app does not read, whatever profile it runs. An application
+/// of one App has no shortcuts.
 #[cfg(target_os = "macos")]
-fn starts_quietly(identity: &Identity, bundle_id: Option<&str>, variable: Option<&str>) -> bool {
-    matches!(identity, Identity::Profile(_))
+fn starts_quietly(
+    identity: &Identity,
+    bundle_id: Option<&str>,
+    variable: Option<&str>,
+    for_shortcut: bool,
+) -> bool {
+    let told = matches!(identity, Identity::Profile(_))
         && bundle_id != Some(paths::BUNDLE_ID)
-        && variable == Some("1")
+        && variable == Some("1");
+    !matches!(identity, Identity::App(_)) && (for_shortcut || told)
 }
+
+/// This build has the Swift part that offers the Apps' actions to Shortcuts
+/// and Siri (`macos/shell`), which `changed` tells of a change. Before
+/// [`main`].
+#[cfg(target_os = "macos")]
+pub fn offer_shortcuts(changed: fn()) {
+    platform::offer_shortcuts(changed);
+}
+
+/// What that part asks: `answer` gets `context` and an answer to `request`,
+/// once, on any thread.
+#[cfg(target_os = "macos")]
+pub fn shortcuts(request: &[u8], context: *mut std::ffi::c_void, answer: Answer) {
+    platform::ask_shortcuts(request, context, answer);
+}
+
+#[cfg(target_os = "macos")]
+pub use platform::Answer;
 
 /// Holds this copy for this process; `None` when the process that has it
 /// took over what this one was started for. What nobody took stays in
@@ -247,8 +273,10 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
             &identity,
             platform::bundle_id().as_deref(),
             std::env::var("HATCH_DESKTOP_QUIET").ok().as_deref(),
+            platform::started_for_shortcut(),
         )
     {
+        log::info!("hatch: starts without showing itself");
         platform::begin_quietly()?;
     }
     let (paths, credentials, smoke): (Paths, Arc<dyn Credentials>, _) = if smoke {
@@ -379,6 +407,10 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
             platform::serve_media(&host, &user_agent, runtime.handle().clone());
         }
     }
+    #[cfg(target_os = "macos")]
+    if smoke.is_none() && app.is_none() {
+        platform::serve_shortcuts(&host, runtime.handle().clone());
+    }
     // The application of an App has Hatch's code, which Hatch updates.
     if smoke.is_none() && app.is_none() {
         match updates(updates_root) {
@@ -434,15 +466,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_development_build_starts_quietly() {
+    fn a_start_is_quiet_for_a_shortcut_or_where_a_development_build_is_told_so() {
         let profile = Identity::Profile("dev".into());
         let bundle = Some("app.hatch.desktop.next.dev");
-        assert!(starts_quietly(&profile, None, Some("1")));
-        assert!(starts_quietly(&profile, bundle, Some("1")));
-        assert!(!starts_quietly(&profile, bundle, None));
+        assert!(starts_quietly(&profile, None, Some("1"), false));
+        assert!(starts_quietly(&profile, bundle, Some("1"), false));
+        assert!(!starts_quietly(&profile, bundle, None, false));
+        assert!(starts_quietly(&profile, bundle, None, true));
         let released = Some(paths::BUNDLE_ID);
         for of in [Identity::Released, profile] {
-            assert!(!starts_quietly(&of, released, Some("1")));
+            assert!(!starts_quietly(&of, released, Some("1"), false));
+            assert!(starts_quietly(&of, released, None, true));
         }
     }
 }

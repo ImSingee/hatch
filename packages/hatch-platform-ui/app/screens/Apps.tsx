@@ -21,12 +21,14 @@ import {
   Button,
   Each,
   EmptyState,
+  IconActivity,
   IconAlertTriangle,
   IconApps,
   IconArchive,
   IconBolt,
   IconExternalLink,
   IconInfoCircle,
+  IconLayoutGrid,
   IconLayoutSidebar,
   IconListCheck,
   IconLoader2,
@@ -181,9 +183,13 @@ export function Detail(props: {
           />
         ) : (
           <EmptyState
-            icon={IconBolt}
+            icon={rest === 'widgets' ? IconLayoutGrid : IconBolt}
             title={t('apps.pagelessTitle', { name: name() })}
-            description={t('apps.backendDescription')}
+            description={
+              rest === 'widgets'
+                ? t('apps.widgetsDescription')
+                : t('apps.backendDescription')
+            }
             action={details}
           />
         );
@@ -365,6 +371,7 @@ function ListedApp(props: {
 
 type Route =
   | { name: 'apps' }
+  | { name: 'executions' }
   | ({ name: 'app' } & DetailsTarget)
   | ({ name: 'appPart' } & PartTarget)
   | ({ name: 'tasks'; page: TasksPage } & DetailsTarget);
@@ -384,18 +391,23 @@ export function Apps(props: {
   beside: BesideControl;
   /** The pages about an App's tasks. */
   Tasks: Screens['Tasks'];
+  Executions: Screens['Executions'];
   /** Whether an App itself, not a page about it, is what the section shows. */
   onAppShown?: (shown: boolean) => void;
   /** An App another screen asked to open, newest first; `at` tells one
    * request from the next, and orders it with `details`. */
   request?: () => (AppTarget & { at: number }) | null;
+  /** Apps looks for the App asked for from now on. */
+  onRequest?: () => void;
   /** An App's details to show, and the page of a part over them, or a page
-   * about its tasks, from a link (its id or slug, as `GetApp` takes either):
-   * kept until Apps takes it; `at` as `request`'s. */
+   * about its tasks, from a link (its id or slug, as `GetApp` takes either),
+   * or the runs of all Apps (`executions`): kept until Apps takes it; `at` as
+   * `request`'s. */
   details?: () => {
     appId: string | null;
     place?: AppPartPlace;
     tasks?: TasksPage;
+    executions?: true;
     at: number;
   } | null;
   onDetails?: () => void;
@@ -431,6 +443,7 @@ export function Apps(props: {
   /** Shows an App's details over what is there, or a page about its tasks. */
   const show = (app: DetailsTarget, page?: TasksPage) =>
     nav.push(page ? { name: 'tasks', page, ...app } : { name: 'app', ...app });
+  const executions = () => nav.push({ name: 'executions' });
   /** When the newest App request was made (its `at`, ordered with the
    * links'). */
   let requestedAt = 0;
@@ -440,6 +453,7 @@ export function Apps(props: {
     untracked(() => {
       requestedAt = request.at;
       ask(request);
+      props.onRequest?.();
     });
   });
   effect(() => {
@@ -464,7 +478,8 @@ export function Apps(props: {
           if (item !== undefined) nav.push({ name: 'appPart', ...app, part });
           nav.push({ name: 'appPart', ...app, ...request.place });
         }
-      } else home.set(request.at);
+      } else if (request.executions) executions();
+      else home.set(request.at);
       props.onDetails?.();
     });
   });
@@ -494,10 +509,26 @@ export function Apps(props: {
       />
     );
   };
+  const allRuns = () => {
+    // As for the tasks.
+    props.ctx.showsAt(() => '/executions');
+    return (
+      <props.Executions
+        ctx={props.ctx}
+        open={show}
+        browseApps={() => {
+          nav.popToRoot();
+          home.set(untracked(home) + 1);
+        }}
+      />
+    );
+  };
   return (
     <NavStack stack={nav}>
       {(route) =>
-        route.name === 'app' ? (
+        route.name === 'executions' ? (
+          allRuns()
+        ) : route.name === 'app' ? (
           <AppDetails
             ctx={props.ctx}
             appId={route.appId}
@@ -522,6 +553,7 @@ export function Apps(props: {
             home={home}
             onAppShown={(shown) => appShown.set(shown)}
             details={show}
+            executions={executions}
             askAgent={props.askAgent}
             onChanged={props.onChanged}
           />
@@ -543,6 +575,8 @@ function AppList(props: {
   onAppShown: (shown: boolean) => void;
   /** Shows the App's details, or a page about its tasks. */
   details: (app: DetailsTarget, page?: TasksPage) => void;
+  /** Shows the runs of all Apps. */
+  executions: () => void;
   askAgent: (appId?: string) => void;
   onChanged: (listener: (what: DeskChange) => void) => () => void;
 }) {
@@ -957,6 +991,11 @@ function AppList(props: {
                   onSelect: () => order.set('recent'),
                 },
               ]}
+            />
+            <IconButton
+              icon={IconActivity}
+              label={t('executions.title')}
+              onPress={props.executions}
             />
             <IconButton
               icon={IconPlus}

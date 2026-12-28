@@ -6,6 +6,7 @@ import {
   readAppTasks,
   readStartedRun,
   readTaskRun,
+  readAppRuns,
   readTaskRuns,
   runDuration,
 } from '../app/core/tasks';
@@ -39,6 +40,28 @@ describe('tasks and their runs', () => {
     expect(tasks[0].schedules).toEqual([
       { name: 'dawn', schedule: '0 5 * * *', nextRun: null },
     ]);
+  });
+
+  it('say which App they are of, and leave out one of none', () => {
+    const run = { id: 'r1', task: 'water', status: 'queued' };
+    const page = readAppRuns({
+      runs: [
+        { appId: 'a1', appSlug: 'garden', appName: 'Garden', run },
+        { run: { ...run, id: 'r2' } },
+      ],
+      nextCursor: 'c',
+    });
+    expect(page).toMatchObject({
+      items: [
+        {
+          id: 'r1',
+          status: 'queued',
+          app: { id: 'a1', slug: 'garden', name: 'Garden' },
+        },
+      ],
+      nextCursor: 'c',
+    });
+    expect(page.items).toHaveLength(1);
   });
 
   it('keep an output that is false, zero or empty', () => {

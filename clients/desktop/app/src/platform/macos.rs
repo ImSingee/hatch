@@ -34,6 +34,8 @@ use nsh_platform_macos::objc2_foundation::{
     NSProcessInfo, NSRect, NSSize, NSString, NSURL,
 };
 use nsh_platform_macos::{AppOptions, AppView};
+use security_framework::item::{ItemClass, ItemSearchOptions, Reference, SearchResult};
+use security_framework::os::macos::keychain_item::SecKeychainItem;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::io::ErrorKind;
@@ -517,7 +519,8 @@ pub(super) fn stop() {
 pub fn fatal(message: &str) {
     eprintln!("Hatch cannot start: {message}");
     if macos_quiet::is_quiet() {
-        return;
+        // It shows nothing, and the shortcut says to open it.
+        return super::macos_shortcuts::farewell();
     }
     let (Some(_), Some(mtm)) = (bundle_id(), MainThreadMarker::new()) else {
         return;
@@ -550,16 +553,42 @@ impl Credentials for Keychain {
     }
 
     fn set(&self, name: &str, token: &str) -> Result<(), String> {
+        // A new item, which is this app's: changed, one that a Hatch signed
+        // by another wrote stays theirs, and each read of it asks the user.
+        self.delete(name)?;
         security_framework::passwords::set_generic_password(&self.service, name, token.as_bytes())
             .map_err(|error| format!("Keychain: {error}"))
     }
 
     fn delete(&self, name: &str) -> Result<(), String> {
-        match security_framework::passwords::delete_generic_password(&self.service, name) {
-            Ok(()) => Ok(()),
-            Err(error) if error.code() == NOT_FOUND => Ok(()),
-            Err(error) => Err(format!("Keychain: {error}")),
-        }
+        let delete =
+            || match security_framework::passwords::delete_generic_password(&self.service, name) {
+                Err(error) if error.code() != NOT_FOUND => Err(format!("Keychain: {error}")),
+                _ => Ok(()),
+            };
+        delete().or_else(|_| {
+            // `SecItemDelete` refuses an item that a Hatch signed by another
+            // wrote; the item itself does not, and nobody is asked.
+            for item in self.items(name) {
+                item.delete();
+            }
+            delete()
+        })
+    }
+}
+
+impl Keychain {
+    fn items(&self, name: &str) -> Vec<SecKeychainItem> {
+        let mut search = ItemSearchOptions::new();
+        search.class(ItemClass::generic_password());
+        search.service(&self.service).account(name).load_refs(true);
+        let found = search.search().unwrap_or_default().into_iter();
+        found
+            .filter_map(|it| match it {
+                SearchResult::Ref(Reference::KeychainItem(item)) => Some(item),
+                _ => None,
+            })
+            .collect()
     }
 }
 
@@ -1011,6 +1040,61 @@ fn watch_network(host: Arc<DesktopHost>) {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+
+    /// Whatever comes of a test, nothing stays in the user's keychain.
+    struct Cleared(String);
+
+    impl Drop for Cleared {
+        fn drop(&mut self) {
+            let delete = || {
+                Command::new("/usr/bin/security")
+                    .args(["delete-generic-password", "-s", &self.0])
+                    .output()
+            };
+            // One of them at a time.
+            while delete().is_ok_and(|it| it.status.success()) {}
+        }
+    }
+
+    /// An item that a Hatch signed by another wrote cannot be read, stays
+    /// theirs when it is changed, and is not deleted as one's own is.
+    #[test]
+    fn an_item_another_app_wrote_is_replaced() {
+        let _silence = macos_quiet::silence_keychain().unwrap();
+        // `security` would have the system ask for the password of a locked
+        // keychain, and wait. This process is refused instead.
+        let service = format!("app.hatch.desktop.test.{}", std::process::id());
+        let probe = format!("{service}.probe");
+        let open = security_framework::passwords::set_generic_password(&probe, "a", b"a");
+        // errSecInteractionNotAllowed.
+        if open.is_err_and(|it| it.code() == -25308) {
+            eprintln!("skipped: the keychain is locked");
+            return;
+        }
+        let _cleared = (Cleared(probe), Cleared(service.clone()));
+        let theirs = || {
+            let made = Command::new("/usr/bin/security")
+                .args(["add-generic-password", "-s", &service, "-a", "a"])
+                .args(["-w", "theirs"])
+                .status();
+            assert!(made.unwrap().success());
+        };
+        let keychain = Keychain {
+            service: service.clone(),
+        };
+        theirs();
+        let theirs_read = keychain.get("a").is_ok();
+        let set = keychain.set("a", "ours");
+        let read = keychain.get("a");
+        let deleted = keychain.delete("a");
+        theirs();
+        let theirs_deleted = keychain.delete("a");
+        let left = keychain.get("a");
+        assert!(!theirs_read);
+        assert_eq!((set, read), (Ok(()), Ok(Some("ours".into()))));
+        assert_eq!((deleted, theirs_deleted), (Ok(()), Ok(())));
+        assert_eq!(left, Ok(None));
+    }
 
     /// Shows `window` as the main one, with `engine` for the platform UI's.
     /// The app keeps the delegate as long as the caller does.

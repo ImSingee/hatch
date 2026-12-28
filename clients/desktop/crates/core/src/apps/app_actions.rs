@@ -138,7 +138,8 @@ pub struct Action {
 }
 
 /// What the user or an earlier step gave, in the one field of each type.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
 pub struct Fields {
     pub text: Option<String>,
     pub number: Option<f64>,
@@ -293,10 +294,24 @@ pub struct List {
     pub offers: Vec<Offer>,
     /// When the user opened an App on this device last, in milliseconds.
     pub opened: BTreeMap<String, u64>,
+    /// The icons on this device, by App: the path each was read from, which
+    /// is another one for another icon.
+    pub icons: BTreeMap<String, String>,
+}
+
+/// What is to happen to the icons on this device ([`List::icons_due`]).
+#[derive(Debug, Default, PartialEq)]
+pub struct IconsDue {
+    /// Apps whose icon goes.
+    pub gone: Vec<String>,
+    /// Apps whose icon is to be read, and where.
+    pub read: Vec<(String, String)>,
 }
 
 impl List {
     pub const FILE: &str = "app-actions.json";
+    /// Of how many Apps an icon is kept.
+    const ICONS: usize = 60;
 
     pub fn offer(&self, app_id: &str) -> Option<&Offer> {
         self.offers.iter().find(|it| it.app_id == app_id)
@@ -310,6 +325,41 @@ impl List {
     fn names(&self, app_id: &str) -> Option<(&str, &str)> {
         let offer = self.offer(app_id).map(|it| (&*it.name, &*it.slug));
         offer.or_else(|| self.app(app_id).map(|it| (&*it.name, &*it.slug)))
+    }
+
+    /// The icons are kept of the Apps shown first: those with actions, then
+    /// those opened last.
+    pub fn icons_due(&self) -> IconsDue {
+        let mut paths: BTreeMap<&str, Option<&str>> = BTreeMap::new();
+        for app in &self.apps {
+            paths.insert(&app.id, app.icon_path.as_deref());
+        }
+        for offer in &self.offers {
+            paths
+                .entry(&offer.app_id)
+                .or_insert(offer.icon_path.as_deref());
+        }
+        let mut shown: Vec<_> = paths.into_iter().collect();
+        shown.sort_by_key(|(id, _)| {
+            let opened = self.opened.get(*id).copied().unwrap_or(0);
+            (self.offer(id).is_none(), std::cmp::Reverse(opened))
+        });
+        shown.truncate(Self::ICONS);
+        let wanted: Vec<_> = shown
+            .into_iter()
+            .filter_map(|(id, path)| Some((id, path?)))
+            .collect();
+        let is_wanted = |id: &str| wanted.iter().any(|it| it.0 == id);
+        let gone = self.icons.keys().filter(|id| !is_wanted(id)).cloned();
+        let due = wanted
+            .iter()
+            .filter(|(id, path)| self.icons.get(*id).is_none_or(|it| it != path));
+        IconsDue {
+            gone: gone.collect(),
+            read: due
+                .map(|(id, path)| ((*id).into(), (*path).into()))
+                .collect(),
+        }
     }
 
     /// Takes over what the instance offers now.
@@ -432,6 +482,45 @@ pub(crate) mod tests {
         assert!(app("active", json!(["frontend"])));
         assert!(!app("archived", json!(["frontend"])));
         assert!(!app("active", json!(["data"])));
+    }
+
+    #[test]
+    fn icons_are_kept_of_the_apps_shown_first() {
+        let app = |id: &str, icon: Option<&str>| App {
+            id: id.into(),
+            slug: id.into(),
+            name: id.into(),
+            icon_path: icon.map(str::to_owned),
+        };
+        let mut list = List {
+            apps: (0..70)
+                .map(|n| app(&format!("a{n:02}"), Some("/i?v=1")))
+                .collect(),
+            ..List::default()
+        };
+        list.apps[3].icon_path = None;
+        list.opened.insert("a69".into(), 7);
+        list.offers = vec![Offer {
+            app_id: "a68".into(),
+            slug: "a68".into(),
+            name: "a68".into(),
+            icon_path: Some("/i?v=1".into()),
+            actions: Vec::new(),
+        }];
+        let kept = |id: &str, path: &str| (id.to_owned(), path.to_owned());
+        // One of another path, one without, one that is gone, one as it is.
+        list.icons = BTreeMap::from([
+            kept("a00", "/i?v=0"),
+            kept("a03", "/i?v=1"),
+            kept("b", "/i?v=1"),
+            kept("a01", "/i?v=1"),
+        ]);
+        let due = list.icons_due();
+        assert_eq!(due.gone, ["a03", "b"]);
+        let read: Vec<_> = due.read.iter().map(|it| &*it.0).collect();
+        assert_eq!(read[..4], ["a68", "a69", "a00", "a02"]);
+        // 60 less the one without and the one that is as it was.
+        assert_eq!(read.len(), 58);
     }
 
     #[test]

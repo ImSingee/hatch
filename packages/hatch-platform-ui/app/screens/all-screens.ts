@@ -13,6 +13,7 @@ import { BesideApp } from './BesideApp';
 import { Builder } from './Builder';
 import { Chat } from './Chat';
 import { Desk } from './Desk';
+import { Executions } from './Executions';
 import { ChooseInstance, Instances } from './Instances';
 import { Me } from './Me';
 import { NewChat } from './NewChat';
@@ -41,6 +42,7 @@ export const allScreens: Screens = {
   Chat,
   ChooseInstance,
   Desk,
+  Executions,
   Instances,
   Me,
   NewChat,

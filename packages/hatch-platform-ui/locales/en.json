@@ -105,7 +105,16 @@
     "nothingToAddDescription": "None of your Apps offers a widget. Ask the Agent to add one to an App you use.",
     "askForWidget": "Ask the Agent",
     "askForWidgetPrompt": "Add a dashboard widget to ",
-    "browseApps": "Browse Apps"
+    "browseApps": "Browse Apps",
+    "today": {
+      "title": "Today",
+      "runs": {
+        "one": "1 run",
+        "other": "%{count} runs"
+      },
+      "runsAtLeast": "At least %{count} runs",
+      "empty": "Nothing has run today"
+    }
   },
   "dashboards": {
     "title": "Dashboards",
@@ -477,17 +486,17 @@
     "providerUnreachable": "The provider did not answer. Check its base URL.",
     "providerListRefused": "The provider refused to list its models. Check the API key and the base URL.",
     "providerListUnusable": "The provider did not answer with a list of models. Check its base URL.",
+    "tooLarge": "This is larger than the instance takes.",
+    "tooMany": "The instance takes no more of these for now. Try again later.",
+    "tablesBusy": "The tables are being changed by a deployment. Try again in a moment.",
+    "versionNameTooLong": "The App's name in this version is longer than Hatch takes now. Shorten it in the source and deploy that.",
+    "versionFilesChanged": "The files kept for this version are not the ones that were released, so it cannot be restored. Redeploy its commit instead.",
     "tailscaleUnavailable": "This instance has no Tailscale program.",
     "builderOffline": "No Builder is online. Start one, or deploy with hatch app deploy --local.",
     "commitGone": "This version's commit is no longer on the App's master branch.",
     "devicePushOff": "Push was turned off on this device. Turn it back on in its Hatch app.",
     "agentNoModel": "Add an AI provider with a model before sending answers to the Agent.",
-    "apnsKeyInvalid": "This is not an APNs key. Choose the .p8 file from Apple.",
-    "tooLarge": "This is larger than the instance takes.",
-    "tooMany": "The instance takes no more of these for now. Try again later.",
-    "tablesBusy": "The tables are being changed by a deployment. Try again in a moment.",
-    "versionNameTooLong": "The App's name in this version is longer than Hatch takes now. Shorten it in the source and deploy that.",
-    "versionFilesChanged": "The files kept for this version are not the ones that were released, so it cannot be restored. Redeploy its commit instead."
+    "apnsKeyInvalid": "This is not an APNs key. Choose the .p8 file from Apple."
   },
   "apps": {
     "title": "Apps",
@@ -567,6 +576,7 @@
     "archivedDescription": "It does not run, and keeps its source and data. Restore it from its details.",
     "pagelessTitle": "%{name} has no screen",
     "tasksDescription": "It works through its tasks: run one, or see what ran.",
+    "widgetsDescription": "It shows as widgets, on a dashboard.",
     "backendDescription": "It works in the background, for schedules, webhooks or other Apps.",
     "openTasks": "Open tasks",
     "pin": "Pin to the Desk",
@@ -839,7 +849,6 @@
     "goTo": "Go to",
     "settings": "Settings",
     "apps": "Apps",
-    "executions": "Executions",
     "meDetail": "Your account and settings",
     "empty": "Nothing matches. Try an App or page name."
   },
@@ -1652,7 +1661,6 @@
         "agent": "Agent",
         "apps": "Apps",
         "dashboards": "Dashboards",
-        "executions": "Runs",
         "settings": "Settings"
       }
     },
@@ -1755,6 +1763,139 @@
       "signOutDescription": "The session last active %{when} ends immediately and must sign in again. Other sessions on the same device are not affected.",
       "signOutFailed": "Could not sign the session out"
     }
+  },
+  "executions": {
+    "title": "Executions",
+    "description": "Runs of the tasks of all Apps",
+    "emptyTitle": "Nothing has run yet",
+    "emptyDescription": "Every run of an App’s task shows here, however it was started."
+  },
+  "tasks": {
+    "title": "Tasks",
+    "titleOf": "%{app} · Tasks",
+    "runs": "Runs",
+    "runsOf": "%{app} · Runs",
+    "run": "Run",
+    "runOf": "%{app} · Run",
+    "loadFailed": "Could not load the tasks",
+    "runsFailed": "Could not load the runs",
+    "runLoadFailed": "Could not load the run",
+    "editWithAgent": "Edit with the Agent",
+    "concurrency": {
+      "one": "One run at a time, in a backend of its own.",
+      "other": "Up to %{count} runs at once, each in a backend of its own."
+    },
+    "schedules": "%{count} schedules",
+    "activity": "%{running} running · %{queued} queued",
+    "lastRun": "Last run %{when}",
+    "neverRun": "Never run",
+    "status": {
+      "queued": "Queued",
+      "running": "Running",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "canceled": "Canceled"
+    },
+    "trigger": {
+      "manual": "Manual",
+      "cron": "Schedule",
+      "webhook": "Webhook",
+      "app": "App"
+    },
+    "error": {
+      "canceled": "Canceled",
+      "failed": "Run failed",
+      "restarted": "The platform restarted",
+      "interrupted": "The run was interrupted because the platform restarted.",
+      "timedOut": {
+        "one": "The run timed out after 1 minute",
+        "other": "The run timed out after %{count} minutes"
+      }
+    },
+    "steps": {
+      "one": "1 step",
+      "other": "%{count} steps"
+    },
+    "recent": "Recent runs",
+    "allRuns": "All runs",
+    "allTasks": "All tasks",
+    "noRuns": "No task has run yet",
+    "noRunsOfTask": "This task has not run yet",
+    "none": {
+      "archivedTitle": "This App is archived",
+      "archived": "Restore it to run its tasks again: App details lead to its management page.",
+      "newerTitle": "Update Hatch",
+      "newer": "This App was built for a newer version of Hatch than this instance runs. Update the instance, then run its tasks.",
+      "olderTitle": "This App needs an update",
+      "older": "It was built for a version of Hatch that no longer runs. Ask the Agent to update and deploy it.",
+      "notDeployedTitle": "Not deployed yet",
+      "notDeployed": "Ask the Agent to deploy this App, then run its tasks here.",
+      "noTasksTitle": "No tasks yet",
+      "noTasks": "A task is a method of the App's backend that keeps a history of its runs. Ask the Agent to add one."
+    },
+    "notDeclared": "This App has no task “%{task}”",
+    "input": "Input",
+    "inputNote": "What the task is started with. Every run is kept under Runs.",
+    "inputRejected": "The task did not take this input",
+    "runQueued": "Run queued",
+    "runFailed": "Could not start the run",
+    "runNow": "Run now",
+    "form": {
+      "required": "This cannot be empty.",
+      "invalidJson": "This is not valid JSON.",
+      "noObject": "Write a JSON object: { … }.",
+      "asJson": "Written as JSON",
+      "raw": "Input (JSON)",
+      "rawDescription": "This task takes an input that has no form: write it as JSON.",
+      "none": "This task takes no input.",
+      "wrong": "%{field}: %{why}"
+    },
+    "changeTitle": "Want it to work differently?",
+    "changeDescription": "A task is a method of the App's backend. Tell the Agent what to change: it updates the App and deploys it.",
+    "changeMethod": "This task is the method “%{method}” of the App's backend. Tell the Agent what to change: it updates the App and deploys it.",
+    "triggers": "Triggers",
+    "manualNote": "From this page, or with the hatch command.",
+    "noSchedules": "No schedule starts it. Ask the Agent to add one.",
+    "nextRun": "next on %{when}",
+    "notScheduled": "not scheduled",
+    "webhook": {
+      "off": "Others cannot start it. Ask the Agent to turn its webhook on.",
+      "note": "POST a JSON object here, or GET with query parameters: it is the input of a run. The request needs the App's webhook secret as ?secret=, or an API key."
+    },
+    "filter": "Task",
+    "anyTask": "All tasks",
+    "canceled": "Run canceled",
+    "alreadyEnded": "The run had ended already",
+    "cancelFailed": "Could not cancel the run",
+    "cancel": "Cancel run",
+    "queue": {
+      "next": "Next to start",
+      "one": "1 run ahead",
+      "other": "%{count} runs ahead"
+    },
+    "errorTitle": "Error",
+    "output": "Output",
+    "stepsTitle": "Steps",
+    "stepsWaiting": "Waiting for the first step…",
+    "stepsNone": "This run recorded no steps.",
+    "attempt": "attempt %{count}",
+    "summary": "Summary",
+    "task": "Task",
+    "triggerTitle": "Trigger",
+    "schedule": "Schedule",
+    "version": "Version",
+    "queuedAt": "Queued",
+    "startedAt": "Started",
+    "duration": "Duration",
+    "log": "Log",
+    "runUnsure": "No answer to Run",
+    "runUnsureDescription": "The run may have started. Look at Recent runs before you run it again.",
+    "queueFull": "Too many runs of this App are waiting. Try again when some have ended.",
+    "inputTooLarge": "The input is too large.",
+    "showAll": "Show all",
+    "copyAll": "Copy all",
+    "copied": "Copied",
+    "copyFailed": "Could not copy"
   },
   "appearance": {
     "title": "Appearance",
@@ -2029,119 +2170,6 @@
       "saveFailed": "Could not save the catalog settings"
     },
     "removeNamed": "Remove %{name}"
-  },
-  "users": {
-    "title": "Users",
-    "description": "Who has an account on this instance, and whether others can make one.",
-    "loadFailed": "Could not load the users",
-    "signUp": "Allow sign-up",
-    "signUpDescription": "Lets anyone who can reach this instance make an account. Every account has full access, so keep this off unless you are inviting people.",
-    "signUpFailed": "Could not change sign-up",
-    "accounts": "Accounts",
-    "you": "You",
-    "verified": "Email verified",
-    "joined": "Joined %{date}",
-    "removeOne": "Delete %{email}",
-    "removeTitle": "Delete %{name}?",
-    "removeDescription": "The account is deleted for good and signed out everywhere, and its API keys stop working. Apps, dashboards and everything else on the instance are shared and stay.",
-    "remove": "Delete user",
-    "removed": "User deleted",
-    "removeFailed": "Could not delete the user"
-  },
-  "tailscale": {
-    "title": "Tailscale",
-    "description": "A private address for the devices in your tailnet. Your tailnet's rules decide who reaches it, and visitors still sign in to Hatch.",
-    "loadFailed": "Could not load the connection",
-    "device": "This instance",
-    "connect": "Connect Tailscale",
-    "reconnect": "Reconnect",
-    "disconnect": "Disconnect",
-    "cancel": "Cancel",
-    "connectFailed": "Could not connect",
-    "disconnectFailed": "Could not disconnect",
-    "openFailed": "Could not open the page",
-    "inUseTitle": "Disconnect this address?",
-    "inUseDescription": "You are using the Tailscale address now, and it stops answering. Open Hatch at its original address to connect again.",
-    "closedTitle": "This address is closed",
-    "closedDescription": "Open Hatch at its original address to go on, or to connect again.",
-    "missingTitle": "Tailscale is not installed",
-    "missingDescription": "Use a Hatch Docker image that includes Tailscale. An installation from source needs %{command} once.",
-    "name": "Device name",
-    "nameDescription": "Names this instance in Tailscale and in its private address.",
-    "nameInvalid": "Use lowercase letters, numbers and hyphens, with a letter or number first and last.",
-    "keyDescription": "Used once to add this device. Hatch does not save it.",
-    "keyInvalid": "Enter the key exactly as Tailscale shows it, without spaces.",
-    "createKey": "Create an auth key",
-    "address": "Private address",
-    "addressHint": "Opens on any device signed in to your tailnet.",
-    "copy": "Copy address",
-    "copied": "Address copied",
-    "copyFailed": "Could not copy the address",
-    "openAddress": "Open Hatch there",
-    "nextTry": "Next automatic try: %{when}",
-    "footer": "The connection comes back after a restart. Disconnecting closes the private address and keeps the device for next time. The original address of Hatch keeps working.",
-    "state": {
-      "disconnected": "Not connected",
-      "starting": "Connecting",
-      "preparingHttps": "Preparing HTTPS",
-      "needsLogin": "Waiting for sign-in",
-      "needsApproval": "Waiting for approval",
-      "connected": "Connected",
-      "error": "Needs attention"
-    },
-    "method": {
-      "label": "How to sign the device in",
-      "account": "With your Tailscale account",
-      "accountDescription": "Hatch gives you a link to sign in with.",
-      "key": "Auth key",
-      "keyDescription": "A key from the Tailscale admin console. Nobody has to sign in."
-    },
-    "login": {
-      "title": "Sign in to Tailscale",
-      "description": "Sign in on Tailscale's page to add this device. This page goes on by itself when you are done.",
-      "preparing": "Tailscale is preparing the link.",
-      "open": "Sign in at Tailscale"
-    },
-    "approval": {
-      "title": "Approve this device",
-      "description": "An admin of your tailnet has to approve new devices. Approve %{name} in the Tailscale admin console. This page goes on by itself.",
-      "open": "Open Tailscale devices"
-    },
-    "preparing": {
-      "title": "Preparing the secure address",
-      "description": "The device is connected. Hatch is getting its HTTPS certificate, which can take a few minutes the first time. You can leave this page."
-    },
-    "dns": {
-      "open": "Open Tailscale DNS settings",
-      "magicDns": "MagicDNS: %{state}",
-      "certificates": "HTTPS certificates: %{state}",
-      "on": "on",
-      "off": "off",
-      "unknown": "not known"
-    },
-    "problem": {
-      "connection": "Could not connect to Tailscale",
-      "attention": "The connection needs attention",
-      "other": "Tailscale reported a problem with this connection.",
-      "authKeyUnreadable": "The auth key could not be read. Reconnect to try again.",
-      "authKeyRejected": "Signing in with the auth key failed. Check that the key is valid and that this instance can reach Tailscale, then reconnect.",
-      "signedOut": "This device is no longer signed in to Tailscale. It may have been removed from your tailnet, or its key may have expired. Reconnect with your Tailscale account.",
-      "startFailed": "Tailscale could not start. Check the instance's private state folder.",
-      "statusUnreadable": "The Tailscale status could not be read. Hatch tries again by itself.",
-      "listenerStopped": "The private HTTPS address stopped. Reconnect to try again.",
-      "settingsNotSent": "The connection settings could not be sent. Reconnect to try again.",
-      "invalidStatus": "The connection reported something Hatch does not know. Reconnect to try again.",
-      "helperNotStarted": "The Tailscale connection could not start.",
-      "stopped": "The Tailscale connection stopped. Reconnect to try again.",
-      "notResponding": "The connection stopped answering. Reconnect to try again.",
-      "certificateDelayed": "The device is connected, but its HTTPS certificate takes longer than expected. Hatch tries again by itself. Check the instance's internet connection and your Tailscale DNS settings.",
-      "rateLimited": "The certificate provider limits requests for now. Hatch tries again by itself, and reconnecting does not speed it up.",
-      "listenerError": "The HTTPS certificate is ready, but the private address could not start. Hatch tries again by itself.",
-      "magicDnsUnknown": "The MagicDNS setting could not be read from Tailscale yet. Hatch tries again by itself.",
-      "dnsSettingsDisabled": "Turn on MagicDNS and HTTPS certificates in your Tailscale DNS settings. Hatch notices and goes on by itself.",
-      "magicDnsDisabled": "Turn on MagicDNS in your Tailscale DNS settings. Hatch notices and goes on by itself.",
-      "httpsCertificatesDisabled": "Turn on HTTPS certificates in your Tailscale DNS settings. Hatch notices and goes on by itself."
-    }
   },
   "webhook": {
     "copy": "Copy address",
@@ -2474,131 +2502,117 @@
     "copyFailed": "Could not copy it",
     "unsureTitle": "The secret may have been replaced"
   },
-  "tasks": {
-    "title": "Tasks",
-    "titleOf": "%{app} · Tasks",
-    "runs": "Runs",
-    "runsOf": "%{app} · Runs",
-    "run": "Run",
-    "runOf": "%{app} · Run",
-    "loadFailed": "Could not load the tasks",
-    "runsFailed": "Could not load the runs",
-    "runLoadFailed": "Could not load the run",
-    "editWithAgent": "Edit with the Agent",
-    "concurrency": {
-      "one": "One run at a time, in a backend of its own.",
-      "other": "Up to %{count} runs at once, each in a backend of its own."
+  "users": {
+    "title": "Users",
+    "description": "Who has an account on this instance, and whether others can make one.",
+    "loadFailed": "Could not load the users",
+    "signUp": "Allow sign-up",
+    "signUpDescription": "Lets anyone who can reach this instance make an account. Every account has full access, so keep this off unless you are inviting people.",
+    "signUpFailed": "Could not change sign-up",
+    "accounts": "Accounts",
+    "you": "You",
+    "verified": "Email verified",
+    "joined": "Joined %{date}",
+    "removeOne": "Delete %{email}",
+    "removeTitle": "Delete %{name}?",
+    "removeDescription": "The account is deleted for good and signed out everywhere, and its API keys stop working. Apps, dashboards and everything else on the instance are shared and stay.",
+    "remove": "Delete user",
+    "removed": "User deleted",
+    "removeFailed": "Could not delete the user"
+  },
+  "tailscale": {
+    "title": "Tailscale",
+    "description": "A private address for the devices in your tailnet. Your tailnet's rules decide who reaches it, and visitors still sign in to Hatch.",
+    "loadFailed": "Could not load the connection",
+    "device": "This instance",
+    "connect": "Connect Tailscale",
+    "reconnect": "Reconnect",
+    "disconnect": "Disconnect",
+    "cancel": "Cancel",
+    "connectFailed": "Could not connect",
+    "disconnectFailed": "Could not disconnect",
+    "openFailed": "Could not open the page",
+    "inUseTitle": "Disconnect this address?",
+    "inUseDescription": "You are using the Tailscale address now, and it stops answering. Open Hatch at its original address to connect again.",
+    "closedTitle": "This address is closed",
+    "closedDescription": "Open Hatch at its original address to go on, or to connect again.",
+    "missingTitle": "Tailscale is not installed",
+    "missingDescription": "Use a Hatch Docker image that includes Tailscale. An installation from source needs %{command} once.",
+    "name": "Device name",
+    "nameDescription": "Names this instance in Tailscale and in its private address.",
+    "nameInvalid": "Use lowercase letters, numbers and hyphens, with a letter or number first and last.",
+    "keyDescription": "Used once to add this device. Hatch does not save it.",
+    "keyInvalid": "Enter the key exactly as Tailscale shows it, without spaces.",
+    "createKey": "Create an auth key",
+    "address": "Private address",
+    "addressHint": "Opens on any device signed in to your tailnet.",
+    "copy": "Copy address",
+    "copied": "Address copied",
+    "copyFailed": "Could not copy the address",
+    "openAddress": "Open Hatch there",
+    "nextTry": "Next automatic try: %{when}",
+    "footer": "The connection comes back after a restart. Disconnecting closes the private address and keeps the device for next time. The original address of Hatch keeps working.",
+    "state": {
+      "disconnected": "Not connected",
+      "starting": "Connecting",
+      "preparingHttps": "Preparing HTTPS",
+      "needsLogin": "Waiting for sign-in",
+      "needsApproval": "Waiting for approval",
+      "connected": "Connected",
+      "error": "Needs attention"
     },
-    "schedules": "%{count} schedules",
-    "activity": "%{running} running · %{queued} queued",
-    "lastRun": "Last run %{when}",
-    "neverRun": "Never run",
-    "status": {
-      "queued": "Queued",
-      "running": "Running",
-      "succeeded": "Succeeded",
-      "failed": "Failed",
-      "canceled": "Canceled"
+    "method": {
+      "label": "How to sign the device in",
+      "account": "With your Tailscale account",
+      "accountDescription": "Hatch gives you a link to sign in with.",
+      "key": "Auth key",
+      "keyDescription": "A key from the Tailscale admin console. Nobody has to sign in."
     },
-    "trigger": {
-      "manual": "Manual",
-      "cron": "Schedule",
-      "webhook": "Webhook",
-      "app": "App"
+    "login": {
+      "title": "Sign in to Tailscale",
+      "description": "Sign in on Tailscale's page to add this device. This page goes on by itself when you are done.",
+      "preparing": "Tailscale is preparing the link.",
+      "open": "Sign in at Tailscale"
     },
-    "error": {
-      "canceled": "Canceled",
-      "failed": "Run failed",
-      "restarted": "The platform restarted",
-      "interrupted": "The run was interrupted because the platform restarted.",
-      "timedOut": {
-        "one": "The run timed out after 1 minute",
-        "other": "The run timed out after %{count} minutes"
-      }
+    "approval": {
+      "title": "Approve this device",
+      "description": "An admin of your tailnet has to approve new devices. Approve %{name} in the Tailscale admin console. This page goes on by itself.",
+      "open": "Open Tailscale devices"
     },
-    "steps": {
-      "one": "1 step",
-      "other": "%{count} steps"
+    "preparing": {
+      "title": "Preparing the secure address",
+      "description": "The device is connected. Hatch is getting its HTTPS certificate, which can take a few minutes the first time. You can leave this page."
     },
-    "recent": "Recent runs",
-    "allRuns": "All runs",
-    "allTasks": "All tasks",
-    "noRuns": "No task has run yet",
-    "noRunsOfTask": "This task has not run yet",
-    "none": {
-      "archivedTitle": "This App is archived",
-      "archived": "Restore it to run its tasks again: App details lead to its management page.",
-      "newerTitle": "Update Hatch",
-      "newer": "This App was built for a newer version of Hatch than this instance runs. Update the instance, then run its tasks.",
-      "olderTitle": "This App needs an update",
-      "older": "It was built for a version of Hatch that no longer runs. Ask the Agent to update and deploy it.",
-      "notDeployedTitle": "Not deployed yet",
-      "notDeployed": "Ask the Agent to deploy this App, then run its tasks here.",
-      "noTasksTitle": "No tasks yet",
-      "noTasks": "A task is a method of the App's backend that keeps a history of its runs. Ask the Agent to add one."
+    "dns": {
+      "open": "Open Tailscale DNS settings",
+      "magicDns": "MagicDNS: %{state}",
+      "certificates": "HTTPS certificates: %{state}",
+      "on": "on",
+      "off": "off",
+      "unknown": "not known"
     },
-    "notDeclared": "This App has no task “%{task}”",
-    "input": "Input",
-    "inputNote": "What the task is started with. Every run is kept under Runs.",
-    "inputRejected": "The task did not take this input",
-    "runQueued": "Run queued",
-    "runFailed": "Could not start the run",
-    "runNow": "Run now",
-    "form": {
-      "required": "This cannot be empty.",
-      "invalidJson": "This is not valid JSON.",
-      "noObject": "Write a JSON object: { … }.",
-      "asJson": "Written as JSON",
-      "raw": "Input (JSON)",
-      "rawDescription": "This task takes an input that has no form: write it as JSON.",
-      "none": "This task takes no input.",
-      "wrong": "%{field}: %{why}"
-    },
-    "changeTitle": "Want it to work differently?",
-    "changeDescription": "A task is a method of the App's backend. Tell the Agent what to change: it updates the App and deploys it.",
-    "changeMethod": "This task is the method “%{method}” of the App's backend. Tell the Agent what to change: it updates the App and deploys it.",
-    "triggers": "Triggers",
-    "manualNote": "From this page, or with the hatch command.",
-    "noSchedules": "No schedule starts it. Ask the Agent to add one.",
-    "nextRun": "next on %{when}",
-    "notScheduled": "not scheduled",
-    "webhook": {
-      "off": "Others cannot start it. Ask the Agent to turn its webhook on.",
-      "note": "POST a JSON object here, or GET with query parameters: it is the input of a run. The request needs the App's webhook secret as ?secret=, or an API key."
-    },
-    "filter": "Task",
-    "anyTask": "All tasks",
-    "canceled": "Run canceled",
-    "alreadyEnded": "The run had ended already",
-    "cancelFailed": "Could not cancel the run",
-    "cancel": "Cancel run",
-    "queue": {
-      "next": "Next to start",
-      "one": "1 run ahead",
-      "other": "%{count} runs ahead"
-    },
-    "errorTitle": "Error",
-    "output": "Output",
-    "stepsTitle": "Steps",
-    "stepsWaiting": "Waiting for the first step…",
-    "stepsNone": "This run recorded no steps.",
-    "attempt": "attempt %{count}",
-    "summary": "Summary",
-    "task": "Task",
-    "triggerTitle": "Trigger",
-    "schedule": "Schedule",
-    "version": "Version",
-    "queuedAt": "Queued",
-    "startedAt": "Started",
-    "duration": "Duration",
-    "log": "Log",
-    "runUnsure": "No answer to Run",
-    "runUnsureDescription": "The run may have started. Look at Recent runs before you run it again.",
-    "queueFull": "Too many runs of this App are waiting. Try again when some have ended.",
-    "inputTooLarge": "The input is too large.",
-    "showAll": "Show all",
-    "copyAll": "Copy all",
-    "copied": "Copied",
-    "copyFailed": "Could not copy"
+    "problem": {
+      "connection": "Could not connect to Tailscale",
+      "attention": "The connection needs attention",
+      "other": "Tailscale reported a problem with this connection.",
+      "authKeyUnreadable": "The auth key could not be read. Reconnect to try again.",
+      "authKeyRejected": "Signing in with the auth key failed. Check that the key is valid and that this instance can reach Tailscale, then reconnect.",
+      "signedOut": "This device is no longer signed in to Tailscale. It may have been removed from your tailnet, or its key may have expired. Reconnect with your Tailscale account.",
+      "startFailed": "Tailscale could not start. Check the instance's private state folder.",
+      "statusUnreadable": "The Tailscale status could not be read. Hatch tries again by itself.",
+      "listenerStopped": "The private HTTPS address stopped. Reconnect to try again.",
+      "settingsNotSent": "The connection settings could not be sent. Reconnect to try again.",
+      "invalidStatus": "The connection reported something Hatch does not know. Reconnect to try again.",
+      "helperNotStarted": "The Tailscale connection could not start.",
+      "stopped": "The Tailscale connection stopped. Reconnect to try again.",
+      "notResponding": "The connection stopped answering. Reconnect to try again.",
+      "certificateDelayed": "The device is connected, but its HTTPS certificate takes longer than expected. Hatch tries again by itself. Check the instance's internet connection and your Tailscale DNS settings.",
+      "rateLimited": "The certificate provider limits requests for now. Hatch tries again by itself, and reconnecting does not speed it up.",
+      "listenerError": "The HTTPS certificate is ready, but the private address could not start. Hatch tries again by itself.",
+      "magicDnsUnknown": "The MagicDNS setting could not be read from Tailscale yet. Hatch tries again by itself.",
+      "dnsSettingsDisabled": "Turn on MagicDNS and HTTPS certificates in your Tailscale DNS settings. Hatch notices and goes on by itself.",
+      "magicDnsDisabled": "Turn on MagicDNS in your Tailscale DNS settings. Hatch notices and goes on by itself.",
+      "httpsCertificatesDisabled": "Turn on HTTPS certificates in your Tailscale DNS settings. Hatch notices and goes on by itself."
+    }
   }
 }

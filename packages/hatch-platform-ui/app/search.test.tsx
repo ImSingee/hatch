@@ -143,7 +143,7 @@ test('shows the details of an App without a page, and no archived one', async ()
   expect(calls(ui, 'apps.open')).toEqual([]);
 });
 
-test('goes to the places, those of the web too', async () => {
+test('goes to the places', async () => {
   const ui = await start();
   const go = async (words: string) => {
     await ui.press('text:/^Search/');
@@ -155,22 +155,17 @@ test('goes to the places, those of the web too', async () => {
   await go('settings');
   await ui.waitFor('text:Avery Example');
   await go('executions');
-  await ui.waitUntil(() => calls(ui, 'url.open').length === 1);
-  expect(calls(ui, 'url.open')[0].data).toMatchObject({
-    url: `${ORIGIN}/executions`,
-  });
+  await ui.waitFor('text:Runs of the tasks of all Apps');
+  expect(calls(ui, 'url.open')).toEqual([]);
 });
 
-/** A page of the instance in a browser (`web.test.tsx`), on a phone or a
- * computer. */
-const inBrowser = (touch: boolean) =>
+/** A page of the instance in a browser (`web.test.tsx`), on a phone. */
+const inBrowser = () =>
   open('./dev/web-page.tsx', {
     platform: 'web',
-    width: touch ? 390 : 1200,
+    width: 390,
     height: 800,
-    modules: touch
-      ? { nsh: { 'platform.desktop': false, 'platform.idiom': 'phone' } }
-      : undefined,
+    modules: { nsh: { 'platform.desktop': false, 'platform.idiom': 'phone' } },
     network: {
       [`POST ${ORIGIN}/*`]: { status: 501, body: { code: 'unimplemented' } },
     },
@@ -192,24 +187,8 @@ const inBrowser = (touch: boolean) =>
     },
   });
 
-test('opens a page only the classic UI has in a tab of its own', async () => {
-  const ui = await inBrowser(false);
-  await ui.waitFor('label:Desk');
-  await ui.keyboard.press('ctrl+k');
-  await ui.type(FIELD, 'executions');
-  await ui.keyboard.press('enter');
-  const opened = () =>
-    ui.host
-      .posts()
-      .map(({ data }) => data as { url?: string })
-      .filter((data) => data?.url === `${ORIGIN}/executions`);
-  await ui.waitUntil(() => opened().length > 0);
-  // This page stays, with all that runs and is written in it.
-  expect(opened()).toEqual([{ url: `${ORIGIN}/executions`, target: '_blank' }]);
-});
-
 test("has a button on each section's page in a phone's browser", async () => {
-  const ui = await inBrowser(true);
+  const ui = await inBrowser();
   for (const section of ['Desk', 'Agent', 'Apps', 'Notifications', 'Me']) {
     await ui.press(`label:${section}`);
     await ui.waitUntil(() => ui.count(FIELD) === 1);

@@ -5,14 +5,15 @@ Read this reference when the user wants to do something in a native App
 automation, or from the Hatch icon.
 
 Hatch for iPhone and iPad runs them, on iOS 17.2 or later, and Hatch for Android.
-Hatch for Mac does not yet: tell the user so before you build this for it.
+Hatch for Mac does only in a build that a developer signed with a certificate,
+not in the one people download: tell the user so before you build this for it.
 
-On the iPhone the user finds them in the Shortcuts app under Hatch, as "Run App
-Action": they pick the action, and fill or leave empty the fields Text, Number,
-Date and Choice. The fields always have these names, so an input's `ask` has to
-say what it is about. Siri runs a shortcut by the name the user gave it, and
-without one "Run Log water in Hatch". New actions appear there once the user
-opened Hatch again after the deploy.
+On the iPhone, and on such a Mac from macOS 14, the user finds them in the
+Shortcuts app under Hatch, as "Run App Action": they pick the action, and fill or
+leave empty the fields Text, Number, Date and Choice. The fields always have
+these names, so an input's `ask` has to say what it is about. Siri runs a
+shortcut by the name the user gave it, and without one "Run Log water in Hatch".
+New actions appear there once the user opened Hatch again after the deploy.
 
 On Android there is no voice and no automation. Touching and holding the Hatch
 icon shows up to four actions, of each App **the first two it declares**, from

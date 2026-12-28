@@ -97,6 +97,9 @@ internal class DeviceHttpConnection(
             var filled = 0
         }
 
+        /** All of it is here, and the App's grant may have ended. */
+        class Waits(val request: Body) : Phase
+
         /** The App works on it; its id once it is known. */
         class Asks(val id: String?) : Phase
 
@@ -205,6 +208,13 @@ internal class DeviceHttpConnection(
         data.copyInto(by.bytes, by.filled, 0, count)
         by.filled += count
         if (by.filled < by.bytes.size) return
+        phase = Phase.Waits(by)
+        // The device may have slept since the sender connected.
+        limit(times.idle, ::finish)
+        server.whenSure { (phase as? Phase.Waits)?.let { ask(it.request) } }
+    }
+
+    private fun ask(by: Phase.Body) {
         phase = Phase.Asks(null)
         letGo()
         limit(times.request, ::tooLate)

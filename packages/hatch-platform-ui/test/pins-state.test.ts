@@ -1,13 +1,13 @@
 /**
- * The pinned Apps of the Desk, against an instance whose answers the test
+ * The pinned Apps, against an instance whose answers the test
  * holds: what a read from before a change says, what is gone or refused, and
  * the place of a pin whose App is archived.
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { PinnedApp } from '../app/core/desk';
 import { UiError } from '../app/core/errors';
-import { createDesk } from '../app/screens/desk-state';
-import type { Ctx } from '../app/screens/ctx';
+import type { Instance } from '../app/core/instance';
+import { createPins } from '../app/screens/pins-state';
 
 vi.mock('nsh', () => ({
   signal<T>(initial: T) {
@@ -33,26 +33,64 @@ const pin = (id: string, appStatus = 'deployed'): PinnedApp => ({
 /** Lets what follows an answer run. */
 const settled = () => new Promise<void>((resolve) => setTimeout(resolve));
 
-async function desk(stored: PinnedApp[]) {
+async function pinned(stored: PinnedApp[]) {
   const instance = {
-    listDashboards: async () => [],
     listApps: async () => [],
     listPins: vi.fn<() => Promise<PinnedApp[]>>(async () => stored),
     reorderPins: vi.fn<(ids: string[]) => Promise<void>>(async () => undefined),
     unpin: vi.fn<(id: string) => Promise<void>>(async () => undefined),
   };
-  const state = createDesk({
-    instance,
-    host: {},
-  } as unknown as Pick<Ctx, 'host' | 'instance'>);
-  await state.refresh();
+  const state = createPins(instance as unknown as Instance);
+  await state.readToPin();
   const shown = () => state.pins()?.map((entry) => entry.id);
   return { state, instance, shown };
 }
 
-describe("the Desk's pins", () => {
+it('starts once, but again after a read that failed', async () => {
+  const app = (id: string) => ({ id, iconPath: `/icons/${id}` });
+  const listPins = vi.fn<() => Promise<PinnedApp[]>>(async () => [pin('a')]);
+  const appIcon = vi.fn<(path: string) => Promise<string>>(
+    async (path) => path,
+  );
+  const state = createPins({
+    listPins,
+    listApps: async () => [app('app-a'), app('app-b')],
+    appIcon,
+  } as unknown as Instance);
+  listPins.mockRejectedValueOnce(new UiError('network', 'Offline.'));
+  await state.start();
+  expect(state.pins()).toBeNull();
+  await state.start();
+  await state.start();
+  await settled();
+  expect(listPins).toHaveBeenCalledTimes(2);
+  // Only what shows, until the Desk offers the others to pin.
+  expect(appIcon.mock.calls.map(([path]) => path)).toEqual(['/icons/app-a']);
+  state.readEveryIcon();
+  await settled();
+  expect(appIcon.mock.calls.map(([path]) => path)).toEqual([
+    '/icons/app-a',
+    '/icons/app-b',
+  ]);
+});
+
+it('reads the icon of an App pinned elsewhere, also when none was pinned', async () => {
+  const listPins = vi.fn<() => Promise<PinnedApp[]>>(async () => []);
+  const state = createPins({
+    listPins,
+    listApps: async () => [{ id: 'app-a', iconPath: '/icons/a' }],
+    appIcon: async (path: string) => path,
+  } as unknown as Instance);
+  await state.start();
+  listPins.mockResolvedValue([pin('a')]);
+  state.changed('pins');
+  await settled();
+  expect(state.icons()).toEqual({ '/icons/a': '/icons/a' });
+});
+
+describe('the pinned Apps', () => {
   it('keeps an order while the instance takes it, whatever a read says', async () => {
-    const { state, instance, shown } = await desk([pin('a'), pin('b')]);
+    const { state, instance, shown } = await pinned([pin('a'), pin('b')]);
     let stored = () => {};
     instance.reorderPins.mockImplementationOnce(
       () => new Promise<void>((resolve) => (stored = resolve)),
@@ -72,7 +110,7 @@ describe("the Desk's pins", () => {
   });
 
   it('leaves out the pin of an archived App, which keeps its place', async () => {
-    const { state, instance, shown } = await desk([
+    const { state, instance, shown } = await pinned([
       pin('a'),
       pin('old', 'archived'),
       pin('b'),
@@ -89,7 +127,7 @@ describe("the Desk's pins", () => {
   });
 
   it('takes a pin that is gone already for removed, and shows a refused one again', async () => {
-    const { state, instance, shown } = await desk([pin('a'), pin('b')]);
+    const { state, instance, shown } = await pinned([pin('a'), pin('b')]);
     instance.unpin.mockRejectedValueOnce(new UiError('not_found', 'Gone.'));
     instance.listPins.mockResolvedValue([pin('b')]);
     await state.unpin('a');

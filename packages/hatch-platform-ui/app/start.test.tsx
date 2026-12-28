@@ -177,24 +177,28 @@ test('shows what the user finds meanwhile, not the homepage', async () => {
   const other = instance('/agent', true);
   const host = await start(other.network, ['pages']);
   await host.waitUntil(() => asks(host, 'GetHomepage') === 1);
-  await host.keyboard.press('cmd+k');
-  await host.type('label:Search Apps and pages', 'executions');
-  await host.keyboard.press('enter');
+  await host.host.send('hatch.host.link.open', { path: '/passkeys/add' });
   other.answerNow();
   await host.waitUntil(() => opened(host).length === 1);
   await host.wait(300);
-  expect(opened(host)[0]).toEqual({ surface: 'page', path: '/executions' });
+  expect(opened(host)[0]).toEqual({ surface: 'page', path: '/passkeys/add' });
   expect(asks(host, 'ListSessions')).toBe(0);
   expect(
     host.host.calls().some((call) => call.name === 'hatch.host.apps.close'),
   ).toBe(false);
 });
 
+test('starts at the runs of all Apps', async () => {
+  const app = await start(instance('/executions').network);
+  await app.waitFor('text:Runs of the tasks of all Apps');
+  expect(asks(app, 'ListDashboards')).toBe(0);
+});
+
 test('shows a page only the web has where the host can, else the Desk', async () => {
-  const { network } = instance('/executions');
+  const { network } = instance('/passkeys/add');
   const app = await start(network, ['pages']);
   await app.waitUntil(() => opened(app).length === 1);
-  expect(opened(app)[0]).toEqual({ surface: 'page', path: '/executions' });
+  expect(opened(app)[0]).toEqual({ surface: 'page', path: '/passkeys/add' });
 
   const plain = await start(network, ['url.open']);
   await onDesk(plain);
