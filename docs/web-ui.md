@@ -178,7 +178,8 @@ named by its content or `nsh package` writes another page than expected.
   those of the screens the address shows first (`app/core/first-screens.ts`);
   the parts of the engine a screen uses follow the engine. The build reads the
   names from what `nsh package` wrote (`earlyFiles`), and fails when it finds a
-  screen's file no more.
+  screen's file no more. Later visits ask only for the engine: local storage
+  keeps (`hatch.web.loaded`) which screens of this build have come.
 - Until the UI runs the page shows the logo, and after four seconds that it is
   still loading (`clients/web/src/loading-page.ts`). "Try again" and "Open the
   classic version" (`?web-ui=react`, the same address in React) come only when

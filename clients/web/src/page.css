@@ -91,6 +91,8 @@ body {
 }
 #loading .dots {
   display: flex;
+  align-items: center;
+  height: 22px;
   gap: 6px;
 }
 #loading i {
