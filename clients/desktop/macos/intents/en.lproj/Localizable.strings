@@ -1,0 +1,12 @@
+"actionType" = "Action";
+"appType" = "App";
+"runActionTitle" = "Run App Action";
+"runActionDescription" = "Runs an action of one of your Apps and returns its answer.";
+"openAppTitle" = "Open App";
+"openAppDescription" = "Opens one of your Apps.";
+"inputText" = "Text";
+"inputNumber" = "Number";
+"inputDate" = "Date";
+"inputChoice" = "Choice";
+"Run ${action}" = "Run ${action}";
+"Open ${target}" = "Open ${target}";

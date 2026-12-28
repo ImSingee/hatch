@@ -68,6 +68,10 @@
 //!   and whether that is yet to come; both on the UI thread. `in_use(used)`,
 //!   `unused(host)`: the core's calls of these names, from any thread (macOS
 //!   alone, whose Shortcuts start apps).
+//! - `offer_shortcuts(changed)`, `started_for_shortcut()`,
+//!   `serve_shortcuts(host, runtime)`, `ask_shortcuts(…)`,
+//!   `shortcuts_changed()`: the Apps' actions in the system's Shortcuts (macOS
+//!   alone).
 //! - `apps_runner(host)`: what runs App sessions, where the platform shows
 //!   them (`None`: the host lists no App capability).
 
@@ -102,6 +106,8 @@ mod macos_quiet;
 #[cfg(target_os = "macos")]
 mod macos_serving;
 #[cfg(target_os = "macos")]
+mod macos_shortcuts;
+#[cfg(target_os = "macos")]
 mod macos_standalone;
 #[cfg(target_os = "macos")]
 pub use macos_applications::applications;
@@ -121,6 +127,11 @@ pub use macos_notices::{notifications, notify, withdraw};
 pub use macos_quiet::{begin_quietly, in_use, is_quiet, unused};
 #[cfg(target_os = "macos")]
 pub use macos_serving::{ask_consent, languages, unask_consent};
+#[cfg(target_os = "macos")]
+pub use macos_shortcuts::{
+    Answer, ask as ask_shortcuts, changed as shortcuts_changed, offer as offer_shortcuts,
+    serve as serve_shortcuts, started_for_one as started_for_shortcut,
+};
 #[cfg(target_os = "macos")]
 pub use macos_standalone::{open_in_hatch, own_app, say_where};
 

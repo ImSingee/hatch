@@ -1,0 +1,12 @@
+"actionType" = "操作";
+"appType" = "App";
+"runActionTitle" = "运行 App 操作";
+"runActionDescription" = "运行你的某个 App 的操作，并返回它的回答。";
+"openAppTitle" = "打开 App";
+"openAppDescription" = "打开你的某个 App。";
+"inputText" = "文本";
+"inputNumber" = "数字";
+"inputDate" = "日期";
+"inputChoice" = "选项";
+"Run ${action}" = "运行${action}";
+"Open ${target}" = "打开${target}";

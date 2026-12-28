@@ -244,6 +244,11 @@ impl Shell for DesktopShell {
     }
 
     #[cfg(target_os = "macos")]
+    fn shortcuts_changed(&self) {
+        platform::shortcuts_changed();
+    }
+
+    #[cfg(target_os = "macos")]
     fn unused(&self) {
         if let Some(host) = self.host.get().and_then(Weak::upgrade) {
             platform::unused(host);
