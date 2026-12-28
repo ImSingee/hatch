@@ -10,16 +10,16 @@ needs the `widget`, `live-activity` or `menu-bar` native capability, declared
 in `app.native` and granted on the platform
 ([native capabilities](app-native-runtime.md)).
 
-| Piece                  | Where                                                                                         |
-| ---------------------- | --------------------------------------------------------------------------------------------- |
-| Format and validator   | `packages/hatch-platform-api/glance.ts`                                                       |
-| Shared fixtures        | `clients/phone-core/fixtures/glance/`                                                              |
-| TSX components and API | `@hatch/app/glance` (`sdk-internal/app/src/glance*.ts`), for App backends                     |
-| Platform               | `src/server/glance/`, routes under `/api/app/<appId>/glance/`                                 |
-| iOS interpreter        | `clients/phone-core/ios/HatchGlance` (SwiftUI; no NSH, no JS)                                      |
-| iOS client             | `clients/ios`: the `Widgets` extension, `GlanceCenter`, `HeadlessApps` (below)                |
+| Piece                  | Where                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------- |
+| Format and validator   | `packages/hatch-platform-api/glance.ts`                                                                 |
+| Shared fixtures        | `clients/phone-core/fixtures/glance/`                                                                   |
+| TSX components and API | `@hatch/app/glance` (`sdk-internal/app/src/glance*.ts`), for App backends                               |
+| Platform               | `src/server/glance/`, routes under `/api/app/<appId>/glance/`                                           |
+| iOS interpreter        | `clients/phone-core/ios/HatchGlance` (SwiftUI; no NSH, no JS)                                           |
+| iOS client             | `clients/ios`: the `Widgets` extension, `GlanceCenter`, `HeadlessApps` (below)                          |
 | Android interpreter    | `clients/phone-core/android/core` (`dev.hatch.app.core.glance`) and `clients/phone-core/android/glance` |
-| Generated assets       | `pnpm glance:generate` (icon paths, built-in theme colors)                                    |
+| Generated assets       | `pnpm glance:generate` (icon paths, built-in theme colors)                                              |
 
 ## The document
 

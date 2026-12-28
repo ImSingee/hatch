@@ -5,15 +5,15 @@ data of the person who holds the phone (`@hatch/app/native/health`): Apple
 Health on an iPhone or iPad, Health Connect on Android. The data stays between the device and the App;
 the instance hears only what the App sends to its own backend.
 
-| Piece                                              | Where                                                                                                                                |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| App API                                            | `sdk-internal/app/src/native-health.ts`; for App authors `skills/building-apps/references/health.md`                                 |
-| Types an App may declare                           | `HEALTH_DATA_TYPES` in `packages/hatch-manifest/src/native-capabilities.ts`                                                          |
+| Piece                                              | Where                                                                                                                                          |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| App API                                            | `sdk-internal/app/src/native-health.ts`; for App authors `skills/building-apps/references/health.md`                                           |
+| Types an App may declare                           | `HEALTH_DATA_TYPES` in `packages/hatch-manifest/src/native-capabilities.ts`                                                                    |
 | Arguments, days, pages, the minutes of a night     | `Health.swift`, `HealthDays.swift` in `clients/phone-core/ios/HatchAppCore`; `Health.kt`, `HealthDays.kt` in `clients/phone-core/android/core` |
-| Shared cases, which every shell's core runs        | `clients/phone-core/fixtures/health/health.json`                                                                                          |
-| The calls: what is granted, when the user is asked | `HealthHost.swift` in `clients/ios/HatchShellCore`; `HealthHost.kt`, `HealthQuestions.kt` in `clients/android/shell-core`            |
-| HealthKit                                          | `SystemHealth.swift` in `clients/ios/App`                                                                                            |
-| Health Connect                                     | `SystemHealth.kt`, `HealthRecords.kt`, `HealthPermission.kt` in `clients/android/app`                                                |
+| Shared cases, which every shell's core runs        | `clients/phone-core/fixtures/health/health.json`                                                                                               |
+| The calls: what is granted, when the user is asked | `HealthHost.swift` in `clients/ios/HatchShellCore`; `HealthHost.kt`, `HealthQuestions.kt` in `clients/android/shell-core`                      |
+| HealthKit                                          | `SystemHealth.swift` in `clients/ios/App`                                                                                                      |
+| Health Connect                                     | `SystemHealth.kt`, `HealthRecords.kt`, `HealthPermission.kt` in `clients/android/app`                                                          |
 
 The iOS client offers it, and the Android client from Android 14 on. Desktop
 and the web player do not: a Mac has no health store.

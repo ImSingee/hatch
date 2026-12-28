@@ -19,7 +19,7 @@ hoc and offers none**.
 | `src/server/apps/native/actions.ts`                    | Lists what Apps offer now                                             |
 | `AppService/ListAppActions`, `hatch app actions`       | That list for clients, people and Agents                              |
 | `onAppAction`, `ActionError` in `@hatch/app/native`    | The App's side                                                        |
-| `clients/phone-core/fixtures/app-actions`                   | Filling inputs and reading answers, as cases every client's core runs |
+| `clients/phone-core/fixtures/app-actions`              | Filling inputs and reading answers, as cases every client's core runs |
 | `AppActionCenter`, `AppActionIntents` in `clients/ios` | The lists, the runs and the intents of the iOS client                 |
 | `macos/intents`, `app_actions` in `clients/desktop`    | The same of the macOS client                                          |
 | `AppActionCenter`, `Actions.kt` in `clients/android`   | The lists, the runs and the shortcuts of the Android client           |
