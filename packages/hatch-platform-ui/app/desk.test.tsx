@@ -85,8 +85,8 @@ const SECOND = {
   ],
   layouts: {
     mobile: [
-      { id: 'p4', x: 0, y: 0, w: 4, h: 2 },
-      { id: 'p5', x: 0, y: 2, w: 4, h: 2 },
+      { id: 'p4', x: 0, y: 2, w: 4, h: 2 },
+      { id: 'p5', x: 0, y: 0, w: 4, h: 2 },
     ],
   },
 };
@@ -1208,12 +1208,13 @@ test('shows a widget a page on a phone in a browser, and all when asked', async 
   // Widgets are not made again as the pages go by.
   expect(widgetOpens(app)).toHaveLength(1);
 
-  // Another dashboard starts at its first widget.
+  // Another dashboard starts at its first widget, the one at the top.
   await app.press('label:Garden >> nth=0');
   await app.press('text:Greenhouse');
-  await app.waitFor('text:Sprouts');
-  await app.waitUntil(() => onShow('Sprouts'));
-  expect(onShow('Seeds')).toBe(false);
+  await app.waitFor('text:Seeds');
+  await app.waitFor(`${page(1, 'Seeds')} >> nth=0`);
+  await app.waitUntil(() => onShow('Seeds'));
+  expect(onShow('Sprouts')).toBe(false);
 
   await app.press('label:All widgets');
   await app.waitUntil(() => onShow('Sprouts') && onShow('Seeds'));
@@ -1223,6 +1224,9 @@ test('shows a widget a page on a phone in a browser, and all when asked', async 
     host: host(),
     storage: app.storage(),
   });
+  await again.waitFor('label:One at a time');
+  // Its widgets started once, in the column.
+  expect(widgetOpens(again)).toHaveLength(1);
   await again.press('label:One at a time');
   await again.waitFor('label:All widgets');
 

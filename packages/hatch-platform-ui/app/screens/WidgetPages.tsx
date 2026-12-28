@@ -6,7 +6,7 @@ import { signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { Carousel, CarouselContent, CarouselItem } from 'nsh/base';
 import { t } from 'nsh/i18n';
-import { Button, Each, PageDots, Row, Tile, TileGrid } from '@hatch/ui';
+import { Button, Each, PageDots, Row, Tile, TileGrid, memo } from '@hatch/ui';
 import type { DeskWidget, TilePlace } from '../core/desk';
 
 /** The fewest rows a page is tall. */
@@ -22,13 +22,18 @@ export function WidgetPages(props: {
   children: (entry: () => Entry) => JSX.Element;
 }) {
   const picked = signal(0);
-  const index = () =>
-    Math.min(picked(), Math.max(0, props.places().length - 1));
+  // As they are read in the column: from the top, then from the left.
+  const pages = memo(() =>
+    [...props.places()].sort(
+      (a, b) => a.place.y - b.place.y || a.place.x - b.place.x,
+    ),
+  );
+  const index = () => Math.min(picked(), Math.max(0, pages().length - 1));
   const label = (page: number) => {
-    const widget = props.places()[page]?.widget;
+    const widget = pages()[page]?.widget;
     return t('desk.pages.page', {
       index: page + 1,
-      total: props.places().length,
+      total: pages().length,
       name: widget?.name ?? '',
       app: widget?.appName ?? '',
     });
@@ -40,9 +45,11 @@ export function WidgetPages(props: {
       class="self-stretch gap-2"
       onChange={(event) => picked.set(event.index)}
     >
-      <CarouselContent class="self-stretch flex-row gap-4 items-start">
+      {/* Out to the screen's edges, past the page's gutter: a card swiped away
+          is not cut before them. */}
+      <CarouselContent class="-mx-4 px-4 flex-row gap-4 items-start">
         <Each
-          of={props.places()}
+          of={pages()}
           key={(entry) => `${entry.widget.id}/${entry.widget.runtime}`}
         >
           {(entry, at) => (
@@ -64,7 +71,7 @@ export function WidgetPages(props: {
       </CarouselContent>
       <Row justify="between">
         <PageDots
-          count={props.places().length}
+          count={pages().length}
           index={index()}
           onSelect={(page) => picked.set(page)}
           pageLabel={label}

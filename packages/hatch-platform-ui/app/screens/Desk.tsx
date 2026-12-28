@@ -940,11 +940,12 @@ function DeskHome(props: {
       )}
     </>
   );
-  /** The user wants all widgets in one column on this device. */
-  const column = signal(false);
+  /** The user wants all widgets in one column on this device; `null` until
+   * that is read. */
+  const column = signal<boolean | null>(null);
   void Storage.getItem(IN_COLUMN_KEY)
-    .then((kept) => column.set(kept === 'yes'))
-    .catch(() => undefined);
+    .catch(() => null)
+    .then((kept) => column.set(kept === 'yes'));
   const showInColumn = (all: boolean) => {
     column.set(all);
     void (
@@ -957,7 +958,7 @@ function DeskHome(props: {
    * keep the column. */
   const pageable = () =>
     platform.os === 'web' && breakpoint() === 'mobile' && places().length > 1;
-  const paged = () => pageable() && !column();
+  const paged = () => pageable() && column() === false;
   const pane = currentPane();
   /** Room for the column beside the widgets, and whether there ever was. */
   const room = memo(() => pane.width() >= COLUMN_FROM);
@@ -1137,6 +1138,9 @@ function DeskHome(props: {
                       onPress: () => edit(true),
                     }}
                   />
+                ) : pageable() && column() === null ? (
+                  // Drawn once it is known how, so no widget starts twice.
+                  <Skeleton lines={3} />
                 ) : paged() ? (
                   <WidgetPages
                     places={places}
