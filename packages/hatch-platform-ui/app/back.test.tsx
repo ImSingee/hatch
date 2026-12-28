@@ -31,6 +31,7 @@ const ANSWERS: Record<string, unknown> = {
   ListApps: {
     resources: [listed('a1', 'garden', 'Garden'), listed('a2', 'shed', 'Shed')],
   },
+  GetApp: { resource: listed('a2', 'shed', 'Shed') },
   ListPins: {
     appPins: [
       {
@@ -167,6 +168,18 @@ test('leads to the list from an App opened there, whatever it was before', async
   await app.press('label:Back');
   await app.waitFor(LIST);
   expect(app.shows(SETTINGS)).toBe(false);
+});
+
+test("leads to the list from an App opened from an App's details", async () => {
+  const app = await start(NARROW);
+  await openAccount(app);
+  await link(app, '/app/garden');
+  await shown(app);
+  await link(app, '/app/shed/manage');
+  await app.press('text:Open');
+  await shown(app, 2);
+  await app.press('label:Back');
+  await app.waitFor(LIST);
 });
 
 test('leads past an App opened over another to where the first was opened', async () => {

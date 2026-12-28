@@ -403,7 +403,8 @@ export function Apps(props: {
   onAppShown?: (shown: boolean) => void;
   /** The page the App that shows was opened from, unless that is the list. */
   origin: () => DetailOrigin | null;
-  /** The user picked an App in the list, or left the one that shows. */
+  /** The user picked an App in the list or on a page of Apps, or left the one
+   * that shows. */
   onPicked: () => void;
   /** An App another screen asked to open, newest first; `at` tells one
    * request from the next, and orders it with `details`. */
@@ -547,7 +548,10 @@ export function Apps(props: {
             onPart={(target) => nav.push({ name: 'appPart', ...target })}
             onGone={() => nav.remove(route)}
             onChanged={props.onChanged}
-            onOpen={(app) => ask({ appId: app.id, slug: app.slug, route: '' })}
+            onOpen={(app) => {
+              props.onPicked();
+              ask({ appId: app.id, slug: app.slug, route: '' });
+            }}
             onTasks={() => show(targetOf(route), { name: 'tasks' })}
           />
         ) : route.name === 'appPart' ? (
