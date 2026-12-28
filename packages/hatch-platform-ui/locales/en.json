@@ -1146,6 +1146,8 @@
     "addHint": "Hatch gives the row its id.",
     "editTitle": "Edit a row of %{table}",
     "rowFailed": "Could not load the row",
+    "rowTooLong": "This row is too long to open here",
+    "rowTooLongDescription": "It is longer than 256 KB. The CLI shows its values cut (hatch app data-table query --max-value-chars) or changes it with SQL (hatch app data-table sql).",
     "rowGone": "This row is not there any more",
     "close": "Close",
     "row": "Row",

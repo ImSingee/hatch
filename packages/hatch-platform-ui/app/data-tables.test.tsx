@@ -17,8 +17,9 @@ function instance(count = 3) {
     dataTable: true,
     kept: 'data' as string | null,
     fail: null as StubResponse | null,
-    /** The answer to a change. */
+    /** The answer to a change, or to what `refuses` names. */
     refuse: null as StubResponse | null,
+    refuses: 'mutate',
     /** Does a change, and loses its answer. */
     lose: false,
     /** Holds the answer about this table back. */
@@ -147,7 +148,7 @@ function instance(count = 3) {
       const input = body.input as Json;
       inputs.push(input);
       if (state.fail) return state.fail;
-      if (state.refuse && input.action === 'mutate') return state.refuse;
+      if (state.refuse && input.action === state.refuses) return state.refuse;
       const result = await answer(input);
       if (state.lose && input.action === 'mutate')
         return { status: 502, body: '' };
@@ -289,6 +290,28 @@ test('names the field that is wrong, before anything is sent', async () => {
   await app.press('label:Add');
   await app.waitUntil(() => !app.shows('role:dialog'));
   expect(server.state.rows.at(-1)).toMatchObject({ title: 'x' });
+});
+
+test('says what a row is that is too long to open', async () => {
+  const server = instance();
+  server.state.refuses = 'get';
+  server.state.refuse = {
+    status: 429,
+    body: {
+      code: 'resource_exhausted',
+      message: '',
+      details: [
+        {
+          type: 'hatch.platform.v1.PublicError',
+          debug: { code: 'PAYLOAD_TOO_LARGE' },
+        },
+      ],
+    },
+  };
+  const app = await openTables(server);
+  await app.press('text:Bed 1');
+  await app.waitFor('text:This row is too long to open here');
+  expect(app.shows('role:dialog >> label:Try again')).toBe(false);
 });
 
 test('keeps what was written when the row went meanwhile', async () => {

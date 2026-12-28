@@ -1146,6 +1146,8 @@
     "addHint": "这一行的 id 由 Hatch 生成。",
     "editTitle": "编辑 %{table} 中的一行",
     "rowFailed": "无法加载这一行",
+    "rowTooLong": "这一行太长，无法在这里打开",
+    "rowTooLongDescription": "它超过了 256 KB。可以用命令行查看截短的值（hatch app data-table query --max-value-chars），或用 SQL 修改（hatch app data-table sql）。",
     "rowGone": "这一行已经不在了",
     "close": "关闭",
     "row": "行",
