@@ -156,6 +156,10 @@ export const lazyScreens = {
     () => import('./Desk').then((file) => file.Desk),
     () => t('desk.title'),
   ),
+  Executions: lazy(
+    () => import('./Executions').then((file) => file.Executions),
+    () => t('executions.title'),
+  ),
   Instances: lazy(() => import('./Instances').then((file) => file.Instances)),
   Me: lazy(
     () => import('./Me').then((file) => file.Me),
@@ -200,8 +204,17 @@ const settings: Record<SettingsPage, Lazy<never>> = {
 
 /** What a page opened at `target` shows first. */
 function firstOf(target: LinkTarget | null): Lazy<never>[] {
-  const { Agent, Apps, Chat, Desk, Me, NewChat, Notifications, Tasks } =
-    lazyScreens;
+  const {
+    Agent,
+    Apps,
+    Chat,
+    Desk,
+    Executions,
+    Me,
+    NewChat,
+    Notifications,
+    Tasks,
+  } = lazyScreens;
   switch (target?.kind) {
     case 'agent':
       return [Agent, target.chatId ? Chat : NewChat];
@@ -211,6 +224,8 @@ function firstOf(target: LinkTarget | null): Lazy<never>[] {
       return [Apps];
     case 'appTasks':
       return [Apps, Tasks];
+    case 'executions':
+      return [Apps, Executions];
     case 'notifications':
       return [Notifications];
     case 'me':
@@ -224,8 +239,8 @@ function firstOf(target: LinkTarget | null): Lazy<never>[] {
  * Loads what a page opened at `target` shows first, at once: the session and
  * the rest of the page do not have to be there. Then the other sections, one
  * after the other, so that they open without a wait, and still do once the
- * instance has another build. Not the pages of the settings and of an App's
- * tasks: few visits open one.
+ * instance has another build. Not the pages of the settings, of an App's
+ * tasks and of all runs: few visits open one.
  */
 export async function loadScreens(target: LinkTarget | null): Promise<void> {
   const { Agent, Apps, BesideApp, Chat, Desk, Me, NewChat, Notifications } =

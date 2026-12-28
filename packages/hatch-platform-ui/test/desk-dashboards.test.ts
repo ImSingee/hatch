@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { DashboardSummary } from '../app/core/desk';
 import { createDesk } from '../app/screens/desk-state';
+import { createPins } from '../app/screens/pins-state';
 import type { Ctx } from '../app/screens/ctx';
 
 vi.mock('nsh', () => ({
@@ -36,10 +37,11 @@ async function desk(stored: DashboardSummary[]) {
     listApps: async () => [],
     listPins: async () => [],
   };
-  const state = createDesk({
-    instance,
-    host: {},
-  } as unknown as Pick<Ctx, 'host' | 'instance'>);
+  const ctx = { instance, host: {} } as unknown as Pick<
+    Ctx,
+    'host' | 'instance'
+  >;
+  const state = createDesk(ctx, createPins(ctx.instance));
   await state.refresh();
   /** Another client changed the dashboards. */
   const change = async (next: DashboardSummary[]) => {

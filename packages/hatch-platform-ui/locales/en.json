@@ -105,7 +105,16 @@
     "nothingToAddDescription": "None of your Apps offers a widget. Ask the Agent to add one to an App you use.",
     "askForWidget": "Ask the Agent",
     "askForWidgetPrompt": "Add a dashboard widget to ",
-    "browseApps": "Browse Apps"
+    "browseApps": "Browse Apps",
+    "today": {
+      "title": "Today",
+      "runs": {
+        "one": "1 run",
+        "other": "%{count} runs"
+      },
+      "runsAtLeast": "At least %{count} runs",
+      "empty": "Nothing has run today"
+    }
   },
   "dashboards": {
     "title": "Dashboards",
@@ -566,7 +575,8 @@
     "unpinAll": "Remove its %{count} pins",
     "pinDone": "Pinned to the Desk",
     "unpinDone": "Unpinned",
-    "askAgent": "Continue with the Agent"
+    "askAgent": "Continue with the Agent",
+    "widgetsDescription": "It shows as widgets, on a dashboard."
   },
   "notifications": {
     "title": "Notifications",
@@ -832,7 +842,6 @@
     "goTo": "Go to",
     "settings": "Settings",
     "apps": "Apps",
-    "executions": "Executions",
     "meDetail": "Your account and settings",
     "empty": "Nothing matches. Try an App or page name."
   },
@@ -1398,7 +1407,6 @@
         "agent": "Agent",
         "apps": "Apps",
         "dashboards": "Dashboards",
-        "executions": "Runs",
         "settings": "Settings"
       }
     },
@@ -2029,5 +2037,11 @@
     "unsureTitle": "The secret may have been replaced",
     "unsure": "No answer came. If it was, the old address of %{app} no longer works: make a new secret again to see the address.",
     "done": "Done"
+  },
+  "executions": {
+    "title": "Executions",
+    "description": "Runs of the tasks of all Apps",
+    "emptyTitle": "Nothing has run yet",
+    "emptyDescription": "Every run of an App’s task shows here, however it was started."
   }
 }

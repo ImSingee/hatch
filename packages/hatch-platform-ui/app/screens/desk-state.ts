@@ -1,32 +1,33 @@
 /**
  * The Desk screen's state, beside its layout as the Apps screen's is: the
- * user's dashboards and the one on show with its widgets, the pinned Apps,
- * and the Apps they name (for icons and for pinning one). Everything comes
- * from the public API the CLI uses (`hatch dashboard`, `hatch pin`).
- * Native widgets run through `widgets-state.ts`.
+ * user's dashboards and the one on show with its widgets, from the public
+ * API the CLI uses (`hatch dashboard`). The pinned Apps come from
+ * `pins-state.ts`, which the sidebar shares. Native widgets run through
+ * `widgets-state.ts`.
  */
 import { signal, untracked } from 'nsh';
-import type { AppSummary } from '../core/apps';
-import { shownDashboard, shownPins } from '../core/desk';
+import { shownDashboard } from '../core/desk';
 import type {
   AvailableWidget,
   DashboardDetail,
   DashboardSummary,
   DeskChange,
-  PinnedApp,
 } from '../core/desk';
-import { UiError, abortError, isCancelled } from '../core/errors';
+import { abortError, isCancelled } from '../core/errors';
 import { newestAnswers, oneAtATime } from '../core/promises';
 import type { Ctx } from './ctx';
 import { createDashboardEditor } from './dashboard-editor-state';
 import type { DashboardEditor } from './dashboard-editor-state';
 import { createEditedList } from './edited-list';
-import { createIcons } from './icons';
+import type { PinsState } from './pins-state';
 import { createWidgets } from './widgets-state';
 
 export type DeskState = ReturnType<typeof createDesk>;
 
-export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
+export function createDesk(
+  ctx: Pick<Ctx, 'host' | 'instance'>,
+  pinned: PinsState,
+) {
   const { instance } = ctx;
   const boards = createEditedList<DashboardSummary>({
     read: () => instance.listDashboards(),
@@ -40,21 +41,11 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
   /** The detail of the dashboard on show, by its id. */
   const detail = signal<{ id: string; detail: DashboardDetail } | null>(null);
   const detailFailed = signal<{ id: string; error: unknown } | null>(null);
-  /** The pins, with those of archived Apps: they keep their place. */
-  const allPins = createEditedList<PinnedApp>({
-    read: () => instance.listPins(),
-    reorder: (ids) => instance.reorderPins(ids),
-  });
-  /** The pins that show; `null` until they are read. */
-  const pins = () => (allPins.loaded() ? shownPins(allPins.items()) : null);
-  const apps = signal<AppSummary[]>([]);
-  /** Whether the Apps were read: until then none can be pinned. */
-  const appsRead = signal(false);
-  const appsFailed = signal<unknown>(null);
   /** When the Desk last read everything: its greeting and date follow. */
   const now = signal(new Date());
-  const iconReader = createIcons(instance);
   const widgets = createWidgets(ctx.host);
+  // The Apps to pin, and those of the widgets to add.
+  pinned.readEveryIcon();
   let disposed = false;
 
   /** The dashboard that was on show when the list was last read: it stays,
@@ -146,24 +137,6 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
     }
   };
 
-  const readPins = allPins.read;
-
-  const readApps = oneAtATime(() =>
-    instance
-      .listApps()
-      .then((list) => {
-        if (disposed) return;
-        apps.set(list);
-        appsRead.set(true);
-        appsFailed.set(null);
-        iconReader.read(list);
-      })
-      // The pins show their monograms without the list.
-      .catch((error) => {
-        if (!disposed && !isCancelled(error)) appsFailed.set(error);
-      }),
-  );
-
   const readAvailable = oneAtATime(() =>
     instance
       .availableWidgets()
@@ -177,15 +150,8 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
       }),
   );
 
-  const pin = (appId: string, again: boolean) =>
-    allPins.change(() => instance.pinApp(appId, { again }), {
-      answered: (list, made) => [
-        ...list.filter((entry) => entry.id !== made.id),
-        made,
-      ],
-    });
-
   return {
+    ...pinned,
     hostApps: ctx.host.apps,
     dashboards,
     loading: boards.loading,
@@ -193,20 +159,14 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
     current,
     detail,
     detailFailed,
-    pins,
-    pinsFailed: allPins.failed,
-    apps,
-    appsRead,
-    appsFailed,
     now,
-    icons: iconReader.icons,
     widgets,
     available,
     availableFailed,
 
     /** Reads the widgets to add and the Apps that have none. */
     readAvailable,
-    readToAdd: () => Promise.all([readAvailable(), readApps()]),
+    readToAdd: () => Promise.all([readAvailable(), pinned.readApps()]),
 
     /** The draft of the dashboard `id` to go on with: one with changes, or
      * whose save is not over. */
@@ -263,14 +223,11 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
     async refresh() {
       now.set(new Date());
       await readList();
-      await Promise.all([readDetail(), readPins(), readApps()]);
+      await Promise.all([readDetail(), pinned.readToPin()]);
     },
 
     /** Reads the dashboard on show again (it changed, or a refresh). */
     readDetail,
-
-    /** Reads the Apps and the pins again, to pin one. */
-    readToPin: () => Promise.all([readApps(), readPins()]),
 
     /** Shows the dashboard `id`. */
     select(id: string) {
@@ -335,47 +292,9 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
       );
     },
 
-    /** Pins the App at its home, unless it is pinned. */
-    pin: (appId: string) => pin(appId, false),
-
-    /** Pins the App once more, to give the pin a name or a page of its own;
-     * answers the pin. */
-    pinAgain: (appId: string) => pin(appId, true),
-
-    /** Changes a pin's name, the page it opens (`''` its App's home), or
-     * both. */
-    updatePin: (id: string, values: { label?: string; route?: string }) =>
-      allPins.change(() => instance.updatePin(id, values), {
-        answered: (list, saved) =>
-          list.map((entry) => (entry.id === id ? saved : entry)),
-      }),
-
-    /** Moves a pin one place back (-1) or on (1) among those that show. */
-    movePin(id: string, by: -1 | 1): Promise<void> {
-      const list = untracked(pins) ?? [];
-      const other = list[list.findIndex((entry) => entry.id === id) + by];
-      return other
-        ? allPins.place(id, by < 0 ? 'before' : 'after', other.id)
-        : Promise.resolve();
-    },
-
-    /** Moves a pin just before or after another. */
-    placePin: allPins.place,
-
-    /** Removes a pin; one that is gone already is as wanted. */
-    unpin: (id: string) =>
-      allPins.change(
-        () =>
-          instance.unpin(id).catch((error: unknown) => {
-            if (!(error instanceof UiError && error.code === 'not_found'))
-              throw error;
-          }),
-        { shown: (list) => list.filter((entry) => entry.id !== id) },
-      ),
-
     /** Reads again what changed elsewhere, as the platform's events say: of
      * the dashboard on show its widgets and their places too, though not
-     * under its open editor. */
+     * under its open editor. The pins follow by themselves. */
     changed(what: DeskChange) {
       // Also for the pins: the dashboards' order and pins come with them.
       if (what !== 'apps')
@@ -385,16 +304,13 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
           if (untracked(editing) === null) void readDetail();
           else changedMeanwhile = true;
         });
-      if (what !== 'dashboards') void readPins();
-      if (what === 'apps' || what === 'all') void readApps();
     },
 
-    /** Signed out, or another user or instance. */
+    /** Signed out, or another user or instance; the pins are not the
+     * Desk's to end. */
     dispose() {
       disposed = true;
       boards.dispose();
-      allPins.dispose();
-      iconReader.dispose();
       widgets.dispose();
     },
   };
