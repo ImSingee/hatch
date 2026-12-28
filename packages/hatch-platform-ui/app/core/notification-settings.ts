@@ -4,7 +4,7 @@
  * pushes are signed with (`NotificationService`), as the settings read and
  * change them.
  */
-import { UiError } from './errors';
+import { UiError, mayBeDone } from './errors';
 import type { Instance } from './instance';
 import { record } from './types';
 
@@ -430,35 +430,57 @@ export function deliveryRequests(instance: Pick<Instance, 'rpc'>) {
   const named = (name: string) => (name.trim() ? { name: name.trim() } : {});
   const changing = (method: string) => async (body: Record<string, unknown>) =>
     void (await call(method, body));
+  /** By what a form started from: the fields, and the members of a group,
+   * that a save without an answer may have changed. The next save says them
+   * again, also when they are to be as they were. */
+  const unsure = new WeakMap<
+    object,
+    { fields: readonly string[]; members: readonly string[] }
+  >();
   /** Sends what of `next` is not as in `before`, which the user started from:
    * what another changed meanwhile stays. */
   const update = async (
     method: string,
-    id: string,
+    of: { id: string },
     before: Record<string, unknown>,
     next: Record<string, unknown>,
+    members: readonly string[] = [],
   ): Promise<void> => {
+    const tried = unsure.get(of);
     const changed = Object.entries(next).filter(
-      ([name, value]) => JSON.stringify(value) !== JSON.stringify(before[name]),
+      ([name, value]) =>
+        tried?.fields.includes(name) ||
+        JSON.stringify(value) !== JSON.stringify(before[name]),
     );
-    if (changed.length > 0)
-      await call(method, { id, ...Object.fromEntries(changed) });
+    if (changed.length === 0) return;
+    try {
+      await call(method, { id: of.id, ...Object.fromEntries(changed) });
+    } catch (error) {
+      if (mayBeDone(error))
+        unsure.set(of, {
+          // What was tried before is in these.
+          fields: changed.map(([name]) => name),
+          members,
+        });
+      throw error;
+    }
   };
-  /** The members a group is to have: what the user added and removed, applied
-   * to those it has now, without destinations that are gone. */
+  /** The members a group is to have: what the user `changed`, applied to
+   * those it has now, without destinations that are gone. */
   const membersNow = async (
     of: Group | null,
     chosen: readonly string[],
+    changed: readonly string[],
   ): Promise<string[]> => {
     const [groups, destinations] = await Promise.all([
       of ? listed('ListGroups', 'groups') : [],
       listed('ListDestinations', 'destinations'),
     ]);
-    const before = of?.members ?? [];
     const now = groups.find(({ id }) => id === of?.id);
-    const ids = new Set(now ? strings(now.destinationIds) : before);
-    for (const id of before) if (!chosen.includes(id)) ids.delete(id);
-    for (const id of chosen) if (!before.includes(id)) ids.add(id);
+    const ids = new Set(now ? strings(now.destinationIds) : of?.members);
+    for (const id of changed)
+      if (chosen.includes(id)) ids.add(id);
+      else ids.delete(id);
     return destinations.map(({ id }) => string(id)).filter((id) => ids.has(id));
   };
   return {
@@ -503,8 +525,13 @@ export function deliveryRequests(instance: Pick<Instance, 'rpc'>) {
       };
     },
     destinations: {
-      rename: ({ id, name }: Destination, next: string) =>
-        update('UpdateDestination', id, { name }, { name: next.trim() }),
+      rename: (of: Destination, next: string) =>
+        update(
+          'UpdateDestination',
+          of,
+          { name: of.name },
+          { name: next.trim() },
+        ),
       enable: (id: string, enabled: boolean) =>
         changing('UpdateDestination')({ id, enabled }),
       /** Sends it a notification of its own. */
@@ -517,7 +544,7 @@ export function deliveryRequests(instance: Pick<Instance, 'rpc'>) {
       changeWebhook: (of: Destination, webhook: WebhookDraft) =>
         update(
           'UpdateDestination',
-          of.id,
+          of,
           { name: of.name, url: of.url, lifecycleEvents: of.edits },
           {
             ...webhookBody(webhook),
@@ -537,18 +564,22 @@ export function deliveryRequests(instance: Pick<Instance, 'rpc'>) {
           autoAddDevices: one.addsDevices,
         });
         const { members } = group;
-        const same =
-          of !== null &&
-          members.length === of.members.length &&
-          members.every((id) => of.members.includes(id));
+        const before = of?.members ?? [];
+        const tried = (of && unsure.get(of)?.members) ?? [];
+        const changed = [...new Set([...before, ...members, ...tried])].filter(
+          (id) =>
+            tried.includes(id) || before.includes(id) !== members.includes(id),
+        );
         const next = {
           ...body(group),
-          ...(same
+          ...(of && changed.length === 0
             ? {}
-            : { destinationIds: { ids: await membersNow(of, members) } }),
+            : {
+                destinationIds: { ids: await membersNow(of, members, changed) },
+              }),
         };
         await (of
-          ? update('UpdateGroup', of.id, body(of), next)
+          ? update('UpdateGroup', of, body(of), next, changed)
           : call('CreateGroup', next));
       },
       remove: (id: string) => changing('DeleteGroup')({ id }),
@@ -570,7 +601,7 @@ export function deliveryRequests(instance: Pick<Instance, 'rpc'>) {
       change: (of: Channel, channel: ChannelDraft) =>
         update(
           'UpdateChannel',
-          of.id,
+          of,
           channelBody(channelDraft(of)),
           channelBody(channel),
         ),

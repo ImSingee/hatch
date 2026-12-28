@@ -2389,7 +2389,7 @@
     "removedDestination": "已移除的目的地",
     "routes": "路由",
     "routesText": "哪些通知发到哪里。匹配多条路由的通知，每个目的地只会收到一次。",
-    "noRoutes": "还没有路由，因此通知只会被记录，不会被发送。",
+    "noRoutes": "还没有路由，因此通知只会被记录，不会被发送；专为某个 App 制作的应用仍会收到该 App 的通知。",
     "newRoute": "新建路由",
     "createRoute": "创建路由",
     "deleteRoute": "删除路由",

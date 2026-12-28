@@ -3,7 +3,7 @@
  * over every page until the user is done with it, also when they left the
  * page that asked for it. A browser asks before it goes with it.
  */
-import { cleanup, effect, signal, untracked } from 'nsh';
+import { cleanup, computed, effect, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Button,
@@ -71,15 +71,32 @@ export async function unsure(
   }
 }
 
+/** Copies the text that shows. Whether it was copied is said beside it (a
+ * phone draws a toast under a dialog), until another text shows there. */
+function copying(copy: Ctx['host']['copy'], text: () => string) {
+  const copied = signal<boolean | null>(null);
+  const shows = computed(text);
+  effect(() => {
+    shows();
+    copied.set(null);
+  });
+  const press = () => {
+    const value = untracked(shows);
+    const say = (done: boolean) => {
+      if (untracked(shows) === value) copied.set(done);
+    };
+    void copy?.(value).then(
+      () => say(true),
+      () => say(false),
+    );
+  };
+  return { copied, press };
+}
+
 /** Mounted once, over the pages. */
 export function ShownOnce(props: { ctx: Ctx }) {
   const { copy } = props.ctx.host;
-  /** Whether it was copied, said in the dialog: a phone draws a toast under
-   * it. */
-  const copied = signal<boolean | null>(null);
-  effect(() => {
-    if (shown()) copied.set(null);
-  });
+  const { copied, press } = copying(copy, () => shown()?.value ?? '');
   props.ctx.holdsUnsaved(() => asked() > 0 || shown() !== null);
   cleanup(() => waiting.set([]));
   return (
@@ -97,12 +114,7 @@ export function ShownOnce(props: { ctx: Ctx }) {
             <Button
               icon={copied() ? IconCheck : IconCopy}
               label={(copied() ? shown()?.copied() : shown()?.copy()) ?? ''}
-              onPress={() =>
-                void copy(untracked(shown)?.value ?? '').then(
-                  () => copied.set(true),
-                  () => copied.set(false),
-                )
-              }
+              onPress={press}
             />
           ) : null}
           <Button kind="primary" label={t('once.done')} onPress={done} />
@@ -132,7 +144,7 @@ export function UsePart(props: {
   copy: Ctx['host']['copy'];
 }) {
   const { part, copy } = props;
-  const copied = signal<boolean | null>(null);
+  const { copied, press } = copying(copy, () => part().text);
   return (
     <Stack gap="xs" align="stretch">
       <Row gap="sm" justify="between" align="center">
@@ -147,12 +159,7 @@ export function UsePart(props: {
                 ? t('once.copiedPart', { name: part().label })
                 : t('once.copyPart', { name: part().label })
             }
-            onPress={() =>
-              void copy(untracked(part).text).then(
-                () => copied.set(true),
-                () => copied.set(false),
-              )
-            }
+            onPress={press}
           />
         ) : null}
       </Row>

@@ -29,6 +29,7 @@ import {
   signal,
 } from '@hatch/ui';
 import type { PushDevice } from '../core/notifications';
+import { mayBeDone } from '../core/errors';
 import { oneAtATime } from '../core/promises';
 import type { HostPush } from '../host/api';
 import type { PushState } from '../host/contract';
@@ -95,7 +96,10 @@ export function PushSettings(props: {
   const device = signal<PushDevice | null | undefined>(undefined);
   const deviceFailed = signal<unknown>(null);
   const saving = signal(false);
-  const renaming = signal(false);
+  /** The device being named: another may take its place meanwhile. */
+  const renaming = signal<PushDevice | null>(null);
+  /** No answer came to a save: the device may have the name already. */
+  const unsure = signal(false);
   const name = signal('');
   const controller = new AbortController();
   cleanup(() => controller.abort());
@@ -130,7 +134,7 @@ export function PushSettings(props: {
       device.set(undefined);
       deviceFailed.set(null);
       // No device to rename once push is off: the dialog and its draft go.
-      renaming.set(false);
+      renaming.set(null);
       name.set('');
     }
   };
@@ -214,20 +218,21 @@ export function PushSettings(props: {
   };
 
   const saveName = async () => {
-    const current = device();
+    const current = renaming();
     const next = name().trim().slice(0, MAX_NAME);
     if (!current || !next || saving()) return;
-    if (next === current.name) {
-      renaming.set(false);
+    if (next === current.name && !unsure()) {
+      renaming.set(null);
       return;
     }
     saving.set(true);
     try {
       await ctx.instance.renameDevice(current.id, next, controller.signal);
-      renaming.set(false);
+      renaming.set(null);
       props.onChanged?.();
       await readDevice();
     } catch (error) {
+      if (mayBeDone(error)) unsure.set(true);
       if (!isCancelled(error))
         Toast.error(t('notifications.settings.renameFailed'), errorText(error));
     } finally {
@@ -325,7 +330,8 @@ export function PushSettings(props: {
                 value={current().name}
                 onPress={() => {
                   name.set(current().name);
-                  renaming.set(true);
+                  unsure.set(false);
+                  renaming.set(current());
                 }}
               />
             </List>
@@ -338,12 +344,12 @@ export function PushSettings(props: {
         </Text>
       ) : null}
       <Dialog
-        open={renaming()}
+        open={renaming() !== null}
         onOpenChange={(open) => {
-          if (!open) renaming.set(false);
+          if (!open) renaming.set(null);
         }}
         // What was typed is left only by Cancel.
-        locked={saving() || name() !== device()?.name}
+        locked={saving() || name() !== renaming()?.name}
         title={t('notifications.settings.renameTitle')}
         description={t('notifications.settings.renameDescription')}
         actions={
@@ -351,7 +357,7 @@ export function PushSettings(props: {
             <Button
               label={t('notifications.cancel')}
               disabled={saving()}
-              onPress={() => renaming.set(false)}
+              onPress={() => renaming.set(null)}
             />
             <Button
               label={t('notifications.settings.save')}
