@@ -1027,9 +1027,10 @@ describe('interactive Platform API contracts and authority', () => {
   );
 
   it('prints the webhook secret of an App only when asked for it', async () => {
-    const secretOf = async (id: string) => {
+    const secretOf = async (id: string, headers = {}) => {
       const response = await call('AppService/GetAppWebhookSecret', {
         body: { id },
+        headers,
       });
       return { status: response.status, body: await response.json() };
     };
@@ -1041,17 +1042,67 @@ describe('interactive Platform API contracts and authority', () => {
     const app = await db.query.apps.findFirst({ where: { id: 'app-one' } });
     await db
       .update(schema.apps)
-      .set({ capabilities: { ...app!.capabilities!, webhook: true } })
+      .set({ capabilities: { ...app!.capabilities!, tasks: true } })
       .where(eq(schema.apps.id, 'app-one'));
-    for (const id of ['app-one', 'example-app'])
-      expect(await secretOf(id)).toEqual({
-        status: 200,
-        body: {
-          appId: 'app-one',
-          state: 'set',
-          secret: 'never-return-webhook-secret',
+    await db
+      .update(schema.deployments)
+      .set({
+        manifestNormalized: {
+          rpc: { url: '', service: 'app.v1.Svc' },
+          tasks: {
+            concurrency: 1,
+            definitions: [
+              { name: 'digest', method: 'RunDigest', cron: [], webhook: true },
+            ],
+          },
+        } as never,
+      })
+      .where(eq(schema.deployments.id, 'deployment-one'));
+    const key = await authCall(
+      'api-key/create',
+      { name: 'Webhook secret test' },
+      { cookie },
+    );
+    const runId = randomUUID();
+    const runnerId = 'webhook-secret-runner';
+    await db.insert(schema.agentSessions).values({ id: 'chat-secret' });
+    await db.insert(schema.agentRuns).values({
+      id: runId,
+      sessionId: 'chat-secret',
+      runnerId,
+      providerId: 'fixture',
+      modelId: 'fixture',
+      input: { text: 'fixture' },
+      leaseExpiresAt: new Date(Date.now() + 90_000),
+    });
+    const now = Math.floor(Date.now() / 1000);
+    const jwt = await auth.api.signJWT({
+      body: {
+        payload: {
+          sub: runId,
+          sid: 'chat-secret',
+          rnr: runnerId,
+          iat: now,
+          exp: now + 90,
+          jti: randomUUID(),
         },
-      });
+      },
+    });
+    // A session, an API key and an Agent Run read it alike, by ID or slug.
+    for (const headers of [
+      {},
+      { 'x-api-key': ((await key.json()) as { key: string }).key, cookie },
+      { authorization: `Bearer ${jwt.token}` },
+    ])
+      for (const id of ['app-one', 'example-app'])
+        expect(await secretOf(id, headers)).toEqual({
+          status: 200,
+          body: {
+            appId: 'app-one',
+            state: 'set',
+            secret: 'never-return-webhook-secret',
+          },
+        });
     expect(
       await client(true).cli.apps.task.webhookSecret({ id: 'app-one' }),
     ).toEqual({
@@ -1065,12 +1116,12 @@ describe('interactive Platform API contracts and authority', () => {
       headers: { authorization: 'Bearer invalid' },
     });
     expect(anonymous.status).toBe(401);
-    for (const method of ['GetApp', 'ListAppTasks'])
-      expect(
-        await (
-          await call(`AppService/${method}`, { body: { id: 'app-one' } })
-        ).text(),
-      ).not.toContain('never-return');
+    const tasks = await call('AppService/ListAppTasks', {
+      body: { id: 'app-one' },
+    });
+    const text = await tasks.text();
+    expect(text).toContain('webhookPath');
+    expect(text).not.toContain('never-return');
   });
 
   it('returns safe App projections, real session snapshots, and enabled model defaults', async () => {
