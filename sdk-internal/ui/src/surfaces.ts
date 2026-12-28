@@ -20,7 +20,8 @@
  * several lines (`WrapLabelsContext`) and draws a
  * part of its screen in another theme (`defineTheme`, `ThemeScope`,
  * `DetailThemeContext`), for which it asks what `AppShell` has around a page
- * (`SectionsContext`). Not for App source.
+ * (`SectionsContext`), and leads back from a list's item to the page it was
+ * opened from (`DetailOriginContext`). Not for App source.
  */
 export {
   applyHostTheme,
@@ -48,7 +49,8 @@ export type { StepMark } from './chat/Steps';
 export { MarkdownDocument } from './card/card';
 export { OverPage } from './navigation/OverPage';
 export { goBack } from './navigation/back';
-export { toggleSidebar } from './navigation/nav-context';
+export { DetailOriginContext, toggleSidebar } from './navigation/nav-context';
+export type { DetailOrigin } from './navigation/nav-context';
 export { SearchPalette } from './navigation/SearchPalette';
 export type { SearchPaletteProps } from './navigation/SearchPalette';
 export type { SearchGroup, SearchOption } from './navigation/search';
