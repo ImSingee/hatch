@@ -430,6 +430,14 @@ test('says that a row may be there already when the answer was lost', async () =
   await app.waitFor('text:/may be there already/');
   expect(app.value('label:Row')).toContain('Bed 9');
   expect(server.sent('mutate')).toHaveLength(1);
+  // Nor is a proxy's 503 the instance's word that its tables are busy.
+  server.state.lose = false;
+  server.state.refuse = { status: 503, body: 'Service Unavailable' };
+  await write(app, { title: 'Bed 10' });
+  await app.press('label:Add');
+  await app.waitUntil(() => server.sent('mutate').length === 2);
+  await app.waitUntil(() => app.enabled('label:Row'));
+  expect(app.shows('text:/may be there already/')).toBe(true);
 });
 
 test('takes the fields of a table as they are when a row opens', async () => {
