@@ -17,6 +17,7 @@ import { ChooseInstance, Instances } from './Instances';
 import { Me } from './Me';
 import { NewChat } from './NewChat';
 import { Notifications } from './Notifications';
+import { QuickChat } from './QuickChat';
 import type { Screens } from './screens';
 import { Standalone, StandaloneSignIn } from './Standalone';
 import { Tailscale } from './Tailscale';
@@ -44,6 +45,7 @@ export const allScreens: Screens = {
   Me,
   NewChat,
   Notifications,
+  QuickChat,
   Standalone,
   StandaloneSignIn,
   Tailscale,

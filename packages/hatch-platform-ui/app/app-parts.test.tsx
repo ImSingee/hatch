@@ -64,6 +64,8 @@ function instance() {
     /** What a run now answers. */
     run: { ok: true, status: 200, detail: '{}' } as Json,
     app: { status: 'deployed' } as Json,
+    /** The App's webhook secret. */
+    secret: '0ld',
     view: {} as Json,
     /** Methods whose answer is lost, with what was asked done; those of the
      * keys with their action: `QueryAppKv set`. */
@@ -155,8 +157,11 @@ function instance() {
         state.runs.unshift(run);
         return { run };
       }
+      case 'GetAppWebhookSecret':
+        return { appId: 'a1', state: 'set', secret: state.secret };
       case 'RotateAppWebhookSecret':
-        return { secret: 'n3w' };
+        state.secret = 'n3w';
+        return { appId: 'a1', secret: state.secret };
       case 'QueryAppKv':
         return { result: kv(body.input as Json) };
       case 'GetAppAi':
@@ -339,12 +344,12 @@ test('starts no job of a version the platform does not run', async () => {
   expect(app.enabled('label:Run now')).toBe(false);
 });
 
-test('makes a new secret only once confirmed, and shows its address', async () => {
+test('shows the address with its secret, and makes a new one once confirmed', async () => {
   const server = instance();
   const app = await openPart(
     server,
     'Webhook',
-    `text:${ORIGIN}/api/app/a1/hook`,
+    `text:${ORIGIN}/api/app/a1/hook?secret=0ld`,
   );
   expect(app.shows('text:/x-hatch-secret/')).toBe(true);
   await app.press('label:New secret');

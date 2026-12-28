@@ -23,6 +23,7 @@ import type { Executions } from './Executions';
 import type { Me } from './Me';
 import type { NewChat } from './NewChat';
 import type { Notifications } from './Notifications';
+import type { QuickChat } from './QuickChat';
 import type { Standalone, StandaloneSignIn } from './Standalone';
 import type { Tailscale } from './Tailscale';
 import type { Tasks } from './Tasks';
@@ -55,6 +56,7 @@ export type Screens = SettingsScreens & {
   Me: typeof Me;
   NewChat: typeof NewChat;
   Notifications: typeof Notifications;
+  QuickChat: typeof QuickChat;
   Standalone: typeof Standalone;
   StandaloneSignIn: typeof StandaloneSignIn;
   Tasks: typeof Tasks;

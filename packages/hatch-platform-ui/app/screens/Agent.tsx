@@ -24,7 +24,6 @@ import {
   signal,
 } from '@hatch/ui';
 import { SectionsContext } from '@hatch/ui/surfaces';
-import type { ListItemProps } from '@hatch/ui';
 import { UiError } from '../core/errors';
 import { oneAtATime } from '../core/promises';
 import {
@@ -48,6 +47,7 @@ import { createChat, createDraft } from './chat-state';
 import type { ChatDraft, ChatState } from './chat-state';
 import { createNewChat } from './new-chat-state';
 import type { NewChatSeed } from './new-chat-state';
+import { chatName, chatStatus } from './chat-row';
 import type { Screens } from './screens';
 import type { Ctx } from './context';
 import { titleSearch } from './Search';
@@ -74,21 +74,6 @@ type Row = SessionSummary & { unread: boolean };
 
 const calendarDay = () => new Date().toDateString();
 
-const nameOf = (row: SessionSummary) => row.title || t('agent.untitled');
-
-function status(row: Row): ListItemProps['status'] {
-  switch (row.activity) {
-    case 'working':
-      return { tone: 'accent', label: t('agent.working') };
-    case 'needs_input':
-      return { tone: 'warning', label: t('agent.needsInput') };
-    case 'failed':
-      return { tone: 'danger', label: t('agent.failed') };
-    default:
-      return undefined;
-  }
-}
-
 /** A chat to show: by its id, or `null` for the list; `create`: the page a
  * new one starts on, with these words in its message. `at` tells one request
  * from the next. */
@@ -111,6 +96,8 @@ export function Agent(props: {
   /** Shows the page about the Runner. */
   openRunner: () => void;
   onOpening?: () => void;
+  /** The user opened the chat `id`, or deleted it. */
+  onTaken?: (id: string) => void;
 }) {
   const { ctx } = props;
   const list = signal<SessionList>(EMPTY_LIST);
@@ -308,6 +295,7 @@ export function Agent(props: {
     starting.set(false);
     // The user takes a chat whose first message did not go from here on.
     newChat.forget(id);
+    props.onTaken?.(id);
   };
   /** The user's pick, which wins over a link still looking for its chat. */
   const select = (id: string | null) => {
@@ -421,7 +409,7 @@ export function Agent(props: {
 
   const remove = async (row: Row) => {
     const confirmed = await AlertDialog.confirm({
-      title: t('agent.deleteTitle', { title: nameOf(row) }),
+      title: t('agent.deleteTitle', { title: chatName(row) }),
       description: t('agent.deleteDescription'),
       confirmLabel: t('agent.delete'),
       cancelLabel: t('agent.cancel'),
@@ -452,6 +440,7 @@ export function Agent(props: {
     if (selected() === row.id) selected.set(null);
     drafts.delete(row.id);
     newChat.forget(row.id);
+    props.onTaken?.(row.id);
     list.set(removeSession(list(), row.id));
     Toast.success(t('agent.deleted'));
     // A read of the list may have been out since before the deletion:
@@ -587,7 +576,7 @@ export function Agent(props: {
           onChange: searchFor,
           label: t('agent.search'),
           matches: (row) =>
-            nameOf(row).toLocaleLowerCase(locale()).includes(needle()),
+            chatName(row).toLocaleLowerCase(locale()).includes(needle()),
         }}
         notice={
           needle() && olderFailed()
@@ -648,9 +637,9 @@ export function Agent(props: {
                 }
         }
         renderItem={(row) => ({
-          title: nameOf(row),
+          title: chatName(row),
           value: clockTime(row.updatedAt),
-          status: status(row),
+          status: chatStatus(row),
           badge: row.unread
             ? { label: t('agent.unread'), tone: 'accent' }
             : undefined,
@@ -692,7 +681,7 @@ export function Agent(props: {
         }}
         // Looking again leaves what shows: the user may be writing there.
         detailLoading={seeking() !== null && !search.quiet}
-        detailTitle={nameOf}
+        detailTitle={chatName}
         detailScroll={false}
         renderDetail={(row) => (
           <Each of={chatOf(row().id)}>

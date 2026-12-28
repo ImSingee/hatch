@@ -2363,6 +2363,14 @@ export function cliClient(transport: Transport) {
           const result = await apps.cancelAppTaskRun(input);
           return { canceled: result.canceled, status: result.status };
         },
+        webhookSecret: async (input: { id: string }) => {
+          const result = await apps.getAppWebhookSecret(input);
+          return {
+            appId: result.appId,
+            state: result.state,
+            secret: result.secret ?? null,
+          };
+        },
         rotateWebhookSecret: async (input: { id: string }) => {
           const result = await apps.rotateAppWebhookSecret(input);
           return { appId: result.appId, secret: result.secret };

@@ -114,6 +114,12 @@
       },
       "runsAtLeast": "At least %{count} runs",
       "empty": "Nothing has run today"
+    },
+    "quickChat": {
+      "title": "Chat with the Agent",
+      "recent": "Recent chats",
+      "all": "All chats",
+      "none": "No chats yet"
     }
   },
   "dashboards": {
@@ -1017,10 +1023,15 @@
     "archiveDone": "App archived",
     "restoreDone": "App restored",
     "archiveFailed": "Could not archive the App",
+    "archivePartlyTitle": "The App may not be fully archived",
+    "archivePartly": "The instance failed before it was done. Restore it and archive it again.",
     "restoreFailed": "Could not restore the App",
+    "restorePartlyTitle": "The App may not be fully restored",
+    "restorePartly": "The instance failed before it was done. Archive it and restore it again.",
     "delete": "Delete App",
     "deleted": "%{name} deleted",
     "deleteFailed": "Could not delete the App",
+    "deletePartly": "The instance failed at the end and may not have removed all of its files.",
     "unsettledTitle": "No answer came",
     "unsettled": "The change may still be under way. Look again in a moment.",
     "deleteTitle": "Delete %{name}?",
@@ -1859,7 +1870,7 @@
     "notScheduled": "not scheduled",
     "webhook": {
       "off": "Others cannot start it. Ask the Agent to turn its webhook on.",
-      "note": "POST a JSON object here, or GET with query parameters: it is the input of a run. The request needs the App's webhook secret as ?secret=, or an API key."
+      "note": "POST a JSON object here, or GET with query parameters: it is the input of a run. The App's webhook secret is part of the address, so whoever has the address can start runs."
     },
     "filter": "Task",
     "anyTask": "All tasks",
@@ -2178,11 +2189,11 @@
     "newSecretTitle": "Replace the webhook secret?",
     "newSecretDescription": "All webhooks of %{app} share one secret: the App's own and those of its tasks. Whoever calls them with the old one is refused at once.",
     "newSecretFailed": "Could not replace the secret",
-    "secretTitle": "Webhook address with its secret",
-    "secretDescription": "It is shown only now. Whoever has it can call this webhook.",
+    "newSecretMade": "Secret replaced",
+    "readFailed": "Could not read the secret.",
+    "noSecret": "This App has no webhook secret in use. New secret makes one if a webhook needs it.",
     "unsureTitle": "The secret may have been replaced",
-    "unsure": "No answer came. If it was, the old address of %{app} no longer works: make a new secret again to see the address.",
-    "done": "Done"
+    "unsure": "No answer came. The address of %{app} shows the secret in use now."
   },
   "users": {
     "title": "Users",

@@ -6,6 +6,10 @@ const client = vi.hoisted(() => ({
   signal: null as AbortSignal | null,
   run: vi.fn<() => Promise<{ runId: string; status: string }>>(),
   get: vi.fn<() => Promise<RunView>>(),
+  webhookSecret:
+    vi.fn<
+      () => Promise<{ appId: string; state: string; secret: string | null }>
+    >(),
 }));
 vi.mock('./client', async () => {
   const actual = await vi.importActual<typeof import('./client')>('./client');
@@ -17,7 +21,15 @@ vi.mock('./client', async () => {
       signal: AbortSignal,
     ) => {
       client.signal = signal;
-      return { apps: { task: { run: client.run, get: client.get } } };
+      return {
+        apps: {
+          task: {
+            run: client.run,
+            get: client.get,
+            webhookSecret: client.webhookSecret,
+          },
+        },
+      };
     },
   };
 });
@@ -91,6 +103,10 @@ describe('hatch app task arguments', () => {
       action: 'cancel',
       target: '01abc',
     });
+    expect(parse('webhook-secret', 'digest-app')).toMatchObject({
+      action: 'webhook-secret',
+      id: 'digest-app',
+    });
     expect(parse('rotate-webhook-secret', 'digest-app')).toMatchObject({
       action: 'rotate-webhook-secret',
       id: 'digest-app',
@@ -98,7 +114,10 @@ describe('hatch app task arguments', () => {
   });
 
   it.each([
-    [['launch', 'a'], /get-run, cancel or rotate-webhook-secret/],
+    [
+      ['launch', 'a'],
+      /get-run, cancel, webhook-secret or rotate-webhook-secret/,
+    ],
     [['run', 'a'], /task name/],
     [['list', 'a', 'extra'], /exactly one App/],
     [['runs'], /exactly one App ID or slug to task runs, or --all/],
@@ -115,6 +134,8 @@ describe('hatch app task arguments', () => {
     [['runs', 'a', '--limit', '201'], /between 1 and 200/],
     [['runs', 'a', '--cursor', ''], /--cursor/],
     [['list', 'a', '--wait'], /--wait applies only to task run/],
+    [['webhook-secret'], /exactly one App/],
+    [['webhook-secret', 'a', '--all'], /--all applies only/],
     [['rotate-webhook-secret'], /exactly one App/],
     [['rotate-webhook-secret', 'a', 'b'], /exactly one App/],
     [['rotate-webhook-secret', 'a', '--input', '{}'], /--input applies only/],
@@ -123,6 +144,35 @@ describe('hatch app task arguments', () => {
     [['run', 'a', 'b', '--bogus'], /--bogus is not a flag/],
   ])('rejects %j', (args, message) => {
     expect(() => parse(...args)).toThrow(message);
+  });
+});
+
+describe('hatch app task webhook-secret', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['set', 'whs_made-up', /webhook secret: whs_made-up/],
+    ['missing', null, /rotate-webhook-secret makes one/],
+    ['unused', null, /no webhook is enabled/],
+  ])('says what the secret is when it is %s', async (state, secret, text) => {
+    vi.stubEnv('HATCH_CLI_URL', 'http://127.0.0.1:9');
+    vi.stubEnv('HATCH_CLI_TOKEN', 'fixture-session');
+    const stdout: string[] = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk) => {
+      stdout.push(String(chunk));
+      return true;
+    });
+    client.webhookSecret.mockResolvedValue({ appId: 'a1', state, secret });
+    const args = ['app', 'task', 'webhook-secret', 'digest-app'];
+    const { signal } = new AbortController();
+    await runTask([...args, '--json'], 0, signal);
+    expect(JSON.parse(stdout.join(''))).toEqual({ appId: 'a1', state, secret });
+    stdout.length = 0;
+    await runTask(args, 0, signal);
+    expect(stdout.join('')).toMatch(text);
   });
 });
 

@@ -2485,8 +2485,8 @@ keys and values, AI roles, notifications, device features and the Apps it
 works with. An App without one of them has no row for it. Manage on the web
 leads to the rest: the API, the documents and the deployments. Below are its
 source and Git repository to download on a host with `downloads`, and its
-slug and id. The webhook's secret is never shown again: New secret makes
-another one and shows the address with it once.
+slug and id. The webhook's address shows with the App's secret in it, which can
+be read at any time; New secret replaces it.
 Open from the details opens the App in the Apps section, even one with
 nothing deployed, where Apps says why it does not run; the Desk returns
 to its tiles. Refresh reads the App again, and a failed refresh keeps the
