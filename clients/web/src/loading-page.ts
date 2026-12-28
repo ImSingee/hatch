@@ -78,7 +78,16 @@ const TIMES: LoadingTimes = {
  * machine sleeps or the engine keeps the page busy, nothing can arrive.
  */
 export function watchLoading(
-  { pending, came }: { pending: () => boolean; came: () => number },
+  {
+    pending,
+    came,
+    askForRest,
+  }: {
+    pending: () => boolean;
+    came: () => number;
+    /** Called when it is quiet: from then on `pending` knows of every file. */
+    askForRest: () => void;
+  },
   times: LoadingTimes = TIMES,
 ): { arrived: () => void; stop: () => void } {
   const page = document.documentElement;
@@ -117,6 +126,7 @@ export function watchLoading(
     const now = came();
     quiet = now === known ? quiet + times.tickMs : 0;
     known = now;
+    if (quiet >= times.slowMs) askForRest();
     if (!status) {
       status = document.getElementById(STATUS);
       if (status)

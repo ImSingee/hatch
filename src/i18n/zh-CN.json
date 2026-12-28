@@ -2152,7 +2152,7 @@
   "window.restore": "还原窗口",
   "page.rail.noMatch": "没有与“{{query}}”匹配的项。",
   "system.classicUi": "打开经典版",
-  "system.loading.slow": "还在加载。只有第一次打开需要这么久。",
+  "system.loading.slow": "还在加载。第一次打开最慢，以后会快很多。",
   "system.loading.stalled": "有一会儿没有收到数据了，请检查网络连接。",
   "system.loading.failed": "Hatch 有一部分没能加载。",
   "system.loading.stuck": "Hatch 已经加载完，但没能启动。",

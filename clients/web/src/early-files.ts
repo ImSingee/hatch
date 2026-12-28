@@ -63,14 +63,21 @@ export function loadEarly(
   { build, files, engine, every, screens: byScreen }: EarlyFiles,
   screens: string[],
   onBytes: () => void,
-): { answers: Map<string, Promise<Response>>; pending: () => boolean } {
+): {
+  answers: Map<string, Promise<Response>>;
+  pending: () => boolean;
+  /** Asks for the files left to NSH too: the browser may have dropped them. */
+  askForRest: () => void;
+} {
   const answers = new Map<string, Promise<Response>>();
   const isWasm = (index: number) => files[index].endsWith('.wasm');
   let onTheirWay = 0;
   /** `true` once the whole file is there. */
-  const load = async (index: number): Promise<boolean> => {
+  const load = async (
+    index: number,
+    taken = isWasm(index),
+  ): Promise<boolean> => {
     const url = new URL(files[index], document.baseURI).href;
-    const taken = isWasm(index);
     onTheirWay += 1;
     try {
       // The small ones must not take the line from the engine.
@@ -98,13 +105,27 @@ export function loadEarly(
       ...missing.flatMap((name) => byScreen[name] ?? []),
     ]),
   ];
-  const engineLoads = engine.map(load);
-  const small = wanted.filter((index) => !isWasm(index)).map(load);
+  const engineLoads = engine.map((index) => load(index));
+  const small = wanted
+    .filter((index) => !isWasm(index))
+    .map((index) => load(index));
   void Promise.all(engineLoads).then(async (came) => {
-    const parts = wanted.filter(isWasm).map(load);
+    const parts = wanted.filter(isWasm).map((index) => load(index));
     const all = [...came, ...(await Promise.all([...small, ...parts]))];
     if (missing.length && all.every(Boolean))
       keepLoaded(build, [...(loaded ?? []), ...missing]);
   });
-  return { answers, pending: () => onTheirWay > 0 };
+  let rest = loaded
+    ? new Set([...every, ...screens.flatMap((name) => byScreen[name] ?? [])])
+    : new Set<number>();
+  return {
+    answers,
+    pending: () => onTheirWay > 0,
+    askForRest: () => {
+      const known = new Set(wanted);
+      // NSH has asked for the parts itself by now, so none is kept for it.
+      for (const index of rest) if (!known.has(index)) void load(index, false);
+      rest = new Set();
+    },
+  };
 }

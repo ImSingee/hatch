@@ -27,6 +27,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const status = () => document.getElementById('status')!;
 
 beforeEach(() => {
+  localStorage.clear();
   document.documentElement.lang = 'en';
   document.head.append(style);
   document.body.innerHTML = `<div id="app"></div><div id="status"></div>${loadingMarkup(
@@ -128,12 +129,30 @@ test('files that come to the frame of the UI count too', async () => {
   document.body.append(frame);
   for (let i = 0; i < 8; i += 1) {
     const image = frame.contentDocument!.createElement('img');
-    image.src = `/favicon.ico?${Math.random()}`;
+    image.src = `/api/platform-ui/${i}.png`;
     frame.contentDocument!.body.append(image);
     await wait(TIMES.stuckMs / 5);
     expect(document.documentElement.dataset.loading).not.toBe('stuck');
   }
   await expect.element(classic()).toBeVisible();
+});
+
+test('a later visit follows files the browser has dropped as well', async () => {
+  stop();
+  localStorage.setItem(
+    'hatch.web.loaded',
+    JSON.stringify({ build: 'test', screens: [] }),
+  );
+  stop = start(
+    { ...FILES, files: [...FILES.files, '/api/platform-ui/x.js'], every: [1] },
+    [],
+    TIMES,
+  );
+  engine.close();
+  await wait(TIMES.slowMs + 100);
+  // `engine` is now the answer of the file asked for last.
+  await deliver(TIMES.stuckMs + 300);
+  await expect.element(classic()).not.toBeInTheDocument();
 });
 
 test('nothing of it is left once the UI runs', async () => {
