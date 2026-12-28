@@ -113,10 +113,12 @@ each screen is a file of its own (`app/screens/lazy-screens.tsx`), loaded with
 the parts of NSH's engine only it needs. A native package holds them all
 (`app/main.tsx`, `all-screens.ts`).
 
-| Opened at                                               | First download (Brotli) |
-| ------------------------------------------------------- | ----------------------- |
-| the Desk, Apps, any other part of an App, the chats, Me | about 1.8 MB            |
-| a chat, Notifications, an App's API or documents        | about 2.6 MB            |
+| Opened at                            | First download (Brotli) |
+| ------------------------------------ | ----------------------- |
+| the Desk, Apps, the chats, Me        | about 1.8 MB            |
+| a page under an App's details        | about 2.0 MB            |
+| a chat, Notifications                | about 2.6 MB            |
+| an App's API or one of its documents | about 2.8 MB            |
 
 The first code block in a chat adds 0.8 MB of syntaxes.
 
