@@ -40,7 +40,7 @@ const APPS = [
     name: 'Harvest log',
     status: 'deployed',
     updatedAt: '2026-12-07T08:00:00.000Z',
-    view: { currentVersion: 2 },
+    view: { currentVersion: 2, currentSourceCommit: 'c0ffee' },
   },
   {
     id: 'a3',

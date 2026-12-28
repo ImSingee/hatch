@@ -1,32 +1,38 @@
 /**
- * An App's details, as the Mobile app's App page shows them: its icon,
- * name and description, whether it is pinned, Open, its status and dates,
- * its tasks, and a link to manage it on the web (its data, schedules, webhooks, API
- * and deployments), with the App's files to download where the host saves
- * them. Reached from a Desk pin and from the Apps list. Open
- * works for an App with nothing deployed too: Apps then says why it does
+ * An App's page: its icon, name and description, Open, its address and icon,
+ * its page for a phone's home screen, its theme, backend, database and files,
+ * its tasks, and pinning, archiving and deleting it. The rest of the web's
+ * management page (its data, schedules, webhooks, API and deployments) is a link there.
+ * Reached from a Desk pin, from the Apps list and by `/app/<slug>/manage`.
+ * Open works for an App with nothing deployed too: Apps then says why it does
  * not run.
  */
-import { cleanup, locale, untracked } from 'nsh';
+import { cleanup, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
+  AlertDialog,
   Avatar,
   Badge,
   Button,
+  Card,
   EmptyState,
   IconAlertTriangle,
+  IconArchive,
   IconButton,
   IconDownload,
   IconExternalLink,
   IconHistory,
   IconListCheck,
+  IconPin,
   IconPlayerPlay,
-  IconPlus,
   IconRefresh,
   IconSettings,
+  IconSparkles,
+  IconTrash,
   If,
   List,
   ListItem,
+  Menu,
   Page,
   Row,
   Section,
@@ -34,39 +40,33 @@ import {
   Stack,
   Text,
   Toast,
-  signal,
 } from '@hatch/ui';
+import { UnsettledError, manageRequests } from '../core/app-manage';
+import type { AppManage, Compatibility } from '../core/app-manage';
 import type { AppSummary } from '../core/apps';
-import { newestAnswers, oneAtATime } from '../core/promises';
-import type { HostAppAction } from '../host/contract';
+import type { DeskChange } from '../core/desk';
+import { UiError } from '../core/errors';
 import { ApplicationSection } from './Application';
+import { AppBackendPart, AppDatabasePart, AppStoragePart } from './app-backend';
+import { AppFacts, AppIcon } from './app-basics';
+import { AppHomeActions } from './app-home-actions';
+import { AppShortcutPart } from './app-shortcut';
 import { AppThemeSection } from './AppTheme';
-import { shownPins } from '../core/desk';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
+import { openManage } from './manage';
+import { changeErrorText } from './managed-app';
+import type { ManagedApp } from './managed-app';
+import { createPicture } from './picture';
+import { createRead } from './read';
 import { RetryNote } from './RetryNote';
-
-/** An App's status in words. */
-export function appStatusText(status: string): string {
-  switch (status) {
-    case 'draft':
-      return t('appDetails.status.draft');
-    case 'building':
-      return t('appDetails.status.building');
-    case 'deployed':
-      return t('appDetails.status.deployed');
-    case 'failed':
-      return t('appDetails.status.failed');
-    case 'archived':
-      return t('appDetails.status.archived');
-    default:
-      return status;
-  }
-}
 
 /** The App whose details show: by its id, or by its slug from a link, as
  * `GetApp` takes either. */
 export type DetailsTarget = { appId: string; slug: string };
+
+const isGone = (error: unknown) =>
+  error instanceof UiError && error.code === 'not_found';
 
 export function AppDetails(props: {
   ctx: Ctx;
@@ -74,147 +74,121 @@ export function AppDetails(props: {
   slug: string;
   /** Opens the App, where the screen that pushed this page opens Apps. */
   onOpen: (app: AppSummary) => void;
+  /** The App was deleted: the page has nothing to show any more. */
+  onGone: () => void;
+  /** Hears what the instance's events say of the Apps and the pins. */
+  onChanged: (listener: (what: DeskChange) => void) => () => void;
   /** Shows its tasks. */
   onTasks: () => void;
 }) {
   const { ctx } = props;
-  const controller = new AbortController();
-  cleanup(() => controller.abort());
-  const app = signal<AppSummary | null>(null);
+  const requests = manageRequests(ctx.instance);
+  /** Its id once read: its slug may change. */
+  const id = signal(untracked(() => props.appId));
+  const read = createRead(ctx, async (stop) => {
+    const found = await requests.read(untracked(id), stop);
+    id.set(found.id);
+    return found;
+  });
+  const pins = createRead(ctx, requests.pinned);
+  const busy = signal<string | null>(null);
+  /** Nothing once the App is gone, as when it was deleted elsewhere. While
+   * this page deletes it, the answer decides. */
+  const app = () =>
+    isGone(read.failed()) && busy() === null ? null : read.value();
+  cleanup(
+    props.onChanged((what) => {
+      if (what === 'pins' || what === 'all') void pins.follow();
+      if (what === 'apps' || what === 'all') void read.follow();
+    }),
+  );
   ctx.showsAt(() => ({
     path: `/app/${encodeURIComponent(app()?.slug ?? props.slug)}/manage`,
     of: `details:${props.appId}`,
   }));
-  const failed = signal<unknown>(null);
-  /** The pinned Apps' ids. The page may be asked for by slug (a link):
-   * it compares the id the App answered with. */
-  const pinnedIds = signal<readonly string[]>([]);
-  const pinned = () => pinnedIds().includes(app()?.id ?? props.appId);
-  const icon = signal<string | null>(null);
-  const refreshing = signal(false);
-  /** The icon shown, so a refresh reads it again only when it changed
-   * (or when it could not be read). */
-  const iconPath = signal<string | null>(null);
-  /** The icon being read, so a refresh does not read it twice and only the
-   * latest one's answer shows. */
-  const iconReading = signal<string | null>(null);
-
-  /** What the App offers to run from the home screen, as the host reads it. */
-  const actions = signal<readonly HostAppAction[]>([]);
-  const actionsFailed = signal<unknown>(null);
-  const newestActions = newestAnswers(
-    async () =>
-      (await ctx.host.actions?.list(untracked(app)?.id ?? props.appId)) ?? [],
+  /** The page may be asked for by slug (a link): the pins have the id the App
+   * answered with. */
+  const pinCount = () => pins.value()?.get(id()) ?? 0;
+  const pinned = () => pinCount() > 0;
+  const icon = createPicture(
+    () => app()?.iconPath ?? null,
+    (path, stop) => ctx.instance.appIcon(path, 128, stop),
   );
-  /** Reads them again; a failed read keeps what showed. */
-  const readActions = () =>
-    newestActions().then(
-      (offered) => {
-        // Null: a later read answered before this one.
-        if (!offered) return;
-        actions.set(offered);
-        actionsFailed.set(null);
-      },
-      (error) => {
-        if (!isCancelled(error)) actionsFailed.set(error);
-      },
-    );
-
-  /** Reads the App and the pins; a failed read keeps what showed, with a
-   * note to try again. */
-  const readAll = () => {
-    refreshing.set(true);
-    failed.set(null);
-    const reading = ctx.instance
-      // By its id once known: a slug may be renamed on the web.
-      .app(untracked(app)?.id ?? props.appId, controller.signal)
-      .then(
-        (found) => {
-          app.set(found);
-          void readActions();
-          const path = found.iconPath;
-          if (!path) {
-            iconPath.set(null);
-            iconReading.set(null);
-            icon.set(null);
-          } else if (path !== iconPath() && path !== iconReading()) {
-            iconReading.set(path);
-            ctx.instance.appIcon(path, 128, controller.signal).then(
-              (image) => {
-                // An older icon answers after a newer one was asked for.
-                if (iconReading() !== path) return;
-                iconPath.set(path);
-                iconReading.set(null);
-                icon.set(image);
-              },
-              // The next refresh tries again.
-              () => {
-                if (iconReading() === path) iconReading.set(null);
-              },
-            );
-          }
-        },
-        (error) => {
-          if (!isCancelled(error)) failed.set(error);
-        },
-      )
-      .finally(() => refreshing.set(false));
-    // Without the pins, the page shows no Pinned mark.
-    ctx.instance.listPins(controller.signal).then(
-      (pins) => pinnedIds.set(shownPins(pins).map((pin) => pin.appId)),
-      () => undefined,
-    );
-    return reading;
+  const refresh = async () => {
+    void pins.follow();
+    await read.refresh();
   };
-  /** One at a time: what changed while a read was out shows with the next. */
-  const load = oneAtATime(readAll);
-  const read = () => {
-    if (!refreshing()) void load();
+  const managed: ManagedApp = {
+    ctx,
+    requests,
+    busy,
+    async changed() {
+      await read.follow();
+      const now = untracked(app);
+      if (now) ctx.appChanged(now);
+    },
   };
-  read();
-  // Managed on the web: its name, icon and deployment may have changed.
-  cleanup(ctx.onPageLeft(() => void load()));
+  const failed = () => (read.asked() ? null : read.failed());
 
-  const when = (iso: string) =>
-    iso
-      ? new Intl.DateTimeFormat(locale(), {
-          dateStyle: 'medium',
-          timeStyle: 'short',
-        }).format(new Date(iso))
-      : '';
-
-  const manage = (current: AppSummary) =>
-    void ctx
-      .openUrl(
-        `${ctx.instance.origin}/app/${encodeURIComponent(current.slug)}/manage`,
-      )
-      .catch((error) => {
-        if (!isCancelled(error))
-          Toast.error(t('appDetails.manageFailed'), errorText(error));
-      });
-
-  const pin = async (current: AppSummary, action: HostAppAction) => {
+  /** One change of the menu's, with what to say of it. */
+  const act = async (failedTitle: string, work: () => Promise<void>) => {
+    if (untracked(busy)) return;
+    busy.set('menu');
     try {
-      // Once the launcher asks, it says the rest itself.
-      if (await ctx.host.actions?.pin({ appId: current.id, name: action.name }))
-        return;
-      // The launcher did not take it, or there is no such action to take.
-      await readActions();
-      const unread = untracked(actionsFailed);
-      if (unread) throw unread;
-      if (untracked(actions).some((offered) => offered.name === action.name))
-        Toast.error(t('appDetails.addActionRefused'));
-      else
-        Toast.error(
-          t('appDetails.actionGone', {
-            app: current.name,
-            action: action.title,
-          }),
-        );
+      await work();
     } catch (error) {
-      if (!isCancelled(error))
-        Toast.error(t('appDetails.addActionFailed'), errorText(error));
+      if (error instanceof UnsettledError)
+        Toast.show({
+          title: t('appDetails.unsettledTitle'),
+          description: changeErrorText(error),
+          tone: 'warning',
+        });
+      else if (!isCancelled(error)) Toast.error(failedTitle, errorText(error));
+      void read.follow();
+    } finally {
+      busy.set(null);
     }
+  };
+  const pin = (current: AppManage) => {
+    const on = !untracked(pinned);
+    return act(t('appDetails.pinFailed'), async () => {
+      if (on) await requests.pin(current.id);
+      else await requests.unpin(current.id);
+      await pins.follow();
+      ctx.appChanged(current);
+      Toast.success(on ? t('appDetails.pinDone') : t('appDetails.unpinDone'));
+    });
+  };
+  const archive = (current: AppManage) => {
+    const archived = current.status !== 'archived';
+    return act(
+      archived ? t('appDetails.archiveFailed') : t('appDetails.restoreFailed'),
+      async () => {
+        await requests.archive(current.id, archived);
+        ctx.appChanged(current, archived);
+        await read.follow();
+        Toast.success(
+          archived ? t('appDetails.archiveDone') : t('appDetails.restoreDone'),
+        );
+      },
+    );
+  };
+  const remove = async (current: AppManage) => {
+    if (
+      !(await AlertDialog.confirm({
+        title: t('appDetails.deleteTitle', { name: current.name }),
+        description: t('appDetails.deleteDescription'),
+        confirmLabel: t('appDetails.delete'),
+        destructive: true,
+      }))
+    )
+      return;
+    await act(t('appDetails.deleteFailed'), async () => {
+      await requests.remove(current.id);
+      ctx.appChanged(current, true);
+      Toast.success(t('appDetails.deleted', { name: current.name }));
+      props.onGone();
+    });
   };
 
   const { download } = ctx.host;
@@ -225,31 +199,84 @@ export function AppDetails(props: {
       if (!isCancelled(error))
         Toast.error(t('appDetails.downloadFailed'), errorText(error));
     });
+  const agent = () => {
+    const current = untracked(app);
+    if (current) ctx.openHere(`/agent?appId=${encodeURIComponent(current.id)}`);
+  };
+  /** Only an App the host draws takes a theme, and only while it can run. */
+  const themed = (current: AppManage) =>
+    ctx.host.themeChanged !== undefined &&
+    current.runtime === 'native' &&
+    current.status !== 'archived' &&
+    current.compatibility?.supported !== false;
 
   return (
     <Page
       title={app()?.name ?? t('appDetails.title')}
       width="narrow"
-      onRefresh={load}
+      onRefresh={refresh}
       actions={
-        <IconButton
-          icon={IconRefresh}
-          label={t('appDetails.refresh')}
-          disabled={refreshing()}
-          onPress={read}
-        />
+        <Row gap="xs">
+          <IconButton
+            icon={IconRefresh}
+            label={t('appDetails.refresh')}
+            disabled={read.asked()}
+            onPress={() => void refresh()}
+          />
+          <If when={app()}>
+            {(current) => (
+              <Menu
+                label={t('appDetails.more')}
+                items={[
+                  {
+                    label:
+                      pinCount() > 1
+                        ? t('apps.unpinAll', { count: pinCount() })
+                        : pinned()
+                          ? t('appDetails.unpin')
+                          : t('appDetails.pin'),
+                    icon: IconPin,
+                    // Which of the two is not known before the pins are read.
+                    disabled: busy() !== null || pins.value() === null,
+                    onSelect: () => void pin(current()),
+                  },
+                  {
+                    label:
+                      current().status === 'archived'
+                        ? t('appDetails.restore')
+                        : t('appDetails.archive'),
+                    icon: IconArchive,
+                    disabled: busy() !== null,
+                    onSelect: () => void archive(current()),
+                  },
+                  'separator',
+                  {
+                    label: t('appDetails.delete'),
+                    icon: IconTrash,
+                    destructive: true,
+                    disabled: busy() !== null,
+                    onSelect: () => void remove(current()),
+                  },
+                ]}
+              />
+            )}
+          </If>
+        </Row>
       }
     >
       <If
         when={app()}
         else={
-          failed() ? (
+          failed() !== null ? (
             <Stack gap="xl" align="stretch">
               <EmptyState
                 icon={IconAlertTriangle}
                 title={t('appDetails.loadFailed')}
                 description={errorText(failed())}
-                action={{ label: t('app.retry'), onPress: read }}
+                action={{
+                  label: t('app.retry'),
+                  onPress: () => void refresh(),
+                }}
               />
               {/* An App that is gone leaves its application behind. */}
               {ctx.host.standalone ? (
@@ -282,6 +309,8 @@ export function AppDetails(props: {
                 <Text size="sm" tone="muted">
                   {current().description || t('appDetails.noDescription')}
                 </Text>
+                {/* An archived App's too: no list shows it, and only this page
+                    can take it off. */}
                 <If when={pinned()}>
                   <Row gap="xs">
                     <Badge label={t('appDetails.pinned')} tone="accent" />
@@ -289,68 +318,62 @@ export function AppDetails(props: {
                 </If>
               </Stack>
             </Row>
-            <Button
-              label={t('apps.open')}
-              icon={IconPlayerPlay}
-              kind="primary"
-              onPress={() => props.onOpen(current())}
-            />
+            <Row gap="sm" wrap>
+              <If when={current().hasPage || !current().live}>
+                <Button
+                  label={t('apps.open')}
+                  icon={IconPlayerPlay}
+                  kind="primary"
+                  disabled={current().status === 'archived'}
+                  onPress={() => props.onOpen(current())}
+                />
+              </If>
+              <Button
+                label={t('appDetails.editWithAgent')}
+                icon={IconSparkles}
+                onPress={agent}
+              />
+            </Row>
             <If when={failed()}>
               {(error) => (
                 <RetryNote
                   title={t('appDetails.refreshFailed')}
                   description={errorText(error())}
-                  onRetry={read}
+                  onRetry={() => void refresh()}
                 />
               )}
             </If>
-            <Section title={t('appDetails.atAGlance')}>
-              <List>
-                <ListItem
-                  title={t('appDetails.statusTitle')}
-                  value={appStatusText(current().status)}
-                />
-                <ListItem
-                  title={t('appDetails.updated')}
-                  value={when(current().updatedAt)}
-                />
-                <ListItem
-                  title={t('appDetails.created')}
-                  value={when(current().createdAt)}
-                />
-              </List>
-            </Section>
-            <If when={actions().length > 0 || actionsFailed() !== null}>
-              <Section
-                title={t('appDetails.actions')}
-                description={t('appDetails.actionsDescription')}
-              >
-                <If when={actionsFailed()}>
-                  {(error) => (
-                    <RetryNote
-                      title={t('appDetails.actionsFailed')}
-                      description={errorText(error())}
-                      onRetry={() => void readActions()}
-                    />
-                  )}
-                </If>
-                <List
-                  items={actions()}
-                  getKey={(action) => action.name}
-                  renderItem={(action) => (
-                    <ListItem
-                      icon={IconPlus}
-                      title={action().title}
-                      description={t('appDetails.addAction')}
-                      onPress={() => void pin(current(), action())}
-                    />
-                  )}
-                />
-              </Section>
+            <If when={current().compatibility}>
+              {(compatibility) => (
+                <CompatibilityNote of={compatibility} onAgent={agent} />
+              )}
             </If>
-            {ctx.host.themeChanged && current().runtime === 'native' ? (
-              <AppThemeSection ctx={ctx} app={current()} />
+            <AppFacts managed={managed} app={current} />
+            <AppIcon managed={managed} app={current} icon={icon} />
+            <AppShortcutPart managed={managed} app={current} />
+            {ctx.host.actions ? (
+              <AppHomeActions host={ctx.host.actions} app={current} />
             ) : null}
+            <If when={themed(current())}>
+              <AppThemeSection ctx={ctx} app={current()} />
+            </If>
+            <If when={current().backend}>
+              {(backend) => (
+                <AppBackendPart
+                  managed={managed}
+                  app={current}
+                  backend={backend}
+                />
+              )}
+            </If>
+            <If
+              when={current().database.on || current().database.name !== null}
+            >
+              <AppDatabasePart managed={managed} app={current} />
+            </If>
+            <If when={current().storage}>
+              <AppStoragePart />
+            </If>
             <Section title={t('appDetails.manage')}>
               <List>
                 <If when={current().hasTasks}>
@@ -367,14 +390,14 @@ export function AppDetails(props: {
                   }
                   title={t('appDetails.manageOnWeb')}
                   description={t('appDetails.manageDescription')}
-                  onPress={() => manage(current())}
+                  onPress={() => openManage(ctx, current().slug)}
                 />
               </List>
             </Section>
             {ctx.host.standalone ? (
               <ApplicationSection host={ctx.host.standalone} app={current()} />
             ) : null}
-            {download ? (
+            <If when={download !== null && current().hasSource}>
               <Section title={t('appDetails.download')}>
                 <List>
                   <ListItem
@@ -391,13 +414,66 @@ export function AppDetails(props: {
                   />
                 </List>
               </Section>
-            ) : null}
-            <Text size="sm" tone="muted" mono selectable>
-              {`${current().slug} · ${current().id}`}
-            </Text>
+            </If>
           </Stack>
         )}
       </If>
     </Page>
+  );
+}
+
+/** Why the App's version does not run on this platform, or soon may not. */
+function CompatibilityNote(props: {
+  of: () => Compatibility;
+  onAgent: () => void;
+}) {
+  const kind = () => {
+    const { supported, isLatest, version, latest } = props.of();
+    if (version > latest) return 'platform';
+    if (!supported) return 'app';
+    return isLatest ? null : 'available';
+  };
+  const words = () => {
+    const { version, latest, minimum } = props.of();
+    switch (kind()) {
+      case 'platform':
+        return {
+          title: t('appDetails.compatibility.platformTitle'),
+          text: t('appDetails.compatibility.platform', { version, latest }),
+        };
+      case 'app':
+        return {
+          title: t('appDetails.compatibility.appTitle'),
+          text: t('appDetails.compatibility.app', { version, minimum }),
+        };
+      default:
+        return {
+          title: t('appDetails.compatibility.availableTitle'),
+          text: t('appDetails.compatibility.available', { version, latest }),
+        };
+    }
+  };
+  return (
+    <If when={kind() !== null}>
+      <Card padding="md">
+        <Row gap="sm" justify="between" wrap>
+          <Stack gap="xs" grow>
+            <Text
+              weight="strong"
+              tone={kind() === 'available' ? undefined : 'danger'}
+            >
+              {words().title}
+            </Text>
+            <Text size="sm">{words().text}</Text>
+          </Stack>
+          <If when={kind() !== 'platform'}>
+            <Button
+              label={t('appDetails.compatibility.agent')}
+              onPress={props.onAgent}
+            />
+          </If>
+        </Row>
+      </Card>
+    </If>
   );
 }

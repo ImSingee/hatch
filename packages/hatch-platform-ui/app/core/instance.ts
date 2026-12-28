@@ -878,7 +878,7 @@ export class Instance {
 
   /** A stored image as a `data:` URL; `null` when it is not a PNG, JPEG or
    * WebP image, or (with `missing`) when the instance has none. */
-  private async image(
+  async image(
     path: string,
     signal?: AbortSignal,
     options: { missing?: null } = {},
@@ -1055,6 +1055,14 @@ export class Instance {
       cursor = page.nextCursor;
     } while (cursor);
     return all;
+  }
+
+  /** The backend of one App. One that is archived, was never deployed or has
+   * no backend is refused. */
+  async backend(appId: string, signal?: AbortSignal): Promise<AppBackend> {
+    return readBackend(
+      await this.rpc('AppService', 'GetAppBackend', { id: appId }, signal),
+    );
   }
 
   async startBackend(appId: string, signal?: AbortSignal): Promise<AppBackend> {

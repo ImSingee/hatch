@@ -255,6 +255,12 @@ function Signed(props: {
     instance,
     user: session.user,
     openUrl,
+    openHere: (path) => goTo(path),
+    appChanged(app, gone = false) {
+      const made = apps.made();
+      if (gone) void made?.actions.close(app);
+      void made?.state.refresh();
+    },
     onPageLeft: pages.onLeft,
     showsAt: address.showsAt,
     holdsUnsaved: createLeaving(browser).holds,
