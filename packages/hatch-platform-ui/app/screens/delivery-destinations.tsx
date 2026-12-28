@@ -7,7 +7,6 @@ import {
   Button,
   Checkbox,
   Each,
-  Form,
   IconApps,
   IconDeviceMobile,
   IconKey,
@@ -32,14 +31,15 @@ import { currentPane } from '@hatch/ui/surfaces';
 import type { MenuEntry } from '@hatch/ui';
 import { webAddress } from '../core/notification-settings';
 import type { Destination, Group } from '../core/notification-settings';
-import { FormEnd, destinationOptions } from './delivery-parts';
+import { destinationOptions } from './delivery-parts';
 import type { DeliverySection } from './delivery-parts';
-import { FormDialog } from './FormDialog';
+import { EditForm, EditWindow } from './EditWindow';
 import { showOnce, unsure } from './once';
 
 export const MAX_NAME = 80;
 export const MAX_DESCRIPTION = 500;
-const MAX_URL = 2048;
+/** Longer than an address can be, to say so rather than cut it. */
+const MAX_URL = 4096;
 
 const PLATFORM: Record<string, string> = { ios: 'iOS', android: 'Android' };
 
@@ -86,8 +86,8 @@ function problems({ device, lastError }: Destination): string[] {
 const icon = (type: string) =>
   type === 'device' ? IconDeviceMobile : type === 'app' ? IconApps : IconLink;
 
-const secret = (value: string, description: () => string) => ({
-  title: () => t('delivery.secretTitle'),
+const secret = (name: string, value: string, description: () => string) => ({
+  title: () => t('delivery.secretTitle', { name }),
   description,
   value,
   copy: () => t('delivery.copySecret'),
@@ -116,8 +116,10 @@ export function Destinations(props: DeliverySection) {
       await change(one.id, t('delivery.rotateSecretFailed'), () =>
         unsure(
           showOnce(async () =>
-            secret(await requests.destinations.newSecret(one.id), () =>
-              t('delivery.secretRotated'),
+            secret(
+              one.name,
+              await requests.destinations.newSecret(one.id),
+              () => t('delivery.secretRotated'),
             ),
           ),
           () => t('delivery.secretUnsure', { name: one.name }),
@@ -238,7 +240,7 @@ export function Destinations(props: DeliverySection) {
                   checked={one().enabled}
                   disabled={control.work.busy(one().id)}
                   onChange={(on) =>
-                    void change(one().id, t('delivery.changeFailed'), () =>
+                    void control.turn('destinations', one().id, on, () =>
                       requests.destinations.enable(one().id, on),
                     )
                   }
@@ -252,25 +254,26 @@ export function Destinations(props: DeliverySection) {
           />
         )}
       />
-      <FormDialog
-        of={renaming()}
+      <EditWindow
+        of={renaming}
+        unsaved={control.unsaved}
         title={() => t('delivery.rename')}
         description={() => t('delivery.renameText')}
         size="sm"
-        onClose={() => renaming.set(null)}
       >
-        {(one) => (
-          <Form
+        {(one, edit) => (
+          <EditForm
             id="rename-device"
-            saveDraft={false}
+            edit={edit}
             initialValues={{ name: one.name }}
-            onSubmit={async (values) => {
-              await control.save(
-                () => requests.destinations.rename(one.id, String(values.name)),
+            needsName
+            submitLabel={t('delivery.save')}
+            onSave={(values) =>
+              control.save(
+                () => requests.destinations.rename(one, String(values.name)),
                 t('delivery.renamed'),
-              );
-              renaming.set(null);
-            }}
+              )
+            }
           >
             <TextField
               // oxlint-disable-next-line jsx-a11y/no-autofocus -- a dialog's only field
@@ -280,53 +283,60 @@ export function Destinations(props: DeliverySection) {
               required
               maxLength={MAX_NAME}
             />
-            <FormEnd
-              label={t('delivery.save')}
-              onCancel={() => renaming.set(null)}
-            />
-          </Form>
+          </EditForm>
         )}
-      </FormDialog>
-      <FormDialog
-        of={webhook()}
+      </EditWindow>
+      <EditWindow
+        of={webhook}
+        unsaved={control.unsaved}
         title={({ of }) =>
           of ? t('delivery.editWebhook') : t('delivery.addWebhook')
         }
-        onClose={() => webhook.set(null)}
       >
-        {({ of }) => (
-          <Form
+        {({ of }, edit) => (
+          <EditForm
             id="webhook-destination"
-            saveDraft={false}
+            edit={edit}
             initialValues={{
               name: of?.name ?? '',
               url: of?.url ?? '',
               edits: of?.edits ?? false,
             }}
-            validate={(values) =>
-              webAddress(String(values.url))
-                ? undefined
-                : { url: t('delivery.urlInvalid') }
-            }
-            onSubmit={async (values) => {
+            needsName
+            validate={({ url }) => {
+              const address = webAddress(String(url));
+              // One the instance has stays as it is.
+              if ('href' in address || url === of?.url) return undefined;
+              return {
+                url:
+                  address.problem === 'address'
+                    ? t('delivery.urlInvalid')
+                    : t('delivery.urlCharacters'),
+              };
+            }}
+            submitLabel={of ? t('delivery.save') : t('delivery.addWebhook')}
+            onSave={(values) => {
               const draft = {
                 name: String(values.name),
                 url: String(values.url),
                 edits: values.edits === true,
               };
-              await control.save(
-                of
-                  ? () => requests.destinations.changeWebhook(of.id, draft)
-                  : () =>
+              return of
+                ? control.save(
+                    () => requests.destinations.changeWebhook(of, draft),
+                    t('delivery.saved'),
+                  )
+                : control.add(
+                    () =>
                       showOnce(async () =>
                         secret(
+                          draft.name,
                           await requests.destinations.addWebhook(draft),
                           () => t('delivery.secretOnce'),
                         ),
                       ),
-                of ? t('delivery.saved') : undefined,
-              );
-              webhook.set(null);
+                    t('delivery.webhookUnsure'),
+                  );
             }}
           >
             <TextField
@@ -352,13 +362,9 @@ export function Destinations(props: DeliverySection) {
               label={t('delivery.sendEdits')}
               description={t('delivery.sendEditsText')}
             />
-            <FormEnd
-              label={of ? t('delivery.save') : t('delivery.addWebhook')}
-              onCancel={() => webhook.set(null)}
-            />
-          </Form>
+          </EditForm>
         )}
-      </FormDialog>
+      </EditWindow>
     </Section>
   );
 }
@@ -445,40 +451,42 @@ export function Groups(props: DeliverySection) {
           />
         )}
       />
-      <FormDialog
-        of={editing()}
+      <EditWindow
+        of={editing}
+        unsaved={control.unsaved}
         title={({ of }) =>
           of ? t('delivery.editGroup') : t('delivery.newGroup')
         }
-        onClose={() => editing.set(null)}
       >
-        {({ of }, hold) => {
-          const chosen = signal<readonly string[]>(
-            (of?.members ?? []).filter((id) =>
-              value().destinations.some((one) => one.id === id),
-            ),
-          );
+        {({ of }, edit) => {
+          const chosen = signal<readonly string[]>(of?.members ?? []);
           return (
-            <Form
+            <EditForm
               id="notification-group"
-              saveDraft={false}
+              edit={edit}
               initialValues={{
                 name: of?.name ?? '',
                 description: of?.description ?? '',
                 addsDevices: of?.addsDevices ?? false,
               }}
-              onSubmit={async (values) => {
-                await control.save(
-                  () =>
-                    requests.groups.save(of?.id ?? null, {
-                      name: String(values.name),
-                      description: String(values.description ?? ''),
-                      members: [...untracked(chosen)],
-                      addsDevices: values.addsDevices === true,
-                    }),
-                  t('delivery.saved'),
-                );
-                editing.set(null);
+              state={chosen}
+              needsName
+              submitLabel={of ? t('delivery.save') : t('delivery.createGroup')}
+              onSave={(values) => {
+                const save = () =>
+                  requests.groups.save(of, {
+                    name: String(values.name),
+                    description: String(values.description ?? ''),
+                    members: [...untracked(chosen)],
+                    addsDevices: values.addsDevices === true,
+                  });
+                return of
+                  ? control.save(save, t('delivery.saved'))
+                  : control.add(
+                      save,
+                      t('delivery.addUnsure'),
+                      t('delivery.saved'),
+                    );
               }}
             >
               <TextField
@@ -495,24 +503,16 @@ export function Groups(props: DeliverySection) {
                 label={t('delivery.descriptionLabel')}
                 maxLength={MAX_DESCRIPTION}
               />
-              <Members
-                value={value}
-                chosen={chosen}
-                onChanged={() => hold(true)}
-              />
+              <Members value={value} chosen={chosen} />
               <Switch
                 name="addsDevices"
                 label={t('delivery.addDevices')}
                 description={t('delivery.addDevicesText')}
               />
-              <FormEnd
-                label={of ? t('delivery.save') : t('delivery.createGroup')}
-                onCancel={() => editing.set(null)}
-              />
-            </Form>
+            </EditForm>
           );
         }}
-      </FormDialog>
+      </EditWindow>
     </Section>
   );
 }
@@ -521,7 +521,6 @@ export function Groups(props: DeliverySection) {
 function Members(props: {
   value: DeliverySection['value'];
   chosen: Signal<readonly string[]>;
-  onChanged: () => void;
 }) {
   const { chosen } = props;
   const options = () => destinationOptions(props.value().destinations);
@@ -553,7 +552,6 @@ function Members(props: {
                     const id = untracked(one).value;
                     const others = untracked(chosen).filter((it) => it !== id);
                     chosen.set(on ? [...others, id] : others);
-                    props.onChanged();
                   }}
                 />
               )}

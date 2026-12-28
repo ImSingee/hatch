@@ -4633,6 +4633,8 @@ export const NotificationService: GenService<{
     output: typeof CreateResponseRouteResponseSchema;
   };
   /**
+   * NOTIFICATION_AGENT_NO_MODEL (409) as above, when it changes the target.
+   *
    * @generated from rpc hatch.platform.v1.NotificationService.UpdateResponseRoute
    */
   updateResponseRoute: {

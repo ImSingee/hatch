@@ -4,7 +4,7 @@
  * (`DeliverySettings`), and all of them in the application of one App, which
  * gets that App's notifications.
  */
-import { cleanup, platform, untracked } from 'nsh';
+import { cleanup, effect, platform, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
@@ -35,6 +35,7 @@ import type { PushState } from '../host/contract';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
 import { RetryNote } from './RetryNote';
+import type { Read } from './read';
 
 /** The longest device name the instance takes. */
 const MAX_NAME = 80;
@@ -80,7 +81,12 @@ export function PushSettings(props: {
   ctx: SettingsCtx;
   push: HostPush;
   note?: string;
-  onRenamed?: () => void;
+  /** Push was turned on or off here, or this device got another name: the
+   * instance has it otherwise now. */
+  onChanged?: () => void;
+  /** What else the page reads: a later answer may be of this device too, and
+   * its Refresh reads all of it. */
+  beside?: Pick<Read<unknown>, 'value' | 'asked'>;
 }) {
   const { ctx, push } = props;
   const state = signal<PushState | null>(null);
@@ -138,7 +144,25 @@ export function PushSettings(props: {
     }
   });
   void readState();
-  cleanup(push.onChanged(show));
+  const { beside } = props;
+  if (beside) {
+    let before: unknown = null;
+    effect(() => {
+      const next = beside.value();
+      // The first answer comes with this one's own.
+      if (before !== null) untracked(() => void readDevice());
+      before = next;
+    });
+    effect(() => {
+      if (beside.asked()) untracked(() => void readState());
+    });
+  }
+  cleanup(
+    push.onChanged((next) => {
+      show(next);
+      props.onChanged?.();
+    }),
+  );
 
   const askForSettings = async () => {
     const open = await AlertDialog.confirm({
@@ -180,6 +204,7 @@ export function PushSettings(props: {
         return;
       }
       show(result);
+      props.onChanged?.();
     } catch (error) {
       Toast.error(t('notifications.settings.changeFailed'), errorText(error));
       void readState();
@@ -200,7 +225,7 @@ export function PushSettings(props: {
     try {
       await ctx.instance.renameDevice(current.id, next, controller.signal);
       renaming.set(false);
-      props.onRenamed?.();
+      props.onChanged?.();
       await readDevice();
     } catch (error) {
       if (!isCancelled(error))
@@ -317,16 +342,25 @@ export function PushSettings(props: {
         onOpenChange={(open) => {
           if (!open) renaming.set(false);
         }}
+        // What was typed is left only by Cancel.
+        locked={saving() || name() !== device()?.name}
         title={t('notifications.settings.renameTitle')}
         description={t('notifications.settings.renameDescription')}
         actions={
-          <Button
-            label={t('notifications.settings.save')}
-            kind="primary"
-            loading={saving()}
-            disabled={!name().trim()}
-            onPress={() => void saveName()}
-          />
+          <>
+            <Button
+              label={t('notifications.cancel')}
+              disabled={saving()}
+              onPress={() => renaming.set(false)}
+            />
+            <Button
+              label={t('notifications.settings.save')}
+              kind="primary"
+              loading={saving()}
+              disabled={!name().trim()}
+              onPress={() => void saveName()}
+            />
+          </>
         }
       >
         <TextField

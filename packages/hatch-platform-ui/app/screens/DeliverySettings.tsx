@@ -43,7 +43,8 @@ export function DeliverySettings(props: { ctx: Ctx }) {
           <PushSettings
             ctx={ctx}
             push={push}
-            onRenamed={() => void read.follow()}
+            onChanged={() => void read.follow()}
+            beside={read}
           />
         ) : browser ? null : (
           <Section

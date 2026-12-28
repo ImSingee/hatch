@@ -295,13 +295,28 @@ export function kindsProblem(
   return null;
 }
 
-/** The instance takes the addresses a server can call. */
-export function webAddress(value: string): boolean {
+const MAX_ADDRESS = 2048;
+/** What the instance takes for an address (RFC 3986): its host, then the
+ * rest. A browser's `URL` leaves a few more characters as they are. */
+const ADDRESS =
+  /^https?:\/\/(?:\[[\da-f:.]+\]|(?:[\w.~!$&'()*+,;=:@-]|%[\da-f]{2})+)(?::\d+)?(?:[/?](?:[\w.~!$&'()*+,;=:@/?-]|%[\da-f]{2})*)?(?:#(?:[\w.~!$&'()*+,;=:@/?-]|%[\da-f]{2})*)?$/i;
+
+/** An address a server can call, as the instance takes it, or why not. */
+export function webAddress(
+  value: string,
+): { href: string } | { problem: 'address' | 'characters' } {
+  let url: URL;
   try {
-    return /^https?:$/.test(new URL(value.trim()).protocol);
+    url = new URL(value.trim());
   } catch {
-    return false;
+    return { problem: 'address' };
   }
+  const { href, protocol } = url;
+  if (protocol !== 'http:' && protocol !== 'https:')
+    return { problem: 'address' };
+  return href.length <= MAX_ADDRESS && ADDRESS.test(href)
+    ? { href }
+    : { problem: 'characters' };
 }
 
 /** Apple names the file it gives `AuthKey_<key id>.p8`. */
@@ -328,11 +343,13 @@ export function apnsKeyProblem(
   { keys, defaultKey }: Pick<Delivery, 'keys' | 'defaultKey'>,
   replacing: string | null,
 ):
-  | { field: 'topic'; problem: 'invalid' | 'taken' }
+  | { field: 'topic'; problem: 'invalid' }
   | { field: 'file'; problem: 'missing' | 'invalid' }
   | { field: 'keyId' | 'teamId'; problem: 'invalid' }
   | { field: 'teamId'; problem: 'other'; team: string }
   | { field: 'environments'; problem: 'none' }
+  /** Another key serves the app there: told at a field that shows. */
+  | { field: 'topic' | 'environments'; problem: 'taken' }
   | null {
   const topic = draft.topic.trim();
   const teamId = draft.teamId.trim();
@@ -349,8 +366,9 @@ export function apnsKeyProblem(
   const others = keys.filter(
     (key) => key.topic === topic && key.id !== replacing,
   );
+  // An app that moved to another team has its keys replaced one by one.
   const team =
-    others[0]?.teamId ??
+    (replacing === null ? others[0]?.teamId : null) ??
     (defaultKey.topic === topic ? defaultKey.teamId : null);
   if (team && team !== teamId)
     return { field: 'teamId', problem: 'other', team };
@@ -358,7 +376,7 @@ export function apnsKeyProblem(
     (key) =>
       (key.production && draft.production) || (key.sandbox && draft.sandbox),
   )
-    ? { field: 'topic', problem: 'taken' }
+    ? { field: replacing === null ? 'topic' : 'environments', problem: 'taken' }
     : null;
 }
 
@@ -412,6 +430,37 @@ export function deliveryRequests(instance: Pick<Instance, 'rpc'>) {
   const named = (name: string) => (name.trim() ? { name: name.trim() } : {});
   const changing = (method: string) => async (body: Record<string, unknown>) =>
     void (await call(method, body));
+  /** Sends what of `next` is not as in `before`, which the user started from:
+   * what another changed meanwhile stays. */
+  const update = async (
+    method: string,
+    id: string,
+    before: Record<string, unknown>,
+    next: Record<string, unknown>,
+  ): Promise<void> => {
+    const changed = Object.entries(next).filter(
+      ([name, value]) => JSON.stringify(value) !== JSON.stringify(before[name]),
+    );
+    if (changed.length > 0)
+      await call(method, { id, ...Object.fromEntries(changed) });
+  };
+  /** The members a group is to have: what the user added and removed, applied
+   * to those it has now, without destinations that are gone. */
+  const membersNow = async (
+    of: Group | null,
+    chosen: readonly string[],
+  ): Promise<string[]> => {
+    const [groups, destinations] = await Promise.all([
+      of ? listed('ListGroups', 'groups') : [],
+      listed('ListDestinations', 'destinations'),
+    ]);
+    const before = of?.members ?? [];
+    const now = groups.find(({ id }) => id === of?.id);
+    const ids = new Set(now ? strings(now.destinationIds) : before);
+    for (const id of before) if (!chosen.includes(id)) ids.delete(id);
+    for (const id of chosen) if (!before.includes(id)) ids.add(id);
+    return destinations.map(({ id }) => string(id)).filter((id) => ids.has(id));
+  };
   return {
     async read(stop?: AbortSignal): Promise<Delivery> {
       const [
@@ -454,8 +503,8 @@ export function deliveryRequests(instance: Pick<Instance, 'rpc'>) {
       };
     },
     destinations: {
-      rename: (id: string, name: string) =>
-        changing('UpdateDestination')({ id, name: name.trim() }),
+      rename: ({ id, name }: Destination, next: string) =>
+        update('UpdateDestination', id, { name }, { name: next.trim() }),
       enable: (id: string, enabled: boolean) =>
         changing('UpdateDestination')({ id, enabled }),
       /** Sends it a notification of its own. */
@@ -464,34 +513,44 @@ export function deliveryRequests(instance: Pick<Instance, 'rpc'>) {
       remove: (id: string) => changing('DeleteDestination')({ id }),
       /** The secret its deliveries are signed with. */
       addWebhook: async (webhook: WebhookDraft): Promise<string> =>
-        secretOf(
-          await made('CreateWebhook', {
-            name: webhook.name.trim(),
-            url: webhook.url.trim(),
-            lifecycleEvents: webhook.edits,
-          }),
-          'secret',
+        secretOf(await made('CreateWebhook', webhookBody(webhook)), 'secret'),
+      changeWebhook: (of: Destination, webhook: WebhookDraft) =>
+        update(
+          'UpdateDestination',
+          of.id,
+          { name: of.name, url: of.url, lifecycleEvents: of.edits },
+          {
+            ...webhookBody(webhook),
+            // One from before may have an address that is refused now.
+            ...(webhook.url === of.url ? { url: of.url } : {}),
+          },
         ),
-      changeWebhook: (id: string, webhook: WebhookDraft) =>
-        changing('UpdateDestination')({
-          id,
-          name: webhook.name.trim(),
-          url: webhook.url.trim(),
-          lifecycleEvents: webhook.edits,
-        }),
       newSecret: async (id: string): Promise<string> =>
         secretOf(await made('RotateWebhookSecret', { id }), 'secret'),
     },
     groups: {
-      /** `id: null`: a new one. The members are the whole list. */
-      save: (id: string | null, group: Omit<Group, 'id'>) =>
-        changing(id ? 'UpdateGroup' : 'CreateGroup')({
-          ...(id ? { id } : {}),
-          name: group.name.trim(),
-          description: group.description?.trim() ?? '',
-          destinationIds: { ids: group.members },
-          autoAddDevices: group.addsDevices,
-        }),
+      /** `of`: the one the user changed; `null`: a new one. */
+      async save(of: Group | null, group: Omit<Group, 'id'>): Promise<void> {
+        const body = (one: Omit<Group, 'id'>) => ({
+          name: one.name.trim(),
+          description: one.description?.trim() ?? '',
+          autoAddDevices: one.addsDevices,
+        });
+        const { members } = group;
+        const same =
+          of !== null &&
+          members.length === of.members.length &&
+          members.every((id) => of.members.includes(id));
+        const next = {
+          ...body(group),
+          ...(same
+            ? {}
+            : { destinationIds: { ids: await membersNow(of, members) } }),
+        };
+        await (of
+          ? update('UpdateGroup', of.id, body(of), next)
+          : call('CreateGroup', next));
+      },
       remove: (id: string) => changing('DeleteGroup')({ id }),
     },
     channels: {
@@ -508,8 +567,13 @@ export function deliveryRequests(instance: Pick<Instance, 'rpc'>) {
           );
         return { channel: readChannel(answer.channel), token };
       },
-      change: (id: string, channel: ChannelDraft) =>
-        changing('UpdateChannel')({ id, ...channelBody(channel) }),
+      change: (of: Channel, channel: ChannelDraft) =>
+        update(
+          'UpdateChannel',
+          of.id,
+          channelBody(channelDraft(of)),
+          channelBody(channel),
+        ),
       enable: (id: string, enabled: boolean) =>
         changing('UpdateChannel')({ id, enabled }),
       newToken: async (id: string): Promise<string> =>
@@ -574,6 +638,29 @@ export type ChannelDraft = {
   description: string;
   kinds: KindDraft[];
 };
+
+const webhookBody = ({ name, url, edits }: WebhookDraft) => {
+  const address = webAddress(url);
+  return {
+    name: name.trim(),
+    url: 'href' in address ? address.href : url.trim(),
+    lifecycleEvents: edits,
+  };
+};
+
+/** What the user starts from. */
+export const channelDraft = ({
+  name,
+  description,
+  kinds,
+}: Channel): ChannelDraft => ({
+  name,
+  description: description ?? '',
+  kinds: kinds.map((kind) => ({
+    ...kind,
+    description: kind.description ?? '',
+  })),
+});
 
 const channelBody = ({ name, description, kinds }: ChannelDraft) => ({
   name: name.trim(),

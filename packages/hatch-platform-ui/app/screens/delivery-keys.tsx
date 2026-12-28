@@ -5,7 +5,6 @@ import {
   AlertDialog,
   Button,
   Checkbox,
-  Form,
   IconFile,
   IconKey,
   IconPencil,
@@ -34,9 +33,9 @@ import type {
   KeyDraft,
 } from '../core/notification-settings';
 import { pickText } from '../host/picker';
-import { FormEnd } from './delivery-parts';
 import type { DeliverySection } from './delivery-parts';
-import { FormDialog } from './FormDialog';
+import { EditForm, EditWindow } from './EditWindow';
+import type { Edit } from './EditWindow';
 
 const environments = ({ production, sandbox }: Environments) =>
   production && sandbox
@@ -173,25 +172,19 @@ export function PushKeys(props: DeliverySection) {
           )}
         />
       </If>
-      <FormDialog
-        of={editing()}
+      <EditWindow
+        of={editing}
+        unsaved={control.unsaved}
         title={({ of }) =>
           of
             ? t('delivery.replaceKeyOf', { topic: of.topic })
             : t('delivery.addKey')
         }
-        onClose={() => editing.set(null)}
       >
-        {({ of }, hold) => (
-          <KeyForm
-            control={control}
-            value={value}
-            replacing={of}
-            onPicked={() => hold(true)}
-            onDone={() => editing.set(null)}
-          />
+        {({ of }, edit) => (
+          <KeyForm control={control} value={value} replacing={of} edit={edit} />
         )}
-      </FormDialog>
+      </EditWindow>
     </Section>
   );
 }
@@ -199,8 +192,7 @@ export function PushKeys(props: DeliverySection) {
 function KeyForm(
   props: DeliverySection & {
     replacing: ApnsKey | null;
-    onPicked: () => void;
-    onDone: () => void;
+    edit: Edit;
   },
 ) {
   const { control, value, replacing } = props;
@@ -222,11 +214,10 @@ function KeyForm(
   const said = (field: string) => {
     const found = problem();
     if (found?.field !== field) return undefined;
+    if (found.problem === 'taken') return t('delivery.keyTaken');
     switch (found.field) {
       case 'topic':
-        return found.problem === 'taken'
-          ? t('delivery.keyTaken')
-          : t('delivery.topicInvalid');
+        return t('delivery.topicInvalid');
       case 'file':
         return found.problem === 'missing'
           ? t('delivery.keyFileMissing')
@@ -254,24 +245,24 @@ function KeyForm(
       file: picked.text ?? '',
       keyId: keyIdOf(picked.name) ?? keyId,
     });
-    props.onPicked();
   };
   return (
-    <Form
+    <EditForm
       id="apns-key"
-      saveDraft={false}
+      edit={props.edit}
+      state={draft}
+      submitLabel={replacing ? t('delivery.replaceKey') : t('delivery.addKey')}
       validate={() => {
         tried.set(true);
         const found = untracked(problem);
         return found ? { [found.field]: said(found.field) ?? '' } : undefined;
       }}
-      onSubmit={async () => {
-        await control.save(
-          () =>
-            control.requests.keys.save(replacing?.id ?? null, untracked(draft)),
-          t('delivery.saved'),
-        );
-        props.onDone();
+      onSave={() => {
+        const save = () =>
+          control.requests.keys.save(replacing?.id ?? null, untracked(draft));
+        return replacing
+          ? control.save(save, t('delivery.saved'))
+          : control.add(save, t('delivery.addUnsure'), t('delivery.saved'));
       }}
     >
       {replacing ? null : (
@@ -336,11 +327,7 @@ function KeyForm(
         />
         <Problem text={said('environments')} />
       </Stack>
-      <FormEnd
-        label={replacing ? t('delivery.replaceKey') : t('delivery.addKey')}
-        onCancel={props.onDone}
-      />
-    </Form>
+    </EditForm>
   );
 }
 

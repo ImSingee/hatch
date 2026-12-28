@@ -5,7 +5,6 @@ import { t } from 'nsh/i18n';
 import {
   AlertDialog,
   Button,
-  Form,
   IconArrowRight,
   IconMessage,
   IconPlus,
@@ -33,10 +32,10 @@ import {
   destinationOptions,
   matchName,
   targetName,
-  FormEnd,
 } from './delivery-parts';
 import type { DeliveryControl, DeliverySection } from './delivery-parts';
-import { FormDialog } from './FormDialog';
+import { EditForm, EditWindow } from './EditWindow';
+import type { Edit } from './EditWindow';
 
 const MAX_INSTRUCTIONS = 2000;
 const ANYTHING: Match = { sourceType: 'any', sourceId: null, kind: null };
@@ -54,6 +53,7 @@ function RouteRow(props: {
   more?: string | null;
   /** What is wrong with it. */
   stale?: string;
+  list: 'routes' | 'responseRoutes';
   enable: (on: boolean) => Promise<void>;
   remove: () => Promise<void>;
   removeTitle: string;
@@ -104,7 +104,7 @@ function RouteRow(props: {
             checked={route().enabled}
             disabled={control.work.busy(route().id)}
             onChange={(on) =>
-              void control.change(route().id, t('delivery.changeFailed'), () =>
+              void control.turn(props.list, route().id, on, () =>
                 props.enable(on),
               )
             }
@@ -146,6 +146,7 @@ export function Routes(props: DeliverySection) {
               icon={IconArrowRight}
               from={matchName(value(), route())}
               to={target()}
+              list="routes"
               enable={(on) => routes.enable(route().id, on)}
               remove={() => routes.remove(route().id)}
               removeTitle={t('delivery.deleteRouteTitle')}
@@ -154,24 +155,18 @@ export function Routes(props: DeliverySection) {
           );
         }}
       />
-      <FormDialog
-        of={adding()}
+      <EditWindow
+        of={adding}
+        unsaved={control.unsaved}
         title={() => t('delivery.newRoute')}
-        onClose={() => adding.set(null)}
       >
-        {() => (
-          <RouteForm
-            control={control}
-            value={value}
-            onDone={() => adding.set(null)}
-          />
-        )}
-      </FormDialog>
+        {(_, edit) => <RouteForm control={control} value={value} edit={edit} />}
+      </EditWindow>
     </Section>
   );
 }
 
-function RouteForm(props: DeliverySection & { onDone: () => void }) {
+function RouteForm(props: DeliverySection & { edit: Edit }) {
   const { control, value } = props;
   const match = signal<Match>(ANYTHING);
   const targets = (): SelectOption[] => [
@@ -186,25 +181,27 @@ function RouteForm(props: DeliverySection & { onDone: () => void }) {
     })),
   ];
   return (
-    <Form
+    <EditForm
       id="notification-route"
-      saveDraft={false}
-      onSubmit={async (values) => {
+      edit={props.edit}
+      state={match}
+      submitLabel={t('delivery.createRoute')}
+      onSave={(values) => {
         const [type, id] = String(values.target).split(':');
         const target: Route['target'] = {
           type: type === 'group' ? 'group' : 'destination',
           id: id ?? '',
         };
-        await control.save(
+        return control.add(
           () =>
             control.requests.routes.add(
               untracked(match),
               target,
               String(values.name ?? ''),
             ),
+          t('delivery.addUnsure'),
           t('delivery.saved'),
         );
-        props.onDone();
       }}
     >
       <MatchFields
@@ -231,8 +228,7 @@ function RouteForm(props: DeliverySection & { onDone: () => void }) {
         description={t('delivery.routeNameText')}
         maxLength={MAX_NAME}
       />
-      <FormEnd label={t('delivery.createRoute')} onCancel={props.onDone} />
-    </Form>
+    </EditForm>
   );
 }
 
@@ -285,6 +281,7 @@ export function ResponseRoutes(props: DeliverySection) {
                   ? t('delivery.takesNoAnswers')
                   : undefined
               }
+              list="responseRoutes"
               enable={(on) => responseRoutes.enable(route().id, on)}
               remove={() => responseRoutes.remove(route().id)}
               removeTitle={t('delivery.deleteResponseRouteTitle')}
@@ -295,35 +292,33 @@ export function ResponseRoutes(props: DeliverySection) {
           );
         }}
       />
-      <FormDialog
-        of={adding()}
+      <EditWindow
+        of={adding}
+        unsaved={control.unsaved}
         title={() => t('delivery.newResponseRoute')}
-        onClose={() => adding.set(null)}
       >
-        {() => (
-          <ResponseRouteForm
-            control={control}
-            value={value}
-            onDone={() => adding.set(null)}
-          />
+        {(_, edit) => (
+          <ResponseRouteForm control={control} value={value} edit={edit} />
         )}
-      </FormDialog>
+      </EditWindow>
     </Section>
   );
 }
 
-function ResponseRouteForm(props: DeliverySection & { onDone: () => void }) {
+function ResponseRouteForm(props: DeliverySection & { edit: Edit }) {
   const { control, value } = props;
   const targets = () =>
     destinationOptions(value().destinations.filter(({ answers }) => answers));
   const match = signal<Match>(ANYTHING);
   const to = signal(untracked(targets).length > 0 ? 'destination' : 'agent');
   return (
-    <Form
+    <EditForm
       id="notification-response-route"
-      saveDraft={false}
-      onSubmit={async (values) => {
-        await control.save(
+      edit={props.edit}
+      state={() => [match(), to()]}
+      submitLabel={t('delivery.createResponseRoute')}
+      onSave={(values) =>
+        control.add(
           () =>
             control.requests.responseRoutes.add(
               untracked(match),
@@ -332,10 +327,10 @@ function ResponseRouteForm(props: DeliverySection & { onDone: () => void }) {
                 : { destinationId: String(values.destination) },
               String(values.name ?? ''),
             ),
+          t('delivery.addUnsure'),
           t('delivery.saved'),
-        );
-        props.onDone();
-      }}
+        )
+      }
     >
       <MatchFields
         label={t('delivery.whenAnswered')}
@@ -380,10 +375,6 @@ function ResponseRouteForm(props: DeliverySection & { onDone: () => void }) {
         description={t('delivery.routeNameText')}
         maxLength={MAX_NAME}
       />
-      <FormEnd
-        label={t('delivery.createResponseRoute')}
-        onCancel={props.onDone}
-      />
-    </Form>
+    </EditForm>
   );
 }

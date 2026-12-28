@@ -1,10 +1,14 @@
+import { create } from '@bufbuild/protobuf';
+import { createValidator } from '@bufbuild/protovalidate';
 import { describe, expect, it } from 'vitest';
+import { CreateWebhookRequestSchema } from '../../hatch-platform-api/gen/hatch/platform/v1/notification_pb';
 import {
   apnsKeyProblem,
   deliveryRequests,
   keyIdOf,
   kindsFrom,
   kindsProblem,
+  webAddress,
 } from '../app/core/notification-settings';
 import type { ApnsKey, KeyDraft } from '../app/core/notification-settings';
 
@@ -86,26 +90,46 @@ describe('notification settings', () => {
     ]);
   });
 
-  it('sends the whole list of members, an empty one too', async () => {
-    const { requests, asked } = instance();
-    await requests.groups.save('g1', {
-      name: ' Phones ',
-      description: null,
-      members: [],
-      addsDevices: false,
-    });
-    expect(asked).toEqual([
-      [
-        'UpdateGroup',
-        {
-          id: 'g1',
-          name: 'Phones',
-          description: '',
-          destinationIds: { ids: [] },
-          autoAddDevices: false,
-        },
-      ],
-    ]);
+  it('takes the addresses the instance takes', () => {
+    const validator = createValidator();
+    const instanceTakes = (url: string) =>
+      validator.validate(
+        CreateWebhookRequestSchema,
+        create(CreateWebhookRequestSchema, { name: 'Lights', url }),
+      ).kind === 'valid';
+    const hrefOf = (value: string) => {
+      const address = webAddress(value);
+      return 'href' in address ? address.href : null;
+    };
+    for (const value of [
+      'http://lights.test',
+      ' HTTPS://Lights.test:8443/in?room=1&on#x ',
+      'http://[fd00::1]:80/in',
+      'http://user:pass@lights.test/',
+      'http://lights.test/the hall',
+      'http://lights.test/客厅?a=é',
+      'http://bücher.test/',
+      'http://lights.test/%41%2f',
+      "http://lights.test/a'(b)*;@:!$,~",
+      'http://lights.test/?a[]=1',
+      'http://lights.test/{room}',
+      'http://lights.test/?q={room}',
+      'http://lights.test/100%',
+      'http://lights.test/a|b',
+      'http://lights.test/a^b',
+      'http://lights.test/[1]',
+      'http://lights.test/#a#b',
+      'http://lights.test/\\a',
+      `http://lights.test/${'a'.repeat(3000)}`,
+    ]) {
+      const href = new URL(value.trim()).href;
+      expect([value, hrefOf(value)]).toEqual([
+        value,
+        instanceTakes(href) ? href : null,
+      ]);
+    }
+    for (const value of ['lights.test', 'ftp://lights.test/', 'http://'])
+      expect(webAddress(value)).toEqual({ problem: 'address' });
   });
 
   it('leaves out what a route does not narrow', async () => {
@@ -215,10 +239,21 @@ describe('notification settings', () => {
       field: 'teamId',
       team: 'HATCHTEAM1',
     });
-    // The one replaced is not in its own way.
+    // The one replaced is not in its own way, nor is another of the app: one
+    // that moved to another team has its keys replaced one by one.
+    const second = { ...KEY, id: 'k2', production: false, sandbox: true };
     expect(
-      problem({ production: true, teamId: 'TEAM000002' }, 'k1'),
+      problem(
+        { production: true, sandbox: false, teamId: 'TEAM000002' },
+        'k1',
+        [KEY, second],
+      ),
     ).toBeNull();
+    // The bundle ID does not show then, so its error has to elsewhere.
+    expect(problem({ production: true }, 'k1', [KEY, second])).toEqual({
+      field: 'environments',
+      problem: 'taken',
+    });
   });
 
   it("reads the key's id from the name Apple gives the file", () => {

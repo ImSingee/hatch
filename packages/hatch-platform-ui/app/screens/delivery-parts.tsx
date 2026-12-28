@@ -1,8 +1,11 @@
 /** What the sections of the notification settings share: how a change is made,
  * and how a route's source and target are named and chosen. */
+import { signal, untracked } from 'nsh';
+import type { Signal } from 'nsh';
 import { t } from 'nsh/i18n';
-import { Button, Row, Select, Stack, Toast } from '@hatch/ui';
+import { Select, Stack, Toast } from '@hatch/ui';
 import type { SelectOption } from '@hatch/ui';
+import { mayBeDone } from '../core/errors';
 import { kindsFrom } from '../core/notification-settings';
 import type {
   Delivery,
@@ -30,9 +33,24 @@ export type DeliveryControl = {
     run: () => Promise<void>,
     done?: string,
   ) => Promise<void>;
+  /** The same for a row's switch, which shows as set meanwhile. */
+  turn: (
+    list: Switched,
+    id: string,
+    on: boolean,
+    run: () => Promise<void>,
+  ) => Promise<void>;
   /** The same for a form, which shows the failure itself. */
-  save: (run: () => Promise<void>, done?: string) => Promise<void>;
+  save: (run: () => Promise<void>, done: string) => Promise<void>;
+  /** The same for something new. `lost`: what to say when no answer came, as
+   * another try could make a second one. */
+  add: (run: () => Promise<void>, lost: string, done?: string) => Promise<void>;
+  /** A form of the page holds what would be lost. */
+  unsaved: Signal<boolean>;
 };
+
+/** The lists whose rows have a switch. */
+type Switched = 'destinations' | 'channels' | 'routes' | 'responseRoutes';
 
 export type DeliverySection = {
   control: DeliveryControl;
@@ -45,25 +63,64 @@ export function createDeliveryControl(
   read: Read<Delivery>,
   work: RowWork,
 ): DeliveryControl {
+  const unsaved = signal(false);
+  ctx.holdsUnsaved(unsaved);
+  /** Ends once the page shows what the instance has now; a failure is told
+   * at once. */
   const followed = async (run: () => Promise<void>, done?: string) => {
     try {
       await run();
-      if (done) Toast.success(done);
-    } finally {
+    } catch (error) {
       void read.follow();
+      throw error;
     }
+    if (done) Toast.success(done);
+    await read.follow();
+  };
+  const show = (list: Switched, id: string, enabled: boolean) => {
+    const now = untracked(read.value);
+    if (now)
+      read.put({
+        ...now,
+        [list]: now[list].map((one) =>
+          one.id === id ? { ...one, enabled } : one,
+        ),
+      });
   };
   return {
     ctx,
     requests,
     work,
+    unsaved,
     change: (id, failedTitle, run, done) =>
       work.run(id, failedTitle, () => followed(run, done)),
+    turn: (list, id, on, run) =>
+      work.run(id, t('delivery.changeFailed'), () =>
+        followed(async () => {
+          show(list, id, on);
+          try {
+            await run();
+          } catch (error) {
+            show(list, id, !on);
+            throw error;
+          }
+        }),
+      ),
     async save(run, done) {
       try {
         await followed(run, done);
       } catch (error) {
         throw new Error(errorText(error));
+      }
+    },
+    async add(run, lost, done) {
+      try {
+        await run();
+        if (done) Toast.success(done);
+      } catch (error) {
+        throw new Error(mayBeDone(error) ? lost : errorText(error));
+      } finally {
+        void read.follow();
       }
     },
   };
@@ -218,16 +275,5 @@ export function MatchFields(props: {
         onChange={(value) => change({ kind: value === ANY ? null : value })}
       />
     </Stack>
-  );
-}
-
-/** The end of a form in a window. The way out is always there: a window held
- * open while it has something to lose has no other. */
-export function FormEnd(props: { label: string; onCancel: () => void }) {
-  return (
-    <Row justify="end" gap="sm">
-      <Button label={t('common.cancel')} onPress={props.onCancel} />
-      <Button type="submit" kind="primary" label={props.label} />
-    </Row>
   );
 }

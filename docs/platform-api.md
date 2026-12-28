@@ -343,8 +343,9 @@ without the key.
 `NotificationService` answers what a client cannot know beforehand with codes
 of their own: `NOTIFICATION_DEVICE_PUSH_OFF` (`UpdateDestination` would enable
 a device whose user turned push off in its app) and
-`NOTIFICATION_AGENT_NO_MODEL` (`CreateResponseRoute` to the Agent without any
-AI model) are `aborted`, logical HTTP 409. `APNS_KEY_INVALID` (the private key
+`NOTIFICATION_AGENT_NO_MODEL` (`CreateResponseRoute`, or an
+`UpdateResponseRoute` that changes the target, to the Agent without any AI
+model) are `aborted`, logical HTTP 409. `APNS_KEY_INVALID` (the private key
 is not an APNs `.p8` key) is `invalid_argument`, 400.
 
 ### Dashboard layouts

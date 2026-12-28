@@ -1061,11 +1061,12 @@ instance (`NotificationService.RegisterDevice`, bound to its native login
 session), as the Mobile app does. An app built under its own bundle id sends
 that id with the registration (`apns_topic`), since it picks the instance's
 APNs key ([notifications.md](notifications.md#keys-for-other-ios-apps)). The UI
-shows the switch, the system's
-answer and this device's name on the instance; which notifications reach
-the device is set with routes on the web. Without the capability, the
-Notifications settings say that push is not available in this app, or, on a
-computer, that its notifications show while the app runs.
+shows the switch, the system's answer and this device's name on the instance,
+above everything else that decides where notifications go
+(`/settings/notifications`, below); the two follow each other, as the device
+is one of the destinations. Without the capability, the Notifications settings
+say that push is not available in this app, or, on a computer, that its
+notifications show while the app runs.
 
 `push.get` (request `null`) and the `push.changed` event answer:
 
@@ -2528,8 +2529,12 @@ account, which any user can delete but their own. Tailscale has one
 (`/settings/tailscale`): it connects the instance to the user's network, says
 what is wrong in the user's language and leads to Tailscale's own pages; an
 auth key goes to the instance once and never comes back.
-The delivery of notifications opens the Web's page. The Web's dock labels
-belong to the Web Desk and are left out.
+The delivery of notifications has one (`/settings/notifications`): the
+destinations (devices, webhooks and Apps) and groups of them, the routes that
+lead there, the response routes for answers to reply forms, the channels other
+services send through, and the push keys of iOS apps with a bundle ID of their
+own. A webhook's secret and a channel's token show once, when they are made or
+replaced. The Web's dock labels belong to the Web Desk and are left out.
 
 The Desk follows the Web Desk and the Mobile home: a greeting and the
 date, the widgets of one dashboard at a time on the grid of the width on

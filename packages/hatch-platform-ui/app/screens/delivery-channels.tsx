@@ -5,7 +5,6 @@ import {
   AlertDialog,
   Button,
   Each,
-  Form,
   IconInfoCircle,
   IconKey,
   IconPencil,
@@ -25,11 +24,12 @@ import {
   TextField,
 } from '@hatch/ui';
 import type { MenuEntry } from '@hatch/ui';
-import { kindsProblem } from '../core/notification-settings';
+import { channelDraft, kindsProblem } from '../core/notification-settings';
 import type { Channel, KindDraft } from '../core/notification-settings';
 import { MAX_DESCRIPTION, MAX_NAME } from './delivery-destinations';
-import { FormEnd } from './delivery-parts';
 import type { DeliverySection } from './delivery-parts';
+import { EditForm, EditWindow } from './EditWindow';
+import type { Edit } from './EditWindow';
 import { FormDialog } from './FormDialog';
 import { UsePart, showOnce, unsure } from './once';
 
@@ -63,7 +63,7 @@ const newToken = (
   token: string,
   description: () => string,
 ) => ({
-  title: () => t('delivery.tokenTitle'),
+  title: () => t('delivery.tokenTitle', { name: channel.name }),
   description,
   value: token,
   copy: () => t('delivery.copyToken'),
@@ -176,10 +176,8 @@ export function Channels(props: DeliverySection) {
                   checked={channel().enabled}
                   disabled={control.work.busy(channel().id)}
                   onChange={(on) =>
-                    void control.change(
-                      channel().id,
-                      t('delivery.changeFailed'),
-                      () => channels.enable(channel().id, on),
+                    void control.turn('channels', channel().id, on, () =>
+                      channels.enable(channel().id, on),
                     )
                   }
                 />
@@ -207,23 +205,22 @@ export function Channels(props: DeliverySection) {
           </Stack>
         )}
       </FormDialog>
-      <FormDialog
-        of={editing()}
+      <EditWindow
+        of={editing}
+        unsaved={control.unsaved}
         title={({ of }) =>
           of ? t('delivery.editChannel') : t('delivery.newChannel')
         }
-        onClose={() => editing.set(null)}
       >
-        {({ of }, hold) => (
+        {({ of }, edit) => (
           <ChannelForm
             control={control}
             value={value}
             channel={of}
-            onChanged={() => hold(true)}
-            onDone={() => editing.set(null)}
+            edit={edit}
           />
         )}
-      </FormDialog>
+      </EditWindow>
     </Section>
   );
 }
@@ -231,18 +228,14 @@ export function Channels(props: DeliverySection) {
 function ChannelForm(
   props: DeliverySection & {
     channel: Channel | null;
-    onChanged: () => void;
-    onDone: () => void;
+    edit: Edit;
   },
 ) {
   const { control, channel } = props;
   const { channels } = control.requests;
+  const start = channel && channelDraft(channel);
   const kinds = signal<readonly KindDraft[]>(
-    channel?.kinds.map((kind) => ({
-      kind: kind.kind,
-      name: kind.name,
-      description: kind.description ?? '',
-    })) ?? [{ kind: '', name: '', description: '' }],
+    start?.kinds ?? [{ kind: '', name: '', description: '' }],
   );
   /** Said once the user tried to save, then as they type. */
   const tried = signal(false);
@@ -260,47 +253,48 @@ function ChannelForm(
         return t('common.required');
     }
   };
-  const setKinds = (next: readonly KindDraft[]) => {
-    kinds.set(next);
-    props.onChanged();
-  };
   const change = (row: number, part: Partial<KindDraft>) =>
-    setKinds(
+    kinds.set(
       untracked(kinds).map((kind, index) =>
         index === row ? { ...kind, ...part } : kind,
       ),
     );
   return (
-    <Form
+    <EditForm
       id="notification-channel"
-      saveDraft={false}
+      edit={props.edit}
       initialValues={{
-        name: channel?.name ?? '',
-        description: channel?.description ?? '',
+        name: start?.name ?? '',
+        description: start?.description ?? '',
       }}
+      state={kinds}
+      needsName
+      submitLabel={channel ? t('delivery.save') : t('delivery.createChannel')}
       validate={() => {
         tried.set(true);
         return untracked(problem) ? { kinds: '' } : undefined;
       }}
-      onSubmit={async (values) => {
+      onSave={(values) => {
         const draft = {
           name: String(values.name),
           description: String(values.description ?? ''),
           kinds: [...untracked(kinds)],
         };
-        await control.save(
-          channel
-            ? () => channels.change(channel.id, draft)
-            : () =>
+        return channel
+          ? control.save(
+              () => channels.change(channel, draft),
+              t('delivery.saved'),
+            )
+          : control.add(
+              () =>
                 showOnce(async () => {
                   const made = await channels.add(draft);
                   return newToken(made.channel, made.token, () =>
                     t('delivery.tokenOnce'),
                   );
                 }),
-          channel ? t('delivery.saved') : undefined,
-        );
-        props.onDone();
+              t('delivery.channelUnsure'),
+            );
       }}
     >
       <TextField
@@ -351,7 +345,7 @@ function ChannelForm(
                     icon={IconX}
                     label={t('delivery.removeKind')}
                     onPress={() =>
-                      setKinds(
+                      kinds.set(
                         untracked(kinds).filter((_, row) => row !== index()),
                       )
                     }
@@ -368,7 +362,7 @@ function ChannelForm(
               icon={IconPlus}
               label={t('delivery.addKind')}
               onPress={() =>
-                setKinds([
+                kinds.set([
                   ...untracked(kinds),
                   { kind: '', name: '', description: '' },
                 ])
@@ -377,10 +371,6 @@ function ChannelForm(
           </Row>
         ) : null}
       </Stack>
-      <FormEnd
-        label={channel ? t('delivery.save') : t('delivery.createChannel')}
-        onCancel={props.onDone}
-      />
-    </Form>
+    </EditForm>
   );
 }

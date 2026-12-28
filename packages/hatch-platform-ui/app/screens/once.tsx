@@ -34,7 +34,10 @@ export type Once = {
   more?: () => { label: string; text: string; code?: boolean }[];
 };
 
-const shown = signal<Once | null>(null);
+/** The first one shows; the others wait for its Done. */
+const waiting = signal<readonly Once[]>([]);
+const shown = () => waiting()[0] ?? null;
+const done = () => waiting.set(untracked(waiting).slice(1));
 /** Answers on their way. */
 const asked = signal(0);
 
@@ -42,7 +45,8 @@ const asked = signal(0);
 export async function showOnce(ask: () => Promise<Once>): Promise<void> {
   asked.set(untracked(asked) + 1);
   try {
-    shown.set(await ask());
+    const one = await ask();
+    waiting.set([...untracked(waiting), one]);
   } finally {
     asked.set(untracked(asked) - 1);
   }
@@ -77,12 +81,12 @@ export function ShownOnce(props: { ctx: Ctx }) {
     if (shown()) copied.set(null);
   });
   props.ctx.holdsUnsaved(() => asked() > 0 || shown() !== null);
-  cleanup(() => shown.set(null));
+  cleanup(() => waiting.set([]));
   return (
     <Dialog
       open={shown() !== null}
       onOpenChange={(open) => {
-        if (!open) shown.set(null);
+        if (!open) done();
       }}
       locked
       title={shown()?.title() ?? ''}
@@ -101,11 +105,7 @@ export function ShownOnce(props: { ctx: Ctx }) {
               }
             />
           ) : null}
-          <Button
-            kind="primary"
-            label={t('once.done')}
-            onPress={() => shown.set(null)}
-          />
+          <Button kind="primary" label={t('once.done')} onPress={done} />
         </>
       }
     >

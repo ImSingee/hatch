@@ -92,6 +92,7 @@ service NotificationService {
   rpc ListResponseRoutes(ListResponseRoutesRequest) returns (ListResponseRoutesResponse);
   // NOTIFICATION_AGENT_NO_MODEL (409) for the Agent without any AI model.
   rpc CreateResponseRoute(CreateResponseRouteRequest) returns (CreateResponseRouteResponse);
+  // NOTIFICATION_AGENT_NO_MODEL (409) as above, when it changes the target.
   rpc UpdateResponseRoute(UpdateResponseRouteRequest) returns (UpdateResponseRouteResponse);
   rpc DeleteResponseRoute(DeleteResponseRouteRequest) returns (DeleteResponseRouteResponse);
 
