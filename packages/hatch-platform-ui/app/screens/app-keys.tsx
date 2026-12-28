@@ -216,6 +216,7 @@ function KeyForm(props: {
       )}
       <TextArea
         name="value"
+        kind="code"
         label={hidden ? t('appKeys.newValue') : t('appKeys.value')}
         description={hidden ? t('appKeys.newValueHint') : undefined}
         rows={3}

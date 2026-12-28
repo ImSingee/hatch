@@ -214,6 +214,10 @@ export type TextAreaProps = FieldProps & {
   value?: string;
   onChange?: (value: string) => void;
   placeholder?: string;
+  /** `text` for words (default), `code` for JSON, commands and the like: a
+   * fixed-width font, and no quotes, dashes or words corrected as the user
+   * types. */
+  kind?: 'text' | 'code';
   /** Lines of text it shows before it grows: 3 (default), 5 or 8. */
   rows?: 3 | 5 | 8;
   /** Lines it grows to; longer text scrolls inside it. For text that can be
@@ -249,6 +253,7 @@ export function TextArea(props: TextAreaProps): JSX.Element {
   const field = bindField<string>(form, props, '');
   const error = fieldError(props);
   const disabled = () => props.disabled === true || (form?.disabled() ?? false);
+  const behaviour = () => KIND[props.kind ?? 'text'];
   return (
     <Field
       label={props.label}
@@ -261,12 +266,14 @@ export function TextArea(props: TextAreaProps): JSX.Element {
       >
         <Input
           multiline
-          class={`flex-1 ${WELL_TEXT}`}
+          class={`flex-1 ${WELL_TEXT} ${props.kind === 'code' ? 'font-mono' : ''}`}
           style={limit()}
           onContentSizeChange={(event) => height.set(event.size.height)}
           value={field.get()}
           onChange={(event) => field.set(event.value)}
           placeholder={props.placeholder}
+          autoCapitalize={behaviour().autoCapitalize}
+          autoCorrect={behaviour().autoCorrect}
           maxLength={props.maxLength}
           readonly={props.readOnly}
           // oxlint-disable-next-line jsx-a11y/no-autofocus -- the App asks for it, in a dialog

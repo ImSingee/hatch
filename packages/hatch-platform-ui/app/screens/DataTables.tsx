@@ -464,6 +464,7 @@ function RowForm(props: {
     >
       <TextArea
         name="row"
+        kind="code"
         label={t('dataTables.row')}
         description={t('dataTables.rowHint')}
         rows={8}

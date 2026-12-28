@@ -45,6 +45,13 @@ import {
   readRunnerStatus,
 } from './status';
 import type { AppBackend, BuilderOverview, RunnerStatus } from './status';
+import {
+  readAppTasks,
+  readStartedRun,
+  readTaskRun,
+  readTaskRuns,
+} from './tasks';
+import type { AppTasks, TaskRunDetail, TaskRunPage } from './tasks';
 import { readAppDetail, readAppList } from './apps';
 import { envelope, readConnectStream } from './connect-stream';
 import {
@@ -591,6 +598,65 @@ export class Instance {
     return readAppDetail(
       await this.rpc('AppService', 'GetApp', { id, byAddress: true }, signal),
     );
+  }
+
+  /** The tasks the App `id` runs now, and how busy they are. */
+  async appTasks(id: string, signal?: AbortSignal): Promise<AppTasks> {
+    return readAppTasks(
+      await this.rpc('AppService', 'ListAppTasks', { id }, signal),
+    );
+  }
+
+  /** Starts `task` with `input`: it waits its turn, or failed at once when
+   * the instance did not take the input. */
+  async runTask(
+    id: string,
+    task: string,
+    input: Record<string, unknown>,
+  ): Promise<{ runId: string; rejected: boolean }> {
+    return readStartedRun(
+      await this.rpc('AppService', 'RunAppTask', { id, task, input }),
+    );
+  }
+
+  /** A page of the runs of the App `id`, or of one `task` of it. */
+  async taskRuns(
+    id: string,
+    page: { task?: string; limit: number; cursor?: string | null },
+    signal?: AbortSignal,
+  ): Promise<TaskRunPage> {
+    return readTaskRuns(
+      await this.rpc(
+        'AppService',
+        'ListAppTaskRuns',
+        {
+          id,
+          limit: page.limit,
+          ...(page.task ? { task: page.task } : {}),
+          ...(page.cursor ? { cursor: page.cursor } : {}),
+        },
+        signal,
+      ),
+    );
+  }
+
+  async taskRun(
+    id: string,
+    runId: string,
+    signal?: AbortSignal,
+  ): Promise<TaskRunDetail> {
+    return readTaskRun(
+      await this.rpc('AppService', 'GetAppTaskRun', { id, runId }, signal),
+    );
+  }
+
+  /** Answers whether it stopped: `false` when it had ended before. */
+  async cancelTaskRun(id: string, runId: string): Promise<boolean> {
+    const answer = await this.rpc('AppService', 'CancelAppTaskRun', {
+      id,
+      runId,
+    });
+    return record(answer) && answer.canceled === true;
   }
 
   /** Replaces the secret of every webhook of the App `id`, and answers the

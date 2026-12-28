@@ -22,6 +22,10 @@ export function errorText(error: unknown): string {
       return t('error.notFound');
     case 'conflict':
       return t('error.conflict');
+    case 'too_large':
+      return t('error.tooLarge');
+    case 'too_many':
+      return t('error.tooMany');
     case 'widget_unavailable':
       return t('error.widgetUnavailable');
     case 'outdated':

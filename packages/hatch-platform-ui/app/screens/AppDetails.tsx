@@ -1,8 +1,8 @@
 /**
  * An App's page: its icon, name and description, Open, its address and icon,
  * its page for a phone's home screen, its theme, backend, database and files,
- * and pinning, archiving and deleting it. Its data, schedules, webhook, AI and
- * grants are pages of their own (`AppPart.tsx`). The rest of the web's
+ * and pinning, archiving and deleting it. Its data, schedules, tasks, webhook,
+ * AI and grants are pages of their own (`AppPart.tsx`). The rest of the web's
  * management page (its API and deployments) is a link there.
  * Reached from a Desk pin, from the Apps list and by `/app/<slug>/manage`.
  * Open works for an App with nothing deployed too: Apps then says why it does
@@ -80,6 +80,8 @@ export function AppDetails(props: {
   onPart: (target: PartTarget) => void;
   /** The App was deleted: the page has nothing to show any more. */
   onGone: () => void;
+  /** Shows its tasks. */
+  onTasks: () => void;
 }) {
   const { ctx } = props;
   const requests = manageRequests(ctx.instance);
@@ -375,6 +377,7 @@ export function AppDetails(props: {
             <AppPartsList
               managed={managed}
               app={current}
+              onTasks={props.onTasks}
               onOpen={(part) =>
                 props.onPart({
                   appId: untracked(current).id,

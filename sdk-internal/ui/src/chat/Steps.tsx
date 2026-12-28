@@ -302,6 +302,25 @@ export type StepTextProps = {
   follow?: boolean;
 };
 
+/** The most characters one view of a long text has. */
+const PIECE = 8000;
+
+/** A long text in pieces that end where a line does: one view of a million
+ * characters takes long to lay out, and again with every change. A text
+ * with no line end in reach stays whole there. */
+function piecesOf(text: string): string[] {
+  const pieces: string[] = [];
+  let from = 0;
+  while (text.length - from > PIECE) {
+    const end = text.indexOf('\n', from + PIECE);
+    if (end < 0) break;
+    pieces.push(text.slice(from, end));
+    from = end + 1;
+  }
+  pieces.push(text.slice(from));
+  return pieces;
+}
+
 /** A labelled text of an open step. */
 export function StepText(props: StepTextProps): JSX.Element {
   const style = () =>
@@ -310,7 +329,9 @@ export function StepText(props: StepTextProps): JSX.Element {
     }`;
   return (
     <StepBox label={props.label} follow={props.follow}>
-      <Text class={style()}>{props.text}</Text>
+      <Each of={piecesOf(props.text)}>
+        {(piece) => <Text class={style()}>{piece()}</Text>}
+      </Each>
       <If when={props.gap}>
         {(gap) => (
           <>

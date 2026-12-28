@@ -31,6 +31,8 @@ const SAME_EVERYWHERE = new Set([
   'notifications.httpStatus',
   'runner.title',
   'tailscale.title',
+  'tasks.trigger.app',
+  'tasks.trigger.webhook',
 ]);
 
 type Tree = { [key: string]: string | Tree };

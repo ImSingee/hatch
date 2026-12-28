@@ -212,11 +212,9 @@ test('says why an archived App or one without a page does not open', async () =>
   await app.press('text:Night jobs');
   await app.waitFor('text:Night jobs has no screen');
   await app.press('label:Open tasks');
-  await app.waitUntil(() => calls(app, 'url.open').length > 0);
-  expect(calls(app, 'url.open')[0].data).toEqual({
-    url: `${ORIGIN}/app/night-jobs/tasks`,
-    mode: 'browser',
-  });
+  // What it lists is in `tasks.test.tsx`.
+  await app.waitFor('text:Tasks');
+  expect(calls(app, 'url.open')).toEqual([]);
   expect(calls(app, 'apps.open')).toEqual([]);
 });
 
