@@ -277,7 +277,7 @@ function KeyForm(props: KeyFormProps & { entry: KeyValue | null }) {
           const left = mayBeDone(error)
             ? await requests.key(name).catch(() => null)
             : null;
-          if (left?.secret && hide) base.set(left);
+          if (isThere(left) || (left?.secret && hide)) base.set(left);
           throw error;
         }
       }
