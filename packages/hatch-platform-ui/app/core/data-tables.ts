@@ -112,7 +112,7 @@ const FITS: Record<string, (value: unknown) => boolean> = {
  * be sent as `null`. */
 const allFinite = (value: unknown): boolean =>
   typeof value === 'number'
-    ? Number.allFinite(value)
+    ? Number.isFinite(value)
     : typeof value !== 'object' ||
       value === null ||
       Object.values(value).every(allFinite);
