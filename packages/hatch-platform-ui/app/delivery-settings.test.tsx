@@ -264,13 +264,11 @@ async function openSettings(
         'hatch.host.push.set': (request: unknown) => {
           const { enabled } = request as { enabled: boolean };
           if (push) push.enabled = enabled;
-          // The host registers the device, or takes it off.
+          // The host registers the device, or has it turned off.
           const others = server.state.destinations.filter(
             ({ id }) => id !== 'd1',
           );
-          server.state.destinations = enabled
-            ? [{ ...PHONE }, ...others]
-            : others;
+          server.state.destinations = [{ ...PHONE, enabled }, ...others];
           return { permission: 'granted', enabled };
         },
         'hatch.host.session.get': {
@@ -573,8 +571,13 @@ test('has the switch of the device and the list say the same', async () => {
   await app.waitUntil(
     () => app.texts().filter((text) => text === 'Work phone two').length === 2,
   );
+  // Off at the switch, and on again.
+  await app.press('label:Push notifications from this instance');
+  await app.waitUntil(() => !switchedOn(app, 'label:Use Work phone'));
+  await app.press('label:Push notifications from this instance');
+  await app.waitUntil(() => switchedOn(app, 'label:Use Work phone'));
   // Turned off in the list.
-  await app.press('label:Use Work phone two');
+  await app.press('label:Use Work phone');
   await app.waitFor(
     'text:This device was turned off for notifications on the instance.',
   );
@@ -584,7 +587,7 @@ test('has the switch of the device and the list say the same', async () => {
   );
   await app.press('label:Refresh');
   await app.waitFor('text:This instance has not registered this device yet.');
-  await app.waitUntil(() => !app.shows('label:Actions for Work phone two'));
+  await app.waitUntil(() => !app.shows('label:Actions for Work phone'));
 });
 
 test('sends what an App says to a webhook', async () => {
