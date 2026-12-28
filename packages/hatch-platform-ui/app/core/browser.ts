@@ -6,6 +6,8 @@
 
 /** What is used of the page's `window` (the UI has no DOM types). */
 export type Page = {
+  /** What its listeners are being told, while they are. */
+  event?: { type: string };
   location: { href: string; assign: (url: string) => void; reload: () => void };
   document: {
     getElementById: (id: string) => { textContent: string | null } | null;
@@ -46,6 +48,9 @@ export type Browser = {
    * NSH's `Storage` keeps its own apart. `null` where storage is off. */
   read: (key: string) => string | null;
   write: (key: string, value: string) => void;
+  /** Whether the browser says right now that it made a step through the
+   * history: NSH hears of one before `onHistoryStep`'s listeners do. */
+  inHistoryStep: () => boolean;
   /** After each step through the history, by the user or the page. */
   onHistoryStep: (listener: () => void) => () => void;
   /** Has the browser ask the user before the page goes: its tab closed, a
@@ -103,6 +108,7 @@ export function browserOf(page: Page): Browser {
         // Off, or full: the choice lasts as long as the page.
       }
     },
+    inHistoryStep: () => page.event?.type === 'popstate',
     onHistoryStep(listener) {
       page.addEventListener('popstate', listener);
       return () => page.removeEventListener('popstate', listener);

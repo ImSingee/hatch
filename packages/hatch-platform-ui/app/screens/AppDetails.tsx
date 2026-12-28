@@ -1,7 +1,7 @@
 /**
  * An App's details, as the Mobile app's App page shows them: its icon,
  * name and description, whether it is pinned, Open, its status and dates,
- * and a link to manage it on the web (its data, schedules, webhooks, API
+ * its tasks, and a link to manage it on the web (its data, schedules, webhooks, API
  * and deployments), with the App's files to download where the host saves
  * them. Reached from a Desk pin and from the Apps list. Open
  * works for an App with nothing deployed too: Apps then says why it does
@@ -19,6 +19,7 @@ import {
   IconDownload,
   IconExternalLink,
   IconHistory,
+  IconListCheck,
   IconPlayerPlay,
   IconPlus,
   IconRefresh,
@@ -73,6 +74,8 @@ export function AppDetails(props: {
   slug: string;
   /** Opens the App, where the screen that pushed this page opens Apps. */
   onOpen: (app: AppSummary) => void;
+  /** Shows its tasks. */
+  onTasks: () => void;
 }) {
   const { ctx } = props;
   const controller = new AbortController();
@@ -350,6 +353,14 @@ export function AppDetails(props: {
             ) : null}
             <Section title={t('appDetails.manage')}>
               <List>
+                <If when={current().hasTasks}>
+                  <ListItem
+                    icon={IconListCheck}
+                    title={t('appDetails.tasks')}
+                    description={t('appDetails.tasksDescription')}
+                    onPress={props.onTasks}
+                  />
+                </If>
                 <ListItem
                   icon={
                     ctx.host.apps?.openPage ? IconSettings : IconExternalLink

@@ -127,6 +127,35 @@ describe('the delivery log', () => {
     expect(ids()).toEqual(['n4', 'n3', 'n2']);
   });
 
+  it('leaves a next page that failed to the user', async () => {
+    const { log: shown, reads, ids, changed } = await log();
+    reads[0]!.answer(['n2'], 'after n2');
+    await settle();
+    shown.reachedEnd();
+    await settle();
+    reads[1]!.fail(new Error('down'));
+    await settle();
+    expect([shown.moreFailed(), shown.loadingMore()]).toEqual([
+      new Error('down'),
+      false,
+    ]);
+    shown.reachedEnd();
+    await settle();
+    expect(reads).toHaveLength(2);
+    // Still so once the page before it was read again.
+    changed();
+    await settle();
+    reads[2]!.answer(['n2'], 'after n2');
+    await settle();
+    expect(shown.moreFailed()).not.toBeNull();
+    void shown.loadMore();
+    await settle();
+    expect(shown.moreFailed()).toBeNull();
+    reads[3]!.answer(['n1']);
+    await settle();
+    expect(ids()).toEqual(['n2', 'n1']);
+  });
+
   it('keeps what it lists when a reload fails', async () => {
     const { log: shown, reads, ids, changed } = await log();
     reads[0]!.answer(['n1']);

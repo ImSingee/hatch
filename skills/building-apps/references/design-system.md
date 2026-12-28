@@ -535,21 +535,22 @@ A one-line text field with its label.
 
 A multi-line text field with its label. It grows with its text.
 
-| Prop               | Type                      | Description                                                                                                           |
-| ------------------ | ------------------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `label` (required) | `string`                  | The label above the control, in sentence case. Screen readers read it as the control's name.                          |
-| `description`      | `string`                  | One sentence under the label: what to enter, or what it is for.                                                       |
-| `error`            | `string`                  | An error under the control. Inside a `Form`, the form's errors for the field's `name` show here as well.              |
-| `required`         | `boolean`                 | Marks the field as required; a `Form` refuses to submit while it is empty.                                            |
-| `disabled`         | `boolean`                 | Turns it off: it shows dimmed and takes no input.                                                                     |
-| `name`             | `string`                  | The key of the value in its `Form`: the form keeps the value, restores it from the draft and passes it to `onSubmit`. |
-| `value`            | `string`                  | The value, when the App controls it.                                                                                  |
-| `onChange`         | `(value: string) => void` | Called with the new value as the user changes it.                                                                     |
-| `placeholder`      | `string`                  | An example shown while it is empty; never the only instruction.                                                       |
-| `rows`             | `3 \| 5 \| 8`             | Lines of text it shows before it grows: 3 (default), 5 or 8.                                                          |
-| `maxLength`        | `number`                  | The most characters it takes.                                                                                         |
-| `readOnly`         | `boolean`                 | Shows the value for reading and copying, not editing.                                                                 |
-| `autoFocus`        | `boolean`                 | Takes the keyboard as it shows, as `TextField`'s does.                                                                |
+| Prop               | Type                      | Description                                                                                                                                         |
+| ------------------ | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `label` (required) | `string`                  | The label above the control, in sentence case. Screen readers read it as the control's name.                                                        |
+| `description`      | `string`                  | One sentence under the label: what to enter, or what it is for.                                                                                     |
+| `error`            | `string`                  | An error under the control. Inside a `Form`, the form's errors for the field's `name` show here as well.                                            |
+| `required`         | `boolean`                 | Marks the field as required; a `Form` refuses to submit while it is empty.                                                                          |
+| `disabled`         | `boolean`                 | Turns it off: it shows dimmed and takes no input.                                                                                                   |
+| `name`             | `string`                  | The key of the value in its `Form`: the form keeps the value, restores it from the draft and passes it to `onSubmit`.                               |
+| `value`            | `string`                  | The value, when the App controls it.                                                                                                                |
+| `onChange`         | `(value: string) => void` | Called with the new value as the user changes it.                                                                                                   |
+| `placeholder`      | `string`                  | An example shown while it is empty; never the only instruction.                                                                                     |
+| `kind`             | `'text' \| 'code'`        | `text` for words (default), `code` for JSON, commands and the like: a fixed-width font, and no quotes, dashes or words corrected as the user types. |
+| `rows`             | `3 \| 5 \| 8`             | Lines of text it shows before it grows: 3 (default), 5 or 8.                                                                                        |
+| `maxLength`        | `number`                  | The most characters it takes.                                                                                                                       |
+| `readOnly`         | `boolean`                 | Shows the value for reading and copying, not editing.                                                                                               |
+| `autoFocus`        | `boolean`                 | Takes the keyboard as it shows, as `TextField`'s does.                                                                                              |
 
 #### NumberField
 
