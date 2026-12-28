@@ -1011,6 +1011,8 @@
     "delete": "Delete App",
     "deleted": "%{name} deleted",
     "deleteFailed": "Could not delete the App",
+    "unsettledTitle": "No answer came",
+    "unsettled": "The change may still be under way. Look again in a moment.",
     "deleteTitle": "Delete %{name}?",
     "deleteDescription": "This deletes the App with its database, its stored files, all its deployments and its widgets on every dashboard. It cannot be undone.",
     "editWithAgent": "Edit with the Agent",
@@ -1035,7 +1037,7 @@
       "upload": "Upload a picture",
       "replace": "Replace the icon",
       "remove": "Remove the icon",
-      "hint": "PNG, JPEG or WebP up to 4 MB, cropped to a square. The Agent can design an icon too.",
+      "hint": "PNG, JPEG or WebP, at least 64 pixels on each side and up to 4 MB, cropped to a square. The Agent can design an icon too.",
       "changed": "Icon changed",
       "removed": "Icon removed",
       "failed": "Could not change the icon"
@@ -1060,7 +1062,7 @@
       "offDescription": "Icons already on a home screen stop working for good. Turned on again, the page has a new address.",
       "picture": "Upload another picture",
       "pictureRemove": "Use the App’s icon",
-      "pictureHint": "PNG, JPEG or WebP up to 4 MB, cropped to a square. Without one, the App’s own icon shows. Icons already added may keep their old picture.",
+      "pictureHint": "PNG, JPEG or WebP, at least 64 pixels on each side and up to 4 MB, cropped to a square. Without one, the App’s own icon shows. Icons already added may keep their old picture.",
       "pictureChanged": "Picture changed",
       "pictureRemoved": "Picture removed",
       "pictureFailed": "Could not change the picture"

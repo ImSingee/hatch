@@ -25,8 +25,9 @@ import type { AppManage } from '../core/app-manage';
 import { appPath } from '../core/apps';
 import { UiError } from '../core/errors';
 import { AskText } from './AskText';
-import { errorText, exactTime, isCancelled } from './context';
+import { exactTime, isCancelled } from './context';
 import { copier } from './copy';
+import { changeErrorText } from './managed-app';
 import type { ManagedApp } from './managed-app';
 import { pickedPicture, pictureFailed } from './picture';
 import { RowButtons } from './RowButtons';
@@ -61,8 +62,8 @@ export function AppFacts(props: { managed: ManagedApp; app: () => AppManage }) {
   const { origin } = ctx.instance;
   const rename = async (slug: string) => {
     if (slug === untracked(app).slug) return;
-    await requests.rename(untracked(app).id, slug);
-    await changed();
+    // Also after a failure: it may have changed all the same.
+    await requests.rename(untracked(app).id, slug).finally(changed);
     Toast.success(t('appDetails.address.changed'));
   };
   return (
@@ -75,6 +76,7 @@ export function AppFacts(props: { managed: ManagedApp; app: () => AppManage }) {
         <ListItem
           title={t('appDetails.address.title')}
           description={appPath(app().slug, '')}
+          wrap
           control={
             <RowButtons
               items={[
@@ -127,7 +129,7 @@ export function AppFacts(props: { managed: ManagedApp; app: () => AppManage }) {
         failure={(error) =>
           error instanceof UiError && error.code === 'conflict'
             ? t('appDetails.address.taken')
-            : errorText(error)
+            : changeErrorText(error)
         }
       />
     </Section>
@@ -156,6 +158,8 @@ export function AppIcon(props: {
           : t('appDetails.icon.removed'),
       );
     } catch (error) {
+      // Changed all the same, or elsewhere.
+      void managed.changed();
       if (!isCancelled(error))
         pictureFailed(
           t('appDetails.icon.failed'),

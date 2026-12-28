@@ -1011,6 +1011,8 @@
     "delete": "删除 App",
     "deleted": "已删除 %{name}",
     "deleteFailed": "无法删除这个 App",
+    "unsettledTitle": "没有收到回应",
+    "unsettled": "更改可能仍在进行，请稍后再查看。",
     "deleteTitle": "要删除 %{name} 吗？",
     "deleteDescription": "这会删除这个 App，以及它的数据库、存储的文件、所有部署和各个仪表盘上的小组件，无法撤销。",
     "editWithAgent": "用 Agent 编辑",
@@ -1035,7 +1037,7 @@
       "upload": "上传图片",
       "replace": "更换图标",
       "remove": "移除图标",
-      "hint": "PNG、JPEG 或 WebP，最大 4 MB，会裁剪为正方形。也可以让 Agent 设计图标。",
+      "hint": "PNG、JPEG 或 WebP，每边至少 64 像素，最大 4 MB，会裁剪为正方形。也可以让 Agent 设计图标。",
       "changed": "图标已更换",
       "removed": "图标已移除",
       "failed": "无法更改图标"
@@ -1060,7 +1062,7 @@
       "offDescription": "已添加到主屏幕的图标会永久失效。再次开启时，页面会使用新地址。",
       "picture": "上传其他图片",
       "pictureRemove": "使用 App 的图标",
-      "pictureHint": "PNG、JPEG 或 WebP，最大 4 MB，会裁剪为正方形。不设置时显示 App 自己的图标。已添加的图标可能仍显示旧图片。",
+      "pictureHint": "PNG、JPEG 或 WebP，每边至少 64 像素，最大 4 MB，会裁剪为正方形。不设置时显示 App 自己的图标。已添加的图标可能仍显示旧图片。",
       "pictureChanged": "图片已更换",
       "pictureRemoved": "图片已移除",
       "pictureFailed": "无法更改图片"

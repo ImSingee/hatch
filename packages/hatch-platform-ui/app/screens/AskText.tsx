@@ -5,7 +5,7 @@ import { isCancelled } from './context';
 
 /**
  * A dialog that asks for one text and does something with it. It stays open,
- * with the reason under the field, when that fails.
+ * with the reason under the field, when that fails, and until it is done.
  */
 export function AskText(props: {
   open: boolean;
@@ -62,6 +62,7 @@ export function AskText(props: {
       }}
       title={props.title}
       description={props.description}
+      locked={working()}
       actions={
         <Button
           label={props.action}

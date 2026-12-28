@@ -4,7 +4,7 @@
  */
 import { readAppDetail } from './apps';
 import type { AppSummary } from './apps';
-import { UiError } from './errors';
+import { UiError, mayBeDone } from './errors';
 import { uploadDeadlineMs } from './instance';
 import type { Instance } from './instance';
 import { record } from './types';
@@ -153,12 +153,41 @@ export const isSlug = (value: string): boolean =>
   value.length <= SLUG_MAX_LENGTH && /^[a-z0-9][a-z0-9-]*$/.test(value);
 
 /** Everything by the App's id: its slug may change meanwhile. */
+/** Archiving and deleting end what runs of the App and delete its data and
+ * files first: the answer may take minutes. */
+const LONG_CHANGE_MS = 5 * 60_000;
+
+/** The answer of a change was lost, and the App does not show it yet: it may
+ * still be under way. */
+export class UnsettledError extends Error {
+  constructor(cause: unknown) {
+    super('The change may still be under way.', { cause });
+    this.name = 'UnsettledError';
+  }
+}
+
+/** Does `work`. When its answer is lost, `done` looks whether it is so. */
+export async function settle(
+  work: () => Promise<void>,
+  done: () => Promise<boolean>,
+): Promise<void> {
+  try {
+    await work();
+  } catch (error) {
+    if (!mayBeDone(error)) throw error;
+    if (!(await done().catch(() => false))) throw new UnsettledError(error);
+  }
+}
+
 export function manageRequests(instance: Pick<Instance, 'rpc' | 'image'>) {
   const call = (
     method: string,
     body: Record<string, unknown>,
     signal?: AbortSignal,
-  ) => instance.rpc('AppService', method, body, signal);
+    timeoutMs?: number,
+  ) => instance.rpc('AppService', method, body, signal, timeoutMs);
+  const read = async (id: string, signal?: AbortSignal): Promise<AppManage> =>
+    readAppManage(await call('GetApp', { id, byAddress: true }, signal));
   /** `base64`: a PNG, JPEG or WebP picture, which the instance crops. */
   const upload = (method: string, id: string, base64: string) =>
     instance.rpc(
@@ -170,20 +199,17 @@ export function manageRequests(instance: Pick<Instance, 'rpc' | 'image'>) {
     );
   return {
     /** `id`: its slug too, also one it had before. */
-    async read(id: string, signal?: AbortSignal): Promise<AppManage> {
-      return readAppManage(
-        await call('GetApp', { id, byAddress: true }, signal),
-      );
-    },
-    /** The Apps the user pinned, archived ones too. */
-    async pinned(signal?: AbortSignal): Promise<ReadonlySet<string>> {
+    read,
+    /** How many pins each App has, archived ones too. */
+    async pinned(signal?: AbortSignal): Promise<ReadonlyMap<string, number>> {
       const answer = await instance.rpc('PinService', 'ListPins', {}, signal);
       const pins = record(answer) ? answer.appPins : null;
-      return new Set(
-        (Array.isArray(pins) ? pins : []).flatMap((pin) =>
-          record(pin) ? (string(pin.appId) ?? []) : [],
-        ),
-      );
+      const counts = new Map<string, number>();
+      for (const pin of Array.isArray(pins) ? pins : []) {
+        const id = record(pin) ? string(pin.appId) : null;
+        if (id !== null) counts.set(id, (counts.get(id) ?? 0) + 1);
+      }
+      return counts;
     },
     /** At its home; nothing when it has a pin. */
     async pin(id: string): Promise<void> {
@@ -194,18 +220,46 @@ export function manageRequests(instance: Pick<Instance, 'rpc' | 'image'>) {
       await instance.rpc('PinService', 'UnpinApp', { app: id });
     },
     async rename(id: string, slug: string): Promise<void> {
-      await call('RenameApp', { id, slug });
+      await settle(
+        async () => void (await call('RenameApp', { id, slug })),
+        async () => (await read(id)).slug === slug,
+      );
     },
     async archive(id: string, archived: boolean): Promise<void> {
-      await call(archived ? 'ArchiveApp' : 'UnarchiveApp', { id });
+      const method = archived ? 'ArchiveApp' : 'UnarchiveApp';
+      await settle(
+        async () =>
+          void (await call(method, { id }, undefined, LONG_CHANGE_MS)),
+        async () => ((await read(id)).status === 'archived') === archived,
+      );
     },
-    /** With all its data. */
+    /** With all its data. One that is gone already counts as deleted. */
     async remove(id: string): Promise<void> {
-      await call('DeleteApp', { id });
+      const gone = (error: unknown) => {
+        if (error instanceof UiError && error.code === 'not_found') return true;
+        throw error;
+      };
+      await settle(
+        () =>
+          call('DeleteApp', { id }, undefined, LONG_CHANGE_MS).then(
+            () => undefined,
+            (error: unknown) => void gone(error),
+          ),
+        () => read(id).then(() => false, gone),
+      );
     },
     /** Only one the live deployment does not use. */
     async removeDatabase(id: string): Promise<void> {
-      await call('DeleteAppSqlDatabase', { id });
+      await settle(
+        async () =>
+          void (await call(
+            'DeleteAppSqlDatabase',
+            { id },
+            undefined,
+            LONG_CHANGE_MS,
+          )),
+        async () => (await read(id)).database.name === null,
+      );
     },
     async setIcon(id: string, base64: string): Promise<void> {
       await upload('SetAppIcon', id, base64);

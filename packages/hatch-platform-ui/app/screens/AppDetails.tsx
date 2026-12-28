@@ -7,7 +7,7 @@
  * Open works for an App with nothing deployed too: Apps then says why it does
  * not run.
  */
-import { signal, untracked } from 'nsh';
+import { cleanup, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
@@ -41,9 +41,11 @@ import {
   Text,
   Toast,
 } from '@hatch/ui';
-import { manageRequests } from '../core/app-manage';
+import { UnsettledError, manageRequests } from '../core/app-manage';
 import type { AppManage, Compatibility } from '../core/app-manage';
 import type { AppSummary } from '../core/apps';
+import type { DeskChange } from '../core/desk';
+import { UiError } from '../core/errors';
 import { ApplicationSection } from './Application';
 import { AppBackendPart, AppDatabasePart, AppStoragePart } from './app-backend';
 import { AppFacts, AppIcon } from './app-basics';
@@ -53,6 +55,7 @@ import { AppThemeSection } from './AppTheme';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
 import { openManage } from './manage';
+import { changeErrorText } from './managed-app';
 import type { ManagedApp } from './managed-app';
 import { createPicture } from './picture';
 import { createRead } from './read';
@@ -62,6 +65,9 @@ import { RetryNote } from './RetryNote';
  * `GetApp` takes either. */
 export type DetailsTarget = { appId: string; slug: string };
 
+const isGone = (error: unknown) =>
+  error instanceof UiError && error.code === 'not_found';
+
 export function AppDetails(props: {
   ctx: Ctx;
   appId: string;
@@ -70,6 +76,8 @@ export function AppDetails(props: {
   onOpen: (app: AppSummary) => void;
   /** The App was deleted: the page has nothing to show any more. */
   onGone: () => void;
+  /** Hears what the instance's events say of the Apps and the pins. */
+  onChanged: (listener: (what: DeskChange) => void) => () => void;
   /** Shows its tasks. */
   onTasks: () => void;
 }) {
@@ -83,14 +91,25 @@ export function AppDetails(props: {
     return found;
   });
   const pins = createRead(ctx, requests.pinned);
-  const app = read.value;
+  const busy = signal<string | null>(null);
+  /** Nothing once the App is gone, as when it was deleted elsewhere. While
+   * this page deletes it, the answer decides. */
+  const app = () =>
+    isGone(read.failed()) && busy() === null ? null : read.value();
+  cleanup(
+    props.onChanged((what) => {
+      if (what === 'pins' || what === 'all') void pins.follow();
+      if (what === 'apps' || what === 'all') void read.follow();
+    }),
+  );
   ctx.showsAt(() => ({
     path: `/app/${encodeURIComponent(app()?.slug ?? props.slug)}/manage`,
     of: `details:${props.appId}`,
   }));
   /** The page may be asked for by slug (a link): the pins have the id the App
    * answered with. */
-  const pinned = () => pins.value()?.has(id()) === true;
+  const pinCount = () => pins.value()?.get(id()) ?? 0;
+  const pinned = () => pinCount() > 0;
   const icon = createPicture(
     () => app()?.iconPath ?? null,
     (path, stop) => ctx.instance.appIcon(path, 128, stop),
@@ -99,7 +118,6 @@ export function AppDetails(props: {
     void pins.follow();
     await read.refresh();
   };
-  const busy = signal<string | null>(null);
   const managed: ManagedApp = {
     ctx,
     requests,
@@ -119,7 +137,13 @@ export function AppDetails(props: {
     try {
       await work();
     } catch (error) {
-      if (!isCancelled(error)) Toast.error(failedTitle, errorText(error));
+      if (error instanceof UnsettledError)
+        Toast.show({
+          title: t('appDetails.unsettledTitle'),
+          description: changeErrorText(error),
+          tone: 'warning',
+        });
+      else if (!isCancelled(error)) Toast.error(failedTitle, errorText(error));
       void read.follow();
     } finally {
       busy.set(null);
@@ -205,9 +229,12 @@ export function AppDetails(props: {
                 label={t('appDetails.more')}
                 items={[
                   {
-                    label: pinned()
-                      ? t('appDetails.unpin')
-                      : t('appDetails.pin'),
+                    label:
+                      pinCount() > 1
+                        ? t('apps.unpinAll', { count: pinCount() })
+                        : pinned()
+                          ? t('appDetails.unpin')
+                          : t('appDetails.pin'),
                     icon: IconPin,
                     // Which of the two is not known before the pins are read.
                     disabled: busy() !== null || pins.value() === null,

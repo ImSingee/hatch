@@ -49,9 +49,13 @@ export function createPicture(
   return picture;
 }
 
-/** The picture the user picks as base64; `null` when they pick none. */
+/** The longest side of a picture the instance takes for an App. */
+const APP_PICTURE_MAX_DIMENSION = 4096;
+
+/** The picture the user picks for an App, as it is when the instance takes
+ * it so, as base64; `null` when they pick none. */
 export async function pickedPicture(maxBytes: number): Promise<string | null> {
-  const file = await pickPicture();
+  const file = await pickPicture(APP_PICTURE_MAX_DIMENSION);
   if (!file) return null;
   if (file.size > maxBytes)
     throw new UiError('invalid', 'The picture is too large.');
