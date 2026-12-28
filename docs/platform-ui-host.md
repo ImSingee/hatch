@@ -2410,7 +2410,12 @@ Notifications and Me, are an `AppShell`: a sidebar on wide panes,
 iOS's floating tab bar and Android's navigation bar on phones, tabs at the
 top in a narrow desktop window. Each section is one `ListDetailPage`: the
 list and the open chat or App side by side on wide windows, and a pushed
-page on narrow ones. Each platform's look comes from `@hatch/ui`. Row
+page on narrow ones. Back from an App opened in another section (a pin,
+the search, a link, a notification, another App) leads to that section, at
+the page it was left at, and has its button beside the list too; the section
+changed meanwhile, or the App picked in the list, and it leads to the list.
+Over another App it leads to where the first was opened. In a browser the
+history does this (`docs/web-ui.md`). Each platform's look comes from `@hatch/ui`. Row
 actions are a context menu on desktop and web, and swipe actions on iOS
 and Android. The Apps list follows the Mobile app's: archived Apps left
 out, by name, searchable, an App without a live deployment marked

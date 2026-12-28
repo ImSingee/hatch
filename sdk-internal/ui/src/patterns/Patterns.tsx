@@ -39,7 +39,7 @@ import { Card } from '../layout/Card';
 import { Page, SidebarToggleButton } from '../layout/Page';
 import { Grid, Row } from '../layout/Stack';
 import { BackScopeContext, closeOnBack } from '../navigation/back';
-import { PageNavContext } from '../navigation/nav-context';
+import { DetailOriginContext, PageNavContext } from '../navigation/nav-context';
 import { label } from '../core/labels';
 
 /** Every prop of a list page's row, which it passes one by one: a new
@@ -212,17 +212,33 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     active: () => scope.active() && wide(),
   };
   claimTitle(column, () => props.title);
+  const cameFrom = DetailOriginContext();
+  const origin = () => (selected() === null ? null : cameFrom());
   // One column shows the item's page over the list: Android's back closes
-  // it, as the arrow in its title row does.
+  // it, as the arrow in its title row does. An item opened from another page
+  // leads back there.
   const leaveDetail = () => {
+    const from = untracked(origin);
     if (untracked(selected) === null) props.start?.onClose();
     else select(null);
+    from?.back();
   };
   const covered = () => selected() !== null || props.start?.open === true;
   const backScope = closeOnBack(
-    () => scope.active() && !wide() && covered(),
+    () => scope.active() && (wide() ? origin() !== null : covered()),
     leaveDetail,
   );
+  // Beside the list this page may not go back itself: what is inside the
+  // detail then still tells the page around.
+  const outerScope = BackScopeContext();
+  const wideScope = {
+    add(goesBack: () => boolean) {
+      const removes = [backScope.add(goesBack), outerScope?.add(goesBack)];
+      return () => {
+        for (const remove of removes) remove?.();
+      };
+    },
+  };
   const searchLabel = () =>
     props.search?.label ?? `${label('search')} ${props.title.toLowerCase()}`;
 
@@ -408,7 +424,7 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
               value={{
                 canGoBack: () => true,
                 back: leaveDetail,
-                backLabel: () => props.title,
+                backLabel: () => origin()?.title ?? props.title,
               }}
             >
               <BackScopeContext.Provider value={backScope}>
@@ -489,7 +505,20 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
               style={folded() ? { marginLeft: folded()?.gutter } : undefined}
             >
               <PaneContext.Provider value={detailPane}>
-                {detail()}
+                <PageNavContext.Provider
+                  value={{
+                    ...nav,
+                    canGoBack: () =>
+                      origin() !== null || nav?.canGoBack() === true,
+                    back: () =>
+                      untracked(origin) ? leaveDetail() : nav?.back(),
+                    backLabel: () => origin()?.title ?? nav?.backLabel?.(),
+                  }}
+                >
+                  <BackScopeContext.Provider value={wideScope}>
+                    {detail()}
+                  </BackScopeContext.Provider>
+                </PageNavContext.Provider>
                 <If
                   when={selected() === null && props.detailLoading === true}
                   else={

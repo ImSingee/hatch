@@ -52,6 +52,7 @@ import {
   signal,
 } from '@hatch/ui';
 import {
+  DetailOriginContext,
   DetailThemeContext,
   SectionsContext,
   ThemeScope,
@@ -59,6 +60,7 @@ import {
   currentPane,
   usePaint,
 } from '@hatch/ui/surfaces';
+import type { DetailOrigin } from '@hatch/ui/surfaces';
 import type { BadgeProps, ListItemProps, MenuEntry } from '@hatch/ui';
 import { UiError, isCancelled } from '../core/errors';
 import { sessionOf } from '../core/app-sessions';
@@ -399,6 +401,10 @@ export function Apps(props: {
   Executions: Screens['Executions'];
   /** Whether an App itself, not a page about it, is what the section shows. */
   onAppShown?: (shown: boolean) => void;
+  /** The page the App that shows was opened from, unless that is the list. */
+  origin: () => DetailOrigin | null;
+  /** The user picked an App in the list, or left the one that shows. */
+  onPicked: () => void;
   /** An App another screen asked to open, newest first; `at` tells one
    * request from the next, and orders it with `details`. */
   request?: () => (AppTarget & { at: number }) | null;
@@ -549,19 +555,22 @@ export function Apps(props: {
         ) : route.name === 'tasks' ? (
           tasks(targetOf(route), route.page)
         ) : (
-          <AppList
-            ctx={props.ctx}
-            state={shared.state}
-            actions={shared.actions}
-            beside={props.beside}
-            request={wanted}
-            home={home}
-            onAppShown={(shown) => appShown.set(shown)}
-            details={show}
-            executions={executions}
-            askAgent={props.askAgent}
-            onChanged={props.onChanged}
-          />
+          <DetailOriginContext.Provider value={props.origin}>
+            <AppList
+              ctx={props.ctx}
+              state={shared.state}
+              actions={shared.actions}
+              beside={props.beside}
+              request={wanted}
+              home={home}
+              onAppShown={(shown) => appShown.set(shown)}
+              onPicked={props.onPicked}
+              details={show}
+              executions={executions}
+              askAgent={props.askAgent}
+              onChanged={props.onChanged}
+            />
+          </DetailOriginContext.Provider>
         )
       }
     </NavStack>
@@ -578,6 +587,7 @@ function AppList(props: {
    * more (its session keeps running). */
   home: () => number;
   onAppShown: (shown: boolean) => void;
+  onPicked: () => void;
   /** Shows the App's details, or a page about its tasks. */
   details: (app: DetailsTarget, page?: TasksPage) => void;
   /** Shows the runs of all Apps. */
@@ -649,6 +659,7 @@ function AppList(props: {
   const select = (id: string | null) => {
     settled.set(untracked(props.request)?.at ?? 0);
     selected.set(id);
+    props.onPicked();
     const app = id
       ? [...untracked(apps), ...untracked(departed)].find(
           (entry) => entry.id === id,
@@ -900,8 +911,13 @@ function AppList(props: {
                       label: t('apps.reload'),
                       icon: IconRefresh,
                       onSelect: () => {
-                        if (untracked(beside.appId) !== app.id)
+                        if (
+                          untracked(beside.appId) !== app.id &&
+                          untracked(selected) !== app.id
+                        ) {
                           selected.set(app.id);
+                          props.onPicked();
+                        }
                         void actions.reload(app);
                       },
                     },

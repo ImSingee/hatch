@@ -16,6 +16,18 @@ export type PageNav = {
 
 export const PageNavContext = context<PageNav | null>(null);
 
+/** The page the detail of a `ListDetailPage` was opened from, while that is
+ * not its list: Back leads there, beside the list too. */
+export type DetailOrigin = {
+  /** That page's title, which iOS's back button names. */
+  title: string;
+  back: () => void;
+};
+
+export const DetailOriginContext = context<() => DetailOrigin | null>(
+  () => null,
+);
+
 /** Set by `AppShell` and pattern pages that draw their own title, so a
  * `Page` inside them does not repeat it. */
 export const ChromeContext = context<{ inShell: boolean }>({ inShell: false });

@@ -189,6 +189,14 @@ const SECTION_PATHS: Record<string, string> = {
   me: '/settings',
 };
 
+/** What the back button of an App opened from a section names. */
+const SECTION_TITLES: Record<string, () => string> = {
+  desk: () => t('desk.title'),
+  agent: () => t('agent.title'),
+  notifications: () => t('notifications.title'),
+  me: () => t('me.title'),
+};
+
 function counter() {
   let last = 0;
   return { next: () => (last += 1) };
@@ -336,7 +344,30 @@ function Signed(props: {
   const request = signal<(AppTarget & { at: number }) | null>(null);
   /** Apps does not look for it yet: it may not be made. */
   const requested = signal(false);
+  /** The section the App that shows was opened from, where Back leads: each
+   * keeps its page. `null`: the list of Apps, as for an App picked there or
+   * one the app started with. In a browser the history leads back. */
+  const appFrom = signal<string | null>(null);
+  effect(() => {
+    // Left by the sections or a link: Back no longer leads past it.
+    if (section() !== 'apps') appFrom.set(null);
+  });
+  const appOrigin = () => {
+    const from = appFrom();
+    return from === null
+      ? null
+      : {
+          title: SECTION_TITLES[from](),
+          back: () => section.set(from),
+        };
+  };
   const openApp = (target: AppTarget) => {
+    untracked(() => {
+      if (page || startup?.waiting()) return;
+      if (section() !== 'apps') appFrom.set(section());
+      // Over another App, Back leads to where that one was opened.
+      else if (typeof shown() === 'string') appFrom.set(null);
+    });
     startup?.end();
     pages.leave();
     // A new `at` each time, so the same App asked for again opens again.
@@ -807,6 +838,8 @@ function Signed(props: {
                         Tasks={props.screens.Tasks}
                         Executions={props.screens.Executions}
                         onAppShown={(shown) => appShown.set(shown)}
+                        origin={appOrigin}
+                        onPicked={() => appFrom.set(null)}
                         request={request}
                         onRequest={() => requested.set(false)}
                         details={appDetails}
