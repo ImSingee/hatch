@@ -53,9 +53,19 @@ themselves are first used by a release.
 
 ## The environment `desktop-release`
 
-Only runs on tags `v*` may use it (Settings → Environments). Whoever can push
-such a tag can run what they like with the certificate, so give that right to
-few: a tag ruleset for `v*` does it.
+Only runs on tags `v*` may use it (Settings → Environments). The code of the tag
+is what runs, so whoever has write access can push such a tag and do what they
+like with the certificate and the key; nothing in the repository can prevent
+that. Two settings can, and are needed before anybody but the owner has write
+access:
+
+- **Required reviewers** of the environment: no job gets a secret before one of
+  them approved it. A release asks twice, for the check of the values and for
+  the signing. Look at the tag's commit before you approve.
+- A **ruleset for tags `v*`** that keeps others from making, moving and deleting
+  them. The Release workflow pushes the tag with its own token, so GitHub Actions
+  has to be on the ruleset's bypass list. Alone it is not enough: a changed
+  Release workflow, started on another branch, has that token too.
 
 | Name                         | Kind     | What it is                                                                                           |
 | ---------------------------- | -------- | ---------------------------------------------------------------------------------------------------- |
