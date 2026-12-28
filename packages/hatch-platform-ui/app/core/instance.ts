@@ -433,6 +433,7 @@ export class Instance {
         response.status,
         said.widgets,
         said.refusal,
+        typeof code === 'string',
       );
     }
     return body;

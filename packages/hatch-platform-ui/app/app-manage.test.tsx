@@ -14,6 +14,8 @@ const failure = (status: number, code: string): StubResponse => ({
   status,
   body: { code, message: 'No.' },
 });
+/** A proxy's answer in place of the instance's, which it waited for. */
+const timedOut: StubResponse = { status: 504, body: 'Gateway timeout' };
 
 type Json = Record<string, unknown>;
 
@@ -23,6 +25,8 @@ function instance() {
     fails: new Map<string, StubResponse>(),
     /** Methods that do their work, and whose answer is lost. */
     lost: new Set<string>(),
+    /** Methods whose work shows, and that then fail. */
+    half: new Set<string>(),
     /** How long the answer of a method takes, in milliseconds. */
     slow: new Map<string, number>(),
     /** Events for the next connection to `/api/events`. */
@@ -160,7 +164,8 @@ function instance() {
       if (failed) return failed;
       const said = answer(method, body);
       const delay = state.slow.get(method);
-      if (state.lost.has(method)) return { ...failure(504, 'unknown'), delay };
+      if (state.lost.has(method)) return { ...timedOut, delay };
+      if (state.half.has(method)) return failure(500, 'internal');
       return typeof (said as StubResponse).status === 'number' && 'body' in said
         ? { ...(said as StubResponse), delay }
         : { body: said as StubResponse['body'], delay };
@@ -170,10 +175,15 @@ function instance() {
       state.events = '';
       return { headers: { 'content-type': 'text/event-stream' }, body };
     },
-    [`GET ${ORIGIN}/*`]: () => ({
-      headers: { 'content-type': 'image/png' },
-      body: pixel(),
-    }),
+    [`GET ${ORIGIN}/*`]: (request: StubRequest) => {
+      const path = request.url.slice(ORIGIN.length);
+      calls.push({ method: 'GET', body: { path } });
+      return {
+        headers: { 'content-type': 'image/png' },
+        body: pixel(),
+        delay: state.slow.get(path),
+      };
+    },
   };
   const asked = (method: string) =>
     calls.filter((call) => call.method === method).map((call) => call.body);
@@ -397,7 +407,7 @@ test('takes an App for deleted that is gone although the answer was lost', async
 
 test('says that a deletion without an answer may still be under way', async () => {
   const server = instance();
-  server.state.fails.set('DeleteApp', failure(504, 'unknown'));
+  server.state.fails.set('DeleteApp', timedOut);
   const app = await openManage(server);
   app.onDialog(() => 'Delete App');
   await app.press('label:More actions');
@@ -405,6 +415,36 @@ test('says that a deletion without an answer may still be under way', async () =
   await app.waitFor('text:/may still be under way/');
   expect(app.shows('text:Could not delete the App')).toBe(false);
   expect(app.shows('text:At a glance')).toBe(true);
+});
+
+test('says what may be left when the instance fails after it archived, restored or deleted', async () => {
+  const server = instance();
+  for (const method of ['ArchiveApp', 'UnarchiveApp', 'DeleteApp'])
+    server.state.half.add(method);
+  const app = await openManage(server);
+  await app.press('label:More actions');
+  await app.press('label:Archive');
+  await app.waitFor('text:/Restore it and archive it again/');
+  await app.waitFor('text:An archived App does not run.');
+  await app.press('label:More actions');
+  await app.press('label:Restore from the archive');
+  await app.waitFor('text:/Archive it and restore it again/');
+  app.onDialog(() => 'Delete App');
+  await app.press('label:More actions');
+  await app.press('label:Delete App');
+  await app.waitFor('text:/may not have removed all of its files/');
+  await app.waitUntil(() => !app.shows('text:At a glance'));
+});
+
+test('says that the instance could not delete an App that is still there', async () => {
+  const server = instance();
+  server.state.fails.set('DeleteApp', failure(500, 'internal'));
+  const app = await openManage(server);
+  app.onDialog(() => 'Delete App');
+  await app.press('label:More actions');
+  await app.press('label:Delete App');
+  await app.waitFor('text:Could not delete the App');
+  expect(app.shows('text:/may still be under way/')).toBe(false);
 });
 
 test('leaves the page the user went to when a deletion ends', async () => {

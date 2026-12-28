@@ -86,6 +86,9 @@ export class UiError extends Error {
     /** `provider_list_refused`: what the provider answered, in its own words;
      * `details: ''`: it gave none. */
     readonly refusal: ProviderRefusal | null = null,
+    /** The instance itself answered so, and named a code: not a proxy, nor a
+     * failure on the way. */
+    readonly own: boolean = false,
   ) {
     super(message);
     this.name = 'UiError';

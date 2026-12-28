@@ -63,7 +63,7 @@ import { errorText, isCancelled } from './context';
 import { openManage } from './manage';
 import { changeErrorText } from './managed-app';
 import type { ManagedApp } from './managed-app';
-import { createPicture } from './picture';
+import { createPicture } from './picture-state';
 import { createRead } from './read';
 import { RetryNote } from './RetryNote';
 
@@ -176,12 +176,25 @@ export function AppDetails(props: {
     return act(
       archived ? t('appDetails.archiveFailed') : t('appDetails.restoreFailed'),
       async () => {
-        await requests.archive(current.id, archived);
+        const complete = await requests.archive(current.id, archived);
         ctx.appChanged(current, archived);
         await read.follow();
-        Toast.success(
-          archived ? t('appDetails.archiveDone') : t('appDetails.restoreDone'),
-        );
+        if (!complete)
+          Toast.show({
+            title: archived
+              ? t('appDetails.archivePartlyTitle')
+              : t('appDetails.restorePartlyTitle'),
+            description: archived
+              ? t('appDetails.archivePartly')
+              : t('appDetails.restorePartly'),
+            tone: 'warning',
+          });
+        else
+          Toast.success(
+            archived
+              ? t('appDetails.archiveDone')
+              : t('appDetails.restoreDone'),
+          );
       },
     );
   };
@@ -196,9 +209,16 @@ export function AppDetails(props: {
     )
       return;
     await act(t('appDetails.deleteFailed'), async () => {
-      await requests.remove(current.id);
+      const complete = await requests.remove(current.id);
       ctx.appChanged(current, true);
-      Toast.success(t('appDetails.deleted', { name: current.name }));
+      const title = t('appDetails.deleted', { name: current.name });
+      if (complete) Toast.success(title);
+      else
+        Toast.show({
+          title,
+          description: t('appDetails.deletePartly'),
+          tone: 'warning',
+        });
       props.onGone();
     });
   };
