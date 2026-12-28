@@ -113,6 +113,29 @@ function instancePage(
   return null;
 }
 
+/** What a link in an App's own Markdown opens: a page of this instance here
+ * (`path`), by its `hatch:` link, and anything else as in a chat. `null`: it
+ * must not open. */
+export function markdownLink(
+  value: string,
+  origin: string,
+): { path: string } | { url: string } | null {
+  if (!isDeepLink(value)) {
+    const url = openableLink(value, origin);
+    return url ? { url } : null;
+  }
+  const base = parse(`${origin}/`);
+  const link =
+    base &&
+    parseHatchLink(value, { allowLoopbackHttp: base.protocol === 'http:' });
+  if (!link) return null;
+  const instance = link.instance ?? base.origin;
+  const path = hatchLinkPath(link);
+  const url = openableLink(new URL(path, instance).href, instance);
+  if (!url) return null;
+  return instance === base.origin ? { path } : { url };
+}
+
 /**
  * What a notification's link (its own, or one in its content) opens, as
  * the Mobile app decides it (`notificationUrlAction`): an App or a
@@ -177,6 +200,72 @@ export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 export const settingsPage = (word: string): SettingsPage | null =>
   SETTINGS_PAGES.find((page) => page === word.toLowerCase()) ?? null;
 
+/** The parts of an App's details with a page of their own, each by the
+ * anchor the web's one page gives it (`/app/<slug>/manage#<part>`). */
+export const APP_PARTS = [
+  'deployments',
+  'deployment-activity',
+  'api',
+  'docs',
+  'data-tables',
+  'schedules',
+  'webhook',
+  'kv',
+  'notifications',
+  'ai',
+  'native-capabilities',
+  'app-access',
+] as const;
+export type AppPart = (typeof APP_PARTS)[number];
+
+/** The parts with a page for each of their things too. */
+const PARTS_WITH_ITEMS = [
+  'deployments',
+  'deployment-activity',
+  'api',
+  'docs',
+] as const satisfies readonly AppPart[];
+export type AppPartWithItems = (typeof PARTS_WITH_ITEMS)[number];
+
+export const hasItems = (part: AppPart): part is AppPartWithItems =>
+  PARTS_WITH_ITEMS.some((one) => one === part);
+
+/** A part of an App's details; `item`: one thing of it, such as a version. */
+export type AppPartPlace = { part: AppPart; item?: string };
+
+/** The address of an App's details, or of a part of them. */
+export function managePath(slug: string, place?: AppPartPlace): string {
+  const path = `/app/${encodeURIComponent(slug)}/manage`;
+  if (!place) return path;
+  const { part, item } = place;
+  return `${path}#${part}${item === undefined ? '' : `/${encodeURIComponent(item)}`}`;
+}
+
+/** Where the page of a part is, for `Ctx.showsAt`: `app` is what the screen
+ * knows the App by. */
+export const partPlace = (
+  app: string,
+  slug: string,
+  place: AppPartPlace,
+): { path: string; of: string } => ({
+  path: managePath(slug, place),
+  of: `${place.part}:${app}:${place.item ?? ''}`,
+});
+
+/** What the fragment of such an address names; `null`: no page of its own,
+ * as other anchors of the web's page. */
+export function appPartPlace(fragment: string): AppPartPlace | null {
+  const [word, item, ...rest] = fragment.split('/');
+  const part = APP_PARTS.find((one) => one === word);
+  if (!part) return null;
+  if (!item || rest.length > 0 || !hasItems(part)) return { part };
+  try {
+    return { part, item: decodeURIComponent(item) };
+  } catch {
+    return { part };
+  }
+}
+
 /** A page about an App's tasks. */
 export type TasksPage =
   | { name: 'tasks' }
@@ -201,17 +290,6 @@ export function tasksPath(slug: string, page: TasksPage): string {
       return `${tasks}/runs/${encodeURIComponent(page.runId)}`;
   }
 }
-
-/** Where the page of a part of an App's details is, for `Ctx.showsAt`: `app`
- * is what the screen knows the App by. The web's page names each part so. */
-export const partPlace = (
-  app: string,
-  slug: string,
-  { part }: { part: string },
-): { path: string; of: string } => ({
-  path: `/app/${encodeURIComponent(slug)}/manage#${part}`,
-  of: `${part}:${app}`,
-});
 
 /** Where the page is, for `Ctx.showsAt`: the same one while the App, known by
  * `app` here, is renamed and while the runs of another task are listed. */
@@ -251,8 +329,8 @@ export type LinkTarget =
    * `appId`: the link names it by id too, as the widgets of an application
    * of one App do. */
   | { kind: 'app'; slug: string; route: string; appId?: string }
-  /** The App's details: the web's management page. */
-  | { kind: 'appDetails'; slug: string }
+  /** The App's details, or the page of one part of them. */
+  | { kind: 'appDetails'; slug: string; place?: AppPartPlace }
   | { kind: 'appTasks'; slug: string; page: TasksPage }
   /** The runs of the tasks of all Apps. */
   | { kind: 'executions' }
@@ -275,8 +353,8 @@ export const ID = /^[A-Za-z0-9_-]{1,256}$/;
  * The page `path` names on `origin`, by the `hatch:` link grammar the Web
  * and the Mobile app share (`platformTarget` in
  * `mobile/src/core/deep-link.ts`): `/` the Desk, `/dashboard/<id>`,
- * `/app/<slug>[#route]`, `/app/<slug>/manage`, `/app/<slug>/tasks[/…]`,
- * `/executions`, `/agent/<id>`,
+ * `/app/<slug>[#route]`, `/app/<slug>/manage[#part]`,
+ * `/app/<slug>/tasks[/…]`, `/executions`, `/agent/<id>`,
  * `/agent?prompt=<words>&appId=<id>`,
  * `/notifications/log[/<id>]`, the sections at `/apps`, `/agent`,
  * `/notifications`, the settings (`/settings[/<page>]`), the phone's
@@ -331,8 +409,14 @@ export function linkTarget(path: string, origin: string): LinkTarget | null {
           ...(appId && ID.test(appId) ? { appId } : {}),
         };
       }
-      if (count === 3 && third === 'manage')
-        return { kind: 'appDetails', slug: second };
+      if (count === 3 && third === 'manage') {
+        const place = appPartPlace(hash);
+        return {
+          kind: 'appDetails',
+          slug: second,
+          ...(place ? { place } : {}),
+        };
+      }
       if (third === 'tasks') {
         const page = tasksPage(segments.slice(3), link.search ?? '');
         if (page) return { kind: 'appTasks', slug: second, page };

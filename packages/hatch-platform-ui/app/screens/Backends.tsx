@@ -2,6 +2,7 @@
 import { effect, locale, signal } from 'nsh';
 import { t } from 'nsh/i18n';
 import { EmptyState, IconServer, If, List, ListItem } from '@hatch/ui';
+import { managePath } from '../core/links';
 import type { AppBackend } from '../core/status';
 import {
   BackendDialog,
@@ -11,7 +12,6 @@ import {
   createBackendActions,
 } from './backend-parts';
 import type { Ctx } from './context';
-import { openManage } from './manage';
 import { createRead } from './read';
 import { ReadPage } from './ReadPage';
 
@@ -38,7 +38,7 @@ export function Backends(props: { ctx: Ctx }) {
   });
   const manage = (backend: AppBackend) => {
     open.set(null);
-    openManage(ctx, backend.slug);
+    ctx.openHere(managePath(backend.slug));
   };
   return (
     <>

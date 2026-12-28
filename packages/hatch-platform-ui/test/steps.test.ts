@@ -16,6 +16,7 @@ import {
   argumentInputs,
   argumentTarget,
   boundedText,
+  grownText,
   editDiff,
   requestJson,
   stepInputs,
@@ -236,6 +237,21 @@ describe('a long text', () => {
     }
     expect(boundedText('short')).toEqual({
       start: 'short',
+      hidden: 0,
+      end: '',
+    });
+  });
+
+  it('leaves out the same part of one that grew, or none', () => {
+    const text = 'bed watered\n'.repeat(200);
+    const shown = boundedText(text, 1000);
+    expect(grownText(`${text}more`, shown)).toEqual({
+      ...shown,
+      end: `${shown.end}more`,
+    });
+    const whole = boundedText(text, text.length);
+    expect(grownText(`${text}more`, whole)).toEqual({
+      start: `${text}more`,
       hidden: 0,
       end: '',
     });

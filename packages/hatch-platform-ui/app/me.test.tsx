@@ -769,12 +769,6 @@ test("shows a pinned App's details from the Desk, and opens it", async () => {
   await app.waitFor('text:a1');
   // The pin's menu closes as the page shows.
   await app.waitUntil(() => !app.shows('text:Unpin'));
-  await app.press('text:Manage on the web');
-  await app.waitUntil(() => calls(app, 'url.open').length === 1);
-  expect(calls(app, 'url.open')[0].data).toEqual({
-    url: `${ORIGIN}/app/garden-desk/manage`,
-    mode: 'browser',
-  });
   await app.press('label:Open');
   await app.waitUntil(() => calls(app, 'apps.open').length === 1);
   expect(calls(app, 'apps.open')[0].data).toMatchObject({
@@ -1337,7 +1331,8 @@ test('reads an App a link named by its slug again after a page renamed it', asyn
   await app.host.send('hatch.host.link.open', {
     path: '/app/garden-desk/manage',
   });
-  await app.press('text:Manage on the web');
+  await app.waitFor('text:a1');
+  await app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   state.apps = state.apps.map((one) =>
     one.id === 'a1' ? { ...one, slug: 'garden-beds' } : one,
@@ -1360,29 +1355,30 @@ test('reads an App again after its page, though a refresh was still out', async 
   state.appDelay = 3_000;
   await app.press('label:Refresh');
   state.appDelay = 0;
-  await app.press('text:Manage on the web');
+  await app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   await app.press('label:Back');
   await app.waitUntil(() => rpcs(app, 'GetApp').length === 3);
 });
 
-test("manages an App inside the app, back on the App's details after", async () => {
+test("shows a page of the web inside the app, back on the App's details after", async () => {
   const { network } = instance();
   const app = await open('./main.tsx', {
     platform: 'macos',
     width: 1200,
     height: 900,
     network,
-    host: pagesHost(),
+    host: pagesHost({}, ['links']),
   });
   await app.waitFor('label:Garden beds');
   await app.rightClick(BEDS_TILE);
   await app.press('label:App details');
-  await app.press('text:Manage on the web');
+  await app.waitFor('text:a1');
+  await app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   expect(calls(app, 'apps.open')[0].data).toEqual({
     surface: 'page',
-    path: '/app/garden-desk/manage',
+    path: '/passkeys/add',
   });
   await app.press('label:Back');
   await app.waitFor('text:a1');
@@ -1626,7 +1622,8 @@ test('goes back from the page that covers a screen, not from the screen', async 
   await app.waitFor('label:Garden beds');
   await app.rightClick(BEDS_TILE);
   await app.press('label:App details');
-  await app.press('text:Manage on the web');
+  await app.waitFor('text:a1');
+  await app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   await back();
   await closed(1);

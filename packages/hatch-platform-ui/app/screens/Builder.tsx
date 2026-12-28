@@ -12,35 +12,18 @@ import {
   Text,
   Toast,
 } from '@hatch/ui';
-import type { BadgeProps } from '@hatch/ui';
+import { managePath } from '../core/links';
 import { canCancel } from '../core/status';
 import type { BuilderOverview, QueuedDeployment } from '../core/status';
 import type { Ctx } from './context';
 import { agoText, errorText, isCancelled } from './context';
-import { openManage } from './manage';
+import { deploymentBadge } from './deployment-words';
 import { createRead } from './read';
 import { ReadPage } from './ReadPage';
 
 /** As often as the web's page reads it: more while something builds. */
 const READ_AGAIN_MS = 10_000;
 const READ_BUSY_MS = 3000;
-
-function statusBadge(status: string): BadgeProps {
-  switch (status) {
-    case 'queued':
-      return { label: t('builder.status.queued') };
-    case 'awaiting_artifact':
-      return { label: t('builder.status.awaitingArtifact') };
-    case 'building':
-      return { label: t('builder.status.building'), tone: 'info', dot: true };
-    case 'verifying':
-      return { label: t('builder.status.verifying'), tone: 'info', dot: true };
-    case 'releasing':
-      return { label: t('builder.status.releasing'), tone: 'info', dot: true };
-    default:
-      return { label: status };
-  }
-}
 
 const whereText = (entry: QueuedDeployment) =>
   entry.builderId
@@ -117,8 +100,15 @@ export function Builder(props: { ctx: Ctx }) {
                       ? undefined
                       : `#${entry().position}`
                   }
-                  badge={statusBadge(entry().status)}
-                  onPress={() => openManage(ctx, entry().appSlug)}
+                  badge={deploymentBadge(entry().status)}
+                  onPress={() =>
+                    ctx.openHere(
+                      managePath(entry().appSlug, {
+                        part: 'deployment-activity',
+                        item: entry().id,
+                      }),
+                    )
+                  }
                   actions={
                     canCancel(entry().status)
                       ? [

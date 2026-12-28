@@ -71,7 +71,7 @@ import { AppDetails } from './AppDetails';
 import { DashboardEditor } from './DashboardEditor';
 import { Dashboards } from './Dashboards';
 import { createDashboardDialogs } from './dashboard-dialogs';
-import { partPlace } from '../core/links';
+import { PartRoute } from './PartRoute';
 import type { DetailsTarget, PartTarget } from './AppDetails';
 import type { Screens } from './screens';
 import { IDEAS } from './ideas';
@@ -572,6 +572,7 @@ type Route =
 
 export function Desk(props: {
   ctx: Ctx;
+  AppMarkdown: Screens['AppMarkdown'];
   AppPart: Screens['AppPart'];
   /** The pinned Apps, which the sidebar has too. */
   pins: PinsState;
@@ -623,18 +624,17 @@ export function Desk(props: {
       props.onOpening?.();
     });
   });
-  const part = (target: PartTarget) => {
-    // Here, not in the page: its file may still be on its way, and the address
-    // would name another page meanwhile.
-    props.ctx.showsAt(() => partPlace(target.appId, target.slug, target));
-    return (
-      <props.AppPart
-        ctx={props.ctx}
-        target={target}
-        onApp={(app) => nav.push({ name: 'app', ...app })}
-      />
-    );
-  };
+  const part = (target: PartTarget) => (
+    <PartRoute
+      ctx={props.ctx}
+      AppPart={props.AppPart}
+      Markdown={props.AppMarkdown}
+      target={target}
+      onChanged={props.onChanged}
+      onPart={(next) => nav.push({ name: 'appPart', ...next })}
+      onApp={(app) => nav.push({ name: 'app', ...app })}
+    />
+  );
   return (
     <NavStack stack={nav}>
       {(route) =>

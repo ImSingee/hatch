@@ -1,4 +1,5 @@
 /** Public deployment RPCs: create, upload, follow, list and cancel. */
+import { createHash } from 'node:crypto';
 import { fromJson, type JsonValue } from '@bufbuild/protobuf';
 import { ValueSchema } from '@bufbuild/protobuf/wkt';
 import type { ConnectRouter, HandlerContext } from '@connectrpc/connect';
@@ -17,6 +18,7 @@ import {
   type AppBuild,
   type BuildChangeFeed,
 } from '~server/apps/builds';
+import { releaseArtifact } from '~server/apps/download';
 import { releaseBuildLog } from '~server/apps/manage';
 import { projectAppManifestUrls } from '~server/apps/manifest';
 import { associateAgentSessionApp } from '~server/agent-session-apps';
@@ -29,6 +31,7 @@ import { publicApiError, publicError } from './errors';
 const WATCH_HEARTBEAT_MS = 15_000;
 /** Lines one watch message carries at most. */
 const WATCH_BATCH_LINES = 2000;
+const ARTIFACT_CHUNK_BYTES = 256 * 1024;
 /**
  * Body limit of a cancel: its `failure_message` may hold 64,000 characters,
  * and JSON may escape each as up to twelve bytes (a surrogate pair written
@@ -209,6 +212,45 @@ export function registerAppDeploymentApi(
       throw publicError(error);
     }
   });
+  router.rpc(
+    AppService.method.getAppReleaseArtifact,
+    async function* (input, context) {
+      let archive;
+      try {
+        const app = await appRow(input.id);
+        archive = await releaseArtifact(app.id, input.deploymentId);
+        if (!archive)
+          throw publicApiError(
+            'NOT_FOUND',
+            'The App has no such version, or its files are gone.',
+          );
+      } catch (error) {
+        throw publicError(error);
+      }
+      const { body } = archive;
+      yield {
+        part: {
+          case: 'artifact' as const,
+          value: {
+            deploymentId: input.deploymentId,
+            version: archive.version,
+            fileName: archive.filename,
+            size: body.length,
+            sha256: createHash('sha256').update(body).digest('hex'),
+          },
+        },
+      };
+      for (let at = 0; at < body.length; at += ARTIFACT_CHUNK_BYTES) {
+        if (context.signal.aborted) return;
+        yield {
+          part: {
+            case: 'chunk' as const,
+            value: body.subarray(at, at + ARTIFACT_CHUNK_BYTES),
+          },
+        };
+      }
+    },
+  );
   router.rpc(AppService.method.listDeploymentQueue, async (input) => {
     try {
       const page = await listDeploymentQueue({

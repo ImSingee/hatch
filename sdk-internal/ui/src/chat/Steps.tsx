@@ -1,5 +1,5 @@
 import { Scroll, Text, View } from 'nsh';
-import type { JSX, ScrollRef } from 'nsh';
+import type { JSX, ScrollEvent, ScrollRef } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { Each, If } from '../core/control';
 import { byLook } from '../core/env';
@@ -16,7 +16,8 @@ import {
   IconSparkles,
 } from '../icons/icons.gen';
 import { Icon } from '../icons/Icon';
-import { KeepPlaceContext } from './Thread';
+// Not from `Thread`: it draws Markdown, which a page with a step may do without.
+import { KeepPlaceContext } from './keep-place';
 
 /** How a step went, or that it is the Agent thinking. */
 export type StepMark = 'running' | 'done' | 'failed' | 'canceled' | 'thinking';
@@ -237,15 +238,24 @@ export function WorkLine(props: WorkLineProps): JSX.Element {
   );
 }
 
-/** The end of a scroll view, once it is mounted. */
-function endHandle() {
+/** Keeps the end of a growing scroll view in view, while the user has not
+ * scrolled up from it to read. `onChange`: they left it, or came back. */
+function endHandle(onChange: (atEnd: boolean) => void) {
   let view: ScrollRef | null = null;
+  let atEnd = true;
   return {
     bind(ref: ScrollRef) {
       view = ref;
     },
-    show(height: number) {
-      view?.scrollTo({ y: height, animated: false });
+    scrolled({ offset, size, contentSize }: ScrollEvent) {
+      // A line or so above it still counts.
+      const now = offset.y + size.height >= contentSize.height - 24;
+      if (now === atEnd) return;
+      atEnd = now;
+      onChange(now);
+    },
+    grown(height: number) {
+      if (atEnd) view?.scrollTo({ y: height, animated: false });
     },
   };
 }
@@ -255,29 +265,35 @@ function endHandle() {
 function StepBox(props: {
   label: string;
   follow?: boolean;
+  onEnd?: (atEnd: boolean) => void;
   children?: JSX.Element;
 }): JSX.Element {
-  const end = endHandle();
+  const end = endHandle((atEnd) => props.onEnd?.(atEnd));
   return (
     <View class="gap-1 self-stretch">
       <Text class={`${STEP.text} ${STEP.label} text-muted-foreground`}>
         {props.label}
       </Text>
-      <Scroll
-        ref={(node) => end.bind(node)}
-        class="max-h-64 grow-0 self-stretch rounded-(--radius-sm) border border-hairline bg-card"
-        keyboardShouldPersistTaps="handled"
-      >
-        <View
-          selectable
-          class="self-stretch py-2"
-          onLayout={({ bounds }) => {
-            if (props.follow) end.show(bounds.size.height);
-          }}
+      {/* The outline is not the scroll view's own: it would scroll away with
+          the text. */}
+      <View class="self-stretch overflow-hidden rounded-(--radius-sm) border border-hairline bg-card">
+        <Scroll
+          ref={(node) => end.bind(node)}
+          class="max-h-64 grow-0 self-stretch"
+          keyboardShouldPersistTaps="handled"
+          onScroll={end.scrolled}
         >
-          {props.children}
-        </View>
-      </Scroll>
+          <View
+            selectable
+            class="self-stretch py-2"
+            onLayout={({ bounds }) => {
+              if (props.follow) end.grown(bounds.size.height);
+            }}
+          >
+            {props.children}
+          </View>
+        </Scroll>
+      </View>
     </View>
   );
 }
@@ -296,6 +312,8 @@ export type StepTextProps = {
   end?: string;
   /** The text is still growing: its end stays in view. */
   follow?: boolean;
+  /** The user scrolled away from the end, or back to it. */
+  onEnd?: (atEnd: boolean) => void;
 };
 
 /** The most characters one view of a long text has. */
@@ -324,7 +342,7 @@ export function StepText(props: StepTextProps): JSX.Element {
       props.muted ? 'text-muted-foreground' : 'text-foreground'
     }`;
   return (
-    <StepBox label={props.label} follow={props.follow}>
+    <StepBox label={props.label} follow={props.follow} onEnd={props.onEnd}>
       <Each of={piecesOf(props.text)}>
         {(piece) => <Text class={style()}>{piece()}</Text>}
       </Each>

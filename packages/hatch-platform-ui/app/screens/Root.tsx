@@ -59,8 +59,8 @@ import type { AppSummary, AppTarget } from '../core/apps';
 import { pinTarget } from '../core/desk';
 import type { DeskChange } from '../core/desk';
 import { Instance } from '../core/instance';
-import { linkTarget, tasksPath } from '../core/links';
-import type { SettingsPage, TasksPage } from '../core/links';
+import { linkTarget, managePath, tasksPath } from '../core/links';
+import type { AppPartPlace, SettingsPage, TasksPage } from '../core/links';
 import { hasMoved, pagePlace, screenPath } from '../core/pages';
 import type { HostApi } from '../host/api';
 import { browser } from '../host/browser';
@@ -378,6 +378,8 @@ function Signed(props: {
   } | null>(null);
   const appDetails = signal<{
     appId: string | null;
+    /** The page of a part of them, over them. */
+    place?: AppPartPlace;
     /** A page about its tasks, not its details. */
     tasks?: TasksPage;
     /** The runs of all Apps. */
@@ -415,7 +417,7 @@ function Signed(props: {
         openApp({ appId: null, slug: target.slug, route: target.route, home });
         return;
       case 'appDetails':
-        appDetails.set({ appId: target.slug, at });
+        appDetails.set({ appId: target.slug, place: target.place, at });
         section.set('apps');
         return;
       case 'appTasks':
@@ -475,7 +477,7 @@ function Signed(props: {
   const openFound = (app: AppSummary) => {
     if (app.live && app.hasPage)
       openApp({ appId: app.id, slug: app.slug, route: '' });
-    else openLink(`/app/${encodeURIComponent(app.slug)}/manage`);
+    else openLink(managePath(app.slug));
   };
   /** An app starts at the user's homepage; a page at its address. */
   const startup = page
@@ -747,6 +749,7 @@ function Signed(props: {
                     content: () => (
                       <Desk
                         ctx={ctx}
+                        AppMarkdown={props.screens.AppMarkdown}
                         AppPart={props.screens.AppPart}
                         pins={pins}
                         openApp={openApp}
@@ -796,6 +799,7 @@ function Signed(props: {
                     content: () => (
                       <Apps
                         ctx={ctx}
+                        AppMarkdown={props.screens.AppMarkdown}
                         AppPart={props.screens.AppPart}
                         apps={appsOf}
                         beside={beside}

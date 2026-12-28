@@ -15,6 +15,7 @@ const SAME_EVERYWHERE = new Set([
   'agent.title',
   'app.name',
   'appAi.title',
+  'appApi.title',
   'appDetails.id',
   'appReach.webhook',
   'appWebhook.title',

@@ -5,12 +5,13 @@ import {
   IconApps,
   IconBell,
   IconChecklist,
+  IconCode,
   IconClock,
   IconDeviceMobile,
-  IconExternalLink,
+  IconFileText,
   IconKey,
   IconLink,
-  IconSettings,
+  IconRocket,
   IconSparkles,
   List,
   ListItem,
@@ -19,9 +20,8 @@ import {
 import type { IconData } from '@hatch/ui';
 import type { AppManage } from '../core/app-manage';
 import { appPartRequests } from '../core/app-parts';
-import type { AppPart } from './AppDetails';
+import type { AppPart } from '../core/links';
 import type { ManagedApp } from './managed-app';
-import { openManage } from './manage';
 import { numberText } from './provider-parts';
 import { createRead } from './read';
 
@@ -51,7 +51,7 @@ export function AppPartsList(props: {
   );
   props.managed.also(() => void grants.follow());
   const rows = (): PartRow[] => {
-    const { hasTasks, parts, slug, status } = app();
+    const { hasTasks, parts, status } = app();
     const part = (
       id: AppPart,
       icon: IconData,
@@ -62,8 +62,15 @@ export function AppPartsList(props: {
     const capabilities = grants.value();
     const native =
       capabilities === null ? parts.native : capabilities.length > 0;
+    const archived = status === 'archived';
     const declared = capabilities?.filter((one) => one.declared) ?? [];
     return [
+      part(
+        'deployments',
+        IconRocket,
+        t('appDeployments.title'),
+        count(app().releases.length),
+      ),
       // An App that is not deployed has no jobs, but its runs are kept.
       parts.jobs
         ? part(
@@ -89,7 +96,7 @@ export function AppPartsList(props: {
         : {
             ...part('kv', IconKey, t('appKeys.title'), count(parts.keys)),
             // The instance answers for none of an archived App's.
-            ...(status === 'archived'
+            ...(archived
               ? { disabled: true, description: t('appKeys.archived') }
               : {}),
           },
@@ -138,13 +145,18 @@ export function AppPartsList(props: {
             ),
           )
         : null,
-      {
-        id: 'web',
-        icon: ctx.host.apps?.openPage ? IconSettings : IconExternalLink,
-        title: t('appDetails.manageOnWeb'),
-        description: t('appDetails.manageDescription'),
-        onPress: () => openManage(ctx, slug),
-      },
+      parts.api
+        ? {
+            ...part('api', IconCode, t('appApi.title')),
+            // Nobody can call it either.
+            ...(archived
+              ? { disabled: true, description: t('appApi.archived') }
+              : {}),
+          }
+        : null,
+      parts.docs && !archived
+        ? part('docs', IconFileText, t('appDocs.title'), count(parts.docs))
+        : null,
     ].filter((row): row is PartRow => row !== null);
   };
   return (

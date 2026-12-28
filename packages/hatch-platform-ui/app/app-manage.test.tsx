@@ -221,6 +221,13 @@ async function openManage(
   return app;
 }
 
+/** Opens the page's menu. The one before is a moment on screen after its
+ * entry was chosen, over the button. */
+async function openMenu(app: App) {
+  await app.waitUntil(() => !app.shows('label:Delete App'));
+  await app.press('label:More actions');
+}
+
 test('changes the address, and says when another App has it', async () => {
   const server = instance();
   const app = await openManage(server);
@@ -354,7 +361,7 @@ test('unpins an archived App, whose pin no list shows', async () => {
   server.state.app.status = 'archived';
   const app = await openManage(server);
   await app.waitFor('text:Pinned');
-  await app.press('label:More actions');
+  await openMenu(app);
   await app.press('label:Unpin');
   await app.waitUntil(() => !app.shows('text:Pinned'));
 });
@@ -363,14 +370,14 @@ test('unpins, archives and restores the App', async () => {
   const server = instance();
   const app = await openManage(server);
   await app.waitFor('text:Pinned');
-  await app.press('label:More actions');
+  await openMenu(app);
   await app.press('label:Unpin');
   await app.waitUntil(() => !app.shows('text:Pinned'));
   expect(server.asked('UnpinApp')).toEqual([{ app: 'a1' }]);
-  await app.press('label:More actions');
+  await openMenu(app);
   await app.press('label:Archive');
   await app.waitFor('text:App archived');
-  await app.press('label:More actions');
+  await openMenu(app);
   await app.press('label:Restore from the archive');
   await app.waitFor('text:App restored');
   expect(server.asked('UnarchiveApp')).toEqual([{ id: 'a1' }]);
@@ -380,12 +387,12 @@ test('deletes the App once that is confirmed, and leaves its page', async () => 
   const server = instance();
   const app = await openManage(server);
   app.onDialog(() => 'Cancel');
-  await app.press('label:More actions');
+  await openMenu(app);
   await app.press('label:Delete App');
   await app.waitUntil(() => app.dialogs().length === 1);
   expect(server.asked('DeleteApp')).toEqual([]);
   app.onDialog(() => 'Delete App');
-  await app.press('label:More actions');
+  await openMenu(app);
   await app.press('label:Delete App');
   await app.waitFor('text:Garden deleted');
   expect(server.asked('DeleteApp')).toEqual([{ id: 'a1' }]);
@@ -399,7 +406,7 @@ test('takes an App for deleted that is gone although the answer was lost', async
   server.state.lost.add('DeleteApp');
   const app = await openManage(server);
   app.onDialog(() => 'Delete App');
-  await app.press('label:More actions');
+  await openMenu(app);
   await app.press('label:Delete App');
   await app.waitFor('text:Garden deleted');
   await app.waitUntil(() => !app.shows('text:At a glance'));
@@ -410,7 +417,7 @@ test('says that a deletion without an answer may still be under way', async () =
   server.state.fails.set('DeleteApp', timedOut);
   const app = await openManage(server);
   app.onDialog(() => 'Delete App');
-  await app.press('label:More actions');
+  await openMenu(app);
   await app.press('label:Delete App');
   await app.waitFor('text:/may still be under way/');
   expect(app.shows('text:Could not delete the App')).toBe(false);
@@ -422,15 +429,15 @@ test('says what may be left when the instance fails after it archived, restored 
   for (const method of ['ArchiveApp', 'UnarchiveApp', 'DeleteApp'])
     server.state.half.add(method);
   const app = await openManage(server);
-  await app.press('label:More actions');
+  await openMenu(app);
   await app.press('label:Archive');
   await app.waitFor('text:/Restore it and archive it again/');
   await app.waitFor('text:An archived App does not run.');
-  await app.press('label:More actions');
+  await openMenu(app);
   await app.press('label:Restore from the archive');
   await app.waitFor('text:/Archive it and restore it again/');
   app.onDialog(() => 'Delete App');
-  await app.press('label:More actions');
+  await openMenu(app);
   await app.press('label:Delete App');
   await app.waitFor('text:/may not have removed all of its files/');
   await app.waitUntil(() => !app.shows('text:At a glance'));
@@ -441,7 +448,7 @@ test('says that the instance could not delete an App that is still there', async
   server.state.fails.set('DeleteApp', failure(500, 'internal'));
   const app = await openManage(server);
   app.onDialog(() => 'Delete App');
-  await app.press('label:More actions');
+  await openMenu(app);
   await app.press('label:Delete App');
   await app.waitFor('text:Could not delete the App');
   expect(app.shows('text:/may still be under way/')).toBe(false);
@@ -452,7 +459,7 @@ test('leaves the page the user went to when a deletion ends', async () => {
   server.state.slow.set('DeleteApp', 600);
   const app = await openManage(server);
   app.onDialog(() => 'Delete App');
-  await app.press('label:More actions');
+  await openMenu(app);
   await app.press('label:Delete App');
   await app.waitUntil(() => server.asked('DeleteApp').length === 1);
   await app.host.send('hatch.host.link.open', { path: '/app/shed/manage' });
@@ -481,7 +488,7 @@ test('says how many pins it removes', async () => {
   server.state.pins = ['a1', 'a1', 'a1'];
   const app = await openManage(server);
   await app.waitFor('text:Pinned');
-  await app.press('label:More actions');
+  await openMenu(app);
   await app.press('label:Remove its 3 pins');
   await app.waitUntil(() => !app.shows('text:Pinned'));
 });
@@ -508,7 +515,7 @@ test('keeps the page when the App could not be deleted', async () => {
   server.state.fails.set('DeleteApp', failure(409, 'failed_precondition'));
   const app = await openManage(server);
   app.onDialog(() => 'Delete App');
-  await app.press('label:More actions');
+  await openMenu(app);
   await app.press('label:Delete App');
   await app.waitFor('text:Could not delete the App');
   expect(app.shows('text:At a glance')).toBe(true);

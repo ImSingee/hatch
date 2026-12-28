@@ -107,10 +107,11 @@ ${inline('script', boot)}`,
 }
 
 /** The part of NSH's engine that draws Markdown: a third of the whole, so
- * only a chat, a notification or an announcement may load it. */
+ * only a chat, a notification, an announcement, or the API or a document of
+ * an App may load it. */
 const MARKDOWN_PART = 'nsh_part_text_view';
 /** What must open without it. */
-const LIGHT_SCREENS = ['Agent', 'Apps', 'Desk', 'Me', 'QuickChat'];
+const LIGHT_SCREENS = ['Agent', 'AppPart', 'Apps', 'Desk', 'Me', 'QuickChat'];
 
 /** Fails when the page has no host, or when one import has brought the
  * Markdown part into the first download, or into that of a screen that shows

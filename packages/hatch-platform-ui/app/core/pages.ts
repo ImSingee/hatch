@@ -148,9 +148,11 @@ export function hasMoved(value: string, origin: string): boolean {
         (words.length === 2 && settingsPage(words[1]) !== null)
       );
     case 'app': {
+      const third = words[2]?.toLowerCase();
+      if (third === 'manage') return words.length === 3;
       const [first, ...rest] = words.slice(3);
       return (
-        words[2]?.toLowerCase() === 'tasks' &&
+        third === 'tasks' &&
         tasksPage(
           first === undefined ? [] : [fixedCase(first, 'runs'), ...rest],
           '',

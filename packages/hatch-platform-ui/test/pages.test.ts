@@ -46,8 +46,8 @@ describe('pages of the instance', () => {
       ['/agent?prompt=Hi#Z', '/agent?prompt=Hi'],
       ['/App/Seeds/#Rows/2', '/app/Seeds#Rows/2'],
       ['/Notifications/LOG/N1', '/notifications/log/N1'],
-      // React's page.
-      ['/App/Seeds/Manage', '/App/Seeds/Manage'],
+      ['/App/Seeds/Manage', '/app/Seeds/manage'],
+      ['/App/Seeds/Manage/Rows', '/App/Seeds/Manage/Rows'],
     ])
       expect(screenPath(`${vectors.origin}${address}`)).toBe(path);
   });
@@ -105,7 +105,7 @@ describe('pages of the instance', () => {
       '/app/notes/tasks/runs/r1/x',
       '/app/notes/tasks/sync/r1',
       '/app/notes/tasks/a.b',
-      '/app/notes/manage',
+      '/app/notes/manage/x',
     ]) {
       const address = `${vectors.origin}${path}`;
       expect({ path, has: hasScreen(address, vectors.origin) }).toEqual({
@@ -126,10 +126,10 @@ describe('pages of the instance', () => {
   it('keeps the query and the fragment of an address it opens', () => {
     expect(
       pagePath(
-        `${vectors.origin}/app/notes/manage?tab=data#r1`,
+        `${vectors.origin}/app/notes/tasks/sync/x?tab=data#r1`,
         vectors.origin,
       ),
-    ).toBe('/app/notes/manage?tab=data#r1');
+    ).toBe('/app/notes/tasks/sync/x?tab=data#r1');
     expect(pagePath(`${vectors.origin}/app/notes`, vectors.origin)).toBeNull();
     expect(
       pagePath('https://evil.example/settings', vectors.origin),

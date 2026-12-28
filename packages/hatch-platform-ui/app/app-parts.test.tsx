@@ -199,7 +199,11 @@ function instance() {
         }));
         return {};
       case 'RevokeNativeCapability':
-        state.capabilities = [];
+        state.capabilities = state.capabilities.map((one) => ({
+          ...one,
+          state: 'ungranted',
+          grant: undefined,
+        }));
         return {};
       default:
         return {};
@@ -276,7 +280,7 @@ test('lists only what the App has', async () => {
   server.state.manifest = {};
   server.state.capabilities = [];
   const app = await openDetails(server);
-  await app.waitFor('text:Manage on the web');
+  await app.waitFor('text:Versions and deployments');
   for (const part of [
     'Scheduled jobs',
     'Webhook',
@@ -543,6 +547,18 @@ test('goes on to a useful number of keys, reading each page once', async () => {
   expect(server.sent('QueryAppKv')).toHaveLength(21);
 });
 
+test('keeps the keys that show when large values make the pages short', async () => {
+  const server = instance();
+  const app = await openPart(server, 'Keys and values', 'text:token');
+  server.state.keysPage = 1;
+  await app.press('text:greeting');
+  await app.waitFor('label:Value');
+  await app.type('label:Value', '!');
+  await app.press('label:Save');
+  await app.waitFor('text:/hello!/');
+  expect(app.shows('text:token')).toBe(true);
+});
+
 test('deletes a key only once confirmed', async () => {
   const server = instance();
   const app = await openPart(server, 'Keys and values', 'text:greeting');
@@ -580,7 +596,7 @@ test('grants all a feature declares, and takes it back', async () => {
   await app.press('label:Grant Health data');
   await app.waitFor('text:/Granted by the Agent/');
   await app.press('label:Revoke Health data');
-  await app.waitFor('text:This App uses no device features');
+  await app.waitFor('label:Grant Health data');
   expect(server.sent('GrantNativeCapability')).toEqual([
     { id: 'a1', capability: 'health' },
   ]);

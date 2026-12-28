@@ -130,6 +130,18 @@ function instance() {
     switch (method) {
       case 'GetStatus':
         return { session: { user: { id: 'u1', name: 'Avery Example' } } };
+      case 'GetApp':
+        return {
+          resource: {
+            id: 'a1',
+            slug: 'garden-desk',
+            name: 'Garden desk',
+            status: 'deployed',
+            createdAt: minutesAgo(60),
+            updatedAt: minutesAgo(5),
+            view: { deployments: [] },
+          },
+        };
       case 'GetServerInfo':
         return {
           server: {
@@ -187,7 +199,9 @@ function instance() {
   const network: OpenOptions['network'] = {
     [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
       const method = /\.v1\.\w+\/(\w+)$/.exec(request.url)?.[1] ?? '';
-      const body = JSON.parse(request.body ?? '{}') as Json;
+      const text = request.body ?? '{}';
+      // A stream's request comes in an envelope.
+      const body = JSON.parse(text.slice(text.indexOf('{'))) as Json;
       calls.push({ method, body });
       return state.fails.has(method)
         ? { status: 503, body: { code: 'unavailable', message: 'Down.' } }
@@ -413,10 +427,14 @@ test('cancels a deployment that waits, not one that is releasing', async () => {
   expect(server.asked('CancelAppDeployment')).toEqual([
     { id: 'a2', deploymentId: 'd2' },
   ]);
-  // The rest of the row leads to the App's own page.
+  // The rest of the row leads to the App.
   await app.press('text:Garden desk');
-  await app.waitUntil(() => opened(app).length > 0);
-  expect(opened(app)).toEqual([`${ORIGIN}/app/garden-desk/manage`]);
+  await app.waitUntil(() => server.asked('WatchAppDeploymentLogs').length > 0);
+  expect(server.asked('WatchAppDeploymentLogs')[0]).toMatchObject({
+    id: 'a1',
+    deploymentId: 'd1',
+  });
+  expect(opened(app)).toEqual([]);
 });
 
 test('says when nothing can build', async () => {

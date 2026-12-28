@@ -2,9 +2,9 @@ import { auth } from '~auth/server';
 import { db } from '~/db';
 import { parseAppApiPath } from './path';
 import {
-  buildDeploymentArtifactArchive,
   buildAppSourceArchive,
   buildAppRepoArchive,
+  releaseArtifact,
 } from '~server/apps/download';
 
 type Archive = { filename: string; contentType: string; body: Buffer };
@@ -45,21 +45,13 @@ export async function handleDownloadRequest({
 
   try {
     if (mode === 'artifact') {
-      const deploymentId = url.searchParams.get('deployment') ?? '';
-      // Resolve the deployment against this app so the id can't be spoofed.
-      const deployment = deploymentId
-        ? await db.query.deployments.findFirst({
-            where: { id: deploymentId, appId: id },
-          })
-        : null;
-      if (!deployment) return new Response('Not found', { status: 404 });
-      return archiveResponse(
-        await buildDeploymentArtifactArchive(
-          id,
-          deployment.id,
-          deployment.version,
-        ),
+      const artifact = await releaseArtifact(
+        id,
+        url.searchParams.get('deployment') ?? '',
       );
+      return artifact
+        ? archiveResponse(artifact)
+        : new Response('Not found', { status: 404 });
     }
 
     const archive =

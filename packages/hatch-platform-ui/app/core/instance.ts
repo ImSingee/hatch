@@ -54,6 +54,7 @@ import {
 } from './tasks';
 import type { AppRunPage, AppTasks, TaskRunDetail, TaskRunPage } from './tasks';
 import { readAppDetail, readAppList } from './apps';
+import { envelope, readConnectStream } from './connect-stream';
 import {
   deskChange,
   readAvailableWidgets,
@@ -460,6 +461,65 @@ export class Instance {
         signal,
       },
       (response) => this.json(response),
+    );
+  }
+
+  /** A Connect call the instance answers with messages until it has no more,
+   * over one connection. It says something at least every `idleTimeoutMs`. */
+  async streamRpc(
+    service: string,
+    method: string,
+    input: Record<string, unknown>,
+    options: {
+      signal?: AbortSignal;
+      idleTimeoutMs: number;
+      onMessage: (message: unknown) => void;
+    },
+  ): Promise<void> {
+    // The deadline covers the headers; the stream has its own.
+    const body = await this.request(
+      `/api/rpc/hatch.platform.v1.${service}/${method}`,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/connect+json',
+          'connect-protocol-version': '1',
+        },
+        body: envelope(input),
+        signal: options.signal,
+      },
+      async (response) => {
+        if (!response.ok) await this.json(response);
+        if (
+          response.body &&
+          response.headers
+            .get('content-type')
+            ?.toLowerCase()
+            .startsWith('application/connect+json')
+        )
+          return response.body;
+        void response.body?.cancel().catch(() => undefined);
+        throw new UiError(
+          'invalid_response',
+          'The instance did not return a stream.',
+          response.status,
+        );
+      },
+    );
+    await readConnectStream(
+      body,
+      {
+        signal: options.signal,
+        idleTimeoutMs: options.idleTimeoutMs,
+        idleMessage: 'The stream stopped responding.',
+        brokenMessage: 'The stream was interrupted.',
+      },
+      options.onMessage,
+      (error) =>
+        new UiError(
+          errorCodeOf(0, error.code, publicErrorOf(error).code),
+          typeof error.message === 'string' ? error.message : 'It failed.',
+        ),
     );
   }
 

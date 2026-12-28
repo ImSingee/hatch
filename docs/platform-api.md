@@ -544,12 +544,19 @@ answers, and a Run without one gets `CONFLICT`.
   `HOMEPAGE_UNAVAILABLE` (`failed_precondition`, logical HTTP 409); one that
   goes away later is kept and read with `available: false`.
 
-### Agent Runner status and stored build logs
+### Agent Runner status and what is stored with a version
 
 `GetAgentRunnerStatus` returns the connected Agent Runners, the Agent runs in
 progress and the state of their leases, as Settings → Agent runner shows them.
 `GetAppReleaseBuildLog` returns the build log stored with a version of an
 App's history; for versions older than deployments it is the only one.
+`GetAppReleaseArtifact` streams what the version was built into as a gzipped
+tar: a description (file name, size, SHA-256), then its chunks. Each entry of
+the history `GetApp` returns (`view.deployments`) says what can be done with
+the version: `canRollback` with `rollbackBlockedCode` (`database`, `dataTable`
+or `databases`, the reason in `rollbackBlockedReason`), `dataSchemaMismatch`,
+`sourceOnMaster` (its commit can be built again; `null` when that could not be
+told), `hasBuildLog` and `hasArtifact`.
 
 ### App cron jobs
 

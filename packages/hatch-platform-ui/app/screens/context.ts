@@ -64,6 +64,14 @@ export function errorText(error: unknown): string {
       return t('error.providerListRefused');
     case 'provider_list_unusable':
       return t('error.providerListUnusable');
+    case 'builder_offline':
+      return t('error.builderOffline');
+    case 'commit_gone':
+      return t('error.commitGone');
+    case 'version_name_too_long':
+      return t('error.versionNameTooLong');
+    case 'version_files_changed':
+      return t('error.versionFilesChanged');
     case 'tailscale_unavailable':
       return t('error.tailscaleUnavailable');
     case 'link_not_opened':

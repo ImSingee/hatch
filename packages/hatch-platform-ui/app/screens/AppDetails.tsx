@@ -40,6 +40,8 @@ import {
 } from '@hatch/ui';
 import { UnsettledError, manageRequests } from '../core/app-manage';
 import type { AppManage } from '../core/app-manage';
+import { managePath } from '../core/links';
+import type { AppPartPlace } from '../core/links';
 import type { AppSummary } from '../core/apps';
 import type { DeskChange } from '../core/desk';
 import { UiError } from '../core/errors';
@@ -68,17 +70,8 @@ import { RetryNote } from './RetryNote';
  * `GetApp` takes either. */
 export type DetailsTarget = { appId: string; slug: string };
 
-/** A page of its own under the details. */
-export type AppPart =
-  | 'data-tables'
-  | 'schedules'
-  | 'webhook'
-  | 'kv'
-  | 'notifications'
-  | 'ai'
-  | 'native-capabilities'
-  | 'app-access';
-export type PartTarget = DetailsTarget & { part: AppPart };
+/** The page of a part of them. */
+export type PartTarget = DetailsTarget & AppPartPlace;
 
 const isGone = (error: unknown) =>
   error instanceof UiError && error.code === 'not_found';
@@ -123,7 +116,7 @@ export function AppDetails(props: {
     }),
   );
   ctx.showsAt(() => ({
-    path: `/app/${encodeURIComponent(app()?.slug ?? props.slug)}/manage`,
+    path: managePath(app()?.slug ?? props.slug),
     of: `details:${props.appId}`,
   }));
   /** The page may be asked for by slug (a link): the pins have the id the App

@@ -996,6 +996,14 @@ export type PlatformUiPackageView = {
   bytecode: boolean;
 };
 
+export type ReleaseArtifactView = {
+  deploymentId: string;
+  version: number;
+  fileName: string;
+  size: number;
+  sha256: string;
+};
+
 function platformUiPackageView(value: {
   nshAppId: string;
   version: string;
@@ -2180,6 +2188,20 @@ export function cliClient(transport: Transport) {
             error: result.error ?? null,
             log: result.log ?? null,
           };
+        },
+        /** The files a version was built into, as a gzipped tar. */
+        artifact: async (input: { id: string; deploymentId: string }) => {
+          let artifact: ReleaseArtifactView | undefined;
+          const chunks: Uint8Array[] = [];
+          for await (const { part } of apps.getAppReleaseArtifact(input)) {
+            if (part.case === 'artifact') {
+              const { deploymentId, version, fileName, size, sha256 } =
+                part.value;
+              artifact = { deploymentId, version, fileName, size, sha256 };
+            } else if (part.case === 'chunk') chunks.push(part.value);
+          }
+          if (!artifact) throw invalidResponse();
+          return { artifact, bytes: Buffer.concat(chunks) };
         },
         create: async (input: {
           id: string;
