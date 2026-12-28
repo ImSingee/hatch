@@ -66,3 +66,18 @@ for (const platform of ['ios', 'android'] as const)
     const toast = app.layout('text:Not saved')!;
     expect(toast.y + toast.height).toBeLessThan(app.layout('label:Save')!.y);
   });
+
+test('web: a question is asked and its answer shows a toast on the page', async () => {
+  const app = await open('./over.tsx', {
+    platform: 'web',
+    width: 1100,
+    height: 800,
+  });
+  await app.press('label:Delete');
+  await app.waitFor('text:Delete the note?');
+  await app.press('label:Delete it');
+  await app.waitFor('text:Deleted');
+  await app.wait(400);
+  await app.press('label:Deleted: again');
+  await app.waitFor('text:Back again');
+});

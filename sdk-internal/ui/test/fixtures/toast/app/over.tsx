@@ -1,4 +1,5 @@
 import {
+  AlertDialog,
   Button,
   Dialog,
   Page,
@@ -27,6 +28,16 @@ function App() {
           onPress={() => {
             say('Copied', () => said.set('Copied twice'));
             note.set(true);
+          }}
+        />
+        <Button
+          label="Delete"
+          onPress={async () => {
+            const sure = await AlertDialog.confirm({
+              title: 'Delete the note?',
+              confirmLabel: 'Delete it',
+            });
+            if (sure) say('Deleted', () => said.set('Back again'));
           }}
         />
       </Stack>

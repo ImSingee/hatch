@@ -180,12 +180,12 @@ function OverlayBody(props: {
 
 function Footer(props: {
   children?: JSX.Element;
-  onHeight: (height: number) => void;
+  onHeight?: (height: number) => void;
 }): JSX.Element {
   return (
     <View
       class={WINDOW.footer}
-      onLayout={(event) => props.onHeight(event.bounds.size.height)}
+      onLayout={(event) => props.onHeight?.(event.bounds.size.height)}
     >
       <View class={WINDOW.footerRow}>{props.children}</View>
     </View>
