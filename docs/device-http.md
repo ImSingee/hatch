@@ -302,8 +302,13 @@ neither.
   minute, and an instance that does not answer for two minutes pauses it
   (`unconfirmed`), on the Mac only after an event. It is asked at once when a
   network is back after a failure, and by a `start` for which the server would
-  wait as `unconfirmed`. As the app comes to the front the server is back
-  before that answer is, and goes by what it knew; Android waits for it after a sleep.
+  wait as `unconfirmed`.
+- **An app that stood still**, as iOS suspends one that is not in front and a
+  device sleeps, asks for the grant anew if that was longer than about 10
+  seconds, and lets nobody in until the instance has answered. An answer it
+  asked for before does not count. A request that comes meanwhile, or was on its
+  way in, waits for 15 seconds at most; then its connection is closed without an
+  answer.
 - **The key goes before the question.** One that is left from an earlier
   consent is deleted before the user is asked again; if the disk refuses, they
   are not asked.
@@ -334,8 +339,9 @@ neither.
   permission; without it the server goes on, and only the list of Apps shows it.
   The screen of an alarm that is swiped away ends none.
 - **A device that sleeps** takes a request as its Wi-Fi wakes it, which not
-  every one does at once. After more than a few seconds asleep it asks for the
-  grant first, and lets nobody in before the instance answered. Hatch keeps it
+  every one does at once. After more than about 10 seconds asleep it asks for the
+  grant first, and lets nobody in before the instance answered, nor passes on a
+  request of someone who connected before it slept. Hatch keeps it
   awake while someone who was let in is connected; for anyone else until the
   grant is read, and 3 seconds more. Its log counts the connections that asked nothing.
 - **A revoke may be missed** by a device that sleeps: it hears of one as it
