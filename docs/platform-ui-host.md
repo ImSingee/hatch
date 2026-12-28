@@ -560,6 +560,10 @@ browser and the routes read those each in their own way, and no page has one.
   reads so at any depth of its escapes): the view holds the user's session on
   the platform, and an App keeps its own surface and cookie store. The
   vectors' `frames` are the hosts' cases for it.
+- The rule follows the UI's screens. Once the UI has a screen for a page, the
+  page becomes `screen` in the UI's rule and in every host's in one change:
+  else an app would show the web's version beside its own, and an address would
+  open one or the other by where it was pressed.
 - `apps.open` takes a path of at most 4,096 characters that starts with one
   slash and holds no backslash, white space or control character, and only
   one whose place is `page`.

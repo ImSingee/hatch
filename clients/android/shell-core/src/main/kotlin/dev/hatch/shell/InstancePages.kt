@@ -111,8 +111,9 @@ object InstancePages {
         val path = HatchLinks.managementPath(segments) ?: return Place.Page
         val rest =
             when {
-                path.endsWith("/manage") && address.fragment.isNotEmpty() -> "#${address.fragment}"
-                path.endsWith("/tasks/runs") -> address.kept("task")
+                // By count: a task or a run may be called `manage`.
+                segments.size == 3 && path.endsWith("/manage") && address.fragment.isNotEmpty() -> "#${address.fragment}"
+                segments.size == 4 && path.endsWith("/tasks/runs") -> address.kept("task")
                 else -> ""
             }
         val link = "hatch:$path$rest"

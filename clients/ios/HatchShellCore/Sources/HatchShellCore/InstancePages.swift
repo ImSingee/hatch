@@ -97,10 +97,11 @@ public enum InstancePages {
     /// part of the App's page and the task whose runs show, and nothing else:
     /// one that is too long for a link shows on the web's page.
     private static func management(_ address: Address) -> Place {
-        guard let path = address.segments.flatMap(HatchLinks.managementPath) else { return .page }
+        guard let segments = address.segments, let path = HatchLinks.managementPath(segments) else { return .page }
         var link = "hatch:\(path)"
-        if path.hasSuffix("/manage"), !address.fragment.isEmpty { link += "#\(address.fragment)" }
-        if path.hasSuffix("/tasks/runs") { link += address.kept(["task"]) }
+        // By count: a task or a run may be called `manage`.
+        if segments.count == 3, path.hasSuffix("/manage"), !address.fragment.isEmpty { link += "#\(address.fragment)" }
+        if segments.count == 4, path.hasSuffix("/tasks/runs") { link += address.kept(["task"]) }
         return HatchLinks.parse(link) == nil ? .page : .screen(link)
     }
 

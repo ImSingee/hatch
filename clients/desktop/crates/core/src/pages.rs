@@ -111,9 +111,13 @@ fn management(url: &Url, segments: &[String]) -> Place {
     let Some(path) = links::management_path(&segments) else {
         return Place::Page;
     };
+    // By count: a task or a run may be called `manage`.
+    let count = segments.len();
     let rest = match url.fragment() {
-        Some(part) if path.ends_with("/manage") && !part.is_empty() => format!("#{part}"),
-        _ if path.ends_with("/tasks/runs") => kept(url, &["task"]),
+        Some(part) if count == 3 && path.ends_with("/manage") && !part.is_empty() => {
+            format!("#{part}")
+        }
+        _ if count == 4 && path.ends_with("/tasks/runs") => kept(url, &["task"]),
         _ => String::new(),
     };
     screen_or_page(format!("hatch:{path}{rest}"))

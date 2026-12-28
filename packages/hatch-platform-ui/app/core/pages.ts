@@ -136,23 +136,31 @@ export function pagePlace(value: string, origin: string): PagePlace {
   }
 }
 
+/** The path a link gives for a page of the settings, of an App's management
+ * or of runs, as the hosts write it: the part of the App's page and the task
+ * whose runs show go along, and nothing else. */
+function managementPath(segments: readonly string[], url: URL): string {
+  const [first, second, ...rest] = segments;
+  const word = (value: string) => value.toLowerCase();
+  if (word(first) !== 'app') return `/${segments.map(word).join('/')}`;
+  // By count: a task or a run may be called `manage`.
+  const [page, name] = rest;
+  const path = ['', 'app', second, word(page)].join('/');
+  if (rest.length === 1)
+    return path + (word(page) === 'manage' ? url.hash : '');
+  if (rest.length === 2 && word(name) === 'runs')
+    return `${path}/runs${queryOf(url, (key) => key === 'task')}`;
+  return [path, fixedCase(name, 'runs'), ...rest.slice(2)].join('/');
+}
+
 /** A page of the settings, of an App's management or of runs: a screen where
- * the platform UI has one and a link can carry the address. The link keeps
- * the part of the App's page and the task whose runs show, which may be too
- * long for one: React's page takes them whole. */
-function management(segments: readonly string[], url: URL): PagePlace {
-  if (!isManagement(segments)) return 'page';
-  const last = segments.at(-1)?.toLowerCase();
-  const rest =
-    segments.length === 3 && last === 'manage'
-      ? url.hash
-      : segments.length === 4 && last === 'runs'
-        ? queryOf(url, (name) => name === 'task')
-        : '';
-  return parseHatchLink(`hatch:${segments.join('/')}${rest}`)
+ * the platform UI has one and a link can carry it. The part or the task may
+ * be too long for one: React's page takes them whole. */
+const management = (segments: readonly string[], url: URL): PagePlace =>
+  isManagement(segments) &&
+  parseHatchLink(`hatch:${managementPath(segments, url).slice(1)}`)
     ? 'screen'
     : 'page';
-}
 
 /** Whether the segments of a path name a page of the settings, of an App's
  * management or of runs that the platform UI has a screen for. */
@@ -207,28 +215,18 @@ export function screenPath(value: string): string {
   const { pathname, search, hash } = url;
   const words = hasScreen(value, url.origin) ? segmentsOf(value, url) : null;
   if (!words) return `${pathname}${search}${hash}`;
+  // As the hosts make its link (`pagePlace`).
+  if (isManagement(words)) return managementPath(words, url);
   const first = words[0]?.toLowerCase();
-  const fixed = [
-    0,
-    first === 'app'
-      ? 2
-      : first === 'notifications' || first === 'settings'
-        ? 1
-        : 0,
-  ];
+  if (first === 'agent' && words.length === 1)
+    return `/agent${newChatQuery(url)}`;
+  const fixed = [0, first === 'app' ? 2 : first === 'notifications' ? 1 : 0];
   const path = pathname
     .split('/')
     .filter(Boolean)
     .map((segment, index) =>
-      fixed.includes(index)
-        ? words[index].toLowerCase()
-        : first === 'app' && index === 3
-          ? fixedCase(segment, 'runs')
-          : segment,
+      fixed.includes(index) ? words[index].toLowerCase() : segment,
     );
-  // As the hosts make its link (`pagePlace`).
-  if (first === 'agent' && words.length === 1)
-    return `/agent${newChatQuery(url)}`;
   const query = queryOf(url, (name) => name !== 'instance');
   return `/${path.join('/')}${query}${hash}`;
 }
