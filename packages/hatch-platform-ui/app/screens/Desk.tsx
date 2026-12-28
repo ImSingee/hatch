@@ -8,7 +8,16 @@
  * makes, orders and deletes dashboards, and the editor changes the widgets
  * of the one on show.
  */
-import { View, cleanup, effect, lifecycle, locale, untracked } from 'nsh';
+import {
+  Storage,
+  View,
+  cleanup,
+  effect,
+  lifecycle,
+  locale,
+  platform,
+  untracked,
+} from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Button,
@@ -91,11 +100,16 @@ import { AttachedSurface } from './surface';
 import { TodayRuns } from './TodayRuns';
 import { WebWidget } from './WebWidget';
 import { WidgetProblem } from './WidgetProblem';
+import { WidgetPages } from './WidgetPages';
 import type { WantedWidget } from './widgets-state';
 
 /** A widget keeps running this long after the Desk leaves the screen, so
  * a quick look elsewhere does not restart it (the Web's grace). */
 const OFF_SCREEN_STOP_MS = 1500;
+
+/** Where this device keeps that a phone's Desk shows all widgets in one
+ * column. */
+const IN_COLUMN_KEY = 'hatch.platform-ui.widgets-in-column';
 
 /** From this width on, the Desk has a column beside the widgets: a chat to
  * start and what ran today. It is the app's width, with the sections'
@@ -903,6 +917,47 @@ function DeskHome(props: {
       day: 'numeric',
     }).format(desk.now());
 
+  /** A widget's card. Widgets run only while the Desk is awake; their cards
+   * stay, so the layout does not jump. */
+  const card = (entry: () => { widget: DeskWidget; place: TilePlace }) => (
+    <>
+      {awake() ? (
+        <WidgetCard
+          desk={desk}
+          ctx={ctx}
+          widget={() => entry().widget}
+          place={() => placeOf(untracked(entry).widget.id)}
+          dashboardId={untracked(desk.current)?.id ?? ''}
+          refreshTick={refreshTick}
+          openApp={props.openApp}
+        />
+      ) : (
+        <Card
+          title={entry().widget.name}
+          description={entry().widget.appName}
+          padding="sm"
+        />
+      )}
+    </>
+  );
+  /** The user wants all widgets in one column on this device. */
+  const column = signal(false);
+  void Storage.getItem(IN_COLUMN_KEY)
+    .then((kept) => column.set(kept === 'yes'))
+    .catch(() => undefined);
+  const showInColumn = (all: boolean) => {
+    column.set(all);
+    void (
+      all
+        ? Storage.setItem(IN_COLUMN_KEY, 'yes')
+        : Storage.removeItem(IN_COLUMN_KEY)
+    ).catch(() => undefined);
+  };
+  /** One widget a page, on a phone's width in a browser. The native clients
+   * keep the column. */
+  const pageable = () =>
+    platform.os === 'web' && breakpoint() === 'mobile' && places().length > 1;
+  const paged = () => pageable() && !column();
   const pane = currentPane();
   /** Room for the column beside the widgets, and whether there ever was. */
   const room = memo(() => pane.width() >= COLUMN_FROM);
@@ -1082,10 +1137,15 @@ function DeskHome(props: {
                       onPress: () => edit(true),
                     }}
                   />
+                ) : paged() ? (
+                  <WidgetPages
+                    places={places}
+                    showAll={() => showInColumn(true)}
+                  >
+                    {card}
+                  </WidgetPages>
                 ) : (
                   <TileGrid columns={COLUMNS[breakpoint()]}>
-                    {/* Widgets run only while the Desk is awake; their cards
-                    stay, so the layout does not jump. */}
                     {/* A card is kept across reads, and made again when
                     its App draws the widget another way. */}
                     <Each
@@ -1101,30 +1161,26 @@ function DeskHome(props: {
                           w={entry().place.w}
                           h={entry().place.h}
                         >
-                          {awake() ? (
-                            <WidgetCard
-                              desk={desk}
-                              ctx={ctx}
-                              widget={() => entry().widget}
-                              place={() => placeOf(untracked(entry).widget.id)}
-                              dashboardId={untracked(desk.current)?.id ?? ''}
-                              refreshTick={refreshTick}
-                              openApp={props.openApp}
-                            />
-                          ) : (
-                            <Card
-                              title={entry().widget.name}
-                              description={entry().widget.appName}
-                              padding="sm"
-                            />
-                          )}
+                          {card(entry)}
                         </Tile>
                       )}
                     </Each>
                   </TileGrid>
                 )}
+                {pageable() && column() ? (
+                  <Row justify="end">
+                    <Button
+                      kind="subtle"
+                      size="sm"
+                      label={t('desk.pages.one')}
+                      onPress={() => showInColumn(false)}
+                    />
+                  </Row>
+                ) : null}
+                {/* One row of dots at a time: the title's menu switches the
+                    dashboards too. */}
                 <PageDots
-                  count={desk.dashboards().length}
+                  count={paged() ? 0 : desk.dashboards().length}
                   index={index()}
                   onSelect={(page) => {
                     const target = untracked(desk.dashboards)[page];

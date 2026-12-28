@@ -118,6 +118,12 @@
       "recent": "Recent chats",
       "all": "All chats",
       "none": "No chats yet"
+    },
+    "pages": {
+      "title": "Widgets",
+      "page": "Widget %{index} of %{total}: %{name} from %{app}",
+      "all": "All widgets",
+      "one": "One at a time"
     }
   },
   "dashboards": {
