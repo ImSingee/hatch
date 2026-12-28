@@ -116,6 +116,8 @@ function instance() {
   const fail: Record<string, StubResponse> = {};
   /** How long a method takes to answer. */
   const slow: Record<string, number> = {};
+  /** Calls answered only once this resolves. */
+  const held: Record<string, Promise<void>> = {};
   const answer = (method: string, body: Json): Json => {
     const change = (list: string, changes = body) => {
       const { id, ...rest } = changes;
@@ -232,21 +234,25 @@ function instance() {
     }
   };
   const network = {
-    [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
+    [`POST ${ORIGIN}/*`]: async (
+      request: StubRequest,
+    ): Promise<StubResponse> => {
       const method = /\.v1\.\w+\/(\w+)$/.exec(request.url)?.[1] ?? '';
       const body = JSON.parse(request.body ?? '{}') as Json;
       calls.push({ method, body });
-      return {
+      const response = {
         ...(fail[method] ?? {
           body: answer(method, body) as StubResponse['body'],
         }),
         delay: slow[method] ?? 0,
       };
+      await held[method];
+      return response;
     },
   };
   const sent = (method: string) =>
     calls.filter((call) => call.method === method).map(({ body }) => body);
-  return { state, thisDevice, fail, slow, network, sent };
+  return { state, thisDevice, fail, slow, held, network, sent };
 }
 
 async function openSettings(
@@ -629,31 +635,44 @@ test('shows one secret after another', async () => {
 
 test('says of each secret whether that one was copied', async () => {
   const server = instance();
-  server.slow.RotateChannelToken = 300;
-  let copied = () => {};
+  // Two channels, as a row does one thing at a time. No answer comes before
+  // both are asked for: the first secret would cover the page.
+  server.state.channels.push({
+    ...server.state.channels[0],
+    id: 'c2',
+    name: 'Doors',
+  });
+  let answerTokens = () => {};
+  server.held.RotateChannelToken = new Promise((answer) => {
+    answerTokens = answer;
+  });
+  const copies: (() => void)[] = [];
   const app = await openSettings(
     server,
     'macos',
     undefined,
     () =>
       new Promise((answer) => {
-        copied = () => answer({ copied: true });
+        copies.push(() => answer({ copied: true }));
       }),
   );
   await act(app, 'CI', 'Replace token');
   await app.press('role:alertdialog >> label:Replace token');
-  await act(app, 'CI', 'Replace token');
+  await act(app, 'Doors', 'Replace token');
   await app.press('role:alertdialog >> label:Replace token');
-  await app.waitFor('text:/x-hatch-secret: chtok-2/');
   await app.waitUntil(() => server.sent('RotateChannelToken').length === 2);
+  answerTokens();
+  await app.waitFor('text:/x-hatch-secret: chtok-2/');
   await app.waitUntil(() => server.sent('ListChannels').length > 2);
   await app.press('role:dialog >> label:Copy Example');
-  copied();
+  await app.waitUntil(() => copies.length === 1);
+  copies[0]();
   await app.waitFor('role:dialog >> label:Example copied');
   await app.press('role:dialog >> label:Copy token');
+  await app.waitUntil(() => copies.length === 2);
   await app.press('label:Done');
   await app.waitFor('text:/x-hatch-secret: chtok-3/');
-  copied();
+  copies[1]();
   await app.waitFor('role:dialog >> label:Copy Example');
   await app.waitFor('role:dialog >> label:Copy token');
 });
