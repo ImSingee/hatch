@@ -81,7 +81,16 @@ final class WebSurfaceTests: XCTestCase {
         XCTAssertEqual(app.decideLoad("\(origin)/app/notes/embed/page.html?x=1", isTopFrame: true, type: .click), .load)
         // A path that climbs out of the App's page is resolved first, however
         // its dots and slashes are written.
-        for escaped in ["/app/notes/embed/../../../settings", "/app/notes/embed/%2e%2e/%2E%2E/%2e%2e/settings",
+        for climbed in ["/app/notes/embed/../../../settings", "/settings?t=\(Self.ticket)"] {
+            XCTAssertEqual(
+                app.decideLoad(origin + climbed, isTopFrame: true, type: .click), .link("hatch:settings"), climbed)
+            XCTAssertEqual(app.decideLoad(origin + climbed, isTopFrame: true, type: .other), .block, climbed)
+        }
+        // Longer than a link may be: the browser has it.
+        let long = "\(origin)/app/notes/manage#" + String(repeating: "a", count: 2049)
+        XCTAssertEqual(app.decideLoad(long, isTopFrame: true, type: .click), .external(long))
+        XCTAssertEqual(app.decideLoad(long, isTopFrame: true, type: .other), .block)
+        for escaped in ["/app/notes/embed/%2e%2e/%2E%2E/%2e%2e/settings",
             "/app/notes/embed/..%2f..%2f..%2fsettings", "/app/notes/embed%2F..%2F..%2F..%2Fsettings", "/app/notes/embed/%252e%252e/x"]
         {
             XCTAssertEqual(app.decideLoad("\(origin)\(escaped)", isTopFrame: true, type: .click), .block, escaped)
@@ -98,7 +107,7 @@ final class WebSurfaceTests: XCTestCase {
             XCTAssertEqual(app.decideLoad(origin + page, isTopFrame: true, type: .other), .block, page)
             XCTAssertEqual(surface(signedIn: false).decideLoad(origin + page, isTopFrame: true, type: .click), .block, page)
         }
-        for page in ["/api/rpc", "/cli/login", "/settings?t=\(Self.ticket)"] {
+        for page in ["/api/rpc", "/cli/login", "/passkeys/add?t=\(Self.ticket)"] {
             XCTAssertEqual(app.decideLoad(origin + page, isTopFrame: true, type: .click), .block, page)
         }
         XCTAssertEqual(app.decideLoad("\(origin)/login", isTopFrame: true, type: .click), .expired)

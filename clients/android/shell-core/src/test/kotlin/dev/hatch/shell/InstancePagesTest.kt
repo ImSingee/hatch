@@ -68,9 +68,16 @@ class InstancePagesTest {
     @Test
     fun aPageMovesBetweenTheInstancesPagesOnly() {
         val page = surface()
-        assertEquals(Decision.Load, page.decideLoad("$origin/app/notes/manage", true, NavigationType.Click))
-        assertEquals(Decision.Load, page.decideNewWindow("$origin/settings/users"))
-        assertEquals(Decision.Load, page.decideLanded("$origin/settings/users"))
+        val add = "$origin/passkeys/add"
+        assertEquals(Decision.Load, page.decideLoad(add, true, NavigationType.Click))
+        assertEquals(Decision.Load, page.decideNewWindow(add))
+        assertEquals(Decision.Load, page.decideLanded(add))
+        // The platform UI has these itself.
+        assertEquals(
+            Decision.Link("hatch:settings/users"),
+            page.decideLoad("$origin/settings/users", true, NavigationType.Click),
+        )
+        assertEquals(Decision.Link("hatch:app/notes/manage#api"), page.decideLanded("$origin/app/notes/manage#api"))
         for (url in listOf("$origin/login", "$origin/login?redirect=%2Fsettings")) {
             assertEquals(Decision.Expired, page.decideLoad(url, true, NavigationType.Other))
             assertEquals(Decision.Expired, page.decideLanded(url))

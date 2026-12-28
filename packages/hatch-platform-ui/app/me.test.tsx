@@ -1497,6 +1497,51 @@ test('a link to a screen takes the place of the page, and one to a page shows it
   ]);
 });
 
+// The host sends the link for an address the page went to.
+test('a page that leads to the settings or to an App closes, and Back passes it by', async () => {
+  const { network } = instance();
+  const app = await open('./main.tsx', {
+    ...ANDROID,
+    network,
+    host: pagesHost({}, ['links']),
+  });
+  const link = (path: string) =>
+    app.host.send('hatch.host.link.open', { path });
+  await app.waitFor('label:Garden beds');
+  await app.longPress('label:Garden beds');
+  await app.press('label:App details');
+  await app.waitFor('text:a1');
+  for (const [index, there] of [
+    {
+      path: '/settings/users',
+      shows:
+        'text:Who has an account on this instance, and whether others can make one.',
+      under: 'Avery Example',
+    },
+    {
+      path: '/app/seed-swap/manage',
+      shows: 'text:Versions and deployments',
+      under: 'Seed swap',
+    },
+  ].entries()) {
+    await openWebPage(app);
+    await app.waitUntil(() => calls(app, 'apps.attach').length === index + 1);
+    await link(there.path);
+    await app.waitFor(there.shows);
+    await app.waitUntil(() => calls(app, 'apps.close').length === index + 1);
+    expect(calls(app, 'apps.close')[index].data).toEqual({
+      sessionId: `s${index + 1}`,
+    });
+    await app.press('label:Back');
+    await app.waitUntil(() => !app.shows(there.shows));
+    expect(app.shows(`text:${there.under}`)).toBe(true);
+    expect(calls(app, 'apps.attach')).toHaveLength(index + 1);
+    // What the page had been over is as the user left it.
+    await app.press('label:Desk');
+    await app.waitFor('text:a1');
+  }
+});
+
 test("does what the app's menu asks about the page on screen", async () => {
   const { network } = instance();
   const app = await open('./main.tsx', {

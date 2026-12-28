@@ -14,7 +14,7 @@ export const MAX_PAGE_PATH = 4096;
 export type PagePlace =
   /** A page only the web has: it shows inside the app. */
   | 'page'
-  /** The platform UI has a screen of its own for it (the Desk, an App). */
+  /** The platform UI has a screen of its own for it. */
   | 'screen'
   /** The sign-in page: the page's session ended. */
   | 'signIn'
@@ -55,19 +55,23 @@ function segmentsOf(value: string, url: URL): string[] | null {
   return segments;
 }
 
-/** What an address asks a new chat to start with, as a link's query: words
- * and an App. Nothing else of the query goes along, as a link names another
- * instance there (`instance`). */
-function newChatQuery(url: URL): string {
-  const asked = url.search
+/** The pairs of `url`'s query whose name `keeps` takes, as written. A link
+ * names another instance there (`instance`), so none keeps that. */
+function queryOf(url: URL, keeps: (name: string) => boolean): string {
+  const kept = url.search
     .slice(1)
     .split('&')
     .filter((pair) => {
       const [name] = new URLSearchParams(pair).keys();
-      return name === 'prompt' || name === 'appId';
+      return name !== undefined && keeps(name);
     });
-  return asked.length ? `?${asked.join('&')}` : '';
+  return kept.length ? `?${kept.join('&')}` : '';
 }
+
+/** What an address asks a new chat to start with, as a link's query: words
+ * and an App. */
+const newChatQuery = (url: URL): string =>
+  queryOf(url, (name) => name === 'prompt' || name === 'appId');
 
 /** What `value` is to a page of the instance at `origin`. */
 export function pagePlace(value: string, origin: string): PagePlace {
@@ -112,7 +116,8 @@ export function pagePlace(value: string, origin: string): PagePlace {
       if (count === 1) return 'screen';
       if (!SLUG.test(segments[1])) return 'refused';
       if (count === 2 || (count === 3 && word(2) === 'embed')) return 'screen';
-      return word(2) === 'manage' || word(2) === 'tasks' ? 'page' : 'refused';
+      if (word(2) !== 'manage' && word(2) !== 'tasks') return 'refused';
+      return management(segments, url);
     case 'agent':
       // Words no link can carry, as too many: React's page takes them whole.
       if (count === 1)
@@ -127,32 +132,45 @@ export function pagePlace(value: string, origin: string): PagePlace {
             (count === 2 || (count === 3 && ID.test(segments[2])))),
       );
     default:
-      return 'page';
+      return management(segments, url);
   }
 }
 
-/**
- * Whether `value` is a `page` that moved here since the hosts' rule was
- * written: the platform UI has a screen for it. A host's page may still go
- * there: what shows is the React UI's page, as before.
- */
-export function hasMoved(value: string, origin: string): boolean {
-  if (pagePlace(value, origin) !== 'page') return false;
-  const words = segmentsOf(value, new URL(value)) ?? [];
-  switch (words[0]?.toLowerCase()) {
+/** A page of the settings, of an App's management or of runs: a screen where
+ * the platform UI has one and a link can carry the address. The link keeps
+ * the part of the App's page and the task whose runs show, which may be too
+ * long for one: React's page takes them whole. */
+function management(segments: readonly string[], url: URL): PagePlace {
+  if (!isManagement(segments)) return 'page';
+  const last = segments.at(-1)?.toLowerCase();
+  const rest =
+    segments.length === 3 && last === 'manage'
+      ? url.hash
+      : segments.length === 4 && last === 'runs'
+        ? queryOf(url, (name) => name === 'task')
+        : '';
+  return parseHatchLink(`hatch:${segments.join('/')}${rest}`)
+    ? 'screen'
+    : 'page';
+}
+
+/** Whether the segments of a path name a page of the settings, of an App's
+ * management or of runs that the platform UI has a screen for. */
+function isManagement(segments: readonly string[]): boolean {
+  const word = (index: number) => segments[index]?.toLowerCase();
+  switch (word(0)) {
     case 'executions':
-      return words.length === 1;
+      return segments.length === 1;
     case 'settings':
       return (
-        words.length === 1 ||
-        (words.length === 2 && settingsPage(words[1]) !== null)
+        segments.length === 1 ||
+        (segments.length === 2 && settingsPage(segments[1]) !== null)
       );
     case 'app': {
-      const third = words[2]?.toLowerCase();
-      if (third === 'manage') return words.length === 3;
-      const [first, ...rest] = words.slice(3);
+      if (word(2) === 'manage') return segments.length === 3;
+      const [first, ...rest] = segments.slice(3);
       return (
-        third === 'tasks' &&
+        word(2) === 'tasks' &&
         tasksPage(
           first === undefined ? [] : [fixedCase(first, 'runs'), ...rest],
           '',
@@ -164,13 +182,22 @@ export function hasMoved(value: string, origin: string): boolean {
   }
 }
 
+/** Whether a link to `value` shows its screen in place in a browser too: a
+ * page of the settings, of an App's management or of runs. */
+export function staysHere(value: string, origin: string): boolean {
+  return (
+    pagePlace(value, origin) === 'screen' &&
+    isManagement(segmentsOf(value, new URL(value)) ?? [])
+  );
+}
+
 /** `word` as `fixed` when that is what it says, in any case. */
 const fixedCase = (word: string, fixed: string): string =>
   word.toLowerCase() === fixed ? fixed : word;
 
 /** Whether the platform UI has a screen for `value`. */
 export const hasScreen = (value: string, origin: string): boolean =>
-  pagePlace(value, origin) === 'screen' || hasMoved(value, origin);
+  pagePlace(value, origin) === 'screen';
 
 /** The path, query and fragment of an address of the instance, with the fixed
  * words of a screen's path as links write them (`linkTarget`): the routes
@@ -202,7 +229,8 @@ export function screenPath(value: string): string {
   // As the hosts make its link (`pagePlace`).
   if (first === 'agent' && words.length === 1)
     return `/agent${newChatQuery(url)}`;
-  return `/${path.join('/')}${search}${hash}`;
+  const query = queryOf(url, (name) => name !== 'instance');
+  return `/${path.join('/')}${query}${hash}`;
 }
 
 /** Whether `apps.open` may name `path` as a page's first address. */
@@ -217,7 +245,7 @@ export function isPagePath(path: string, origin: string): boolean {
 /** The path that shows the web address `url` inside the app, or `null`
  * when it is no page of the instance that only the web has. */
 export function pagePath(url: string, origin: string): string | null {
-  if (pagePlace(url, origin) !== 'page' || hasMoved(url, origin)) return null;
+  if (pagePlace(url, origin) !== 'page') return null;
   const { pathname, search, hash } = new URL(url);
   const path = `${pathname}${search}${hash}`;
   return isPagePath(path, origin) ? path : null;

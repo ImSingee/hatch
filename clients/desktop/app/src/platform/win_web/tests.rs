@@ -203,7 +203,7 @@ fn answer(mut stream: TcpStream, log: &Mutex<Vec<(String, String, String)>>) {
         }
         "/app/plants/embed/missing" => ("404 Not Found", "", "none"),
         "/app/plants/embed/away" => ("302 Found", "Location: /apps\r\n", ""),
-        "/app/plants/embed/leaves" | "/executions/leaves" => ("302 Found", &leaves, ""),
+        "/app/plants/embed/leaves" | "/passkeys/leaves" => ("302 Found", &leaves, ""),
         _ => ("200 OK", "", "<body style='background:#ff0000'>"),
     };
     let _ = write!(
@@ -715,37 +715,37 @@ fn a_page_of_the_instance_moves_between_pages() {
         };
         LEFT.take();
         ENDED.take();
-        let (app, outcome) = open(instance.page("/settings"));
+        let (app, outcome) = open(instance.page("/passkeys"));
         assert_eq!(*outcome.lock().unwrap(), Some(Ok(())));
         shows(&app);
         assert!(script(&app, "navigator.userAgent").ends_with(" HatchPage/1\""));
         // Nothing white shows before the page's first frame.
         assert_eq!(ground(&app).A, 0);
-        script(&app, "history.pushState(0,'','/settings/users');0");
+        script(&app, "history.pushState(0,'','/passkeys/add');0");
         // Another page takes this one's place, a new window's too.
-        script(&app, "open('/executions');0");
-        at(&app, "/executions");
-        assert_eq!(instance.asked("/executions"), 1);
+        script(&app, "open('/passkeys/more');0");
+        at(&app, "/passkeys/more");
+        assert_eq!(instance.asked("/passkeys/more"), 1);
         nothing_left();
         script(&app, "history.pushState(0,'','/app/plants#/a');0");
         until("the link opens", || LEFT.with_borrow(|l| !l.is_empty()));
         assert_eq!(LEFT.take(), ["hatch:app/plants#/a"]);
-        at(&app, "/executions");
+        at(&app, "/passkeys/more");
         // A redirect there opens it once, and the page stays.
-        script(&app, "location.href='/executions/leaves?/app/plants';0");
+        script(&app, "location.href='/passkeys/leaves?/app/plants';0");
         until("the link opens", || LEFT.with_borrow(|l| !l.is_empty()));
         pump(500);
         assert_eq!(LEFT.take(), ["hatch:app/plants"]);
-        at(&app, "/executions");
+        at(&app, "/passkeys/more");
         assert!(ENDED.take().is_empty());
         script(&app, "history.pushState(0,'','/login');0");
         ends();
 
         // Nothing to go back to, the sign-in neither.
-        let (app, _) = open(instance.page("/settings"));
+        let (app, _) = open(instance.page("/passkeys"));
         // Until the page adds an entry itself, its first one too.
         script(&app, "history.pushState(0,'','/cli/authorize');0");
-        at(&app, "/settings");
+        at(&app, "/passkeys");
         assert!(ENDED.take().is_empty());
         script(&app, "history.replaceState(0,'','/cli/authorize');0");
         ends();

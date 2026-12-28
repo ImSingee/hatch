@@ -182,7 +182,8 @@ export function notificationLink(
 }
 
 /** The pages of the web's settings this UI has, each by the last word of its
- * address (`/settings/<page>`). The others are the React UI's still. */
+ * address (`/settings/<page>`). The others are the React UI's still. Every
+ * native host has the same list, and `page-vectors.json` a case for each. */
 export const SETTINGS_PAGES = [
   'about',
   'account',

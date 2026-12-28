@@ -144,7 +144,7 @@ the fold.
 The web view keeps a web App on its own pages: other pages of the instance
 are blocked and other sites open in the browser. (A page of the instance,
 which the platform UI opens in a view of the same kind, may move between the
-instance's pages: `docs/platform-ui-host.md`, "Pages of the instance".) A web
+pages only the web has: `docs/platform-ui-host.md`, "Pages of the instance".) A web
 App and such a page take files from the system's picker, and save what they
 download where the user picks ("Downloads" in the same document).
 

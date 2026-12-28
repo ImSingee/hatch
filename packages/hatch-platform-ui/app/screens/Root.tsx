@@ -61,7 +61,7 @@ import type { DeskChange } from '../core/desk';
 import { Instance } from '../core/instance';
 import { linkTarget, managePath, tasksPath } from '../core/links';
 import type { AppPartPlace, SettingsPage, TasksPage } from '../core/links';
-import { hasMoved, pagePlace, screenPath } from '../core/pages';
+import { pagePlace, screenPath, staysHere } from '../core/pages';
 import type { HostApi } from '../host/api';
 import { browser } from '../host/browser';
 import { HostContractError } from '../host/contract';
@@ -237,7 +237,7 @@ function Signed(props: {
    * outside: a screen that can run Apps asks for the App itself. */
   const openUrl = (url: string): Promise<void> => {
     if (
-      hasMoved(url, session.origin) ||
+      staysHere(url, session.origin) ||
       (!page && pagePlace(url, session.origin) === 'screen')
     ) {
       const path = screenPath(url);

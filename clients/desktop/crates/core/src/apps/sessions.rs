@@ -2330,7 +2330,7 @@ mod tests {
             let (tx, rx) = mpsc::channel();
             let sessions = fx.sessions.clone();
             fx.runtime.spawn(async move {
-                let _ = tx.send(sessions.open_page("/settings?x=1#y").await);
+                let _ = tx.send(sessions.open_page("/passkeys?x=1#y").await);
             });
             let (session, started) = fx.start();
             started(Ok(()));
@@ -2339,7 +2339,7 @@ mod tests {
         }
         assert_ne!(pages[0], pages[1]);
         assert_eq!(fx.sessions.page_open(), None);
-        let at = format!("{}/settings/users", fx.stub.origin());
+        let at = format!("{}/passkeys/add", fx.stub.origin());
         fx.sessions.page_at(&pages[1], &at);
         assert_eq!(fx.sessions.page_open(), None, "the UI shows none yet");
         for page in &pages {
@@ -2352,14 +2352,14 @@ mod tests {
         fx.sessions.page_at(&pages[1], &file);
         // The one opened before it, on its way out.
         fx.sessions
-            .page_at(&pages[0], &format!("{}/executions", fx.stub.origin()));
+            .page_at(&pages[0], &format!("{}/passkeys/more", fx.stub.origin()));
         // With the window closed too: none of them is on screen.
         assert_eq!(fx.sessions.page_open(), Some(at));
         fx.sessions.end(&pages[0], Ended::Closed);
         fx.sessions.end(&pages[1], Ended::Closed);
         assert_eq!(fx.sessions.page_open(), None);
         let webs = fx.runner.webs.lock().unwrap();
-        let page = (Scope::Pages, format!("{}/settings?x=1#y", fx.stub.origin()));
+        let page = (Scope::Pages, format!("{}/passkeys?x=1#y", fx.stub.origin()));
         assert_eq!(webs[LIMIT..], [page.clone(), page]);
         assert!(matches!(webs[0].0, Scope::App { .. }));
         assert_eq!(

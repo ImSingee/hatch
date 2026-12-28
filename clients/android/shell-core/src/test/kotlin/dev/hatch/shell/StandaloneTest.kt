@@ -66,6 +66,11 @@ class StandaloneTest {
                 "hatch://app/todo/manage",
                 "hatch://agent/c1?x=1",
                 "hatch://app/todo?instance=https://other.example",
+                // Where an address in this App's own page may lead.
+                "hatch:settings",
+                "hatch:executions",
+                "hatch:app/notes/manage#data/rows",
+                "hatch:app/todo/tasks/runs?task=sync",
             )) assertFalse(takes(other), other)
         // Each names its instance.
         assertEquals(
@@ -74,6 +79,10 @@ class StandaloneTest {
                 HatchLink(origin, "/app/todo/manage"),
                 HatchLink(origin, "/agent/c1?x=1"),
                 HatchLink("https://other.example", "/app/todo"),
+                HatchLink(origin, "/settings"),
+                HatchLink(origin, "/executions"),
+                HatchLink(origin, "/app/notes/manage#data/rows"),
+                HatchLink(origin, "/app/todo/tasks/runs?task=sync"),
             ),
             left,
         )

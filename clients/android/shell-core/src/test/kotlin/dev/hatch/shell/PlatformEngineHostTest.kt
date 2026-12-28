@@ -607,11 +607,11 @@ class PlatformEngineHostTest {
             val answer = engine.obj(HostCall.AppsOpen, mapOf("surface" to "page", "path" to path))
             assertEquals("not_found", answer["error"].obj()["code"], "$path")
         }
-        val first = engine.obj(HostCall.AppsOpen, mapOf("surface" to "page", "path" to "/settings"))
-        val second = engine.obj(HostCall.AppsOpen, mapOf("surface" to "page", "path" to "/settings"))
+        val first = engine.obj(HostCall.AppsOpen, mapOf("surface" to "page", "path" to "/passkeys/add"))
+        val second = engine.obj(HostCall.AppsOpen, mapOf("surface" to "page", "path" to "/passkeys/add"))
         assertNotNull(first["sessionId"])
         assertNotEquals(first["sessionId"], second["sessionId"])
-        assertEquals(listOf("/settings", "/settings"), launcher.pages)
+        assertEquals(listOf("/passkeys/add", "/passkeys/add"), launcher.pages)
     }
 
     @Test

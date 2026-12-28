@@ -274,7 +274,12 @@ impl WebSurface {
         match pages::place(value, &self.origin) {
             Place::Screen(link) => self.leave(&link),
             Place::Page => Url::parse(value).map_or(Decision::Block, |url| {
-                self.leave(&format!("hatch:{}", &url[url::Position::BeforePath..]))
+                let link = format!("hatch:{}", &url[url::Position::BeforePath..]);
+                // Longer than a link may be, say: the browser has it.
+                match links::parse(&link) {
+                    Some(_) => self.leave(&link),
+                    None => self.leave(value),
+                }
             }),
             _ => Decision::Block,
         }
@@ -984,8 +989,12 @@ mod tests {
         let link = |to: &str| Decision::Link(to.into());
         let away = Decision::External("https://docs.example/a".into());
         for (url, decision) in [
-            (own("/settings/users"), Decision::Load),
-            (own("/app/notes/manage#data"), Decision::Load),
+            (own("/passkeys/add"), Decision::Load),
+            (own("/settings/users"), link("hatch:settings/users")),
+            (
+                own("/app/notes/manage#data"),
+                link("hatch:app/notes/manage#data"),
+            ),
             (own("/dashboard/d1"), link("hatch:dashboard/d1")),
             (own("/app/notes#/a"), link("hatch:app/notes#/a")),
             (own("/login?redirect=x"), Decision::Expired),
@@ -1010,7 +1019,7 @@ mod tests {
             );
         }
         let frame = |path: &str| page.decide_load(&own(path), false, NavigationType::Other);
-        assert_eq!(frame("/settings"), Decision::Load);
+        assert_eq!(frame("/passkeys/add"), Decision::Load);
         assert_eq!(frame("/app/notes/embed/"), Decision::Block);
         assert_eq!(frame("/api/app/a1/app/"), Decision::Block);
         let signing_in = surface_for(Scope::Pages, false);
@@ -1018,13 +1027,13 @@ mod tests {
             load(&signing_in, &own(CONSUME_PATH), NavigationType::Other),
             Decision::Load
         );
-        for early in [own("/settings"), "https://docs.example/a".into()] {
+        for early in [own("/passkeys/add"), "https://docs.example/a".into()] {
             assert_eq!(signing_in.decide_new_window(&early), Decision::Block);
         }
 
         // The web's own routing moves without a load.
         for (url, decision) in [
-            (own("/settings/users"), Decision::Load),
+            (own("/passkeys/add"), Decision::Load),
             (own("/apps"), link("hatch:apps")),
             (own("/login"), Decision::Expired),
             (own("/cli/authorize"), Decision::Block),
@@ -1111,7 +1120,7 @@ mod tests {
             "https://user:pw@docs.example/".into(),
             "javascript:alert(1)".into(),
             format!("{ORIGIN}/api/rpc"),
-            format!("{ORIGIN}/settings?t={TICKET}"),
+            format!("{ORIGIN}/passkeys/add?t={TICKET}"),
         ] {
             assert_eq!(click(&kept), Decision::Block, "{kept}");
         }
@@ -1123,6 +1132,8 @@ mod tests {
         for (page, link) in [
             ("/app/reading#/books/7", "hatch:app/reading#/books/7"),
             ("/agent/c1", "hatch:agent/c1"),
+            // What a link does not carry stays behind.
+            (&format!("/settings?t={TICKET}"), "hatch:settings"),
             (
                 "/settings/members?tab=2#top",
                 "hatch:/settings/members?tab=2#top",
@@ -1132,6 +1143,10 @@ mod tests {
             assert_eq!(click(&page), Decision::Link(link.into()), "{page}");
             assert_eq!(top(&after, &page), Decision::Block, "{page}");
         }
+        // Longer than a link may be: the browser has it.
+        let long = format!("{ORIGIN}/app/reading/manage#{}", "a".repeat(2049));
+        assert_eq!(click(&long), Decision::External(long.clone()));
+        assert_eq!(top(&after, &long), Decision::Block);
         for kept in [
             "hatch://mobile/settings",
             "hatch://api/x",
