@@ -8,6 +8,9 @@
 # Apple's timestamps.
 #
 #   clients/desktop/scripts/test-release-macos.sh
+#
+# Then package-update-macos.sh makes an update of what came out, with a key of
+# this run's. It needs nsh (HATCH_DESKTOP_NSH_BIN, or as that script finds it).
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -20,6 +23,12 @@ keychains="$(security list-keychains)"
 
 # --- A small app, as package-macos.sh --to-sign packs it --------------------
 
+nsh="${HATCH_DESKTOP_NSH_BIN:-$HOME/.nsh-0.11.0/bin/nsh}"
+"$nsh" keygen "$work/updates" > /dev/null
+export HATCH_CENTRAL_SERVER_URL=https://updates.example.com
+HATCH_UPDATE_PUBLIC_KEY="$(cat "$work/updates.pub")"
+export HATCH_UPDATE_PUBLIC_KEY
+
 mkdir "$work/to-sign"
 # app <arch> [<what is wrong with it>]
 app() {
@@ -28,7 +37,7 @@ app() {
   mkdir -p "$app/Contents/"{MacOS,Frameworks,Resources/Metadata.appintents}
   echo '{}' > "$app/Contents/Resources/Metadata.appintents/extract.actionsdata"
   echo 'int main(void) { return 0; }' > "$work/program.c"
-  echo 'const char *name = "hatch";' > "$work/library.c"
+  echo "const char *built_with = \"$HATCH_CENTRAL_SERVER_URL $HATCH_UPDATE_PUBLIC_KEY\";" > "$work/library.c"
   xcrun clang -target "$target" "$work/program.c" -o "$app/Contents/MacOS/hatch-desktop"
   xcrun clang -target "$target" -dynamiclib "$work/library.c" \
     -o "$app/Contents/Frameworks/libhatch_desktop_shell.dylib"
@@ -191,6 +200,26 @@ for i in 0 1; do
   cmp "$work/app/$contents/MacOS/hatch-desktop" "$PLAYED/apps/$i/$contents/MacOS/hatch-desktop"
   codesign --verify "$file.dmg"
 done
+
+# The update made of them is of the stapled app: the manifest has the digest of
+# the very archive.
+mv "$work/out" "$work/released"
+macs=(--mac "$work/released/Hatch-1.2.3-macos-aarch64.tar.gz" --mac "$work/released/Hatch-1.2.3-macos-x86_64.tar.gz")
+update() {
+  rm -rf "$work/update"
+  "$here/scripts/package-update-macos.sh" --key "$work/updates.secret" --out "$work/update" "$@" > "$work/said" 2>&1
+}
+update "${macs[@]}" || wrong 'made no update'
+for arch in aarch64 x86_64; do
+  digest="$(shasum -a 256 "$work/released/Hatch-1.2.3-macos-$arch.tar.gz" | cut -d' ' -f1)"
+  grep -q "$digest" "$work/update/latest.json" || wrong "the manifest has another $arch archive"
+done
+echo 'ok: an update of what was released'
+! update --mac "$work/to-sign/aarch64.tar.gz" || wrong 'made an update of an app without a ticket'
+grep -q 'is not notarized' "$work/said" || wrong 'does not say that the ticket is missing'
+! HATCH_CENTRAL_SERVER_URL=https://other.example.com update "${macs[@]}" || wrong 'made an update for another server'
+grep -q 'was built without https://other.example.com' "$work/said" || wrong 'does not say which server is missing'
+echo 'ok: no update without a ticket, or for another server'
 
 run 1 refuse-app 'The signature is odd.' -- --out "$work/out" "${both[@]}"
 run 1 refuse-dmg 'refused to notarize Hatch-1.2.3-macos-aarch64.dmg (submission 00000000-dmg)' \
