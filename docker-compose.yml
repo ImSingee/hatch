@@ -70,8 +70,8 @@ services:
       # in-flight requests after a deploy, rollback or stop (0-86400); 0 kills
       # it at once. Defaults to 300.
       HATCH_APP_DRAIN_TIMEOUT_SECONDS: ${HATCH_APP_DRAIN_TIMEOUT_SECONDS:-300}
-      # Optional: the web UI of browsers that chose none: react (the default)
-      # or nsh, the new one (docs/web-ui.md). Another value stops the start.
+      # Optional: the web UI of browsers that chose none: nsh (the default) or
+      # react, the one before it (docs/web-ui.md). Another value stops the start.
       HATCH_WEB_UI: ${HATCH_WEB_UI:-}
       # Optional: own APNs credentials for a self-built iOS app. Leave unset to
       # use the built-in keys of the official app (docs/notifications.md). Keys

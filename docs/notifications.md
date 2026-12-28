@@ -912,7 +912,7 @@ notification by its title (text) or summary (Markdown and cards); the detail
 shows the rendered content, the summary and the Markdown source or canonical
 card markup.
 
-The NSH platform UI (the native apps, and the web UI with `HATCH_WEB_UI=nsh`)
+The NSH platform UI (the native apps, and the web UI by default)
 has the same log as a page of its Notifications section, with the same filters,
 last received first. Its detail also retries a failed delivery, of the
 notification or of an answer (`RetryDelivery`, `hatch notification retry`).

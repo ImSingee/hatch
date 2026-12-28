@@ -182,7 +182,9 @@ describe.runIf(Boolean(process.env.HATCH_BUILT_SERVER_TEST))(
       expect(api.headers['content-encoding']).toBeUndefined();
     });
 
-    it('serves React unless the browser chose the NSH web UI', async () => {
+    it('renders React’s shell beside a built NSH web UI, and serves that one to a browser that chose it', async () => {
+      // The server runs as in the build (`TSS_PRERENDERING`), where the
+      // default is React's: the shell must not be the NSH page.
       const react = await get('/dashboard');
       expect(react.headers).toMatchObject({
         'cache-control': 'private, no-cache',

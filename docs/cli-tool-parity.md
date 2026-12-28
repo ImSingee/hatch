@@ -840,5 +840,5 @@ status as `/settings/agent-runner` and `server agent-runner`. The
 ## The choice of web UI: browser-bound exception
 
 Which web UI a browser shows (`?web-ui=`, [`web-ui.md`](web-ui.md)) is kept in
-that browser alone, and the default is `HATCH_WEB_UI`, part of the deployment.
+that browser alone, and the default is `HATCH_WEB_UI` (`nsh` when unset), part of the deployment.
 Neither has a CLI command.
