@@ -1182,6 +1182,24 @@ test("draws a native widget's card in its App's own theme, not a web one's", asy
   expect(ink('text:Harvest')).not.toBe('#F0E0D0');
 });
 
+test('names the tab after the dashboard that shows', async () => {
+  let title = '';
+  const app = await openDesk({
+    network: instance({ secondWidgets: true }).network,
+    platform: 'web',
+    host: host(ALL, {
+      'hatch.nav.setTitle': (data: unknown) => {
+        title = (data as { title: string }).title;
+        return {};
+      },
+    }),
+  });
+  await app.waitUntil(() => title === 'Garden');
+  await app.press('label:Garden >> nth=0');
+  await app.press('text:Greenhouse');
+  await app.waitUntil(() => title === 'Greenhouse');
+});
+
 test('shows a widget a page on a phone in a browser, and all when asked', async () => {
   const { network } = instance({ secondWidgets: true });
   const phone = { network, platform: 'web', width: 390, height: 844 } as const;

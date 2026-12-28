@@ -254,6 +254,32 @@ test('an App in a section that hides is no longer on screen', async () => {
   await vi.waitFor(() => expect(document.title).toBe('Embedded app'));
 });
 
+test('an App beside a screen leaves the title to it', async () => {
+  host.call('hatch.nav.setTitle', { title: 'Water the beds' });
+  const sessionId = await open(app('plain'));
+  mount('b1');
+  await host.call(HOST_CALLS.appsAttach, {
+    sessionId,
+    viewId: 'b1',
+    beside: true,
+  });
+  const frame = frameOf('plain');
+  await vi.waitFor(() =>
+    expect(frame.contentDocument?.title).toBe('Embedded app'),
+  );
+  // Another one in front has the title while it shows.
+  const front = await openStarted(app('native-a'));
+  const { element } = mount('b2');
+  await host.call(HOST_CALLS.appsAttach, { sessionId: front, viewId: 'b2' });
+  await vi.waitFor(() => expect(document.title).toBe('Native home'));
+  Object.assign(element.style, { width: '0', height: '0' });
+  await vi.waitFor(() => expect(document.title).toBe('Water the beds'));
+  // Taken from beside to the front, its own title names the tab.
+  mount('b3');
+  await host.call(HOST_CALLS.appsAttach, { sessionId, viewId: 'b3' });
+  await vi.waitFor(() => expect(document.title).toBe('Embedded app'));
+});
+
 test('an attach waits for its view, and says when the session is gone', async () => {
   const sessionId = await open(app('plain'));
   const attached = host.call(HOST_CALLS.appsAttach, {

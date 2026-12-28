@@ -545,7 +545,13 @@ export type ServersChangedEvent = { servers: HostServer[] };
  * the `viewId` of a `HatchAppSurface` native component the UI renders
  * (`APP_SURFACE_COMPONENT`). The host moves the session's view there and
  * out of any view it showed in before. */
-export type AppsAttachRequest = { sessionId: string; viewId: string };
+export type AppsAttachRequest = {
+  sessionId: string;
+  viewId: string;
+  /** The view is beside a screen, which goes on naming the browser's tab.
+   * Other hosts have nothing to do with it. */
+  beside?: true;
+};
 /** `false` when the session has ended: the UI opens the App again. */
 export type AppsAttachResponse = { attached: boolean };
 /** `apps.close`: ends an App session; ending one that has ended already
