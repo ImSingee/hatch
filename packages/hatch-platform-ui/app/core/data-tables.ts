@@ -108,6 +108,15 @@ const FITS: Record<string, (value: unknown) => boolean> = {
     typeof value === 'string' && !Number.isNaN(Date.parse(value)),
 };
 
+/** JSON has no text for the others: `1e400` reads as `Infinity`, which would
+ * be sent as `null`. */
+const allFinite = (value: unknown): boolean =>
+  typeof value === 'number'
+    ? Number.isFinite(value)
+    : typeof value !== 'object' ||
+      value === null ||
+      Object.values(value).every(allFinite);
+
 /** The row the user wrote, or the first thing wrong with it, as the instance
  * would find it: its refusal does not name the field. */
 export function parseRow(
@@ -133,6 +142,8 @@ export function parseRow(
       return { problem: { kind: 'missing', field } };
     }
     const value = row[field];
+    if (!allFinite(value))
+      return { problem: { kind: 'type', field, type: kind } };
     // `null` is a value of its own there.
     if (kind === 'json') continue;
     if (value === null) {
@@ -175,7 +186,8 @@ export function dataTableRequests(instance: Pick<Instance, 'rpc'>, id: string) {
     const answer = await instance
       .rpc('AppService', 'QueryAppDataTable', { id, input }, signal)
       .catch((error: unknown) => {
-        if (error instanceof UiError && error.status === 503)
+        // A proxy's 503 does not say whether the change was made.
+        if (error instanceof UiError && error.own && error.status === 503)
           throw new UiError('tables_busy', error.message, 503);
         throw error;
       });

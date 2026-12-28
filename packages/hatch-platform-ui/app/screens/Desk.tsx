@@ -67,11 +67,13 @@ import { ThemeScope, currentPane } from '@hatch/ui/surfaces';
 import type { MenuEntry } from '@hatch/ui';
 import type { AppSummary, AppTarget } from '../core/apps';
 import type { TasksPage } from '../core/links';
-import { AppDetails, AppPartPage } from './AppDetails';
+import { AppDetails } from './AppDetails';
 import { DashboardEditor } from './DashboardEditor';
 import { Dashboards } from './Dashboards';
 import { createDashboardDialogs } from './dashboard-dialogs';
+import { partPlace } from '../core/links';
 import type { DetailsTarget, PartTarget } from './AppDetails';
+import type { Screens } from './screens';
 import { IDEAS } from './ideas';
 import {
   COLUMNS,
@@ -93,7 +95,6 @@ import { errorText } from './context';
 import { createDesk } from './desk-state';
 import type { DeskState } from './desk-state';
 import type { PinsState } from './pins-state';
-import type { Screens } from './screens';
 import { Movable, MovableTiles } from './Movable';
 import { createPinDialog } from './pin-dialog';
 import { AttachedSurface } from './surface';
@@ -571,6 +572,7 @@ type Route =
 
 export function Desk(props: {
   ctx: Ctx;
+  AppPart: Screens['AppPart'];
   /** The pinned Apps, which the sidebar has too. */
   pins: PinsState;
   openApp: (target: AppTarget) => void;
@@ -621,6 +623,18 @@ export function Desk(props: {
       props.onOpening?.();
     });
   });
+  const part = (target: PartTarget) => {
+    // Here, not in the page: its file may still be on its way, and the address
+    // would name another page meanwhile.
+    props.ctx.showsAt(() => partPlace(target.appId, target.slug, target));
+    return (
+      <props.AppPart
+        ctx={props.ctx}
+        target={target}
+        onApp={(app) => nav.push({ name: 'app', ...app })}
+      />
+    );
+  };
   return (
     <NavStack stack={nav}>
       {(route) =>
@@ -644,7 +658,7 @@ export function Desk(props: {
             }}
           />
         ) : route.name === 'appPart' ? (
-          <AppPartPage ctx={props.ctx} target={route} />
+          part(route)
         ) : route.name === 'dashboards' ? (
           <Dashboards
             ctx={props.ctx}

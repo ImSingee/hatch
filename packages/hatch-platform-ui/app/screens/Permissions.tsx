@@ -24,43 +24,21 @@ import {
   signal,
 } from '@hatch/ui';
 import type { AppSummary } from '../core/apps';
-import { healthTypeName } from '../core/health-types';
 import { oneAtATime } from '../core/promises';
 import type { HostConsents } from '../host/api';
 import type { HostConsent } from '../host/contract';
+import { capabilityName, limitLines } from './capability-words';
 import { errorText, isCancelled } from './context';
 import type { Ctx } from './context';
 import { createIcons } from './icons';
 import { RetryNote } from './RetryNote';
 
-/** A capability in the user's words; one this UI does not know (a newer
- * host's) by its id, so it can be taken back all the same. */
-function capabilityName(capability: string): string {
-  switch (capability) {
-    case 'alarm':
-      return t('me.permissions.alarm');
-    case 'device-http':
-      return t('me.permissions.deviceHttp');
-    case 'health':
-      return t('me.permissions.health');
-    default:
-      return capability;
-  }
-}
-
-/** What of the capability was allowed, where the host says it and this UI
- * knows its words. */
-function covered({ capability, params }: HostConsent): string[] {
-  if (capability !== 'health') return [];
-  const types = (values: string[] = []) =>
-    values.map(healthTypeName).join(t('me.permissions.healthSeparator'));
-  const read = types(params?.read);
-  const write = types(params?.write);
-  return [
-    ...(read ? [t('me.permissions.healthRead', { types: read })] : []),
-    ...(write ? [t('me.permissions.healthWrite', { types: write })] : []),
-  ];
-}
+/** What of the capability was allowed, where the host says it. */
+const covered = ({ capability, params = {} }: HostConsent): string[] =>
+  limitLines(
+    capability,
+    Object.entries(params).map(([name, values]) => ({ name, values })),
+  );
 
 /** What goes with it once it is taken back. */
 function withdrawn(capability: string): string {

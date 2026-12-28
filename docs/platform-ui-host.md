@@ -1931,8 +1931,9 @@ instance:
 ```
 
 `params` are those the consent covers, such as `read` and `write` of `health`
-with their types. A value the UI does not know shows by its id; a param it has
-no words for is left out. Without `params` the UI names the capability alone.
+with their types. A value the UI does not know shows by its id, and a param it
+has no words for by its name and values. Without `params` the UI names the
+capability alone.
 
 The instance names the Apps (`ListApps`): one it does not list shows as
 "Unknown App", and a capability the UI does not know by its id. Both can be
@@ -2474,12 +2475,18 @@ whichever chat or section they go to; values asked for the environment are
 not kept. It shows the pictures the user sent, and ends with a card for each
 App built in it, which opens the App.
 
-An App's details, as the Mobile app's App page shows them, are pushed from
-a pinned App's menu on the Desk and from an App's row menu: its icon, name
-and description, a Pinned mark, Open, its status, when it was updated and
-created, Manage on the web (the App's management page of the instance:
-data, schedules, webhooks, API and deployments), its source and Git
-repository to download on a host with `downloads`, and its slug and id.
+An App's details are pushed from a pinned App's menu on the Desk and from an
+App's row menu: its icon, name and description, a Pinned mark, Open, its
+status and dates, its address, theme, backend, database and files, and
+renaming, pinning, archiving and deleting it. What else the App has is a page
+of its own from there, each named by its part of the Web's management page
+(`/app/<slug>/manage#schedules`): its data tables, scheduled jobs, webhook,
+keys and values, AI roles, notifications, device features and the Apps it
+works with. An App without one of them has no row for it. Manage on the web
+leads to the rest: the API, the documents and the deployments. Below are its
+source and Git repository to download on a host with `downloads`, and its
+slug and id. The webhook's address shows with the App's secret in it, which can
+be read at any time; New secret replaces it.
 Open from the details opens the App in the Apps section, even one with
 nothing deployed, where Apps says why it does not run; the Desk returns
 to its tiles. Refresh reads the App again, and a failed refresh keeps the

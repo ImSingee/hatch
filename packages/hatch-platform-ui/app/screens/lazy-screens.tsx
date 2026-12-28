@@ -131,6 +131,10 @@ export const lazyScreens = {
   AnnouncementTexts: lazy(() =>
     import('./AnnouncementTexts').then((file) => file.AnnouncementTexts),
   ),
+  AppPart: lazy(
+    () => import('./AppPart').then((file) => file.AppPartPage),
+    () => t('appDetails.title'),
+  ),
   Appearance: lazy(
     () => import('./Appearance').then((file) => file.Appearance),
     () => t('appearance.title'),

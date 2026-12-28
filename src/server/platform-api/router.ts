@@ -802,17 +802,21 @@ export function registerPlatformApi(
   router.rpc(
     AppService.method.queryAppKv,
     async (input) =>
-      dataOperation(async () => {
-        const parsed = queryAppKvRequestSchema.safeParse(
-          dataInput(input.input),
-        );
-        if (!parsed.success) throw publicApiError('BAD_REQUEST');
-        return {
-          result: jsonValue(
-            await queryAppKv((await find(input.id)).id, parsed.data),
-          ),
-        };
-      }),
+      dataOperation(
+        async () => {
+          const parsed = queryAppKvRequestSchema.safeParse(
+            dataInput(input.input),
+          );
+          if (!parsed.success) throw publicApiError('BAD_REQUEST');
+          return {
+            result: jsonValue(
+              await queryAppKv((await find(input.id)).id, parsed.data),
+            ),
+          };
+        },
+        // Its errors name limits, never a key's value.
+        () => true,
+      ),
     { readMaxBytes: deployBodyLimit },
   );
   router.rpc(

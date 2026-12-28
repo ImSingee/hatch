@@ -151,9 +151,17 @@ function checkPage(files: string, page: string): void {
     throw new Error(
       'The first download of the web UI holds the Markdown part of the engine: a module `Root` imports uses it (app/screens/screens.ts).',
     );
-  for (const screen of LIGHT_SCREENS)
-    if (withMarkdown([`${screen}.js`]))
+  for (const screen of LIGHT_SCREENS) {
+    // One whose name another file has but for its case (`apps.js`) gets a
+    // number: `Apps2.js`.
+    const named = Object.keys(chunks).filter(
+      (name) => name.replace(/\d*\.js$/, '') === screen,
+    );
+    if (named.length !== 1)
+      throw new Error(`nsh packaged ${named.length} chunks for ${screen}.`);
+    if (withMarkdown(named))
       throw new Error(`${screen} loads the Markdown part of the engine.`);
+  }
 }
 
 export async function buildPlatformUiWeb(

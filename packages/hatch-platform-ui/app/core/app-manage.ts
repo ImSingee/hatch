@@ -2,6 +2,8 @@
  * An App as its management page shows it (`GetApp`'s inspection), and what
  * that page changes (`AppService`).
  */
+import { readAppParts } from './app-parts';
+import type { AppParts } from './app-parts';
 import { readAppDetail } from './apps';
 import type { AppSummary } from './apps';
 import { UiError, mayBeDone } from './errors';
@@ -46,6 +48,7 @@ export type AppManage = AppSummary & {
   /** The same for the database of its Data Tables. */
   dataTables: { on: boolean; name: string | null };
   storage: boolean;
+  parts: AppParts;
 };
 
 const string = (value: unknown): string | null =>
@@ -110,6 +113,7 @@ export function readAppManage(value: unknown): AppManage {
       name: string(view.dataDbName),
     },
     storage: can.includes('storage'),
+    parts: readAppParts(view),
   };
 }
 

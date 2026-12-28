@@ -4,11 +4,13 @@ import { Toast } from '@hatch/ui';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
 
-export function openManage(ctx: Ctx, slug: string) {
-  ctx
-    .openUrl(`${ctx.instance.origin}/app/${encodeURIComponent(slug)}/manage`)
-    .catch((error: unknown) => {
-      if (!isCancelled(error))
-        Toast.error(t('appDetails.manageFailed'), errorText(error));
-    });
+/** A page of the instance this UI has no screen for. */
+export function openWebPage(ctx: Ctx, path: string) {
+  ctx.openUrl(`${ctx.instance.origin}${path}`).catch((error: unknown) => {
+    if (!isCancelled(error))
+      Toast.error(t('appDetails.manageFailed'), errorText(error));
+  });
 }
+
+export const openManage = (ctx: Ctx, slug: string) =>
+  openWebPage(ctx, `/app/${encodeURIComponent(slug)}/manage`);
