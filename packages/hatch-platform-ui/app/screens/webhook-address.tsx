@@ -119,7 +119,10 @@ export function WebhookAddress(props: {
             <If
               when={!props.open && !busy() && read.failed()}
               else={
-                <If when={known() && read.value()} else={<Skeleton />}>
+                <If
+                  when={known() && read.value()}
+                  else={<Skeleton lines={2} />}
+                >
                   <Text size="sm">{t('webhook.noSecret')}</Text>
                 </If>
               }
