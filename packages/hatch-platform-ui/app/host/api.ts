@@ -85,8 +85,15 @@ export interface HostApps {
    * none, and pages open in the browser. */
   openPage: ((path: string) => Promise<AppsOpenResponse>) | null;
   /** Shows the session in the `HatchAppSurface` view `viewId`; `null`
-   * where the host shows every session itself (no `apps.attach`). */
-  attach: ((sessionId: string, viewId: string) => Promise<boolean>) | null;
+   * where the host shows every session itself (no `apps.attach`).
+   * `beside`: next to a screen, which goes on naming the window. */
+  attach:
+    | ((
+        sessionId: string,
+        viewId: string,
+        beside?: boolean,
+      ) => Promise<boolean>)
+    | null;
   /** Ends the session; `byUser` when the user closes the App. */
   close(sessionId: string, byUser?: boolean): Promise<void>;
   /** An App session ended. */

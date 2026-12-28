@@ -247,7 +247,8 @@ function ModelForm(props: {
       }
     return found;
   };
-  /** Leaving now would let its end close whatever is open by then. */
+  /** Its end closes the window, with whatever is written until then, or
+   * whatever is open by then. */
   const saving = signal(false);
   const save = async () => {
     const changes = modelChanges(model, untracked(fields), apiType);
@@ -271,6 +272,7 @@ function ModelForm(props: {
     <Form
       id="edit-ai-model"
       saveDraft={false}
+      disabled={saving()}
       validate={validate}
       onSubmit={save}
     >
@@ -319,6 +321,7 @@ function ModelForm(props: {
                 size="sm"
                 kind="tint"
                 label={id()}
+                disabled={saving()}
                 onPress={() => change({ modelId: untracked(id) })}
               />
             )}
@@ -354,12 +357,14 @@ function ModelForm(props: {
                     ? t('providers.model.changeCatalog')
                     : t('providers.model.linkCatalog')
               }
+              disabled={saving()}
               onPress={() => linking.set(!untracked(linking))}
             />
             <If when={linked() && !linking()}>
               <Button
                 size="sm"
                 label={t('providers.model.unlinkCatalog')}
+                disabled={saving()}
                 onPress={() => change({ catalog: null })}
               />
             </If>
@@ -374,6 +379,7 @@ function ModelForm(props: {
               catalogOnly
               from={(ref) => catalogProviderName(presets, ref)}
               quiet
+              disabled={saving()}
               onPick={(choice) => {
                 linking.set(false);
                 change({ catalog: choice });
@@ -445,9 +451,12 @@ function ModelForm(props: {
               <Button
                 size="sm"
                 label={t('providers.model.reset')}
-                disabled={Object.values(fields().overrides).every(
-                  (value) => value === null,
-                )}
+                disabled={
+                  saving() ||
+                  Object.values(fields().overrides).every(
+                    (value) => value === null,
+                  )
+                }
                 onPress={() => change({ overrides: NO_OVERRIDES })}
               />
             </Row>

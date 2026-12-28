@@ -109,8 +109,11 @@ export function createHost(
       openUrl(request, loadedFrom),
     [HOST_CALLS.appsOpen]: (request: AppsOpenRequest | PageOpenRequest) =>
       apps.open(request),
-    [HOST_CALLS.appsAttach]: ({ sessionId, viewId }: AppsAttachRequest) =>
-      apps.attach(sessionId, viewId),
+    [HOST_CALLS.appsAttach]: ({
+      sessionId,
+      viewId,
+      beside,
+    }: AppsAttachRequest) => apps.attach(sessionId, viewId, beside),
     [HOST_CALLS.appsClose]: ({ sessionId }: AppsCloseRequest) =>
       apps.close(sessionId),
     [HOST_CALLS.widgetsUnits]: ({ sessionId, units }: WidgetsUnitsPost) =>

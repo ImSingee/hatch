@@ -207,3 +207,11 @@ export function claimTitle(scope: ShellScope, title: () => string): void {
     return () => claims.set(untracked(claims).filter((item) => item !== claim));
   });
 }
+
+/** Names the window or the browser's tab otherwise than the `Page` this
+ * component draws: a page that greets the user still has a name. */
+export function nameWindow(title: () => string): void {
+  const scope = ShellScopeContext();
+  // Over that page, and under any page inside it.
+  claimTitle({ ...scope, depth: scope.depth + 1.5 }, title);
+}

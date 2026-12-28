@@ -20,10 +20,11 @@ import {
 } from '@hatch/ui';
 import { StepRow, StepText } from '@hatch/ui/surfaces';
 import { UiError } from '../core/errors';
-import { MAX_STEP_TEXT, boundedText } from '../core/steps';
+import { boundedText } from '../core/steps';
 import { isActiveRun, runDuration } from '../core/tasks';
 import type { TaskRunDetail, TaskRunStep } from '../core/tasks';
 import type { JsonValue } from '../core/types';
+import { createBounded } from './bounded-text';
 import { errorText, exactTime } from './context';
 import type { Ctx } from './context';
 import { createRead } from './read';
@@ -60,19 +61,16 @@ function Recorded(props: {
   const { copy } = props.ctx.host;
   const all = signal(false);
   const long = () => boundedText(props.text).hidden > 0;
-  const shown = () => boundedText(props.text, all() ? Infinity : MAX_STEP_TEXT);
+  const { shown, gap, onEnd } = createBounded(() => props.text, all);
   return (
     <Stack gap="xs" align="stretch">
       <StepText
         label={props.label}
         text={shown().start}
-        gap={
-          shown().hidden > 0
-            ? t('chat.step.hidden', { count: String(shown().hidden) })
-            : undefined
-        }
+        gap={gap()}
         end={shown().end}
         follow={props.follow}
+        onEnd={onEnd}
       />
       <If when={long()}>
         <Row gap="sm">

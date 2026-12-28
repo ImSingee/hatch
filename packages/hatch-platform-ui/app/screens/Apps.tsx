@@ -122,6 +122,8 @@ export function Detail(props: {
   app: () => AppSummary;
   actions: AppActions;
   bare?: boolean;
+  /** Shown next to a screen, which goes on naming the window. */
+  beside?: boolean;
   centered?: boolean;
   /** The App's own theme, which all of this is drawn in, its ground too. */
   theme?: () => string | null;
@@ -308,7 +310,10 @@ export function Detail(props: {
             <AttachedSurface
               sessionId={rest}
               Surface={hostApps.Surface}
-              attach={hostApps.attach}
+              attach={(sessionId, viewId) =>
+                hostApps.attach?.(sessionId, viewId, props.beside) ??
+                Promise.resolve(false)
+              }
               onGone={state.gone}
               onFailed={state.attachFailed}
             />

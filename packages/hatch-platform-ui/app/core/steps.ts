@@ -451,15 +451,48 @@ export const MAX_STEP_TEXT = 16_000;
 
 export type BoundedText = { start: string; hidden: number; end: string };
 
+/** The most that shows of a text that grows while the user reads away from its
+ * end: what showed then, with room for more. */
+const MAX_READ_TEXT = 2 * MAX_STEP_TEXT;
+
 /** `text`, grown since it was shown as `shown`: with the same part left out,
- * so that nothing moves where the user reads. */
+ * so that nothing moves where the user reads. Past `MAX_READ_TEXT` it stands
+ * still. One that does not go on from there, as another text or a shorter one,
+ * has nothing to keep in place. */
 export function grownText(text: string, shown: BoundedText): BoundedText {
-  const from = shown.hidden > 0 ? shown.start.length : text.length;
+  if (
+    !text.startsWith(shown.start) ||
+    text.length < shown.start.length + shown.hidden
+  )
+    return boundedText(text);
+  if (shown.hidden === 0)
+    return { start: text.slice(0, MAX_READ_TEXT), hidden: 0, end: '' };
+  const from = shown.start.length + shown.hidden;
   return {
-    start: text.slice(0, from),
+    start: shown.start,
     hidden: shown.hidden,
-    end: text.slice(from + shown.hidden),
+    end: text.slice(from, from + MAX_READ_TEXT - shown.start.length),
   };
+}
+
+/** What the instance puts before the newest lines of a command that runs, once
+ * its output is longer than what it sends of it (`src/agent/runtime.ts`). */
+const EARLIER_OMITTED = '… (earlier output omitted)\n';
+
+/** `text` as someone goes on reading it who has read `kept`. The newest lines
+ * of a command drop the ones before them, which must stay where they are read:
+ * they are added to `kept`, after what says that some are missing if there are
+ * lines between. Past `MAX_READ_TEXT` it grows no more. */
+export function keptText(text: string, kept: string): string {
+  if (!text.startsWith(EARLIER_OMITTED) || text === kept) return text;
+  const newest = text.slice(EARLIER_OMITTED.length);
+  // Where `kept` ends with what the newest lines start with.
+  const line = newest.slice(0, newest.indexOf('\n') + 1) || newest;
+  let at = kept.indexOf(line, Math.max(0, kept.length - newest.length));
+  while (at >= 0 && !newest.startsWith(kept.slice(at)))
+    at = kept.indexOf(line, at + 1);
+  const all = at >= 0 ? kept.slice(0, at) + newest : `${kept}\n${text}`;
+  return all.length > MAX_READ_TEXT ? kept : all;
 }
 
 /** A text's start and end, and how many characters between them are left

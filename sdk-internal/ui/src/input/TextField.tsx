@@ -161,7 +161,8 @@ export function TextField(props: TextFieldProps): JSX.Element {
           }}
           placeholder={props.placeholder}
           maxLength={props.maxLength}
-          readonly={props.readOnly}
+          // In a browser, NSH 0.11.0 takes text in an `Input` that is only disabled.
+          readonly={props.readOnly === true || disabled()}
           // oxlint-disable-next-line jsx-a11y/no-autofocus -- the App asks for it, in a dialog
           autoFocus={props.autoFocus === true && !touch}
           disabled={disabled()}
@@ -275,7 +276,8 @@ export function TextArea(props: TextAreaProps): JSX.Element {
           autoCapitalize={behaviour().autoCapitalize}
           autoCorrect={behaviour().autoCorrect}
           maxLength={props.maxLength}
-          readonly={props.readOnly}
+          // In a browser, NSH 0.11.0 takes text in an `Input` that is only disabled.
+          readonly={props.readOnly === true || disabled()}
           // oxlint-disable-next-line jsx-a11y/no-autofocus -- the App asks for it, in a dialog
           autoFocus={props.autoFocus === true && !touch}
           disabled={disabled()}

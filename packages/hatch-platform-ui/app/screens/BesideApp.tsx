@@ -58,6 +58,7 @@ export function BesideApp(props: {
                 app={app}
                 actions={actions}
                 bare
+                beside
                 theme={() => props.themes.of(app().id)}
               />
             </View>

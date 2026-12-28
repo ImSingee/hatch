@@ -7,7 +7,8 @@
  * (`PaneLayout`, `currentPane`), puts something above a list page's list
  * (`ListTopContext`), says that a page holds a view of the host's
  * (`holdsHostedView`), shows the language its user picked
- * (`showLanguage`), draws Markdown outside a card (`MarkdownDocument`),
+ * (`showLanguage`), names the window otherwise than its page's title
+ * (`nameWindow`), draws Markdown outside a card (`MarkdownDocument`),
  * shows a page in place of all its sections (`OverPage`), answers a desktop
  * menu (`goBack`, `toggleSidebar`), finds a page by its name
  * (`SearchPalette`, with `overlayShown` for its shortcut), keeps a text's
@@ -31,6 +32,7 @@ export type { WidgetSurfaceHost } from './core/mount';
 export { windowSides } from './core/corner';
 export { SectionsContext, currentPane } from './core/env';
 export { showLanguage } from './core/language';
+export { nameWindow } from './core/shell';
 export { WrapLabelsContext, overlayShown } from './core/overlay';
 export { holdsHostedView } from './core/hosted-view';
 export { ListTopContext } from './core/list-top';

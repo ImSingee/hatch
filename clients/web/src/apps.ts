@@ -34,6 +34,8 @@ type AppSession = {
   key: string;
   request: AppsOpenRequest;
   frame: HTMLIFrameElement;
+  /** Its view is beside a screen. */
+  beside: boolean;
   /** The document in the frame the link belongs to. */
   document: Document | null;
   link: AppLink | null;
@@ -62,7 +64,11 @@ const SLUG = /^[A-Za-z0-9_-]{1,191}$/;
 
 export type Apps = {
   open(request: AppsOpenRequest | PageOpenRequest): Promise<AppsOpenResponse>;
-  attach(sessionId: string, viewId: string): Promise<AppsAttachResponse>;
+  attach(
+    sessionId: string,
+    viewId: string,
+    beside?: boolean,
+  ): Promise<AppsAttachResponse>;
   close(sessionId: string): void;
   /** Ends every session: the user signed out. */
   endAll(): void;
@@ -76,7 +82,8 @@ export type Apps = {
 export function createApps(options: {
   event: (name: string, payload: unknown) => void;
   theme: () => SurfaceTheme;
-  /** The title of the App on screen, `null` while none is. */
+  /** The title of the App on screen, `null` while none is. One beside a
+   * screen leaves the title to that. */
   onTitle: (title: string | null) => void;
   /** The user pressed inside a frame shown in `view`. */
   onPress: (view: HTMLElement, event: PointerEvent) => void;
@@ -109,7 +116,7 @@ export function createApps(options: {
   document.body.append(shelf);
 
   const showTitle = () => {
-    const shown = [...onScreen].at(-1);
+    const shown = [...onScreen].filter((session) => !session.beside).at(-1);
     options.onTitle(shown ? (shown.title ?? shown.request.name) : null);
   };
   /** Whether the session may take the user to another App. From off screen
@@ -398,6 +405,7 @@ export function createApps(options: {
       placed: true,
       title: null,
       view: null,
+      beside: false,
       visible: false,
       seen: false,
       units: request.widget?.units,
@@ -451,7 +459,7 @@ export function createApps(options: {
       return start(key, request, src).answer;
     },
 
-    attach(sessionId, viewId) {
+    attach(sessionId, viewId, beside = false) {
       return new Promise((resolve) => {
         const attach = () => {
           waiting.delete(viewId);
@@ -460,6 +468,8 @@ export function createApps(options: {
           if (!session || !view) return resolve({ attached: false });
           if (session.view && session.view !== view) unwatch(session.view);
           session.view = view;
+          session.beside = beside;
+          showTitle();
           place(session, view);
           watch(view);
           resolve({ attached: true });

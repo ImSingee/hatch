@@ -890,6 +890,12 @@ test('runs an App beside the sections with another App, and keeps it while there
   // Another App in Apps, both shown and running: one each side.
   await app.press('text:Seed swap');
   await app.waitUntil(() => attached(app, 's2').length === 1);
+  // The one beside does not name the window.
+  expect(
+    calls(app, 'apps.attach').map(
+      ({ data }) => (data as { beside?: boolean }).beside,
+    ),
+  ).toEqual([true, undefined]);
   const beside = app.layout(`id:${attached(app, 's1')[0]}`)!;
   const front = app.layout(`id:${attached(app, 's2')[0]}`)!;
   expect(beside.x).toBeGreaterThan(front.x + front.width);

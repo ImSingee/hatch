@@ -325,7 +325,8 @@ function NewProvider(props: {
     props.hold(true);
   };
   const full = () => models().length >= MAX_FIRST_MODELS;
-  /** Leaving now would let its end close whatever is open by then. */
+  /** Its end closes the window, with whatever is written until then, or
+   * whatever is open by then. */
   const saving = signal(false);
 
   const validate = () => {
@@ -364,6 +365,7 @@ function NewProvider(props: {
     <Form
       id="new-ai-provider"
       saveDraft={false}
+      disabled={saving()}
       validate={validate}
       onSubmit={save}
     >
@@ -422,6 +424,7 @@ function NewProvider(props: {
                   .filter((part) => part)
                   .join(' · ')}
                 wrap
+                disabled={saving()}
                 actions={[
                   {
                     icon: IconX,
@@ -452,6 +455,7 @@ function NewProvider(props: {
             kind={canMakeImages(fields().apiType) ? null : 'chat'}
             exclude={new Set(models().map((model) => model.modelId))}
             quiet
+            disabled={saving()}
             description={t('providers.form.modelsHint')}
             onPick={(model) => setModels([...untracked(models), model])}
           />
@@ -540,7 +544,8 @@ function ProviderForm(props: {
       ? t('providers.form.apiKeyAgain')
       : null;
   };
-  /** Leaving now would let its end close whatever is open by then. */
+  /** Its end closes the window, with whatever is written until then, or
+   * whatever is open by then. */
   const saving = signal(false);
   const save = async () => {
     const changes = providerChanges(provider, untracked(fields));
@@ -561,6 +566,7 @@ function ProviderForm(props: {
     <Form
       id="edit-ai-provider"
       saveDraft={false}
+      disabled={saving()}
       validate={() => {
         const now = untracked(fields);
         const key = keyNeeded(now);

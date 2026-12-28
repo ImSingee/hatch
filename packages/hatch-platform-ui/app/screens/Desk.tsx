@@ -63,7 +63,7 @@ import {
   onScreen,
   signal,
 } from '@hatch/ui';
-import { ThemeScope, currentPane } from '@hatch/ui/surfaces';
+import { ThemeScope, currentPane, nameWindow } from '@hatch/ui/surfaces';
 import type { MenuEntry } from '@hatch/ui';
 import type { AppSummary, AppTarget } from '../core/apps';
 import type { TasksPage } from '../core/links';
@@ -984,6 +984,7 @@ function DeskHome(props: {
   const room = memo(() => pane.width() >= COLUMN_FROM);
   const hadRoom = memo((had?: boolean): boolean => had === true || room());
   const findButton = titleSearch();
+  nameWindow(() => desk.current()?.name || t('desk.title'));
   return (
     <Page
       title={greeting(desk.now().getHours())}

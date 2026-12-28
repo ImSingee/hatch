@@ -71,6 +71,8 @@ export function ModelSearch(props: {
   /** Lists nothing before something is typed. */
   quiet?: boolean;
   autoFocus?: boolean;
+  /** Its form is being sent: nothing more can be picked. */
+  disabled?: boolean;
   description?: string;
   onPick: (choice: ModelChoice) => void;
 }) {
@@ -175,6 +177,7 @@ export function ModelSearch(props: {
     props.onPick(choice);
   };
   const submit = () => {
+    if (untracked(() => props.disabled)) return;
     const id = untracked(typed);
     const named = untracked(matches).find((choice) => choice.modelId === id);
     const own = untracked(custom);
@@ -265,6 +268,7 @@ export function ModelSearch(props: {
           <Button
             icon={IconPlus}
             label={t('providers.search.addCustom', { id: id() })}
+            disabled={props.disabled}
             onPress={() => pick(customModel(id()))}
           />
         )}
@@ -285,6 +289,7 @@ export function ModelSearch(props: {
                 .join(' · ')}
               wrap
               chevron={false}
+              disabled={props.disabled}
               onPress={() => pick(choice())}
             />
           )}

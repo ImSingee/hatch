@@ -333,12 +333,60 @@ test('keeps the form of a provider until its save has ended', async () => {
   await fill(app, 'Name', 'Gateway');
   await app.press('label:Save');
   await app.waitUntil(() => server.asked('UpdateProvider').length === 1);
+  // What is typed now would go with the window.
+  expect(app.enabled('label:Name')).toBe(false);
   // Its end would close the form of another one that was opened meanwhile.
   await expect(app.press('label:Cancel')).rejects.toThrow();
   await app.back().catch(() => undefined);
   expect(app.shows('label:API key')).toBe(true);
   answer();
   await app.waitFor('text:Provider updated');
+});
+
+test('takes nothing more while a new provider is sent', async () => {
+  const server = instance();
+  const app = await openProviders(server);
+  let answer: () => void = () => undefined;
+  server.state.says.set(
+    'CreateProvider',
+    () =>
+      new Promise((resolve) => {
+        answer = () => resolve({ body: {} });
+      }),
+  );
+  await app.press('label:Add provider');
+  await app.press('text:Anthropic');
+  await app.waitFor('text:Claude One');
+  await app.type('label:API key', 'sk-one');
+  await app.press('label:Add provider >> nth=0');
+  await app.waitUntil(() => server.asked('CreateProvider').length === 1);
+  expect(app.enabled('label:API key')).toBe(false);
+  expect(app.enabled('label:Remove Claude One')).toBe(false);
+  expect(app.enabled('label:Search models')).toBe(false);
+  answer();
+  await app.waitFor('text:Provider added');
+});
+
+test('takes nothing more while a model is sent', async () => {
+  const server = instance();
+  const app = await openProviders(server);
+  let answer: () => void = () => undefined;
+  server.state.says.set(
+    'UpdateModel',
+    () =>
+      new Promise((resolve) => {
+        answer = () => resolve({ body: {} });
+      }),
+  );
+  await choose(app, 'GPT B', 'Edit model');
+  await app.waitFor('text:Catalog: OpenRouter · OpenAI: GPT B');
+  await fill(app, 'Display name', 'Second');
+  await app.press('label:Save');
+  await app.waitUntil(() => server.asked('UpdateModel').length === 1);
+  expect(app.enabled('label:Display name')).toBe(false);
+  expect(app.enabled('label:Unlink')).toBe(false);
+  answer();
+  await app.waitFor('text:Model updated');
 });
 
 test('edits a model over the values of the entry it is linked to', async () => {

@@ -17,7 +17,7 @@ import {
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 29;
+export const HOST_CONTRACT_MINOR = 30;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -545,7 +545,13 @@ export type ServersChangedEvent = { servers: HostServer[] };
  * the `viewId` of a `HatchAppSurface` native component the UI renders
  * (`APP_SURFACE_COMPONENT`). The host moves the session's view there and
  * out of any view it showed in before. */
-export type AppsAttachRequest = { sessionId: string; viewId: string };
+export type AppsAttachRequest = {
+  sessionId: string;
+  viewId: string;
+  /** 1.30: the view is beside a screen, which goes on naming the browser's
+   * tab. Only the page host reads it. */
+  beside?: true;
+};
 /** `false` when the session has ended: the UI opens the App again. */
 export type AppsAttachResponse = { attached: boolean };
 /** `apps.close`: ends an App session; ending one that has ended already

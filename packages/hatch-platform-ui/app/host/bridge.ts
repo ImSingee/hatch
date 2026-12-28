@@ -164,11 +164,15 @@ export async function connectHost(): Promise<HostApi> {
                 }
               : null,
           attach: can('apps.attach')
-            ? async (sessionId, viewId) =>
+            ? async (sessionId, viewId, beside = false) =>
                 readAppsAttach(
                   await host.call(
                     HOST_CALLS.appsAttach,
-                    { sessionId, viewId } satisfies AppsAttachRequest,
+                    {
+                      sessionId,
+                      viewId,
+                      ...(beside && { beside }),
+                    } satisfies AppsAttachRequest,
                     { timeout: CALL_TIMEOUT_MS },
                   ),
                 ).attached

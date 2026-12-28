@@ -17,6 +17,8 @@ import {
   argumentTarget,
   boundedText,
   grownText,
+  keptText,
+  MAX_STEP_TEXT,
   editDiff,
   requestJson,
   stepInputs,
@@ -255,5 +257,53 @@ describe('a long text', () => {
       hidden: 0,
       end: '',
     });
+  });
+
+  it('cuts afresh a text that does not go on from what was shown', () => {
+    const shown = boundedText('a'.repeat(30_000));
+    for (const text of ['b'.repeat(30_000), `${'a'.repeat(8000)}final`])
+      expect(grownText(text, shown)).toEqual(boundedText(text));
+  });
+
+  it('stands still at a bound while the user reads away from the end', () => {
+    const thought = (length: number) =>
+      'A bed in the shade. '.repeat(length / 20);
+    // All of it shown, then a part left out, when the user left the end.
+    for (const read of [7_000, 30_000]) {
+      const left = boundedText(thought(read));
+      const [some, more] = [30_000, 140_000].map((length) =>
+        grownText(thought(read + length), left),
+      );
+      expect(some!.start.length + some!.end.length).toBeLessThanOrEqual(
+        2 * MAX_STEP_TEXT,
+      );
+      expect(more).toEqual(some);
+      expect(more!.start.startsWith(left.start)).toBe(true);
+      expect(more!.hidden).toBe(left.hidden);
+      expect(more!.end.startsWith(left.end)).toBe(true);
+    }
+  });
+
+  it('keeps what is read of a command of which only the newest lines come', () => {
+    const beds = (from: number, to: number) =>
+      Array.from({ length: to - from }, (_, i) => `bed ${from + i}\n`).join('');
+    const newest = (from: number, to: number) =>
+      `… (earlier output omitted)\n${beds(from, to)}`;
+    // The whole output still, then its newest lines, then newer ones.
+    const once = keptText(newest(40, 140), beds(0, 100));
+    expect(once).toBe(beds(0, 140));
+    expect(keptText(newest(40, 140), once)).toBe(once);
+    expect(keptText(newest(90, 190), newest(40, 140))).toBe(newest(40, 190));
+    // Lines between that never came.
+    expect(keptText(newest(300, 400), beds(0, 100))).toBe(
+      `${beds(0, 100)}\n${newest(300, 400)}`,
+    );
+    // Lines that are all the same.
+    const same = `… (earlier output omitted)\n${'wet\n'.repeat(50)}`;
+    expect(keptText(same, same)).toBe(same);
+    // Up to the bound; the whole text of an ended one.
+    const full = 'x'.repeat(2 * MAX_STEP_TEXT);
+    expect(keptText(newest(300, 400), full)).toBe(full);
+    expect(keptText(beds(0, 400), newest(300, 400))).toBe(beds(0, 400));
   });
 });

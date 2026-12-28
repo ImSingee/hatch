@@ -163,7 +163,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 29** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 30** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -196,7 +196,9 @@ either side may be the older one:
   its built-in UI. Minor 19 needs none: from an older UI a close is never the
   user's, so what the App plays goes on. Minor 25 needs none: a UI older than it
   never says which App is shown, so the bars around an App keep the user's
-  theme. Minor 27 needs none: an older UI makes neither of its calls.
+  theme. Minor 27 needs none: an older UI makes neither of its calls. Minor 30
+  needs none: an older UI never says that an App is beside a screen, so the App
+  names the browser's tab, as before.
 
 The first minor after a release adds its own gate in the same change: the
 host sends the new event only to a UI whose minor knows it (an older UI
@@ -224,7 +226,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 29 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 30 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -468,8 +470,11 @@ component the host registers as `HatchAppSurface`
 (`APP_SURFACE_COMPONENT`, NSH `nativeComponent`; Swift
 `NshAppView.register(component:)`, Java `NshView.registerComponent`, the
 desktop `ComponentFactory`), with one prop, `viewId`, a random id per view.
-Request `{ sessionId: string; viewId: string }`, sent once the view is laid
-out; answer `{ attached: boolean }`. The host moves the session's view into
+Request `{ sessionId: string; viewId: string; beside?: true }`, sent once the
+view is laid out; answer `{ attached: boolean }`. `beside` (since minor 30)
+says that the view is beside a screen, such as a chat: the title of the
+browser's tab then stays with the screen instead of going to the App. Only the
+page host reads it; the other hosts have no such title and ignore it. The host moves the session's view into
 that component (and out of any view it showed in before), as the A25
 spike's component factory does. When the component goes away (another App
 shows, the pane switches between wide and narrow), the host only removes

@@ -3862,6 +3862,74 @@ test('a call opened while it runs stays open in the saved reply', async () => {
   expect(app.shows('label:Water the beds, water')).toBe(true);
 });
 
+test('the output of a running command stays where the user reads in it', async () => {
+  // As the instance sends it: the newest lines only.
+  const lines = (from: number, to: number) =>
+    `… (earlier output omitted)\n${Array.from(
+      { length: to - from },
+      (_, index) => `bed ${from + index} ${'.'.repeat(40)}`,
+    ).join('\n')}`;
+  const update = (seq: number, output: string) => ({
+    seq,
+    event: { type: 'tool_update', id: 't1', name: 'run_command', output },
+  });
+  const chat: Chat = {
+    id: 'c1',
+    title: 'Beds',
+    updatedAt: at(5),
+    activity: 'working',
+    messages: [
+      { role: 'user', content: [{ type: 'text', text: 'Water the beds.' }] },
+    ],
+    activeRun: { id: 'r1', status: 'running', startedAt: at(5), userTurn: 0 },
+    runs: [{ id: 'r1', status: 'running', startedAt: at(5), userTurn: 0 }],
+  };
+  let more: () => void = () => undefined;
+  const asked = new Promise<void>((resolve) => {
+    more = resolve;
+  });
+  const server = instance([chat], {
+    r1: (after) => {
+      if (after < 3)
+        return sse([
+          { seq: 1, event: { type: 'assistant_start' } },
+          {
+            seq: 2,
+            event: {
+              type: 'tool_start',
+              id: 't1',
+              name: 'run_command',
+              args: { purpose: 'Water the beds', command: 'water' },
+            },
+          },
+          update(3, lines(320, 401)),
+        ]);
+      if (after < 4) return asked.then(() => sse([update(4, lines(380, 460))]));
+      return new Promise(() => undefined);
+    },
+  });
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    network: server.network,
+    host: host(),
+  });
+  await app.waitFor('text:Beds');
+  await app.press('text:Beds');
+  await app.waitFor('label:Water the beds, water, running');
+  await app.press('label:Water the beds, water, running');
+  await app.waitFor('text:/bed 400 /');
+  const place = () =>
+    app.layout('text:/bed 320 /')!.y - app.layout('text:Output')!.y;
+  const end = place();
+  await app.scroll('text:/bed 320 /', -200);
+  await app.waitUntil(() => place() > end);
+  const before = place();
+  more();
+  await app.waitFor('text:/bed 459 /');
+  expect(app.shows('text:/bed 320 /')).toBe(true);
+  expect(place()).toBe(before);
+});
+
 for (const platform of ['web', 'macos', 'ios', 'android'] as const)
   test(`${platform}: a reply counts its seconds, then folds its work away under its answer`, async () => {
     const user = (text: string) => ({
