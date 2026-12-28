@@ -651,6 +651,7 @@ hatch app task runs <id-or-slug> --task <task> --status failed --limit 50 --curs
 hatch app task runs --all --status running --json
 hatch app task get-run <id-or-slug> <run-id> --json
 hatch app task cancel <id-or-slug> <run-id> --json
+hatch app task webhook-secret <id-or-slug> --json
 hatch app task rotate-webhook-secret <id-or-slug> --json
 ```
 
@@ -675,9 +676,13 @@ every App, as the Web Executions page does: each run also has `appId`,
 App and no `--task`. `get-run` prints steps, log,
 input, output and the queue position of a queued run. `cancel` is idempotent
 and prints `canceled: false` with the final status for a finished run.
-`rotate-webhook-secret` replaces the App's shared webhook secret, which the
-App webhook and every task webhook accept, and prints `{ appId, secret }`
-once; callers using the previous secret are rejected from then on. It answers
+`webhook-secret` prints the App's shared webhook secret as it is now, which the
+App webhook and every task webhook accept, as `{ appId, state, secret }`.
+`state` is `set`, `missing` (a webhook asks for a secret and the App has none
+yet) or `unused` (no webhook is enabled, or the App checks the requests
+itself); `secret` is `null` unless it is `set`. Whoever has the secret can call
+these webhooks. `rotate-webhook-secret` replaces it and prints the new one as
+`{ appId, secret }`; callers using the previous secret are rejected from then on. It answers
 `CONFLICT` when the App has neither the App webhook nor a task webhook.
 
 ## App cron jobs

@@ -43,6 +43,7 @@ import {
 } from '../manifest';
 import { nextRun, parseCron } from '../cron-expr';
 import { type DedicatedRunHandle, runInDedicatedInstance } from '../runtime';
+import { webhookSecretUse } from '../webhook-secret';
 
 /** Same bound as a platform call into a backend. */
 export const TASK_RUN_TIMEOUT_MS = 5 * 60 * 1000;
@@ -883,6 +884,43 @@ export async function recoverTaskRuns(): Promise<void> {
 
 /* ----------------------------- webhook secret ------------------------------ */
 
+export type AppWebhookSecret =
+  | { state: 'set'; secret: string }
+  /** A webhook asks for the secret, and the App has none yet. */
+  | { state: 'missing' }
+  /** No webhook of the active deployment asks for it. */
+  | { state: 'unused' };
+
+/** The shared secret the App's webhooks accept now. */
+export async function appWebhookSecret(
+  appId: string,
+): Promise<AppWebhookSecret> {
+  const app = await db.query.apps.findFirst({
+    where: { id: appId },
+    columns: {
+      capabilities: true,
+      currentDeploymentId: true,
+      webhookSecret: true,
+    },
+  });
+  if (!app) throw new AppError(`App "${appId}" not found.`, 404);
+  const deployment = app.currentDeploymentId
+    ? await db.query.deployments.findFirst({
+        where: { id: app.currentDeploymentId },
+        columns: { manifestNormalized: true },
+      })
+    : undefined;
+  if (!deployment) return { state: 'unused' };
+  const use = webhookSecretUse(
+    app.capabilities,
+    deployment.manifestNormalized as NormalizedManifest | null,
+  );
+  if (!use.app && !use.tasks) return { state: 'unused' };
+  return app.webhookSecret
+    ? { state: 'set', secret: app.webhookSecret }
+    : { state: 'missing' };
+}
+
 /**
  * Mint a new shared webhook secret for an App (the App webhook and task
  * webhooks accept it) and return it; the previous secret stops working.
@@ -1196,7 +1234,9 @@ export async function listAppTasks(
           (taskName === null || row.taskName === taskName),
       )
       .reduce((sum, row) => sum + row.count, 0);
-  const anyWebhook = context.tasks.definitions.some((task) => task.webhook);
+  const { tasks: anyWebhook } = webhookSecretUse(null, {
+    tasks: context.tasks,
+  });
   return {
     appId,
     concurrency: context.tasks.concurrency,

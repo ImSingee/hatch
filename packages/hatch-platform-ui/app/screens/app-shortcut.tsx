@@ -28,7 +28,8 @@ import type {
 import { errorText, isCancelled } from './context';
 import { copier } from './copy';
 import type { ManagedApp } from './managed-app';
-import { createPicture, pickedPicture, pictureFailed } from './picture';
+import { pickedPicture, pictureFailed } from './picture';
+import { createPicture } from './picture-state';
 import { createRead } from './read';
 import { ReadPart } from './ReadPart';
 import { RowButtons } from './RowButtons';

@@ -120,7 +120,8 @@ the parts of NSH's engine only it needs. A native package holds them all
 | a chat, Notifications                | about 2.6 MB            |
 | an App's API or one of its documents | about 2.8 MB            |
 
-The first code block in a chat adds 0.8 MB of syntaxes.
+The first code block in a chat adds 0.8 MB of syntaxes. A Desk with room for
+the chat to start beside its widgets adds 29 KB, which the Agent uses too.
 
 - **Markdown is the difference**: the engine's `TextView` with what it shares
   with math is 0.73 MB, more than all its other parts together. The build

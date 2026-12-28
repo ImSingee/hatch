@@ -111,7 +111,7 @@ ${inline('script', boot)}`,
  * an App may load it. */
 const MARKDOWN_PART = 'nsh_part_text_view';
 /** What must open without it. */
-const LIGHT_SCREENS = ['Agent', 'AppPart', 'Apps', 'Desk', 'Me'];
+const LIGHT_SCREENS = ['Agent', 'AppPart', 'Apps', 'Desk', 'Me', 'QuickChat'];
 
 /** Fails when the page has no host, or when one import has brought the
  * Markdown part into the first download, or into that of a screen that shows

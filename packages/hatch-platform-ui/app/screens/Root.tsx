@@ -78,7 +78,6 @@ import type { AppsState } from './apps-state';
 import { BesideLayout, besideSplit, surfaceFold } from './Beside';
 import { createLanguage } from './language-state';
 import { createLeaving } from './leaving';
-import { NewWebhookAddress } from './webhook-address';
 import { errorText, isCancelled } from './context';
 import type { Ctx } from './context';
 import { createNotifications } from './notifications-state';
@@ -369,6 +368,8 @@ function Signed(props: {
    * take it; `at` tells one request from the next. A `null` id asks for the
    * section's own page, with nothing pushed over it. */
   const chatOpening = signal<ChatRequest | null>(null);
+  /** The chat the user opened or deleted last in the Agent. */
+  const chatTaken = signal<string | null>(null);
   const dashboardOpening = signal<{
     dashboardId: string | null;
     /** The page of all dashboards. */
@@ -753,6 +754,15 @@ function Signed(props: {
                         pins={pins}
                         openApp={openApp}
                         askAgent={(prompt) => newChat({ prompt })}
+                        QuickChat={props.screens.QuickChat}
+                        openChat={(id) =>
+                          openLink(
+                            id === null
+                              ? SECTION_PATHS.agent
+                              : `/agent/${encodeURIComponent(id)}`,
+                          )
+                        }
+                        takenChat={chatTaken}
                         browseApps={() => openLink(SECTION_PATHS.apps)}
                         openTasks={(app, page = { name: 'tasks' }) =>
                           openLink(tasksPath(app, page))
@@ -778,6 +788,7 @@ function Signed(props: {
                         openRunner={openRunner}
                         opening={chatOpening}
                         onOpening={() => chatOpening.set(null)}
+                        onTaken={(id) => chatTaken.set(id)}
                       />
                     ),
                   },
@@ -846,7 +857,6 @@ function Signed(props: {
           </SearchContext.Provider>
         </OverPage>
       </BelowAnnouncements>
-      <NewWebhookAddress ctx={ctx} />
       <Search ctx={ctx} search={search} goTo={goTo} openApp={openFound} />
     </BesideLayout>
   );

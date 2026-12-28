@@ -71,6 +71,7 @@ import {
   restartBackendForApp,
 } from './apps/backends';
 import { listKv, setKv, deleteKv } from './apps/kv';
+import { webhookSecretUse } from './apps/webhook-secret';
 import {
   inspectDataTables,
   queryDataTable,
@@ -561,13 +562,9 @@ export const getAppOps = createServerFn({ method: 'GET' })
       webhook: {
         enabled: Boolean(caps?.webhook),
         url: manifest?.webhook?.url ?? null,
-        // Only surface the secret in platform-auth mode. A secret may still be
-        // persisted on the row (kept for rollback safety) while the live mode is
-        // 'none', but it is meaningless there, so don't leak it to the browser.
-        secret:
-          (manifest?.webhook?.auth ?? 'platform') === 'platform'
-            ? (app.webhookSecret ?? null)
-            : null,
+        secret: webhookSecretUse(caps, manifest).app
+          ? (app.webhookSecret ?? null)
+          : null,
         auth: manifest?.webhook?.auth ?? 'platform',
       },
       storage: { enabled: Boolean(caps?.storage) },
