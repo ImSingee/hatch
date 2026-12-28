@@ -209,7 +209,7 @@ final class EngineThemesTests: XCTestCase {
         // One that starts meanwhile: its read is of before, and ends after.
         served.hold("a3")
         first.themes?.startsApp("a3")
-        try await until { [self] in served.reads.last == "a3" }
+        try await until { [self] in served.reads.contains("a3") }
         for app in ["", "a1", "a2", "a3"] { served[app] = "#101418" }
         _ = try await first.answer(.themeChanged, nil)
         let dark = ThemeGround(background: "#101418", isDark: true)
@@ -244,7 +244,7 @@ final class EngineThemesTests: XCTestCase {
         let gate = Gate()
         served.gate = gate
         second.themes?.startsApp("a1")
-        try await until { [self] in served.reads.last == "a1" }
+        try await until { [self] in served.reads.filter { $0 == "a1" }.count == 2 }
         let directory = directory!
         services.onSignedOut = { try? FileManager.default.removeItem(at: directory) }
         let signedOut = Task { try await second.answer(.sessionSignOut, nil) }
