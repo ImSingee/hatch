@@ -14,8 +14,10 @@ import {
   IconMessage,
   IconMessages,
   IconPencil,
+  IconPin,
   IconSettings,
   IconTable,
+  Toast,
   mount,
 } from '@hatch/ui';
 import { Basics } from './sections/basics';
@@ -26,6 +28,8 @@ import { Feedback } from './sections/feedback';
 import { Inputs } from './sections/inputs';
 import { Navigation } from './sections/navigation';
 import { Patterns } from './sections/patterns';
+
+const PINNED = ['Garden beds', 'Tool shed', 'Seed swaps'];
 
 function Gallery() {
   const start = host.params.section;
@@ -76,6 +80,19 @@ function Gallery() {
         },
       ]}
       actions={<IconButton icon={IconSettings} label="Gallery settings" />}
+      shortcuts={{
+        title: 'Pinned',
+        icon: IconPin,
+        items: PINNED.map((name) => ({
+          id: name,
+          label: name,
+          icon: { name },
+          onPress: () => Toast.success(`Opens ${name}`),
+          menu: [
+            { label: 'Open', onSelect: () => Toast.success(`Opens ${name}`) },
+          ],
+        })),
+      }}
     />
   );
 }

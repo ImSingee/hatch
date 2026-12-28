@@ -103,7 +103,16 @@
     "nothingToAddDescription": "你的 App 都还没有提供小组件。让 Agent 给你常用的 App 加一个。",
     "askForWidget": "让 Agent 添加",
     "askForWidgetPrompt": "给这个 App 添加一个仪表盘小组件：",
-    "browseApps": "浏览 App"
+    "browseApps": "浏览 App",
+    "today": {
+      "title": "今天",
+      "runs": {
+        "one": "1 次运行",
+        "other": "%{count} 次运行"
+      },
+      "runsAtLeast": "至少 %{count} 次运行",
+      "empty": "今天还没有运行"
+    }
   },
   "dashboards": {
     "title": "仪表盘",
@@ -557,6 +566,7 @@
     "archivedDescription": "它不再运行，源码和数据都还在。可以在 App 详情里恢复。",
     "pagelessTitle": "%{name} 没有界面",
     "tasksDescription": "它通过任务工作：可以运行一个任务，或查看运行过的记录。",
+    "widgetsDescription": "它以小组件的形式显示在仪表盘上。",
     "backendDescription": "它在后台工作，由定时任务、Webhook 或其他 App 调用。",
     "openTasks": "打开任务",
     "pin": "固定到桌面",
@@ -830,7 +840,6 @@
     "goTo": "前往",
     "settings": "设置",
     "apps": "App",
-    "executions": "执行记录",
     "meDetail": "你的账户和设置",
     "empty": "没有匹配项。试试 App 或页面名称。"
   },
@@ -1278,7 +1287,6 @@
         "agent": "Agent",
         "apps": "全部 App",
         "dashboards": "仪表盘",
-        "executions": "执行记录",
         "settings": "设置"
       }
     },
@@ -1381,6 +1389,12 @@
       "signOutDescription": "最近活跃于 %{when} 的会话将立即结束，需要重新登录。同一设备上的其他会话不受影响。",
       "signOutFailed": "无法退出此会话"
     }
+  },
+  "executions": {
+    "title": "执行记录",
+    "description": "所有 App 的任务运行记录",
+    "emptyTitle": "还没有运行过任务",
+    "emptyDescription": "App 任务的每次运行都会显示在这里，无论以哪种方式启动。"
   },
   "tasks": {
     "title": "任务",

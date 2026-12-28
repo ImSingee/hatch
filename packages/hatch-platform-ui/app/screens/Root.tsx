@@ -13,9 +13,12 @@ import {
   IconBell,
   IconButton,
   IconDashboard,
+  IconInfoCircle,
   IconLogin,
   IconMessages,
+  IconPin,
   IconUser,
+  IconX,
   If,
   Page,
   Skeleton,
@@ -24,7 +27,7 @@ import {
   setLabels,
   signal,
 } from '@hatch/ui';
-import type { LibraryLabels } from '@hatch/ui';
+import type { AppShortcuts, LibraryLabels } from '@hatch/ui';
 import {
   View,
   cleanup,
@@ -53,6 +56,7 @@ import { LANGUAGES } from '../core/account';
 import type { Language, MessageMode } from '../core/account';
 import { appPath } from '../core/apps';
 import type { AppSummary, AppTarget } from '../core/apps';
+import { pinTarget } from '../core/desk';
 import type { DeskChange } from '../core/desk';
 import { Instance } from '../core/instance';
 import { linkTarget, tasksPath } from '../core/links';
@@ -80,6 +84,7 @@ import type { Ctx } from './context';
 import { createNotifications } from './notifications-state';
 import { createPages } from './pages-state';
 import type { NewChatSeed } from './new-chat-state';
+import { createPins } from './pins-state';
 import { createRead } from './read';
 import { createStart } from './start';
 import type { Screens } from './screens';
@@ -311,6 +316,10 @@ function Signed(props: {
     }),
   );
   cleanup(notifications.dispose);
+  /** The pinned Apps, for the sidebar and the Desk. */
+  const pins = createPins(instance);
+  cleanup(pins.dispose);
+  cleanup(onDeskChanged(pins.changed));
   // The Desk, unless the page's address or the user's homepage (`startup`)
   // names something else.
   const section = signal('desk');
@@ -319,11 +328,14 @@ function Signed(props: {
   const asks = counter();
   /** The App another screen asked to open, for the Apps screen. */
   const request = signal<(AppTarget & { at: number }) | null>(null);
+  /** Apps does not look for it yet: it may not be made. */
+  const requested = signal(false);
   const openApp = (target: AppTarget) => {
     startup?.end();
     pages.leave();
     // A new `at` each time, so the same App asked for again opens again.
     request.set({ ...target, at: asks.next() });
+    requested.set(true);
     section.set('apps');
   };
   // An App or a widget asked to open an App (`hatch.nav.open`).
@@ -361,6 +373,8 @@ function Signed(props: {
     appId: string | null;
     /** A page about its tasks, not its details. */
     tasks?: TasksPage;
+    /** The runs of all Apps. */
+    executions?: true;
     at: number;
   } | null>(null);
   const settingsOpening = signal<{ page: SettingsPage | null } | null>(null);
@@ -401,6 +415,10 @@ function Signed(props: {
         appDetails.set({ appId: target.slug, tasks: target.page, at });
         section.set('apps');
         return;
+      case 'executions':
+        appDetails.set({ appId: null, executions: true, at });
+        section.set('apps');
+        return;
       case 'agent':
         chatOpening.set({
           chatId: target.chatId ?? null,
@@ -429,27 +447,12 @@ function Signed(props: {
         return;
     }
   };
-  /** Shows a page of the instance the user picked: a section, or one only the
-   * web has. */
+  /** Shows a page of the instance the user picked; Me as it was left. */
   const goTo = (path: string) => {
-    if (path === SECTION_PATHS.me) {
-      startup?.end();
-      pages.leave();
-      section.set('me');
-    } else if (linkTarget(path, session.origin)?.kind !== 'url') openLink(path);
-    else if (browser) {
-      // In a tab of its own: in this one it would end the Apps that run and
-      // what is written here.
-      if (!browser.openTab(session.origin + path))
-        Toast.error(t('webPage.browserFailed'));
-    } else {
-      // It may show here, where the homepage would take its place.
-      startup?.end();
-      ctx.openUrl(session.origin + path).catch((error: unknown) => {
-        if (!isCancelled(error))
-          Toast.error(t('webPage.browserFailed'), errorText(error));
-      });
-    }
+    if (path !== SECTION_PATHS.me) return openLink(path);
+    startup?.end();
+    pages.leave();
+    section.set('me');
   };
   /** Starts a chat with the Agent, with `seed` in the message. */
   const newChat = (seed: NewChatSeed) => {
@@ -477,24 +480,36 @@ function Signed(props: {
         if (kind !== 'url' || host.apps?.openPage) openLink(path);
       });
   if (host.links) cleanup(host.links.onOpen((event) => openLink(event.path)));
+  /** What the section on screen is still asked to show. What another one is
+   * asked for does not count: its file may be long in coming, and the user is
+   * elsewhere. */
+  const awaited = () => {
+    switch (section()) {
+      case 'desk':
+        return dashboardOpening() !== null;
+      case 'agent':
+        return chatOpening() !== null;
+      case 'apps':
+        return requested() || appDetails() !== null;
+      case 'notifications':
+        return pushOpened() !== null;
+      default:
+        return settingsOpening() !== null;
+    }
+  };
   /** The path of the section or of the page in it on screen; `undefined`
    * while something is still asked to show. */
   const shown = () => {
-    if (
-      chatOpening() ||
-      dashboardOpening() ||
-      appDetails() ||
-      pushOpened() ||
-      settingsOpening()
-    )
-      return undefined;
+    if (awaited()) return undefined;
     const path = address.shown();
     return path === null ? SECTION_PATHS[section()] : path;
   };
   /** The page of the App the Apps look for; `null` when they look for none. */
   const sought = () => {
     const app = request();
-    return app && section() === 'apps' && address.shown() === undefined
+    return app &&
+      section() === 'apps' &&
+      (requested() || address.shown() === undefined)
       ? appPath(app.slug, app.route)
       : null;
   };
@@ -529,6 +544,11 @@ function Signed(props: {
   const first = computed(() =>
     startup?.waiting() ? undefined : untracked(section),
   );
+  // The Desk reads the pins itself, with all it shows.
+  effect(() => {
+    if (!startup?.waiting() && section() !== 'desk')
+      untracked(() => void pins.start());
+  });
   if (host.commands)
     cleanup(
       host.commands.onCommand(({ command }) => {
@@ -618,6 +638,50 @@ function Signed(props: {
     if (external || gone) untracked(() => besideId.set(null));
   });
   const unread = () => notifications.unread();
+  /** The pinned Apps in the sidebar, to open from every page. Their order and
+   * names are changed on the Desk. */
+  const shortcuts = (): AppShortcuts => {
+    const list = pins.pins() ?? [];
+    const icons = pins.icons();
+    return {
+      title: t('desk.pins.title'),
+      icon: IconPin,
+      items: list.map((pin) => {
+        const app = pins.apps().find((entry) => entry.id === pin.appId);
+        const open = () => openApp(pinTarget(pin, list));
+        return {
+          id: pin.id,
+          label: pin.label,
+          icon: {
+            name: app?.name ?? pin.label,
+            src: (app?.iconPath && icons[app.iconPath]) || undefined,
+            colorKey: pin.appId,
+          },
+          onPress: open,
+          menu: [
+            { label: t('desk.pins.open'), icon: IconApps, onSelect: open },
+            {
+              label: t('desk.pins.details'),
+              icon: IconInfoCircle,
+              onSelect: () =>
+                openLink(`/app/${encodeURIComponent(pin.appSlug)}/manage`),
+            },
+            'separator',
+            {
+              label: t('desk.pins.unpin'),
+              icon: IconX,
+              destructive: true,
+              onSelect: () => {
+                pins.unpin(pin.id).catch((error: unknown) => {
+                  Toast.error(t('desk.pins.unpinFailed'), errorText(error));
+                });
+              },
+            },
+          ],
+        };
+      }),
+    };
+  };
   /** Apps shows an App itself, as it does while another section is open. */
   const appShown = signal(false);
   // A tab bar on phones, a sidebar on wide panes, as each platform has it;
@@ -667,6 +731,7 @@ function Signed(props: {
                     </If>
                   </>
                 }
+                shortcuts={shortcuts()}
                 sections={[
                   {
                     id: 'desk',
@@ -675,12 +740,14 @@ function Signed(props: {
                     content: () => (
                       <Desk
                         ctx={ctx}
+                        pins={pins}
                         openApp={openApp}
                         askAgent={(prompt) => newChat({ prompt })}
                         browseApps={() => openLink(SECTION_PATHS.apps)}
-                        openTasks={(appId) =>
-                          openLink(tasksPath(appId, { name: 'tasks' }))
+                        openTasks={(app, page = { name: 'tasks' }) =>
+                          openLink(tasksPath(app, page))
                         }
+                        openExecutions={() => openLink('/executions')}
                         opening={dashboardOpening}
                         onOpening={() => dashboardOpening.set(null)}
                         onChanged={onDeskChanged}
@@ -714,8 +781,10 @@ function Signed(props: {
                         apps={appsOf}
                         beside={beside}
                         Tasks={props.screens.Tasks}
+                        Executions={props.screens.Executions}
                         onAppShown={(shown) => appShown.set(shown)}
                         request={request}
+                        onRequest={() => requested.set(false)}
                         details={appDetails}
                         onDetails={() => appDetails.set(null)}
                         askAgent={(appId) => newChat({ appId })}

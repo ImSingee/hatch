@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { DashboardDetail } from '../app/core/desk';
 import { UiError } from '../app/core/errors';
 import { createDesk } from '../app/screens/desk-state';
+import { createPins } from '../app/screens/pins-state';
 import type { Ctx } from '../app/screens/ctx';
 
 vi.mock('nsh', () => ({
@@ -91,10 +92,11 @@ async function desk() {
     listPins: async () => [],
     listApps: async () => [],
   };
-  const state = createDesk({
-    instance,
-    host: {},
-  } as unknown as Pick<Ctx, 'host' | 'instance'>);
+  const ctx = { instance, host: {} } as unknown as Pick<
+    Ctx,
+    'host' | 'instance'
+  >;
+  const state = createDesk(ctx, createPins(ctx.instance));
   void state.refresh();
   await settled();
   const edit = async (detail: DashboardDetail) => {

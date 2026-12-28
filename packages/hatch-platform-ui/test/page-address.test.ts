@@ -214,6 +214,18 @@ it.each([undefined, '/agent/c1'])(
   },
 );
 
+// The pages over the App list go first, and with them NSH leaves the entry of
+// the top one, which has the address of the one under it.
+it('adds an entry for an App opened from a page over the list, however late it comes', async () => {
+  await start('/executions', '/executions');
+  await vi.advanceTimersByTimeAsync(1000);
+  await show(undefined);
+  page.stepped();
+  await vi.advanceTimersByTimeAsync(50);
+  await show('/app/x');
+  expect(history()).toEqual(['/executions', '/app/x']);
+});
+
 it('opens nothing where Back uncovered the page the entry names', async () => {
   await start('/app/a/tasks', '/app/a/tasks');
   await show('/app/a/tasks/water');
@@ -223,6 +235,18 @@ it('opens nothing where Back uncovered the page the entry names', async () => {
   page.moved({ url: page.entries[1] });
   await show('/app/a/tasks/water');
   expect([page.at, opened]).toEqual([1, []]);
+});
+
+it('takes the runs of all Apps for a page of the Apps section', async () => {
+  await start('/apps', '/apps');
+  await show('/executions');
+  await show('/app/a/tasks/runs/r1', 1000);
+  // Forward leads to the run without the list under it.
+  await step(-1, '/apps');
+  expect([page.at, history()]).toEqual([
+    1,
+    ['/apps', '/apps', '/app/a/tasks/runs/r1'],
+  ]);
 });
 
 it('keeps the entry of a page the user left while it was still looked for', async () => {
