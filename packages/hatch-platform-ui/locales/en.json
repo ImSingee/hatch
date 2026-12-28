@@ -1124,7 +1124,8 @@
       "availableTitle": "An update for this App",
       "available": "This App was built for compatibility version %{version}; the latest is %{latest}. It still runs. The Agent can bring it up to date and deploy it again."
     },
-    "tasks": "Tasks"
+    "tasks": "Tasks",
+    "tasksDescription": "Run them, and see how their runs went"
   },
   "dataTables": {
     "title": "Data tables",

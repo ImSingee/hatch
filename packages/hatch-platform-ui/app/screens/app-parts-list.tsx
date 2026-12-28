@@ -75,6 +75,7 @@ export function AppPartsList(props: {
             id: 'tasks',
             icon: IconChecklist,
             title: t('appDetails.tasks'),
+            description: t('appDetails.tasksDescription'),
             value: count(parts.tasks),
             onPress: props.onTasks,
           }

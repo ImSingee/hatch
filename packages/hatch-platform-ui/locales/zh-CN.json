@@ -1124,7 +1124,8 @@
       "availableTitle": "这个 App 有更新",
       "available": "这个 App 使用兼容性版本 %{version}，最新为 %{latest}。它仍能运行，可以让 Agent 更新到最新并重新部署。"
     },
-    "tasks": "任务"
+    "tasks": "任务",
+    "tasksDescription": "运行任务，查看运行结果"
   },
   "dataTables": {
     "title": "数据表",
