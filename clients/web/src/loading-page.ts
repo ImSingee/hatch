@@ -31,6 +31,8 @@ type Words = { en: string; 'zh-CN': string };
 const both = (words: Words) =>
   `<span lang="en">${words.en}</span><span lang="zh-CN">${words['zh-CN']}</span>`;
 
+/** The logo is asked for before the engine takes the line: WebKit draws nothing
+ * of the page until it has some of it. */
 export function loadingMarkup(
   words: Record<
     'slow' | 'stalled' | 'failed' | 'stuck' | 'again' | 'classic',
@@ -40,7 +42,7 @@ export function loadingMarkup(
   const line = (state: LoadingState & keyof typeof words) =>
     `<p data-when="${state}">${both(words[state])}</p>`;
   return `<div id="${LOADING}">
-<img src="/logo192.png?v=20260828" alt="" width="44" height="44">
+<img src="/logo192.png?v=20260828" alt="" width="44" height="44" fetchpriority="high">
 <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
 <div role="status">${line('slow')}${line('stalled')}${line('failed')}${line('stuck')}</div>
 <div class="ways"><button type="button" id="again">${both(words.again)}</button><a id="classic" href="?web-ui=react">${both(words.classic)}</a></div>
