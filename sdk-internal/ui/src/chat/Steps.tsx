@@ -16,7 +16,8 @@ import {
   IconSparkles,
 } from '../icons/icons.gen';
 import { Icon } from '../icons/Icon';
-import { KeepPlaceContext } from './Thread';
+// Not from `Thread`: it draws Markdown, which a page with a step may do without.
+import { KeepPlaceContext } from './keep-place';
 
 /** How a step went, or that it is the Agent thinking. */
 export type StepMark = 'running' | 'done' | 'failed' | 'canceled' | 'thinking';
