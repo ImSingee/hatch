@@ -44,9 +44,11 @@ import {
 } from '../core/shared/model-limits.gen';
 import type { CatalogLimits } from '../core/shared/model-limits.gen';
 import { errorText } from './context';
+import { FormDialog } from './FormDialog';
+import type { Hold } from './FormDialog';
 import { ModelSearch } from './model-search';
-import { FormDialog, catalogProviderName, numberText } from './provider-parts';
-import type { Hold, Presets } from './provider-parts';
+import { catalogProviderName, numberText } from './provider-parts';
+import type { Presets } from './provider-parts';
 
 export function AddModel(props: {
   requests: ProviderRequests;

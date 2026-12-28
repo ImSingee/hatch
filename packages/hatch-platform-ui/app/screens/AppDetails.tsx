@@ -47,23 +47,33 @@ import type { AppSummary } from '../core/apps';
 import type { DeskChange } from '../core/desk';
 import { UiError } from '../core/errors';
 import { ApplicationSection } from './Application';
-import { AppBackendPart, AppDatabasePart, AppStoragePart } from './app-backend';
+import {
+  AppBackendPart,
+  AppDataTablesPart,
+  AppDatabasePart,
+  AppStoragePart,
+} from './app-backend';
 import { AppFacts, AppIcon } from './app-basics';
 import { AppHomeActions } from './app-home-actions';
 import { AppShortcutPart } from './app-shortcut';
 import { AppThemeSection } from './AppTheme';
 import type { Ctx } from './context';
+import { DataTables } from './DataTables';
 import { errorText, isCancelled } from './context';
 import { openManage } from './manage';
 import { changeErrorText } from './managed-app';
 import type { ManagedApp } from './managed-app';
-import { createPicture } from './picture';
+import { createPicture } from './picture-state';
 import { createRead } from './read';
 import { RetryNote } from './RetryNote';
 
 /** The App whose details show: by its id, or by its slug from a link, as
  * `GetApp` takes either. */
 export type DetailsTarget = { appId: string; slug: string };
+
+/** A page of its own under the details. */
+export type AppPart = 'data-tables';
+export type PartTarget = DetailsTarget & { part: AppPart };
 
 const isGone = (error: unknown) =>
   error instanceof UiError && error.code === 'not_found';
@@ -74,6 +84,8 @@ export function AppDetails(props: {
   slug: string;
   /** Opens the App, where the screen that pushed this page opens Apps. */
   onOpen: (app: AppSummary) => void;
+  /** Goes on to one of its pages. */
+  onPart: (target: PartTarget) => void;
   /** The App was deleted: the page has nothing to show any more. */
   onGone: () => void;
   /** Hears what the instance's events say of the Apps and the pins. */
@@ -164,12 +176,25 @@ export function AppDetails(props: {
     return act(
       archived ? t('appDetails.archiveFailed') : t('appDetails.restoreFailed'),
       async () => {
-        await requests.archive(current.id, archived);
+        const complete = await requests.archive(current.id, archived);
         ctx.appChanged(current, archived);
         await read.follow();
-        Toast.success(
-          archived ? t('appDetails.archiveDone') : t('appDetails.restoreDone'),
-        );
+        if (!complete)
+          Toast.show({
+            title: archived
+              ? t('appDetails.archivePartlyTitle')
+              : t('appDetails.restorePartlyTitle'),
+            description: archived
+              ? t('appDetails.archivePartly')
+              : t('appDetails.restorePartly'),
+            tone: 'warning',
+          });
+        else
+          Toast.success(
+            archived
+              ? t('appDetails.archiveDone')
+              : t('appDetails.restoreDone'),
+          );
       },
     );
   };
@@ -184,9 +209,16 @@ export function AppDetails(props: {
     )
       return;
     await act(t('appDetails.deleteFailed'), async () => {
-      await requests.remove(current.id);
+      const complete = await requests.remove(current.id);
       ctx.appChanged(current, true);
-      Toast.success(t('appDetails.deleted', { name: current.name }));
+      const title = t('appDetails.deleted', { name: current.name });
+      if (complete) Toast.success(title);
+      else
+        Toast.show({
+          title,
+          description: t('appDetails.deletePartly'),
+          tone: 'warning',
+        });
       props.onGone();
     });
   };
@@ -371,6 +403,23 @@ export function AppDetails(props: {
             >
               <AppDatabasePart managed={managed} app={current} />
             </If>
+            <If
+              when={
+                current().dataTables.on || current().dataTables.name !== null
+              }
+            >
+              <AppDataTablesPart
+                managed={managed}
+                app={current}
+                onOpen={() =>
+                  props.onPart({
+                    appId: current().id,
+                    slug: current().slug,
+                    part: 'data-tables',
+                  })
+                }
+              />
+            </If>
             <If when={current().storage}>
               <AppStoragePart />
             </If>
@@ -420,6 +469,15 @@ export function AppDetails(props: {
       </If>
     </Page>
   );
+}
+
+/** The page of one `AppPart`. */
+export function AppPartPage(props: { ctx: Ctx; target: PartTarget }) {
+  const { appId, slug, part } = untracked(() => props.target);
+  switch (part) {
+    case 'data-tables':
+      return <DataTables ctx={props.ctx} appId={appId} slug={slug} />;
+  }
 }
 
 /** Why the App's version does not run on this platform, or soon may not. */

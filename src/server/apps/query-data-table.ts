@@ -8,10 +8,55 @@ import {
   assertDataTableAccess,
   DATA_AGENT_RESULT_MAX_CHARS,
   executeDataTableRawSql,
+  getDataTableRow,
   inspectDataTables,
+  listDataTableMigrations,
   mutateDataTable,
   queryDataTable,
 } from './data-table/service';
+
+/** Why Postgres takes no such value, by its error code. */
+function refusedValue(code: string): string | null {
+  switch (code) {
+    case '22003':
+    case '22008':
+      return 'A value is out of the range of its field.';
+    case '22021':
+    case '22P05':
+      return 'Text cannot contain the character U+0000.';
+    case '54000':
+      return 'A value is too long for an index of its table.';
+    default:
+      return code.startsWith('22') && code.length === 5
+        ? 'The table does not take one of the values.'
+        : null;
+  }
+}
+
+/** What Postgres says of a change that breaks a rule of the table, without
+ * the values its own text quotes; other errors as they are. */
+function brokenRule(error: unknown): unknown {
+  const { code, constraint_name: name } = (error ?? {}) as {
+    code?: unknown;
+    constraint_name?: unknown;
+  };
+  if (typeof code !== 'string' || error instanceof AppError) return error;
+  const by = typeof name === 'string' && name ? ` (${name})` : '';
+  const nothing = ' Nothing of the batch was changed.';
+  if (code === '23505')
+    return new AppError(
+      `Another row already has a value that must be unique${by}.${nothing}`,
+      409,
+    );
+  if (code === '23503')
+    return new AppError(
+      'A reference names a row that does not exist, or a row to delete is ' +
+        `still referred to${by}.${nothing}`,
+      409,
+    );
+  const refused = refusedValue(code);
+  return refused ? new AppError(`${refused}${nothing}`, 400) : error;
+}
 
 export async function queryAppDataTable(
   id: string,
@@ -31,6 +76,12 @@ export async function queryAppDataTable(
       if (!inspected) return { action: 'inspect', data: null };
 
       const { schema, schemaHash, tables } = inspected;
+      if (input.namesOnly) {
+        return {
+          action: 'inspect',
+          data: { schema: { ...schema, tables: {} }, schemaHash, tables },
+        };
+      }
       if (!input.table) {
         const full = { schema, schemaHash, tables };
         if (
@@ -77,9 +128,10 @@ export async function queryAppDataTable(
     }
 
     case 'query': {
-      const { action: _action, ...query } = input;
+      const { action: _action, maxValueChars, ...query } = input;
       const result = await queryDataTable(id, query, {
         resultMaxChars: DATA_AGENT_RESULT_MAX_CHARS,
+        ...(maxValueChars === undefined ? {} : { maxValueChars }),
       });
       return {
         action: 'query',
@@ -87,15 +139,34 @@ export async function queryAppDataTable(
         cursor: result.cursor,
         revision: result.revision,
         truncated: result.truncated ?? false,
+        ...(result.shortened ? { shortened: result.shortened } : {}),
+      };
+    }
+
+    case 'get': {
+      const { action: _action, ...row } = input;
+      return { action: 'get', record: await getDataTableRow(id, row) };
+    }
+
+    case 'migrations': {
+      const { action: _action, ...page } = input;
+      return {
+        action: 'migrations',
+        ...(await listDataTableMigrations(id, page, {
+          resultMaxChars: DATA_AGENT_RESULT_MAX_CHARS,
+        })),
       };
     }
 
     case 'mutate': {
-      const { action: _action, ...mutation } = input;
+      const { action: _action, maxValueChars, ...mutation } = input;
       return {
         action: 'mutate',
         ...(await mutateDataTable(id, mutation, {
           resultMaxChars: DATA_AGENT_RESULT_MAX_CHARS,
+          ...(maxValueChars === undefined ? {} : { maxValueChars }),
+        }).catch((error: unknown) => {
+          throw brokenRule(error);
         })),
       };
     }

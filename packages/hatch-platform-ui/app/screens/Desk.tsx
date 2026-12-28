@@ -67,11 +67,11 @@ import { ThemeScope, currentPane } from '@hatch/ui/surfaces';
 import type { MenuEntry } from '@hatch/ui';
 import type { AppSummary, AppTarget } from '../core/apps';
 import type { TasksPage } from '../core/links';
-import { AppDetails } from './AppDetails';
+import { AppDetails, AppPartPage } from './AppDetails';
 import { DashboardEditor } from './DashboardEditor';
 import { Dashboards } from './Dashboards';
 import { createDashboardDialogs } from './dashboard-dialogs';
-import type { DetailsTarget } from './AppDetails';
+import type { DetailsTarget, PartTarget } from './AppDetails';
 import { IDEAS } from './ideas';
 import {
   COLUMNS,
@@ -566,7 +566,8 @@ type Route =
   | { name: 'desk' }
   | { name: 'dashboards' }
   | { name: 'edit'; id: string; breakpoint: Breakpoint; adding: boolean }
-  | ({ name: 'app' } & DetailsTarget);
+  | ({ name: 'app' } & DetailsTarget)
+  | ({ name: 'appPart' } & PartTarget);
 
 export function Desk(props: {
   ctx: Ctx;
@@ -628,6 +629,7 @@ export function Desk(props: {
             ctx={props.ctx}
             appId={route.appId}
             slug={route.slug}
+            onPart={(target) => nav.push({ name: 'appPart', ...target })}
             onGone={() => nav.remove(route)}
             onChanged={props.onChanged}
             onOpen={(app) => {
@@ -641,6 +643,8 @@ export function Desk(props: {
               props.openTasks(route.appId);
             }}
           />
+        ) : route.name === 'appPart' ? (
+          <AppPartPage ctx={props.ctx} target={route} />
         ) : route.name === 'dashboards' ? (
           <Dashboards
             ctx={props.ctx}

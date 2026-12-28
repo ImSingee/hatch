@@ -567,7 +567,10 @@ hatch app kv set <id> <key> --file - --no-secret --json
 hatch app kv delete <id> <key> --json
 hatch app data-table inspect <id> --table records --json
 hatch app data-table query <id> --file ./query.json --json
+hatch app data-table query <id> --file ./query.json --max-value-chars 200 --json
+hatch app data-table get <id> --table records --id <row-id> --field body --json
 hatch app data-table mutate <id> --file ./mutations.json --json
+hatch app data-table migrations <id> --limit 20 --cursor '<nextCursor>' --json
 hatch app data-table sql <id> --file ./query.sql --statement-timeout-ms 30000 --json
 hatch app db query <id> --file ./query.sql --json
 hatch app data-table delete-database <id-or-slug> --delete-table-data --json
@@ -591,6 +594,19 @@ KV set reads raw UTF-8 (including empty strings and trailing whitespace), up to
 64 KiB. Omitting the secret option preserves an existing flag; `--no-secret`
 clears it and new keys default nonsecret. Secrets are masked unless requested.
 List retains `nextCursor`; no prefix filter exists. Limits remain 1–100.
+
+`inspect` leaves the tables out of a schema longer than 60,000 characters
+(`truncated: true`). `--names-only` lists every table with its row estimate,
+and `--table` then reads one.
+
+`query` and `mutate` answer whole values and refuse a row (`mutate`: a batch,
+which then changes nothing) longer than 60,000 characters. `--max-value-chars
+<16-10000>`, or `maxValueChars` in the input file but not both, cuts longer
+text to its start and a longer JSON value to the start of its JSON text, and
+adds `shortened`: `[{id, field, length}]` with every one that was cut. Read such
+a value with `data-table get`, which prints one row, or its `id` and one
+`--field`, whole (at most 256 KiB; `record` is `null` without such a row).
+`data-table migrations` lists the applied schema changes, newest first.
 
 Query JSON contains `table`, optional `where`, `orderBy`, `cursor`, `limit`;
 mutation JSON contains `operations` with insert, patch (including `unset`),

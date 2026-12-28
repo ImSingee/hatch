@@ -46,3 +46,13 @@ test('keeps the detail of an item that the search hides', async () => {
   expect(app.shows('label:Count in South bed')).toBe(true);
   expect(app.shows('text:Soil is dry')).toBe(true);
 });
+
+for (const platform of ['web', 'macos', 'windows'] as const)
+  test(`opens a table's row by a press or with the keys on ${platform}`, async () => {
+    const app = await open('./table.tsx', { platform });
+    await app.press('text:North');
+    await app.waitFor('text:Opened North');
+    await app.keyboard.press('down');
+    await app.keyboard.press('enter');
+    await app.waitFor('text:Opened South');
+  });

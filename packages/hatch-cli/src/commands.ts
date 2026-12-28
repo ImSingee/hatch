@@ -563,20 +563,36 @@ const definitions: readonly CliCommandDefinition[] = [
   },
   {
     path: ['app', 'data-table', 'inspect'],
-    usage: 'app data-table inspect <app-id> [--table <name>]',
-    description: 'Inspect App Data Table metadata.',
+    usage: 'app data-table inspect <app-id> [--table <name> | --names-only]',
+    description:
+      "Print the live schema of the App's Data Tables, its hash, and each table's estimated row count; --table limits it to one table. A schema longer than 60,000 characters comes without its tables and with truncated true: list them with --names-only, which leaves the fields out, then read them one by one with --table. data is null while no schema is deployed.",
   },
   {
     path: ['app', 'data-table', 'query'],
-    usage: 'app data-table query <app-id> --file <path|->',
+    usage:
+      'app data-table query <app-id> --file <path|-> [--max-value-chars <n>]',
     description:
-      'Execute the App data operation with domain limits and complete results.',
+      'Read rows of one table: the input file is JSON with table and optional where, orderBy, cursor, limit (1-200, default 50) and maxValueChars. A page ends at about 60,000 characters (truncated true; go on with the cursor), and one row longer than that is refused. For such rows pass --max-value-chars (16-10000): text longer than that comes as its start, a longer JSON value as the start of its JSON text, and shortened in the output lists each one as {id, field, length} with its whole length. Read one of them whole with app data-table get; do not write a shortened value back.',
+  },
+  {
+    path: ['app', 'data-table', 'get'],
+    usage:
+      'app data-table get <app-id> --table <name> --id <row-id> [--field <name>]',
+    description:
+      'Print one row with every value whole, at most 256 KiB; with --field only its id and that field. Prints {action, record}; record is null when the table has no such row.',
   },
   {
     path: ['app', 'data-table', 'mutate'],
-    usage: 'app data-table mutate <app-id> --file <path|->',
+    usage:
+      'app data-table mutate <app-id> --file <path|-> [--max-value-chars <n>]',
     description:
-      'Execute the App data operation with domain limits and complete results.',
+      'Insert, patch, increment or delete rows, all or none: the input file is JSON with operations (1-100) and optional maxValueChars. The output has the resulting rows; when they are longer than 60,000 characters nothing is changed. For such rows pass --max-value-chars (16-10000), which shortens long values in the output only, as in app data-table query; what is stored stays whole.',
+  },
+  {
+    path: ['app', 'data-table', 'migrations'],
+    usage: 'app data-table migrations <app-id> [--limit <n>] [--cursor <c>]',
+    description:
+      "List the applied changes of the Data Tables' schema, newest first, each with its deployment, schema hash, SQL, time, and destructive when it removed or converted data. 50 per page by default (1-200); a page ends earlier at about 60,000 characters, and one change longer than that comes whole, alone on its page. Pass the printed nextCursor as --cursor for the next page (null on the last).",
   },
   {
     path: ['app', 'data-table', 'sql'],

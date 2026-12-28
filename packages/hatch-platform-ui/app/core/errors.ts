@@ -25,6 +25,9 @@ export type UiErrorCode =
   | 'too_large'
   /** The instance takes no more of these for now. */
   | 'too_many'
+  /** The instance does not answer for an App's Data Tables now: a deployment
+   * is changing them. Nothing was done. */
+  | 'tables_busy'
   /** The event stream broke off; reconnect to resume. */
   | 'stream_interrupted'
   | 'cancelled'
@@ -83,6 +86,9 @@ export class UiError extends Error {
     /** `provider_list_refused`: what the provider answered, in its own words;
      * `details: ''`: it gave none. */
     readonly refusal: ProviderRefusal | null = null,
+    /** The instance itself answered so, and named a code: not a proxy, nor a
+     * failure on the way. */
+    readonly own: boolean = false,
   ) {
     super(message);
     this.name = 'UiError';

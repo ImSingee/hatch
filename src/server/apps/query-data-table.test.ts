@@ -3,6 +3,8 @@ import type { DataSchemaDescriptor } from './data-table/schema';
 
 const mocks = vi.hoisted(() => ({
   assertAccess: vi.fn<(...args: unknown[]) => Promise<void>>(),
+  get: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+  migrations: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   executeRaw: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   inspect: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
   mutate: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -13,7 +15,9 @@ vi.mock('./data-table/service', () => ({
   assertDataTableAccess: mocks.assertAccess,
   DATA_AGENT_RESULT_MAX_CHARS: 60_000,
   executeDataTableRawSql: mocks.executeRaw,
+  getDataTableRow: mocks.get,
   inspectDataTables: mocks.inspect,
+  listDataTableMigrations: mocks.migrations,
   mutateDataTable: mocks.mutate,
   queryDataTable: mocks.query,
 }));
@@ -123,6 +127,20 @@ describe('queryAppDataTable', () => {
         truncated: true,
       },
     });
+
+    // The names lead on to each table, however many fields there are.
+    const names = await queryAppDataTable('app', {
+      action: 'inspect',
+      namesOnly: true,
+    });
+    expect(names).toMatchObject({
+      data: { schema: { tables: {} }, schemaHash: 'hash' },
+    });
+    expect(names).toHaveProperty(
+      'data.tables.length',
+      Object.keys(largeSchema.tables).length,
+    );
+    expect(names).not.toHaveProperty('data.truncated');
     expect(JSON.stringify(result, null, 2).length).toBeLessThan(60_000);
   });
 
@@ -200,6 +218,56 @@ describe('queryAppDataTable', () => {
       { resultMaxChars: 60_000 },
     );
   });
+
+  it('keeps maxValueChars out of the operation and answers what it cut', async () => {
+    const shortened = [{ id: 'row-1', field: 'body', length: 70_000 }];
+    mocks.query.mockResolvedValue({
+      items: [],
+      cursor: null,
+      revision: 2,
+      shortened,
+    });
+    await expect(
+      queryAppDataTable('app', {
+        action: 'query',
+        table: 'items',
+        where: [],
+        limit: 50,
+        maxValueChars: 200,
+      }),
+    ).resolves.toMatchObject({ shortened });
+    expect(mocks.query).toHaveBeenCalledWith(
+      'app',
+      { table: 'items', where: [], limit: 50 },
+      { resultMaxChars: 60_000, maxValueChars: 200 },
+    );
+  });
+
+  it.each([
+    ['23505', 409, 'must be unique (items_by_name)'],
+    ['23503', 409, 'does not exist'],
+    ['22003', 400, 'out of the range'],
+    ['22P05', 400, 'U+0000'],
+    ['22P02', 400, 'does not take one of the values'],
+    ['54000', 400, 'too long for an index'],
+  ])(
+    'names a broken rule (%s) without the values Postgres quotes',
+    async (code, status, text) => {
+      mocks.mutate.mockRejectedValue(
+        Object.assign(new Error('Key (name)=(private) already exists.'), {
+          code,
+          constraint_name: 'items_by_name',
+        }),
+      );
+      const refused = await queryAppDataTable('app', {
+        action: 'mutate',
+        operations: [{ type: 'delete', table: 'items', id: 'row' }],
+      }).catch((error: unknown) => error as Error & { status: number });
+      expect(refused).toMatchObject({ status });
+      expect((refused as Error).message).toContain(text);
+      expect((refused as Error).message).not.toContain('private');
+    },
+  );
 
   it('forwards raw SQL, custom timeout, and cancellation unchanged', async () => {
     mocks.executeRaw.mockResolvedValue({ results: [], truncated: false });

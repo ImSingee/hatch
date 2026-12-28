@@ -549,6 +549,7 @@ A multi-line text field with its label. It grows with its text.
 | `placeholder`      | `string`                  | An example shown while it is empty; never the only instruction.                                                                                     |
 | `kind`             | `'text' \| 'code'`        | `text` for words (default), `code` for JSON, commands and the like: a fixed-width font, and no quotes, dashes or words corrected as the user types. |
 | `rows`             | `3 \| 5 \| 8`             | Lines of text it shows before it grows: 3 (default), 5 or 8.                                                                                        |
+| `maxRows`          | `12 \| 20`                | Lines it grows to; longer text scrolls inside it. For text that can be very long, so what follows the field stays near. Default: no limit.          |
 | `maxLength`        | `number`                  | The most characters it takes.                                                                                                                       |
 | `readOnly`         | `boolean`                 | Shows the value for reading and copying, not editing.                                                                                               |
 | `autoFocus`        | `boolean`                 | Takes the keyboard as it shows, as `TextField`'s does.                                                                                              |
@@ -843,7 +844,7 @@ Rows of records in columns, for data people compare and sort. It scrolls sideway
 | `label` (required)   | `string`                        | What the table lists, for screen readers: "Expenses".                                                |
 | `columns` (required) | `readonly DataTableColumn<T>[]` |                                                                                                      |
 | `rows` (required)    | `readonly T[]`                  |                                                                                                      |
-| `onRowPress`         | `(row: T) => void`              | A row was pressed: open it.                                                                          |
+| `onRowPress`         | `(row: T) => void`              | A row was pressed, or chosen with the arrow keys and Return: open it.                                |
 | `visibleRows`        | `5 \| 10 \| 15 \| 20`           | Rows the table shows before it scrolls; default 10.                                                  |
 | `loading`            | `boolean`                       | Shows a spinner in place of rows that have not loaded yet.                                           |
 | `empty`              | `string`                        | One line shown when there are no rows; the library's `empty` label ("Nothing here yet.") by default. |

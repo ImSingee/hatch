@@ -22,6 +22,7 @@ import {
   normalizeDataDateTime,
   parseDataSchemaDescriptor,
 } from './schema';
+import { shortenValues, type ShortenedValue } from './shorten-values';
 
 const QUERY_LIMIT_DEFAULT = 50;
 const QUERY_LIMIT_MAX = 200;
@@ -132,11 +133,15 @@ export type DataTableAccessOptions = {
 export type DataQueryOptions = DataTableAccessOptions & {
   /** Approximate serialized item budget for Agent-facing pagination. */
   resultMaxChars?: number;
+  /** Cut longer values to their start; the answer names them. */
+  maxValueChars?: number;
 };
 
 export type DataMutationOptions = DataTableAccessOptions & {
   /** Serialized result budget checked before the mutation commits. */
   resultMaxChars?: number;
+  /** Cut longer values of the answer to their start; what is stored is whole. */
+  maxValueChars?: number;
 };
 
 export type DataQueryResult = {
@@ -145,6 +150,8 @@ export type DataQueryResult = {
   revision: number;
   /** Present only when an explicit result budget omitted otherwise valid rows. */
   truncated?: boolean;
+  /** Present only when asked to cut long values: the ones that were cut. */
+  shortened?: ShortenedValue[];
 };
 
 export type DataRawSqlResultSet = {
@@ -687,10 +694,22 @@ export async function queryDataTable(
       const page = rows.slice(0, query.limit);
       const databaseHasMore = rows.length > query.limit;
       let includedRows = page;
+      const cuts: ShortenedValue[][] = [];
       let items = page.map((row) => {
         const { [CURSOR_NULL_ALIAS]: _cursorNull, ...stored } = row;
-        return serializeStoredRow(stored);
+        if (options.maxValueChars === undefined)
+          return serializeStoredRow(stored);
+        // Raw SQL and a new field's default can make a stored row larger than
+        // DATA_ROW_MAX_BYTES: only what is left of it has to fit.
+        const cut = shortenValues(serializeRow(stored), options.maxValueChars);
+        assertRowSize(cut.row);
+        cuts.push(cut.shortened);
+        return cut.row;
       });
+      const cutsOf = (count: number) =>
+        options.maxValueChars === undefined
+          ? {}
+          : { shortened: cuts.slice(0, count).flat() };
       let budgetTruncated = false;
       if (options.resultMaxChars !== undefined) {
         const resultSize = (
@@ -711,6 +730,7 @@ export async function queryDataTable(
                 : null,
               revision: Number.MAX_SAFE_INTEGER,
               truncated: more && !databaseHasMore,
+              ...cutsOf(candidateItems.length),
             },
             null,
             2,
@@ -743,8 +763,9 @@ export async function queryDataTable(
           if (best === 0) {
             throw new AppError(
               'A complete Data Table record and its pagination cursor exceed ' +
-                'the Agent output budget. Use raw_sql to select narrower ' +
-                'columns or substring large values.',
+                'the Agent output budget. Shorten long values with ' +
+                'maxValueChars (--max-value-chars in the CLI) and order by ' +
+                'a short field, or use raw_sql to select narrower columns.',
               413,
             );
           }
@@ -771,7 +792,42 @@ export async function queryDataTable(
         ...(options.resultMaxChars === undefined
           ? {}
           : { truncated: budgetTruncated }),
+        ...cutsOf(items.length),
       };
+    });
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+}
+
+/**
+ * One row with every value whole, or only its `id` and one field; null when
+ * the row is not there. An answer larger than DATA_ROW_MAX_BYTES is refused:
+ * the platform writes no such row, but raw SQL and a new field's default can
+ * make one, which is read by the field or with raw SQL.
+ */
+export async function getDataTableRow(
+  id: string,
+  input: { table: string; id: string; field?: string },
+  options: DataTableAccessOptions = {},
+): Promise<Record<string, JsonValue> | null> {
+  const sql = await openDataClient(id);
+  try {
+    return await sql.begin('isolation level repeatable read', async (tx) => {
+      await acquireDataReadGuard(tx, id, options);
+      const table = tableFromSchema(await schemaInTransaction(tx), input.table);
+      if (input.field !== undefined) queryFieldFromTable(table, input.field);
+      const [row] = await tx.unsafe<Record<string, unknown>[]>(
+        `select ${
+          input.field === undefined
+            ? '*'
+            : [...new Set(['id', physicalField(input.field)])]
+                .map(qi)
+                .join(', ')
+        } from ${tableSql(input.table)} where ${qi('id')} = $1`,
+        [input.id],
+      );
+      return row ? serializeStoredRow(row) : null;
     });
   } finally {
     await sql.end({ timeout: 5 });
@@ -1426,6 +1482,8 @@ export async function mutateDataTable(
 ): Promise<{
   results: Array<Record<string, JsonValue> | null>;
   revision: number;
+  /** Present only when asked to cut long values: the ones that were cut. */
+  shortened?: ShortenedValue[];
 }> {
   const request = dataMutationRequestSchema.parse(input);
   const sql = await openDataClient(id);
@@ -1434,6 +1492,7 @@ export async function mutateDataTable(
       await acquireDataReadGuard(tx, id, options);
       const schema = await schemaInTransaction(tx);
       const results: Array<Record<string, JsonValue> | null> = [];
+      const shortened: ShortenedValue[] = [];
       for (const operation of request.operations) {
         const table = tableFromSchema(schema, operation.table);
         let operationResult: Record<string, JsonValue> | null;
@@ -1469,15 +1528,25 @@ export async function mutateDataTable(
           );
           operationResult = row ? serializeStoredRow(row) : null;
         }
+        if (operationResult && options.maxValueChars !== undefined) {
+          const cut = shortenValues(operationResult, options.maxValueChars);
+          operationResult = cut.row;
+          shortened.push(...cut.shortened);
+        }
         results.push(operationResult);
         if (
           options.resultMaxChars !== undefined &&
-          JSON.stringify(results, null, 2).length > options.resultMaxChars
+          JSON.stringify(results, null, 2).length +
+            (shortened.length === 0
+              ? 0
+              : JSON.stringify(shortened, null, 2).length) >
+            options.resultMaxChars
         ) {
           throw new AppError(
             'Data Table mutation result exceeds the Agent output budget. ' +
-              'The entire batch was rolled back. Split it into smaller ' +
-              'batches or use raw_sql with a narrow RETURNING clause.',
+              'The entire batch was rolled back. Shorten long values with ' +
+              'maxValueChars (--max-value-chars in the CLI), split it into ' +
+              'smaller batches or use raw_sql with a narrow RETURNING clause.',
             413,
           );
         }
@@ -1488,6 +1557,7 @@ export async function mutateDataTable(
       return {
         results,
         revision: parseDataRevision(revisionRow?.revision ?? '0'),
+        ...(options.maxValueChars === undefined ? {} : { shortened }),
       };
     });
     scheduleDataChangesPrune(id);
@@ -1523,18 +1593,41 @@ async function pruneDataChanges(id: string): Promise<void> {
   }
 }
 
+export type DataTableMigration = {
+  id: number;
+  deploymentId: string;
+  schemaHash: string;
+  destructive: boolean;
+  sql: string;
+  appliedAt: string;
+};
+
+type MigrationRow = {
+  /** A `bigserial`, which the driver reads as text. */
+  id: string;
+  deployment_id: string;
+  schema_hash: string;
+  destructive: boolean;
+  migration_sql: string;
+  applied_at: Date;
+};
+
+function serializeMigration(row: MigrationRow): DataTableMigration {
+  return {
+    id: Number(row.id),
+    deploymentId: row.deployment_id,
+    schemaHash: row.schema_hash,
+    destructive: row.destructive,
+    sql: row.migration_sql,
+    appliedAt: row.applied_at.toISOString(),
+  };
+}
+
 export type DataTableInfo = {
   schema: DataSchemaDescriptor;
   schemaHash: string;
   tables: Array<{ name: string; rowCount: number }>;
-  migrations: Array<{
-    id: number;
-    deploymentId: string;
-    schemaHash: string;
-    destructive: boolean;
-    sql: string;
-    appliedAt: string;
-  }>;
+  migrations: DataTableMigration[];
 };
 
 export async function inspectDataTables(
@@ -1553,16 +1646,7 @@ export async function inspectDataTables(
           from _hatch.migrations order by id desc limit 1
         `;
         if (!current) return null;
-        const migrations = await tx<
-          {
-            id: number;
-            deployment_id: string;
-            schema_hash: string;
-            destructive: boolean;
-            migration_sql: string;
-            applied_at: Date;
-          }[]
-        >`
+        const migrations = await tx<MigrationRow[]>`
           select id, deployment_id, schema_hash, destructive, migration_sql, applied_at
           from _hatch.migrations order by id desc
         `;
@@ -1600,14 +1684,49 @@ export async function inspectDataTables(
         name,
         rowCount: counts.get(name) ?? 0,
       })),
-      migrations: metadata.migrations.map((row) => ({
-        id: row.id,
-        deploymentId: row.deployment_id,
-        schemaHash: row.schema_hash,
-        destructive: row.destructive,
-        sql: row.migration_sql,
-        appliedAt: row.applied_at.toISOString(),
-      })),
+      migrations: metadata.migrations.map(serializeMigration),
+    };
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+}
+
+/**
+ * The schema changes of an App's Data Tables, newest first. A page ends before
+ * `resultMaxChars`; a change whose SQL is longer on its own comes whole, as
+ * the only one of its page, so that every page leads on to the next.
+ */
+export async function listDataTableMigrations(
+  id: string,
+  input: { limit: number; cursor?: string },
+  options: { resultMaxChars: number },
+): Promise<{ items: DataTableMigration[]; nextCursor: string | null }> {
+  const before = input.cursor ?? null;
+  const sql = await openDataClient(id);
+  try {
+    const rows = await sql.begin(
+      'isolation level repeatable read',
+      async (tx) => {
+        await acquireDataReadGuard(tx, id, {});
+        return tx<MigrationRow[]>`
+          select id, deployment_id, schema_hash, destructive, migration_sql, applied_at
+          from _hatch.migrations
+          where ${before}::bigint is null or id < ${before}::bigint
+          order by id desc limit ${input.limit + 1}
+        `;
+      },
+    );
+    const items: DataTableMigration[] = [];
+    let size = 0;
+    for (const row of rows.slice(0, input.limit)) {
+      const item = serializeMigration(row);
+      size += JSON.stringify(item, null, 2).length;
+      if (items.length > 0 && size > options.resultMaxChars) break;
+      items.push(item);
+    }
+    return {
+      items,
+      nextCursor: items.length < rows.length ? rows[items.length - 1].id : null,
     };
   } finally {
     await sql.end({ timeout: 5 });

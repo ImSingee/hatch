@@ -67,10 +67,10 @@ import { appPath, canOpen, shownApps, targetApp } from '../core/apps';
 import type { AppOrder, AppSummary, AppTarget } from '../core/apps';
 import { periodOf } from '../core/days';
 import type { DeskChange } from '../core/desk';
+import { AppDetails, AppPartPage } from './AppDetails';
+import type { DetailsTarget, PartTarget } from './AppDetails';
 import { tasksPlace } from '../core/links';
 import type { TasksPage } from '../core/links';
-import { AppDetails } from './AppDetails';
-import type { DetailsTarget } from './AppDetails';
 import { AttachedSurface } from './surface';
 import { openErrorText } from './app-actions';
 import type { AppActions, BesideControl } from './app-actions';
@@ -372,6 +372,7 @@ type Route =
   | { name: 'apps' }
   | { name: 'executions' }
   | ({ name: 'app' } & DetailsTarget)
+  | ({ name: 'appPart' } & PartTarget)
   | ({ name: 'tasks'; page: TasksPage } & DetailsTarget);
 
 const targetOf = ({ appId, slug }: DetailsTarget): DetailsTarget => ({
@@ -510,11 +511,14 @@ export function Apps(props: {
             ctx={props.ctx}
             appId={route.appId}
             slug={route.slug}
+            onPart={(target) => nav.push({ name: 'appPart', ...target })}
             onGone={() => nav.remove(route)}
             onChanged={props.onChanged}
             onOpen={(app) => ask({ appId: app.id, slug: app.slug, route: '' })}
             onTasks={() => show(targetOf(route), { name: 'tasks' })}
           />
+        ) : route.name === 'appPart' ? (
+          <AppPartPage ctx={props.ctx} target={route} />
         ) : route.name === 'tasks' ? (
           tasks(targetOf(route), route.page)
         ) : (
