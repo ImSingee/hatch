@@ -53,6 +53,7 @@ const {
   getTaskRun,
   loadTaskCronJobs,
   recoverTaskRuns,
+  appWebhookSecret,
   rotateAppWebhookSecret,
   startTaskRun,
 } = await import('./service');
@@ -594,6 +595,47 @@ describe('App task runs', () => {
       columns: { webhookSecret: true },
     });
     expect(app?.webhookSecret).toBe(secret);
+  });
+
+  it('reads the shared webhook secret only while a webhook asks for it', async () => {
+    const secretOf = async (
+      webhook: { app?: 'platform' | 'none'; task?: boolean },
+      secret: string | null = 'kept-secret',
+    ) => {
+      await seed({
+        concurrency: 4,
+        definitions: [{ ...digest, webhook: webhook.task === true }],
+      });
+      const app = await db.query.apps.findFirst({ where: { id: APP } });
+      const deployment = await db.query.deployments.findFirst({
+        where: { appId: APP },
+      });
+      await db.update(schema.apps).set({
+        webhookSecret: secret,
+        capabilities: { ...app!.capabilities!, webhook: Boolean(webhook.app) },
+      });
+      await db.update(schema.deployments).set({
+        manifestNormalized: {
+          ...(deployment!.manifestNormalized as object),
+          ...(webhook.app ? { webhook: { url: '', auth: webhook.app } } : {}),
+        } as never,
+      });
+      return appWebhookSecret(APP);
+    };
+    const set = { state: 'set', secret: 'kept-secret' };
+    expect(await secretOf({ task: true })).toEqual(set);
+    expect(await secretOf({ app: 'platform' })).toEqual(set);
+    expect(await secretOf({ app: 'none', task: true })).toEqual(set);
+    // The row keeps it for a rollback; nothing takes it now.
+    expect(await secretOf({ app: 'none' })).toEqual({ state: 'unused' });
+    expect(await secretOf({})).toEqual({ state: 'unused' });
+    expect(await secretOf({ task: true }, null)).toEqual({ state: 'missing' });
+    await expect(appWebhookSecret('nobody')).rejects.toMatchObject({
+      status: 404,
+    });
+    await seed({ concurrency: 4, definitions: [{ ...digest, webhook: true }] });
+    const made = await rotateAppWebhookSecret(APP);
+    expect(await appWebhookSecret(APP)).toEqual({ state: 'set', secret: made });
   });
 
   it('fails runs a previous process left running, with their steps', async () => {

@@ -57,6 +57,8 @@ function instance() {
     /** What `GetAppTaskRun` says beside the summary. */
     details: {} as Json,
     fails: new Set<string>(),
+    /** The secret the App's webhooks take now. */
+    secret: 'whs_0ld' as string | null,
     /** Lists answer their first page only. */
     noNextPage: false,
     /** What a method answers instead, though it did what was asked. */
@@ -159,8 +161,13 @@ function instance() {
         );
         return active ? { canceled: true } : {};
       }
+      case 'GetAppWebhookSecret':
+        return state.secret
+          ? { appId: 'a1', state: 'set', secret: state.secret }
+          : { appId: 'a1', state: 'missing' };
       case 'RotateAppWebhookSecret':
-        return { secret: 'whs_n3w' };
+        state.secret = 'whs_n3w';
+        return { appId: 'a1', secret: state.secret };
       default:
         return null;
     }
@@ -613,55 +620,84 @@ test('says why the App runs no tasks', async () => {
   await app.waitFor('text:This App needs an update');
 });
 
-test('makes a new webhook secret only when the user says so', async () => {
+const HOOK = `${ORIGIN}/api/app/a1/tasks/water/webhook`;
+
+async function replaceSecret(app: App) {
+  await app.waitFor('label:New secret');
+  await app.press('label:New secret');
+  await app.waitFor('text:Replace the webhook secret?');
+  await app.press('label:New secret >> nth=0');
+}
+
+test('shows and copies the webhook address with the secret in use', async () => {
   const server = instance();
-  const app = await openAt('/app/garden/tasks/water', server);
-  await app.waitFor(`text:${ORIGIN}/api/app/a1/tasks/water/webhook`);
+  const app = await openAt('/app/garden/tasks/water', server, { clock: {} });
+  await app.waitFor(`text:${HOOK}?secret=whs_0ld`);
+  await app.press('label:Copy address');
+  await app.waitFor('label:Address copied');
   await app.press('label:New secret');
   await app.waitFor('text:Replace the webhook secret?');
   await app.press('label:Cancel');
   await app.waitUntil(() => !app.shows('text:Replace the webhook secret?'));
   expect(server.asked('RotateAppWebhookSecret')).toEqual([]);
-  await app.press('label:New secret');
-  await app.waitFor('text:Replace the webhook secret?');
-  await app.press('label:New secret >> nth=0');
-  const whole = `${ORIGIN}/api/app/a1/tasks/water/webhook?secret=whs_n3w`;
-  const secret = `text:${whole}`;
-  await app.waitFor(secret);
-  // The page under it has a Copy address too, of the address without it.
-  await app.press('label:Copy address >> nth=0');
-  await app.waitFor('label:Address copied');
-  expect(copies(app)).toEqual([secret.slice('text:'.length)]);
-  await app.press('label:Done');
-  await app.waitUntil(() => !app.shows(secret));
+  await replaceSecret(app);
+  await app.waitFor(`text:${HOOK}?secret=whs_n3w`);
+  expect(app.shows('text:/whs_0ld/')).toBe(false);
+  await app.press('label:Copy address');
+  await app.waitUntil(() => copies(app).length === 2);
+  expect(copies(app)).toEqual([
+    `${HOOK}?secret=whs_0ld`,
+    `${HOOK}?secret=whs_n3w`,
+  ]);
+  // Replaced with the CLI or on another device.
+  server.state.secret = 'whs_&else';
+  await app.clock?.runFor(15_000);
+  await app.waitFor(`text:${HOOK}?secret=whs_%26else`);
 });
 
-test('loses no new webhook secret with the page or the answer', async () => {
+test('shows no webhook address while its secret is not known', async () => {
   const server = instance();
+  server.state.fails.add('GetAppWebhookSecret');
   const app = await openAt('/app/garden/tasks/water', server);
-  const replace = async () => {
-    await app.waitFor('label:New secret');
-    await app.press('label:New secret');
-    await app.waitFor('text:Replace the webhook secret?');
-    await app.press('label:New secret >> nth=0');
-  };
+  await app.waitFor('text:/^Could not read the secret/');
+  expect(app.shows('text:/tasks.water.webhook/')).toBe(false);
+  await expect(app.press('label:Copy address')).rejects.toThrow('disabled');
+  server.state.fails.delete('GetAppWebhookSecret');
+  await app.press('label:Try again');
+  await app.waitFor(`text:${HOOK}?secret=whs_0ld`);
+
+  // Not the old one either, from the moment it is being replaced.
   server.state.takes.RotateAppWebhookSecret = 300;
-  const replaced = replace();
+  await replaceSecret(app);
   await app.waitUntil(
     () => server.asked('RotateAppWebhookSecret').length === 1,
   );
-  await link(app, '/app/garden/manage');
-  await replaced;
-  await app.waitFor('text:/secret=whs_n3w$/');
-  await app.press('label:Done');
+  expect(app.shows('text:/secret=/')).toBe(false);
+  await expect(app.press('label:Copy address')).rejects.toThrow('disabled');
+  await app.waitFor(`text:${HOOK}?secret=whs_n3w`);
+});
 
-  await link(app, '/app/garden/tasks/water');
+test('says when the App has no webhook secret, and makes one', async () => {
+  const server = instance();
+  server.state.secret = null;
+  const app = await openAt('/app/garden/tasks/water', server);
+  await app.waitFor('text:/^This App has no webhook secret in use/');
+  expect(app.shows('text:/tasks.water.webhook/')).toBe(false);
+  await replaceSecret(app);
+  await app.waitFor(`text:${HOOK}?secret=whs_n3w`);
+});
+
+test('shows the secret in use when no answer to replacing it came', async () => {
+  const server = instance();
+  const app = await openAt('/app/garden/tasks/water', server);
+  await app.waitFor(`text:${HOOK}?secret=whs_0ld`);
   server.state.says.RotateAppWebhookSecret = {
     status: 502,
     body: 'Bad gateway',
   };
-  await replace();
+  await replaceSecret(app);
   await app.waitFor('text:The secret may have been replaced');
+  await app.waitFor(`text:${HOOK}?secret=whs_n3w`);
 });
 
 test('opens by an address the App had before, and says when a read fails', async () => {

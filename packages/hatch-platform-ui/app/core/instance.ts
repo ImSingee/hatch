@@ -618,15 +618,29 @@ export class Instance {
     return record(answer) && answer.canceled === true;
   }
 
-  /** Replaces the secret of every webhook of the App `id`, and answers the
-   * new one: nothing shows it again. */
-  async newWebhookSecret(id: string): Promise<string> {
-    const answer = await this.rpc('AppService', 'RotateAppWebhookSecret', {
-      id,
-    });
-    if (record(answer) && typeof answer.secret === 'string' && answer.secret)
-      return answer.secret;
+  /** The secret the webhooks of the App `id` take now; `null` where none of
+   * them asks for one, or the App has none yet. */
+  async webhookSecret(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    const answer = await this.rpc(
+      'AppService',
+      'GetAppWebhookSecret',
+      { id },
+      signal,
+    );
+    if (record(answer)) {
+      if (typeof answer.secret === 'string' && answer.secret)
+        return answer.secret;
+      if (answer.state === 'missing' || answer.state === 'unused') return null;
+    }
     throw new UiError('invalid_response', 'The instance sent no secret.');
+  }
+
+  /** Replaces the secret of every webhook of the App `id`. */
+  async newWebhookSecret(id: string): Promise<void> {
+    await this.rpc('AppService', 'RotateAppWebhookSecret', { id });
   }
 
   /** The user's dashboards in their order (`ListDashboards`, unpaged). */

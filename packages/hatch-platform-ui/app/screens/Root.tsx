@@ -78,7 +78,6 @@ import type { AppsState } from './apps-state';
 import { BesideLayout, besideSplit, surfaceFold } from './Beside';
 import { createLanguage } from './language-state';
 import { createLeaving } from './leaving';
-import { NewWebhookAddress } from './webhook-address';
 import { errorText, isCancelled } from './context';
 import type { Ctx } from './context';
 import { createNotifications } from './notifications-state';
@@ -834,7 +833,6 @@ function Signed(props: {
           </SearchContext.Provider>
         </OverPage>
       </BelowAnnouncements>
-      <NewWebhookAddress ctx={ctx} />
       <Search ctx={ctx} search={search} goTo={goTo} openApp={openFound} />
     </BesideLayout>
   );
