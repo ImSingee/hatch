@@ -32,6 +32,9 @@ secrets or cookies. lh acceptance run list --json checks report-upload access.
 CLI: pnpm exec tsx for isolated probes and pnpm test:unit for durable contracts.
 Web/API: isolated platform origin from section 2. No existing user browser is needed
 for source-manifest behavior. UI layout changes require a separate visual check.
+Browsers get the NSH web UI (`docs/web-ui.md`). To verify the React UI (`src/`),
+start the platform with `HATCH_WEB_UI=react`, or open a page once with
+`?web-ui=react`; the checks of sections 7 and 8 are written for that UI.
 
 ## 5. Project probes and quick navigation
 

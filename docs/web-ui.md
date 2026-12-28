@@ -3,9 +3,21 @@
 An instance serves two web UIs at the same addresses, over the same server,
 data and session:
 
-- **React** (`src/`), the default;
-- **NSH**: the platform UI of the native apps (`packages/hatch-platform-ui`)
-  in NSH's web player, with the page host of `clients/web`.
+- **NSH**, the default: the platform UI of the native apps
+  (`packages/hatch-platform-ui`) in NSH's web player, with the page host of
+  `clients/web`;
+- **React** (`src/`), the web UI before it, still complete.
+
+## Going back to React
+
+- **One browser**: open any page with `?web-ui=react` once, such as
+  `https://hatch.example/?web-ui=react`. The browser keeps that for a year;
+  `?web-ui=default` gives it the instance's default again.
+- **The whole instance**: set `HATCH_WEB_UI=react` and restart the platform
+  (with Docker Compose, in `.env`, then `docker compose up -d`). A browser that
+  chose NSH itself keeps it.
+
+Both change only what is shown: the data and the sessions are the same.
 
 ## Which one a browser gets
 
@@ -23,8 +35,8 @@ fits wins:
    adding a passkey) is React's. `nshShows` in `src/web-ui.ts` says which,
    through the platform UI's own `hasScreen`: there is no second list.
 4. The browser's choice.
-5. `HATCH_WEB_UI`: `react` or `nsh`, read when the server starts. Unset or
-   empty is `react`; another value stops the start.
+5. `HATCH_WEB_UI`: `nsh` or `react`, read when the server starts. Unset or
+   empty is `nsh`; another value stops the start.
 
 A frame never gets the NSH UI, and without `dist/platform-ui/web` every page
 is React's (the server says so once in its log).
@@ -193,5 +205,11 @@ named by its content or `nsh package` writes another page than expected.
 - A build that fails leaves the package of the one before it in place: the
   native and the web package are made beside it and take its place together.
 
-In development, run `pnpm build:platform-ui` once and open
-`/?web-ui=nsh`; run it again after a change to the platform UI.
+In development, `pnpm dev` shows React until `pnpm build:platform-ui` has made
+`dist/platform-ui/web`, and NSH from then on: that build, whatever the sources
+say, so run it again after a change to the platform UI. To work on the React
+UI beside such a build, put `HATCH_WEB_UI=react` in `.env.local` or open
+`/?web-ui=react`.
+
+`pnpm build` renders React's shell with React as the default, whatever
+`HATCH_WEB_UI` says: an NSH build that is there already must not answer.

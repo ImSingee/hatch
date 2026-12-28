@@ -9,7 +9,9 @@
  *    another site led there;
  * 3. a page only React has: React;
  * 4. the browser's choice;
- * 5. `HATCH_WEB_UI`.
+ * 5. `HATCH_WEB_UI`, or NSH without it.
+ *
+ * Where the NSH UI is not built, React answers every page.
  */
 import { promises as fs } from 'node:fs';
 import { createHash } from 'node:crypto';

@@ -7,7 +7,7 @@ import { WEB_UIS, isWebUi, type WebUi } from './web-ui-name';
 
 const DEFAULT_APP_BACKEND_IDLE_TIMEOUT_SECONDS = 300;
 const DEFAULT_APP_BACKEND_DRAIN_TIMEOUT_SECONDS = 300;
-const DEFAULT_WEB_UI: WebUi = 'react';
+const DEFAULT_WEB_UI: WebUi = 'nsh';
 const DEV_AGENT_RUNNER_TOKEN = 'hatch-dev-runner-token';
 const PRERENDER_ONLY_SECRET =
   'Zp8V4nQ2xR7mL5kC9sT3wH6fD1bG0yE4uA8jN2qP7rX5cM9v';
@@ -141,7 +141,9 @@ function resolvePlatformEnv(): PlatformEnv {
       runTokenLifetimeSeconds: 300,
       appBackendIdleTimeoutSeconds: DEFAULT_APP_BACKEND_IDLE_TIMEOUT_SECONDS,
       appBackendDrainTimeoutSeconds: DEFAULT_APP_BACKEND_DRAIN_TIMEOUT_SECONDS,
-      webUi: DEFAULT_WEB_UI,
+      // The shell is React's page. A `dist/platform-ui` of an earlier build
+      // must not answer in its place.
+      webUi: 'react',
     });
   }
 

@@ -47,13 +47,15 @@ describe('getPlatformEnv', () => {
     expect(result.secret).toBe(result.betterAuthSecret);
     expect(result.secret.length).toBeGreaterThanOrEqual(32);
     expect(result.agentRunnerToken).toBe('hatch-spa-shell-prerender');
+    // The shell is React's page, whichever UI is the default.
+    expect(result.webUi).toBe('react');
   });
 
   it.each([
-    [undefined, 'react'],
-    ['', 'react'],
-    ['react', 'react'],
-    [' nsh ', 'nsh'],
+    [undefined, 'nsh'],
+    ['', 'nsh'],
+    ['nsh', 'nsh'],
+    [' react ', 'react'],
   ])('HATCH_WEB_UI=%s serves the %s web UI', async (value, webUi) => {
     vi.stubEnv('SECRET', 'platform-secret');
     vi.stubEnv('HATCH_WEB_UI', value);
