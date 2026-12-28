@@ -265,7 +265,7 @@ test('an App beside a screen leaves the title to it', async () => {
   });
   const frame = frameOf('plain');
   await vi.waitFor(() =>
-    expect(frame.contentDocument?.title).toBe('Embedded app'),
+    expect(frame!.contentDocument?.title).toBe('Embedded app'),
   );
   // Another one in front has the title while it shows.
   const front = await openStarted(app('native-a'));

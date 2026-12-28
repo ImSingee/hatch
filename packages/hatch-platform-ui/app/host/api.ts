@@ -88,7 +88,11 @@ export interface HostApps {
    * where the host shows every session itself (no `apps.attach`).
    * `beside`: next to a screen, which goes on naming the window. */
   attach:
-    | ((sessionId: string, viewId: string, beside?: boolean) => Promise<boolean>)
+    | ((
+        sessionId: string,
+        viewId: string,
+        beside?: boolean,
+      ) => Promise<boolean>)
     | null;
   /** Ends the session; `byUser` when the user closes the App. */
   close(sessionId: string, byUser?: boolean): Promise<void>;

@@ -116,7 +116,7 @@ export function createApps(options: {
   document.body.append(shelf);
 
   const showTitle = () => {
-    const shown = [...onScreen].findLast((session) => !session.beside);
+    const shown = [...onScreen].filter((session) => !session.beside).at(-1);
     options.onTitle(shown ? (shown.title ?? shown.request.name) : null);
   };
   /** Whether the session may take the user to another App. From off screen
