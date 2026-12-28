@@ -22,6 +22,10 @@ function instance(count = 3) {
     refuses: 'mutate',
     /** Does a change, and loses its answer. */
     lose: false,
+    /** Holds the answer to a change back. */
+    held: null as Promise<void> | null,
+    /** The number of the newest schema change; a page has one. */
+    changes: 2,
     /** Holds the answer about this table back. */
     slow: null as { table: string; until: Promise<void> } | null,
     rows: Array.from({ length: count }, (_, n): Json => ({
@@ -97,7 +101,7 @@ function instance(count = 3) {
       case 'mutate':
         return mutate(input.operations as Json[]);
       default: {
-        const newest = input.cursor ? Number(input.cursor) - 1 : 2;
+        const newest = input.cursor ? Number(input.cursor) - 1 : state.changes;
         return {
           items: [
             {
@@ -105,11 +109,16 @@ function instance(count = 3) {
               deploymentId: 'd',
               schemaHash: 'h',
               destructive: newest === 2,
-              sql: newest === 2 ? 'alter table beds' : 'create table beds',
+              sql:
+                newest === 1
+                  ? 'create table beds'
+                  : newest === 2
+                    ? 'alter table beds'
+                    : `add index ${newest}`,
               appliedAt: '2026-12-02T08:00:00.000Z',
             },
           ],
-          nextCursor: newest === 2 ? '2' : null,
+          nextCursor: newest > 1 ? String(newest) : null,
         };
       }
     }
@@ -150,6 +159,7 @@ function instance(count = 3) {
       if (state.fail) return state.fail;
       if (state.refuse && input.action === state.refuses) return state.refuse;
       const result = await answer(input);
+      if (input.action === 'mutate') await state.held;
       if (state.lose && input.action === 'mutate')
         return { status: 502, body: '' };
       return { body: { result } as StubResponse['body'] };
@@ -240,6 +250,33 @@ test('opens a row on a phone, its buttons in view under a long text', async () =
   expect(app.value('label:Row')).toContain(LONG);
   const save = app.layout('label:Save');
   expect(save && save.y + save.height <= 844).toBe(true);
+});
+
+test('takes no more text for a row that is being saved', async () => {
+  const server = instance();
+  const app = await openTables(server);
+  await app.press('text:Bed 1');
+  await app.waitFor('label:Row');
+  await write(app, { title: 'Bed 1b' });
+  let answer = () => {};
+  server.state.held = new Promise((done) => {
+    answer = done;
+  });
+  await app.press('label:Save');
+  await app.waitUntil(() => server.sent('mutate').length === 1);
+  expect(app.enabled('label:Row')).toBe(false);
+  answer();
+  await app.waitUntil(() => !app.shows('role:dialog'));
+  // It can be written again after a failure.
+  server.state.held = null;
+  server.state.refuse = { status: 409, body: { code: 'aborted' } };
+  await app.press('text:Bed 2');
+  await app.waitFor('label:Row');
+  await write(app, { title: 'Bed 1b' });
+  await app.press('label:Save');
+  await app.waitUntil(
+    () => app.enabled('label:Row') && app.shows('role:alert'),
+  );
 });
 
 test('sends nothing for what is no row or no change', async () => {
@@ -472,6 +509,23 @@ test('reads the history when asked, one page after another', async () => {
   await app.waitFor('text:create table beds');
   expect(app.shows('text:alter table beds')).toBe(true);
   expect(app.shows('label:Show older changes')).toBe(false);
+});
+
+test('Refresh leaves no gap when more changes came than one page has', async () => {
+  const server = instance();
+  const app = await openTables(server);
+  await app.press('label:Show the changes');
+  await app.waitFor('text:alter table beds');
+  server.state.changes = 5;
+  await app.press('label:Refresh');
+  await app.waitFor('text:add index 5');
+  await app.waitFor('text:add index 3');
+  expect(app.shows('text:add index 4')).toBe(true);
+  // The older ones are still asked for from where they were.
+  await app.press('label:Show older changes');
+  await app.waitFor('text:create table beds');
+  await app.press('label:Refresh');
+  await app.waitUntil(() => server.sent('migrations').length === 7);
 });
 
 test('asks nothing of tables kept from an earlier version but their deletion', async () => {
