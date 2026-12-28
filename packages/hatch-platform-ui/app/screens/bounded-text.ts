@@ -5,7 +5,8 @@ import type { BoundedText } from '../core/steps';
 
 /** What shows of `text`, which can be long and still grow: without its middle
  * unless `all`. While the user reads away from its end, the same part is left
- * out and no line goes. */
+ * out and no line goes; what comes shows up to a bound, or once they are back
+ * at the end. */
 export function createBounded(
   text: () => string,
   all: () => boolean = () => false,

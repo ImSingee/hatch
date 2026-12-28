@@ -18,6 +18,7 @@ import {
   boundedText,
   grownText,
   keptText,
+  MAX_STEP_TEXT,
   editDiff,
   requestJson,
   stepInputs,
@@ -264,6 +265,25 @@ describe('a long text', () => {
       expect(grownText(text, shown)).toEqual(boundedText(text));
   });
 
+  it('stands still at a bound while the user reads away from the end', () => {
+    const thought = (length: number) =>
+      'A bed in the shade. '.repeat(length / 20);
+    // All of it shown, then a part left out, when the user left the end.
+    for (const read of [7_000, 30_000]) {
+      const left = boundedText(thought(read));
+      const [some, more] = [30_000, 140_000].map((length) =>
+        grownText(thought(read + length), left),
+      );
+      expect(some!.start.length + some!.end.length).toBeLessThanOrEqual(
+        2 * MAX_STEP_TEXT,
+      );
+      expect(more).toEqual(some);
+      expect(more!.start.startsWith(left.start)).toBe(true);
+      expect(more!.hidden).toBe(left.hidden);
+      expect(more!.end.startsWith(left.end)).toBe(true);
+    }
+  });
+
   it('keeps what is read of a command of which only the newest lines come', () => {
     const beds = (from: number, to: number) =>
       Array.from({ length: to - from }, (_, i) => `bed ${from + i}\n`).join('');
@@ -281,8 +301,8 @@ describe('a long text', () => {
     // Lines that are all the same.
     const same = `… (earlier output omitted)\n${'wet\n'.repeat(50)}`;
     expect(keptText(same, same)).toBe(same);
-    // No more than an opened step can hold; the whole text of an ended one.
-    const full = 'x'.repeat(15_990);
+    // Up to the bound; the whole text of an ended one.
+    const full = 'x'.repeat(2 * MAX_STEP_TEXT);
     expect(keptText(newest(300, 400), full)).toBe(full);
     expect(keptText(beds(0, 400), newest(300, 400))).toBe(beds(0, 400));
   });

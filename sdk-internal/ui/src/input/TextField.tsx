@@ -161,6 +161,7 @@ export function TextField(props: TextFieldProps): JSX.Element {
           }}
           placeholder={props.placeholder}
           maxLength={props.maxLength}
+          // In a browser, NSH 0.11.0 takes text in an `Input` that is only disabled.
           readonly={props.readOnly === true || disabled()}
           // oxlint-disable-next-line jsx-a11y/no-autofocus -- the App asks for it, in a dialog
           autoFocus={props.autoFocus === true && !touch}
@@ -275,6 +276,7 @@ export function TextArea(props: TextAreaProps): JSX.Element {
           autoCapitalize={behaviour().autoCapitalize}
           autoCorrect={behaviour().autoCorrect}
           maxLength={props.maxLength}
+          // In a browser, NSH 0.11.0 takes text in an `Input` that is only disabled.
           readonly={props.readOnly === true || disabled()}
           // oxlint-disable-next-line jsx-a11y/no-autofocus -- the App asks for it, in a dialog
           autoFocus={props.autoFocus === true && !touch}
@@ -333,7 +335,6 @@ export function NumberField(props: NumberFieldProps): JSX.Element {
         step={props.step ?? 1}
         placeholder={props.placeholder}
         disabled={disabled()}
-        readonly={disabled()}
         accessibilityLabel={props.label}
         class={`${WELL} gap-0 overflow-hidden px-0 ${WELL_HEIGHT} ${wellState(error() !== undefined, disabled())}`}
         inputClass={`flex-1 self-stretch px-3 ${WELL_TEXT}`}

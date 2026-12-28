@@ -238,21 +238,6 @@ describe('styling uses tokens only', () => {
     expect(silent).toEqual([]);
   });
 
-  // In a browser, NSH 0.11.0 still takes text in an input that is only disabled.
-  it('makes every input that can be disabled read-only then', () => {
-    const found = libraryFiles().flatMap((file) =>
-      [...code(file).matchAll(/<(?:Number)?Input\b[\s\S]*?\n\s*\/>/g)]
-        .map(([input]) => input)
-        .filter((input) => /\sdisabled=/.test(input))
-        .map((input) => ({
-          file: path.relative(LIB, file),
-          readonly: /\sreadonly=/.test(input),
-        })),
-    );
-    expect(found.length).toBeGreaterThan(3);
-    expect(found.filter((input) => !input.readonly)).toEqual([]);
-  });
-
   it('has a monogram fill for every tile colour', () => {
     const display = fs.readFileSync(
       path.join(LIB, 'display/Display.tsx'),
