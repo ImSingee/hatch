@@ -1,5 +1,10 @@
 name: Build CLI
 
+# Builds and tests the standalone CLI, then publishes a preview of it. A pull
+# request runs on Linux and Windows only: GitHub is short of macOS runners, and
+# this takes two minutes after a wait of an hour or more, or never starts. The
+# CLI is tested on macOS once a change lands on master.
+
 on:
   push:
     branches: [main, master]
@@ -9,6 +14,12 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request ends the run before it. Each commit on master
+# keeps its own run, which publishes that commit's preview.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   build-cli:
     name: Build CLI (${{ matrix.os }})
@@ -16,8 +27,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-    steps:
+        os: [ubuntu-latest, windows-latest]
+    steps: &build-steps
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -36,6 +47,17 @@ jobs:
           node packages/hatch-cli/dist/main.mjs --help
       - name: Verify CLI authentication, stdin and workspace lifecycles
         run: pnpm exec vitest run --project unit packages/hatch-cli/src
+
+  # Apart from build-cli, so that no preview waits for a macOS runner. Only the
+  # latest commit on master is worth one.
+  build-cli-macos:
+    name: Build CLI (macos-latest)
+    if: github.event_name == 'push'
+    runs-on: macos-latest
+    concurrency:
+      group: ${{ github.workflow }}-macos-${{ github.ref }}
+      cancel-in-progress: true
+    steps: *build-steps
 
   publish-preview:
     name: Publish CLI preview
