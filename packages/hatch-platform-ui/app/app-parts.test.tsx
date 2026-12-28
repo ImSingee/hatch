@@ -466,7 +466,7 @@ test('can be neither left nor deleted while a key is being saved', async () => {
   await app.waitFor('text:/hello!/');
 });
 
-test('takes a secret whose saving was not answered for its own', async () => {
+test('takes a value whose saving was not answered for its own', async () => {
   const server = instance();
   server.state.lost.push('QueryAppKv set');
   const app = await openPart(server, 'Keys and values', 'text:greeting');
@@ -494,6 +494,19 @@ test('takes a secret whose saving was not answered for its own', async () => {
   await app.press('label:Add');
   await app.waitUntil(() => !app.shows('role:dialog'));
   expect(server.keyChanges()).toHaveLength(4);
+  // And for one that is no secret, though another text is saved then.
+  server.state.lost.push('QueryAppKv set');
+  await app.press('text:greeting');
+  await app.waitFor('label:Value');
+  await app.type('label:Value', '!');
+  await app.press('label:Save');
+  await app.waitFor('text:/did not answer|went wrong/');
+  await app.waitUntil(() => app.enabled('label:Save'));
+  server.state.lost.length = 0;
+  await app.type('label:Value', '!');
+  await app.press('label:Save');
+  await app.waitUntil(() => !app.shows('role:dialog'));
+  expect(server.keyChanges()).toHaveLength(6);
 });
 
 test('shows a value as it is now, and writes none that is the same', async () => {
