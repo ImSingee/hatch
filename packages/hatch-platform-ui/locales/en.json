@@ -112,6 +112,12 @@
       },
       "runsAtLeast": "At least %{count} runs",
       "empty": "Nothing has run today"
+    },
+    "quickChat": {
+      "title": "Chat with the Agent",
+      "recent": "Recent chats",
+      "all": "All chats",
+      "none": "No chats yet"
     }
   },
   "dashboards": {

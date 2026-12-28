@@ -112,6 +112,12 @@
       },
       "runsAtLeast": "至少 %{count} 次运行",
       "empty": "今天还没有运行"
+    },
+    "quickChat": {
+      "title": "和 Agent 对话",
+      "recent": "最近的对话",
+      "all": "全部对话",
+      "none": "还没有对话"
     }
   },
   "dashboards": {
