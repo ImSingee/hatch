@@ -14,6 +14,9 @@ export type ManagedApp = {
   /** The page made a change: reads the App again, and has the other screens
    * read what they show of it. */
   changed: () => Promise<void>;
+  /** Calls `again` each time the page reads the App again, while what asked
+   * for it is there. */
+  also: (again: () => void) => void;
 };
 
 /** Why a change of the App failed, or that it may still be under way. */

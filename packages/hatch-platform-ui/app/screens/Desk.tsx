@@ -61,6 +61,7 @@ import { AppDetails } from './AppDetails';
 import { DashboardEditor } from './DashboardEditor';
 import { Dashboards } from './Dashboards';
 import { createDashboardDialogs } from './dashboard-dialogs';
+import { partPlace } from '../core/links';
 import type { DetailsTarget, PartTarget } from './AppDetails';
 import type { Screens } from './screens';
 import { IDEAS } from './ideas';
@@ -587,6 +588,18 @@ export function Desk(props: {
       props.onOpening?.();
     });
   });
+  const part = (target: PartTarget) => {
+    // Here, not in the page: its file may still be on its way, and the address
+    // would name another page meanwhile.
+    props.ctx.showsAt(() => partPlace(target.appId, target.slug, target));
+    return (
+      <props.AppPart
+        ctx={props.ctx}
+        target={target}
+        onApp={(app) => nav.push({ name: 'app', ...app })}
+      />
+    );
+  };
   return (
     <NavStack stack={nav}>
       {(route) =>
@@ -610,7 +623,7 @@ export function Desk(props: {
             }}
           />
         ) : route.name === 'appPart' ? (
-          <props.AppPart ctx={props.ctx} target={route} />
+          part(route)
         ) : route.name === 'dashboards' ? (
           <Dashboards
             ctx={props.ctx}

@@ -49,6 +49,7 @@ export function AppPartsList(props: {
     ctx,
     appPartRequests(ctx.instance, app().id).capabilities,
   );
+  props.managed.also(() => void grants.follow());
   const rows = (): PartRow[] => {
     const { hasTasks, parts, slug, status } = app();
     const part = (
@@ -61,13 +62,15 @@ export function AppPartsList(props: {
     const capabilities = grants.value();
     const native =
       capabilities === null ? parts.native : capabilities.length > 0;
+    const declared = capabilities?.filter((one) => one.declared) ?? [];
     return [
-      parts.jobs?.length
+      // An App that is not deployed has no jobs, but its runs are kept.
+      parts.jobs
         ? part(
             'schedules',
             IconClock,
             t('appJobs.title'),
-            count(parts.jobs.length),
+            parts.jobs.length > 0 ? count(parts.jobs.length) : undefined,
           )
         : null,
       hasTasks
@@ -111,13 +114,12 @@ export function AppPartsList(props: {
             'native-capabilities',
             IconDeviceMobile,
             t('capabilities.title'),
-            capabilities
+            declared.length > 0
               ? t('capabilities.summary', {
                   granted: count(
-                    capabilities.filter(({ state }) => state === 'granted')
-                      .length,
+                    declared.filter(({ state }) => state === 'granted').length,
                   ),
-                  all: count(capabilities.length),
+                  all: count(declared.length),
                 })
               : undefined,
           )

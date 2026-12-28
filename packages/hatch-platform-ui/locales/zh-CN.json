@@ -1219,7 +1219,11 @@
     "widget": "主屏幕小组件",
     "capture": "可以使用：%{devices}",
     "camera": "摄像头",
-    "microphone": "麦克风"
+    "microphone": "麦克风",
+    "partial": "部分授权",
+    "partialNone": "这些内容都还没有授权。",
+    "asked": "请求的内容：",
+    "open": "网络上的任何人都可以调用，不需要链接"
   },
   "appJobs": {
     "title": "定时任务",
@@ -1240,7 +1244,11 @@
     "status": "状态码 %{status}",
     "duration": "%{ms} 毫秒",
     "ok": "完成",
-    "failed": "失败"
+    "failed": "失败",
+    "archived": "恢复这个 App 后才会运行定时任务",
+    "notDeployed": "部署完成后才能看到定时任务",
+    "unsure": "%{job} 可能已经开始运行",
+    "unsureDescription": "没有收到回应。运行结束后会显示在下面，再次运行前请先查看。"
   },
   "appWebhook": {
     "title": "Webhook",
@@ -1284,7 +1292,18 @@
     "deleteTitle": "删除这个键？",
     "deleteDescription": "这会删除 %{key} 和它的值，无法撤销。",
     "deleted": "已删除",
-    "deleteFailed": "无法删除这个键"
+    "deleteFailed": "无法删除这个键",
+    "readFailed": "无法读取这个值",
+    "gone": "App 已删除这个键",
+    "close": "关闭",
+    "changedTitle": "App 修改过这个值",
+    "changedDescription": "它已经不是你打开时的值。保存会用你的值替换新的值。",
+    "goneTitle": "App 已删除这个键",
+    "goneDescription": "保存会重新添加它。",
+    "replace": "替换",
+    "addAgain": "重新添加",
+    "full": "这个 App 已有 1,000 个键，不能再添加。",
+    "unavailable": "这个 App 已归档，或者不再使用键值数据。"
   },
   "appAi": {
     "title": "AI",

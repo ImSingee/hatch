@@ -202,6 +202,17 @@ export function tasksPath(slug: string, page: TasksPage): string {
   }
 }
 
+/** Where the page of a part of an App's details is, for `Ctx.showsAt`: `app`
+ * is what the screen knows the App by. The web's page names each part so. */
+export const partPlace = (
+  app: string,
+  slug: string,
+  { part }: { part: string },
+): { path: string; of: string } => ({
+  path: `/app/${encodeURIComponent(slug)}/manage#${part}`,
+  of: `${part}:${app}`,
+});
+
 /** Where the page is, for `Ctx.showsAt`: the same one while the App, known by
  * `app` here, is renamed and while the runs of another task are listed. */
 export const tasksPlace = (

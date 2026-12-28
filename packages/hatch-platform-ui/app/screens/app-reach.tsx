@@ -1,4 +1,5 @@
 /** The Apps an App works with, and the kinds of notifications it sends. */
+import { untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Badge,
@@ -19,6 +20,7 @@ import {
 import { manageRequests } from '../core/app-manage';
 import { ACCESS_KINDS } from '../core/app-parts';
 import type { AccessKind, AppLink } from '../core/app-parts';
+import type { DetailsTarget } from './AppDetails';
 import type { Ctx } from './context';
 import { openWebPage } from './manage';
 import { createRead } from './read';
@@ -46,7 +48,11 @@ function problemText(problem: NonNullable<AppLink['problem']>): string {
 const createAppRead = (ctx: Ctx, appId: string) =>
   createRead(ctx, (stop) => manageRequests(ctx.instance).read(appId, stop));
 
-export function AppReach(props: { ctx: Ctx; appId: string }) {
+export function AppReach(props: {
+  ctx: Ctx;
+  appId: string;
+  onApp: (app: DetailsTarget) => void;
+}) {
   const { ctx, appId } = props;
   const app = createAppRead(ctx, appId);
   const part = (title: () => string, links: () => AppLink[]) => (
@@ -54,7 +60,7 @@ export function AppReach(props: { ctx: Ctx; appId: string }) {
       <Section title={title()}>
         <Stack gap="md" align="stretch">
           <Each of={links()} key={({ id, alias }) => `${id} ${alias ?? ''}`}>
-            {(link) => <LinkCard ctx={ctx} link={link} />}
+            {(link) => <LinkCard link={link} onApp={props.onApp} />}
           </Each>
         </Stack>
       </Section>
@@ -90,7 +96,10 @@ export function AppReach(props: { ctx: Ctx; appId: string }) {
   );
 }
 
-function LinkCard(props: { ctx: Ctx; link: () => AppLink }) {
+function LinkCard(props: {
+  link: () => AppLink;
+  onApp: (app: DetailsTarget) => void;
+}) {
   const { link } = props;
   const lines = () =>
     ACCESS_KINDS.map((kind) => ({
@@ -122,9 +131,7 @@ function LinkCard(props: { ctx: Ctx; link: () => AppLink }) {
                 size="sm"
                 label={t('appReach.open')}
                 onPress={() =>
-                  props.ctx.openHere(
-                    `/app/${encodeURIComponent(slug())}/manage`,
-                  )
+                  props.onApp({ appId: untracked(link).id, slug: slug() })
                 }
               />
             )}
@@ -137,7 +144,10 @@ function LinkCard(props: { ctx: Ctx; link: () => AppLink }) {
                 kind: KIND[line().kind](),
                 items: line()
                   .items.map(({ name, there }) =>
-                    there ? name : t('appReach.gone', { name }),
+                    // Of an App that does not run the instance names none.
+                    there || link().problem !== null
+                      ? name
+                      : t('appReach.gone', { name }),
                   )
                   .join(', '),
               })}

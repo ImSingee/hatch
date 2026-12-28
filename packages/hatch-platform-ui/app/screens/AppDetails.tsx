@@ -15,7 +15,6 @@ import {
   Avatar,
   Badge,
   Button,
-  Card,
   EmptyState,
   IconAlertTriangle,
   IconArchive,
@@ -40,7 +39,7 @@ import {
   Toast,
 } from '@hatch/ui';
 import { UnsettledError, manageRequests } from '../core/app-manage';
-import type { AppManage, Compatibility } from '../core/app-manage';
+import type { AppManage } from '../core/app-manage';
 import type { AppSummary } from '../core/apps';
 import type { DeskChange } from '../core/desk';
 import { UiError } from '../core/errors';
@@ -56,6 +55,7 @@ import { AppHomeActions } from './app-home-actions';
 import { AppPartsList } from './app-parts-list';
 import { AppShortcutPart } from './app-shortcut';
 import { AppThemeSection } from './AppTheme';
+import { CompatibilityNote } from './CompatibilityNote';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
 import { changeErrorText } from './managed-app';
@@ -116,7 +116,10 @@ export function AppDetails(props: {
   cleanup(
     props.onChanged((what) => {
       if (what === 'pins' || what === 'all') void pins.follow();
-      if (what === 'apps' || what === 'all') void read.follow();
+      if (what === 'apps' || what === 'all') {
+        void read.follow();
+        followOthers();
+      }
     }),
   );
   ctx.showsAt(() => ({
@@ -131,15 +134,26 @@ export function AppDetails(props: {
     () => app()?.iconPath ?? null,
     (path, stop) => ctx.instance.appIcon(path, 128, stop),
   );
+  /** What else the page reads of the App, again with it. */
+  const others = new Set<() => void>();
+  const followOthers = () => {
+    for (const again of others) again();
+  };
   const refresh = async () => {
     void pins.follow();
+    followOthers();
     await read.refresh();
   };
   const managed: ManagedApp = {
     ctx,
     requests,
     busy,
+    also(again) {
+      others.add(again);
+      cleanup(() => others.delete(again));
+    },
     async changed() {
+      followOthers();
       await read.follow();
       const now = untracked(app);
       if (now) ctx.appChanged(now);
@@ -445,61 +459,5 @@ export function AppDetails(props: {
         )}
       </If>
     </Page>
-  );
-}
-
-/** Why the App's version does not run on this platform, or soon may not. */
-function CompatibilityNote(props: {
-  of: () => Compatibility;
-  onAgent: () => void;
-}) {
-  const kind = () => {
-    const { supported, isLatest, version, latest } = props.of();
-    if (version > latest) return 'platform';
-    if (!supported) return 'app';
-    return isLatest ? null : 'available';
-  };
-  const words = () => {
-    const { version, latest, minimum } = props.of();
-    switch (kind()) {
-      case 'platform':
-        return {
-          title: t('appDetails.compatibility.platformTitle'),
-          text: t('appDetails.compatibility.platform', { version, latest }),
-        };
-      case 'app':
-        return {
-          title: t('appDetails.compatibility.appTitle'),
-          text: t('appDetails.compatibility.app', { version, minimum }),
-        };
-      default:
-        return {
-          title: t('appDetails.compatibility.availableTitle'),
-          text: t('appDetails.compatibility.available', { version, latest }),
-        };
-    }
-  };
-  return (
-    <If when={kind() !== null}>
-      <Card padding="md">
-        <Row gap="sm" justify="between" wrap>
-          <Stack gap="xs" grow>
-            <Text
-              weight="strong"
-              tone={kind() === 'available' ? undefined : 'danger'}
-            >
-              {words().title}
-            </Text>
-            <Text size="sm">{words().text}</Text>
-          </Stack>
-          <If when={kind() !== 'platform'}>
-            <Button
-              label={t('appDetails.compatibility.agent')}
-              onPress={props.onAgent}
-            />
-          </If>
-        </Row>
-      </Card>
-    </If>
   );
 }

@@ -203,6 +203,13 @@ export type KeyValue = {
   updatedAt: string;
 };
 
+const readKey = (value: Record<string, unknown>): KeyValue => ({
+  key: string(value.key),
+  value: typeof value.value === 'string' ? value.value : null,
+  secret: value.secret === true,
+  updatedAt: string(value.updatedAt),
+});
+
 export type AiModel = { id: string; name: string; provider: string };
 
 export type AiRole = {
@@ -282,12 +289,19 @@ export type Limits = { name: string; values: string[] }[];
 
 const LIMIT = { key: 512, bytes: 64 * 1024 };
 export type KeyProblem = 'key' | 'keyLong' | 'keyLetters' | 'valueLong';
-/** Why the instance would not take a key and its value; `null`: it does. */
-export function keyProblem(key: string, value: string): KeyProblem | null {
-  const name = key.trim();
-  if (!name) return 'key';
-  if (name.length > LIMIT.key) return 'keyLong';
-  if (/\p{Cc}/u.test(name)) return 'keyLetters';
+/** Why the instance would not take a new key and its value, or with
+ * `key: null` a value for one that is there; `null`: it does. */
+export function keyProblem(
+  key: string | null,
+  value: string,
+): KeyProblem | null {
+  if (key !== null) {
+    const name = key.trim();
+    if (!name) return 'key';
+    if (name.length > LIMIT.key) return 'keyLong';
+    if ([...name].some((letter) => letter < ' ' || letter === '\u007f'))
+      return 'keyLetters';
+  }
   return utf8Length(value) > LIMIT.bytes ? 'valueLong' : null;
 }
 
@@ -423,17 +437,14 @@ export function appPartRequests(
         signal,
       );
       return {
-        items: records(result.items).map((item) => ({
-          key: string(item.key),
-          value: typeof item.value === 'string' ? item.value : null,
-          secret: item.secret === true,
-          updatedAt: string(item.updatedAt),
-        })),
+        items: records(result.items).map(readKey),
         next: text(result.nextCursor),
       };
     },
-    async hasKey(key: string): Promise<boolean> {
-      return record((await keys({ action: 'get', key })).record);
+    /** `null`: there is none of that name. */
+    async key(key: string, signal?: AbortSignal): Promise<KeyValue | null> {
+      const found = (await keys({ action: 'get', key }, signal)).record;
+      return record(found) ? readKey(found) : null;
     },
     async setKey(key: string, value: string, secret: boolean): Promise<void> {
       await keys({ action: 'set', key, value, secret });

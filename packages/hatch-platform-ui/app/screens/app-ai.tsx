@@ -70,16 +70,19 @@ function problemOf(role: AiRole): string | undefined {
   return role.needsReasoning ? t('appAi.needsReasoning') : undefined;
 }
 
+/** The instance counts no tokens for the images a model made. */
 const amountText = ({
   inputTokens,
   outputTokens,
   images,
 }: Pick<AiTotal, 'inputTokens' | 'outputTokens' | 'images'>) =>
   [
-    t('appAi.tokens', {
-      input: numberText(inputTokens),
-      output: numberText(outputTokens),
-    }),
+    images > 0 && inputTokens + outputTokens === 0
+      ? null
+      : t('appAi.tokens', {
+          input: numberText(inputTokens),
+          output: numberText(outputTokens),
+        }),
     images > 0
       ? images === 1
         ? t('appAi.images.one')

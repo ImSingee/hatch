@@ -67,7 +67,7 @@ import { periodOf } from '../core/days';
 import type { DeskChange } from '../core/desk';
 import { AppDetails } from './AppDetails';
 import type { DetailsTarget, PartTarget } from './AppDetails';
-import { tasksPlace } from '../core/links';
+import { partPlace, tasksPlace } from '../core/links';
 import type { TasksPage } from '../core/links';
 import { AttachedSurface } from './surface';
 import { openErrorText } from './app-actions';
@@ -459,6 +459,18 @@ export function Apps(props: {
       props.onDetails?.();
     });
   });
+  const part = (target: PartTarget) => {
+    // Here, not in the page: its file may still be on its way, and the address
+    // would name another page meanwhile.
+    props.ctx.showsAt(() => partPlace(target.appId, target.slug, target));
+    return (
+      <props.AppPart
+        ctx={props.ctx}
+        target={target}
+        onApp={(app) => show(app)}
+      />
+    );
+  };
   const tasks = (app: DetailsTarget, page: TasksPage) => {
     // Here too, not in the page alone: its file may still be on its way, and
     // the address would name the list meanwhile.
@@ -489,7 +501,7 @@ export function Apps(props: {
             onTasks={() => show(targetOf(route), { name: 'tasks' })}
           />
         ) : route.name === 'appPart' ? (
-          <props.AppPart ctx={props.ctx} target={route} />
+          part(route)
         ) : route.name === 'tasks' ? (
           tasks(targetOf(route), route.page)
         ) : (

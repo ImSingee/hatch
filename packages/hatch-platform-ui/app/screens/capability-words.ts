@@ -46,6 +46,10 @@ export function limitLines(capability: string, limits: Limits): string[] {
             )
             .join(separator),
         });
+      if (capability === 'device-http' && name === 'access')
+        return values
+          .map((value) => (value === 'open' ? t('capabilities.open') : value))
+          .join(separator);
       return `${name}: ${values.join(', ')}`;
     });
 }
