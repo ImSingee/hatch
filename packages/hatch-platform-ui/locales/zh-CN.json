@@ -481,7 +481,8 @@
     "builderOffline": "没有在线的构建器。请启动构建器，或用 hatch app deploy --local 部署。",
     "commitGone": "这个版本的提交已不在 App 的 master 分支上。",
     "tooLarge": "内容超过了实例允许的大小。",
-    "tooMany": "实例暂时不再接受这类请求，请稍后再试。"
+    "tooMany": "实例暂时不再接受这类请求，请稍后再试。",
+    "tablesBusy": "正在部署的版本正在更改数据表，请稍后重试。"
   },
   "apps": {
     "title": "App",
@@ -1011,6 +1012,8 @@
     "delete": "删除 App",
     "deleted": "已删除 %{name}",
     "deleteFailed": "无法删除这个 App",
+    "unsettledTitle": "没有收到回应",
+    "unsettled": "更改可能仍在进行，请稍后再查看。",
     "deleteTitle": "要删除 %{name} 吗？",
     "deleteDescription": "这会删除这个 App，以及它的数据库、存储的文件、所有部署和各个仪表盘上的小组件，无法撤销。",
     "editWithAgent": "用 Agent 编辑",
@@ -1035,7 +1038,7 @@
       "upload": "上传图片",
       "replace": "更换图标",
       "remove": "移除图标",
-      "hint": "PNG、JPEG 或 WebP，最大 4 MB，会裁剪为正方形。也可以让 Agent 设计图标。",
+      "hint": "PNG、JPEG 或 WebP，每边至少 64 像素，最大 4 MB，会裁剪为正方形。也可以让 Agent 设计图标。",
       "changed": "图标已更换",
       "removed": "图标已移除",
       "failed": "无法更改图标"
@@ -1060,7 +1063,7 @@
       "offDescription": "已添加到主屏幕的图标会永久失效。再次开启时，页面会使用新地址。",
       "picture": "上传其他图片",
       "pictureRemove": "使用 App 的图标",
-      "pictureHint": "PNG、JPEG 或 WebP，最大 4 MB，会裁剪为正方形。不设置时显示 App 自己的图标。已添加的图标可能仍显示旧图片。",
+      "pictureHint": "PNG、JPEG 或 WebP，每边至少 64 像素，最大 4 MB，会裁剪为正方形。不设置时显示 App 自己的图标。已添加的图标可能仍显示旧图片。",
       "pictureChanged": "图片已更换",
       "pictureRemoved": "图片已移除",
       "pictureFailed": "无法更改图片"
@@ -1156,7 +1159,10 @@
     "missingField": "“%{field}”需要填写值。",
     "wrongType": "“%{field}”的值不符合要求，应为 %{type}。",
     "wrongChoice": "“%{field}”只能是以下值之一：%{choices}。",
-    "conflict": "另一行已经有相同的唯一值，或者这一行还在被使用。",
+    "conflict": "另一行已经有相同的唯一值，或者引用的行不存在。",
+    "inUse": "其他行仍在引用这一行。",
+    "unavailable": "这个 App 现在没有数据表：App 已归档，或者新版本不使用数据表。",
+    "unsure": "没有收到回应。这一行可能已经添加，再次添加之前请先查看最后一页。",
     "refused": "数据表不接受这一行，请检查其中的值。",
     "tooLong": "这一行太长，整行最多 256 KB。",
     "cancel": "取消",
@@ -1213,7 +1219,11 @@
     "widget": "主屏幕小组件",
     "capture": "可以使用：%{devices}",
     "camera": "摄像头",
-    "microphone": "麦克风"
+    "microphone": "麦克风",
+    "partial": "部分授权",
+    "partialNone": "这些内容都还没有授权。",
+    "asked": "请求的内容：",
+    "open": "网络上的任何人都可以调用，不需要链接"
   },
   "appJobs": {
     "title": "定时任务",
@@ -1234,7 +1244,11 @@
     "status": "状态码 %{status}",
     "duration": "%{ms} 毫秒",
     "ok": "完成",
-    "failed": "失败"
+    "failed": "失败",
+    "archived": "恢复这个 App 后才会运行定时任务",
+    "notDeployed": "部署完成后才能看到定时任务",
+    "unsure": "%{job} 可能已经开始运行",
+    "unsureDescription": "没有收到回应。运行结束后会显示在下面，再次运行前请先查看。"
   },
   "appWebhook": {
     "title": "Webhook",
@@ -1278,7 +1292,18 @@
     "deleteTitle": "删除这个键？",
     "deleteDescription": "这会删除 %{key} 和它的值，无法撤销。",
     "deleted": "已删除",
-    "deleteFailed": "无法删除这个键"
+    "deleteFailed": "无法删除这个键",
+    "readFailed": "无法读取这个值",
+    "gone": "App 已删除这个键",
+    "close": "关闭",
+    "changedTitle": "App 修改过这个值",
+    "changedDescription": "它已经不是你打开时的值。保存会用你的值替换新的值。",
+    "goneTitle": "App 已删除这个键",
+    "goneDescription": "保存会重新添加它。",
+    "replace": "替换",
+    "addAgain": "重新添加",
+    "full": "这个 App 已有 1,000 个键，不能再添加。",
+    "unavailable": "这个 App 已归档，或者不再使用键值数据。"
   },
   "appAi": {
     "title": "AI",

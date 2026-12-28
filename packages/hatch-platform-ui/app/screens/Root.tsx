@@ -253,9 +253,9 @@ function Signed(props: {
     openUrl,
     openHere: (path) => goTo(path),
     appChanged(app, gone = false) {
-      const state = apps.made()?.state;
-      if (gone) void state?.close(app);
-      void state?.refresh();
+      const made = apps.made();
+      if (gone) void made?.actions.close(app);
+      void made?.state.refresh();
     },
     onPageLeft: pages.onLeft,
     showsAt: address.showsAt,

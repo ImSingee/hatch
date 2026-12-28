@@ -24,6 +24,8 @@ export function errorText(error: unknown): string {
       return t('error.conflict');
     case 'too_large':
       return t('error.tooLarge');
+    case 'tables_busy':
+      return t('error.tablesBusy');
     case 'too_many':
       return t('error.tooMany');
     case 'widget_unavailable':

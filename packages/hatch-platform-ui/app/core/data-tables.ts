@@ -150,31 +150,35 @@ export function parseRow(
 /**
  * What to send for a row that was `before` and is now `row`: only what is
  * different, so that a field another writer changed meanwhile keeps its value.
- * A field left out is cleared. `null`: nothing is different.
+ * A field left out is cleared, if it is one of `fields`: the user leaves out
+ * one the table does not know because the page says so. `null`: nothing is
+ * different.
  */
 export function rowChange(
   before: DataRow,
   row: DataRow,
+  fields: readonly DataField[],
 ): { value: DataRow; unset: string[] } | null {
   const value = Object.fromEntries(
     Object.entries(row).filter(
       ([name, now]) => !Object.hasOwn(before, name) || !same(before[name], now),
     ),
   );
-  const unset = Object.keys(before).filter(
-    (name) => !SYSTEM_FIELDS.has(name) && !Object.hasOwn(row, name),
+  const unset = fields.flatMap(({ name }) =>
+    Object.hasOwn(before, name) && !Object.hasOwn(row, name) ? name : [],
   );
   return Object.keys(value).length || unset.length ? { value, unset } : null;
 }
 
 export function dataTableRequests(instance: Pick<Instance, 'rpc'>, id: string) {
   const call = async (input: Record<string, unknown>, signal?: AbortSignal) => {
-    const answer = await instance.rpc(
-      'AppService',
-      'QueryAppDataTable',
-      { id, input },
-      signal,
-    );
+    const answer = await instance
+      .rpc('AppService', 'QueryAppDataTable', { id, input }, signal)
+      .catch((error: unknown) => {
+        if (error instanceof UiError && error.status === 503)
+          throw new UiError('tables_busy', error.message, 503);
+        throw error;
+      });
     if (!record(answer) || !record(answer.result)) throw wrong();
     return answer.result;
   };

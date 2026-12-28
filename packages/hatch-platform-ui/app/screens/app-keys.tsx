@@ -5,6 +5,7 @@ import { t } from 'nsh/i18n';
 import {
   AlertDialog,
   Button,
+  Each,
   EmptyState,
   Form,
   IconKey,
@@ -13,6 +14,7 @@ import {
   List,
   ListItem,
   Row,
+  Skeleton,
   Stack,
   Switch,
   TextArea,
@@ -21,6 +23,7 @@ import {
 } from '@hatch/ui';
 import { appPartRequests, keyProblem } from '../core/app-parts';
 import type { KeyProblem, KeyValue } from '../core/app-parts';
+import { UiError } from '../core/errors';
 import { errorText, exactTime, isCancelled } from './context';
 import type { Ctx } from './context';
 import { FormDialog } from './FormDialog';
@@ -31,7 +34,7 @@ import { ReadPage } from './ReadPage';
 type Requests = ReturnType<typeof appPartRequests>;
 
 /** `null`: a new one. */
-type Opened = { entry: KeyValue | null };
+type Opened = { key: string | null };
 
 /** How much of a value a row shows. */
 const SHOWN = 200;
@@ -48,6 +51,12 @@ export function AppKeys(props: { ctx: Ctx; appId: string }) {
   const requests = appPartRequests(ctx.instance, appId);
   const keys = createPages(ctx, requests.keys);
   const opened = signal<Opened | null>(null);
+  const written = signal(false);
+  ctx.holdsUnsaved(() => opened() !== null && written());
+  const open = (key: string | null) => {
+    written.set(false);
+    opened.set({ key });
+  };
   return (
     <>
       <ReadPage
@@ -77,7 +86,7 @@ export function AppKeys(props: { ctx: Ctx; appId: string }) {
                         ? { label: t('appKeys.secretBadge'), tone: 'neutral' }
                         : undefined
                     }
-                    onPress={() => opened.set({ entry: untracked(entry) })}
+                    onPress={() => open(untracked(entry).key)}
                   />
                 )}
               />
@@ -86,7 +95,7 @@ export function AppKeys(props: { ctx: Ctx; appId: string }) {
               <Button
                 label={t('appKeys.add')}
                 icon={IconPlus}
-                onPress={() => opened.set({ entry: null })}
+                onPress={() => open(null)}
               />
               <MoreButton pages={keys} label={t('appKeys.more')} />
             </Row>
@@ -96,17 +105,18 @@ export function AppKeys(props: { ctx: Ctx; appId: string }) {
       <FormDialog
         of={opened()}
         size="lg"
-        title={({ entry }) =>
-          entry ? t('appKeys.editTitle') : t('appKeys.addTitle')
+        title={({ key }) =>
+          key === null ? t('appKeys.addTitle') : t('appKeys.editTitle')
         }
-        description={({ entry }) => entry?.key ?? t('appKeys.addHint')}
+        description={({ key }) => key ?? t('appKeys.addHint')}
         onClose={() => opened.set(null)}
       >
-        {({ entry }, hold) => (
-          <KeyForm
+        {(of, hold) => (
+          <KeyEditor
             requests={requests}
-            entry={entry}
+            of={of}
             hold={hold}
+            onWritten={written.set}
             onClose={() => opened.set(null)}
             onChanged={() => void keys.read.follow()}
           />
@@ -129,40 +139,138 @@ function problemText(problem: KeyProblem): string {
   }
 }
 
-function KeyForm(props: {
+/** Reads the key again when it is opened: the App may have changed it since
+ * the list was read. */
+function KeyEditor(props: KeyFormProps & { of: Opened }) {
+  const { of, requests } = props;
+  const state = signal<{ entry: KeyValue | null } | { error: unknown } | null>(
+    of.key === null ? { entry: null } : null,
+  );
+  const load = async (name: string) => {
+    state.set(null);
+    try {
+      state.set({ entry: await requests.key(name) });
+    } catch (error) {
+      if (!isCancelled(error)) state.set({ error });
+    }
+  };
+  if (of.key !== null) void load(of.key);
+  return (
+    <Each of={[state()]}>
+      {(now) =>
+        untracked(() => {
+          const current = now();
+          if (!current) return <Skeleton lines={3} />;
+          if ('error' in current)
+            return (
+              <EmptyState
+                title={t('appKeys.readFailed')}
+                description={failureText(current.error)}
+                action={{
+                  label: t('app.retry'),
+                  onPress: () => void load(of.key ?? ''),
+                }}
+              />
+            );
+          if (of.key !== null && !current.entry)
+            return (
+              <EmptyState
+                title={t('appKeys.gone')}
+                action={{
+                  label: t('appKeys.close'),
+                  onPress: () => {
+                    props.onChanged();
+                    props.onClose();
+                  },
+                }}
+              />
+            );
+          return <KeyForm {...props} entry={current.entry} />;
+        })
+      }
+    </Each>
+  );
+}
+
+/** Why the instance did not take a change. */
+function failureText(error: unknown): string {
+  if (error instanceof UiError)
+    switch (error.code) {
+      case 'conflict':
+        return t('appKeys.full');
+      case 'not_found':
+        return t('appKeys.unavailable');
+    }
+  return errorText(error);
+}
+
+type KeyFormProps = {
   requests: Requests;
-  entry: KeyValue | null;
   hold: Hold;
+  /** Something is written that is not saved. */
+  onWritten: (written: boolean) => void;
   onClose: () => void;
   onChanged: () => void;
-}) {
+};
+
+function KeyForm(props: KeyFormProps & { entry: KeyValue | null }) {
   const { requests, entry } = props;
   /** The value the instance keeps is not known here. */
   const hidden = entry?.secret === true;
   const key = signal(entry?.key ?? '');
   const value = signal(entry?.value ?? '');
   const secret = signal(hidden);
-  const working = signal(false);
-  const work = async (change: () => Promise<void>) => {
+  const deleting = signal(false);
+  const close = () => {
+    props.onWritten(false);
+    props.onClose();
+  };
+  /** Whether what is written may take the place of what is there now. */
+  const mayReplace = async (now: KeyValue | null) => {
+    if (!entry) {
+      if (now) throw new Error(t('appKeys.taken'));
+      return true;
+    }
+    if (now?.updatedAt === entry.updatedAt) return true;
+    return AlertDialog.confirm({
+      title: now ? t('appKeys.changedTitle') : t('appKeys.goneTitle'),
+      description: now
+        ? t('appKeys.changedDescription')
+        : t('appKeys.goneDescription'),
+      confirmLabel: now ? t('appKeys.replace') : t('appKeys.addAgain'),
+      destructive: now !== null,
+    });
+  };
+  const save = async () => {
+    const name = entry?.key ?? untracked(key).trim();
+    const text = untracked(value);
+    const hide = untracked(secret);
+    /** Also what a save whose answer was lost has left. */
+    const isThere = (now: KeyValue | null) =>
+      now !== null && now.value === text && now.secret === hide;
+    if (isThere(entry)) {
+      // The list may still show an older one.
+      props.onChanged();
+      close();
+      return;
+    }
     props.hold(true);
-    working.set(true);
     try {
-      await change();
+      const now = await requests.key(name);
+      if (!isThere(now)) {
+        if (!(await mayReplace(now))) return;
+        await requests.setKey(name, text, hide);
+      }
+    } catch (error) {
+      if (isCancelled(error) || !(error instanceof UiError)) throw error;
+      throw new Error(failureText(error));
     } finally {
-      working.set(false);
       // Also after a failure: the App may have changed it meanwhile.
       props.onChanged();
     }
-    props.onClose();
+    Toast.success(entry ? t('appKeys.saved') : t('appKeys.added'));
+    close();
   };
-  const save = () =>
-    work(async () => {
-      const name = untracked(key).trim();
-      if (!entry && (await requests.hasKey(name)))
-        throw new Error(t('appKeys.taken'));
-      await requests.setKey(name, untracked(value), untracked(secret));
-      Toast.success(entry ? t('appKeys.saved') : t('appKeys.added'));
-    });
   const remove = async (name: string) => {
     if (
       !(await AlertDialog.confirm({
@@ -173,26 +281,34 @@ function KeyForm(props: {
       }))
     )
       return;
+    props.hold(true);
+    deleting.set(true);
     try {
-      await work(async () => {
-        await requests.removeKey(name);
-        Toast.success(t('appKeys.deleted'));
-      });
+      await requests.removeKey(name);
+      Toast.success(t('appKeys.deleted'));
+      close();
     } catch (error) {
       if (!isCancelled(error))
-        Toast.error(t('appKeys.deleteFailed'), errorText(error));
+        Toast.error(t('appKeys.deleteFailed'), failureText(error));
+    } finally {
+      deleting.set(false);
+      props.onChanged();
     }
   };
   const edit = (change: () => void) => {
     change();
     props.hold(true);
+    props.onWritten(true);
   };
   return (
     <Form
       id="app-key"
       saveDraft={false}
       validate={(): Record<string, string> => {
-        const problem = keyProblem(untracked(key), untracked(value));
+        const problem = keyProblem(
+          entry ? null : untracked(key),
+          untracked(value),
+        );
         if (problem)
           return {
             [problem === 'valueLong' ? 'value' : 'key']: problemText(problem),
@@ -235,19 +351,20 @@ function KeyForm(props: {
           <Button
             label={t('appKeys.delete')}
             kind="danger-tint"
-            disabled={working()}
+            disabled={deleting()}
             onPress={() => void remove(entry.key)}
           />
         ) : null}
         <Row gap="sm">
           <Button
             label={t('appKeys.cancel')}
-            disabled={working()}
-            onPress={props.onClose}
+            disabled={deleting()}
+            onPress={close}
           />
           <Button
             type="submit"
             kind="primary"
+            disabled={deleting()}
             label={entry ? t('appKeys.save') : t('appKeys.addAction')}
           />
         </Row>

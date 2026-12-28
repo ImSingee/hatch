@@ -13,8 +13,11 @@ import {
   Toast,
 } from '@hatch/ui';
 import { manageRequests } from '../core/app-manage';
+import type { AppManage } from '../core/app-manage';
 import { appPartRequests } from '../core/app-parts';
+import { mayBeDone } from '../core/errors';
 import type { JobRun, ScheduledJob } from '../core/app-parts';
+import { CompatibilityNote } from './CompatibilityNote';
 import { exactTime } from './context';
 import type { Ctx } from './context';
 import { MoreButton, createPages } from './pages';
@@ -24,7 +27,11 @@ import { ReadPage } from './ReadPage';
 import { ReadPart } from './ReadPart';
 import { createRowWork } from './work';
 
-function runText({ manual, status, durationMs, createdAt, detail }: JobRun) {
+/** No event says that a job ran. */
+const FOLLOW_MS = 15_000;
+
+function runText(run: JobRun) {
+  const { manual, ok, status, durationMs, createdAt, detail } = run;
   return [
     exactTime(createdAt),
     manual ? t('appJobs.manual') : t('appJobs.scheduled'),
@@ -32,7 +39,8 @@ function runText({ manual, status, durationMs, createdAt, detail }: JobRun) {
     durationMs === null
       ? null
       : t('appJobs.duration', { ms: numberText(durationMs) }),
-    detail,
+    // What a run that went well answered says nothing.
+    ok ? null : detail,
   ]
     .filter((part) => part)
     .join(' · ');
@@ -47,13 +55,26 @@ const jobText = ({ schedule, target, nextRun }: ScheduledJob) =>
     .filter((part) => part)
     .join(' · ');
 
+/** The instance names no jobs of an App that is not deployed. */
+function noJobs({ status, parts }: AppManage): string {
+  if (parts.jobs === null || status === 'deployed') return t('appJobs.none');
+  return status === 'archived'
+    ? t('appJobs.archived')
+    : t('appJobs.notDeployed');
+}
+
+const supported = ({ compatibility }: AppManage) =>
+  compatibility?.supported !== false;
+
 export function AppJobs(props: { ctx: Ctx; appId: string }) {
   const { ctx, appId } = props;
   const requests = appPartRequests(ctx.instance, appId);
-  const app = createRead(ctx, (stop) =>
-    manageRequests(ctx.instance).read(appId, stop),
+  const app = createRead(
+    ctx,
+    (stop) => manageRequests(ctx.instance).read(appId, stop),
+    { every: () => FOLLOW_MS },
   );
-  const runs = createPages(ctx, requests.runs);
+  const runs = createPages(ctx, requests.runs, { every: FOLLOW_MS });
   const running = createRowWork();
   const run = (job: string) =>
     running.run(job, t('appJobs.runFailed', { job }), async () => {
@@ -68,6 +89,14 @@ export function AppJobs(props: { ctx: Ctx; appId: string }) {
                 ? undefined
                 : t('appJobs.status', { status: String(status) })),
           );
+      } catch (error) {
+        if (!mayBeDone(error)) throw error;
+        Toast.show({
+          title: t('appJobs.unsure', { job }),
+          description: t('appJobs.unsureDescription'),
+          tone: 'warning',
+          duration: 12,
+        });
       } finally {
         void runs.read.follow();
         void app.follow();
@@ -88,9 +117,19 @@ export function AppJobs(props: { ctx: Ctx; appId: string }) {
     >
       {(current) => (
         <>
+          <If when={supported(current()) ? null : current().compatibility}>
+            {(compatibility) => (
+              <CompatibilityNote
+                of={compatibility}
+                onAgent={() =>
+                  ctx.openHere(`/agent?appId=${encodeURIComponent(appId)}`)
+                }
+              />
+            )}
+          </If>
           <If
             when={current().parts.jobs?.length}
-            else={<EmptyState icon={IconClock} title={t('appJobs.none')} />}
+            else={<EmptyState icon={IconClock} title={noJobs(current())} />}
           >
             <List
               items={current().parts.jobs ?? []}
@@ -109,8 +148,7 @@ export function AppJobs(props: { ctx: Ctx; appId: string }) {
                           : t('appJobs.run')
                       }
                       disabled={
-                        running.busy(job().name) ||
-                        current().status === 'archived'
+                        running.busy(job().name) || !supported(current())
                       }
                       onPress={() => void run(job().name)}
                     />

@@ -61,7 +61,7 @@ import { AppDetails } from './AppDetails';
 import { DashboardEditor } from './DashboardEditor';
 import { Dashboards } from './Dashboards';
 import { createDashboardDialogs } from './dashboard-dialogs';
-import { partPlace } from '../core/links';
+import { PartRoute } from './PartRoute';
 import type { DetailsTarget, PartTarget } from './AppDetails';
 import type { Screens } from './screens';
 import { IDEAS } from './ideas';
@@ -588,16 +588,15 @@ export function Desk(props: {
       props.onOpening?.();
     });
   });
-  const part = (target: PartTarget) => {
-    props.ctx.showsAt(() => partPlace(target.appId, target.slug, target));
-    return (
-      <props.AppPart
-        ctx={props.ctx}
-        target={target}
-        onPart={(next) => nav.push({ name: 'appPart', ...next })}
-      />
-    );
-  };
+  const part = (target: PartTarget) => (
+    <PartRoute
+      ctx={props.ctx}
+      AppPart={props.AppPart}
+      target={target}
+      onPart={(next) => nav.push({ name: 'appPart', ...next })}
+      onApp={(app) => nav.push({ name: 'app', ...app })}
+    />
+  );
   return (
     <NavStack stack={nav}>
       {(route) =>
@@ -606,8 +605,9 @@ export function Desk(props: {
             ctx={props.ctx}
             appId={route.appId}
             slug={route.slug}
-            onGone={() => nav.pop()}
             onPart={(target) => nav.push({ name: 'appPart', ...target })}
+            onGone={() => nav.remove(route)}
+            onChanged={props.onChanged}
             onOpen={(app) => {
               // The App opens in Apps; the Desk is the Desk again on the
               // way back.
