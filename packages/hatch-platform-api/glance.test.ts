@@ -14,7 +14,7 @@ const root = path.resolve(import.meta.dirname, '../..');
 const fixture = (name: string): unknown =>
   JSON.parse(
     readFileSync(
-      path.join(root, 'mobile/native/fixtures/glance', name),
+      path.join(root, 'clients/phone-core/fixtures/glance', name),
       'utf8',
     ),
   );

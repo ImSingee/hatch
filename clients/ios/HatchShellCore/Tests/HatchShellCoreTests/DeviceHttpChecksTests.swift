@@ -4,13 +4,13 @@ import XCTest
 @testable import HatchShellCore
 
 /// What is let in and out, by the cases every client has
-/// (`mobile/native/fixtures/device-http`). No test of the server listens on
+/// (`clients/phone-core/fixtures/device-http`). No test of the server listens on
 /// an address others can reach: only on 127.0.0.1.
 @MainActor
 final class DeviceHttpChecksTests: XCTestCase {
     private func fixture(_ name: String) throws -> [String: Any] {
         let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("../../../../../mobile/native/fixtures/device-http/\(name).json")
+            .appendingPathComponent("../../../../../clients/phone-core/fixtures/device-http/\(name).json")
         return try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
     }
 

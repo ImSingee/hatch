@@ -260,7 +260,7 @@ public enum NativeConsentDecision: Sendable {
 /// meanwhile for the same wait and share what comes of it.
 ///
 /// Every shell's gate runs the cases of
-/// `mobile/native/fixtures/native-consent/gate.json`.
+/// `clients/phone-core/fixtures/native-consent/gate.json`.
 public actor NativeConsentGate {
     private struct Question: Hashable {
         let capability: String

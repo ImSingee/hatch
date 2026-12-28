@@ -80,7 +80,7 @@ typealias GlanceGaugeImage = (fraction: Float, argb: Int, sizeDp: Int) -> ImageP
  * - `monospacedDigits` needs nothing: Android's system font has digits of
  *   equal width. `semibold` is drawn as Glance's medium weight.
  * - Choices the format leaves open follow the iOS interpreter
- *   (`mobile/native/ios/HatchGlance`).
+ *   (`clients/phone-core/ios/HatchGlance`).
  */
 @Composable
 fun GlanceContent(

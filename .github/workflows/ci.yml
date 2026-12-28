@@ -167,17 +167,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # The core of the phone runtimes (mobile/native): the host bridge, the
+      # The core of the phone runtimes (clients/phone-core): the host bridge, the
       # platform client and the run rules, without NSH. The engine tests
       # need the iOS Simulator or an Android device: scripts/test-ios.sh and
       # scripts/test-android.sh run them locally.
       - name: Swift core
-        working-directory: mobile/native/ios/HatchAppCore
+        working-directory: clients/phone-core/ios/HatchAppCore
         run: swift test
       # The glance model (decoding the shared fixtures); its SwiftUI target
       # and render tests need Apple platforms and run locally.
       - name: Swift glance
-        working-directory: mobile/native/ios/HatchGlance
+        working-directory: clients/phone-core/ios/HatchGlance
         run: swift test
       - uses: actions/setup-java@v5
         with:
@@ -199,7 +199,7 @@ jobs:
       # resolves the build before anything is tested, from a mirror after a
       # failure.
       - name: Resolve the Gradle build
-        run: .github/scripts/resolve-gradle.sh mobile/native/android :hatch-app-core:dependencies :hatch-app-glance:dependencies
+        run: .github/scripts/resolve-gradle.sh clients/phone-core/android :hatch-app-core:dependencies :hatch-app-glance:dependencies
       - name: Kotlin core and glance
-        working-directory: mobile/native/android
+        working-directory: clients/phone-core/android
         run: ./gradlew --no-daemon :hatch-app-core:test :hatch-app-glance:testDebugUnitTest

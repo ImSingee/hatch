@@ -35,7 +35,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
-/** The shared fixtures (`mobile/native/fixtures/glance`) drawn with Glance, on the JVM. */
+/** The shared fixtures (`clients/phone-core/fixtures/glance`) drawn with Glance, on the JVM. */
 class GlanceContentTest {
     // Gradle runs the tests in the project's directory (`android/glance`).
     private val fixtures = File(System.getProperty("hatch.glance.fixtures") ?: "../../fixtures/glance")

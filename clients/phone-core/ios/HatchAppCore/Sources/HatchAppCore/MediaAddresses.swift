@@ -15,7 +15,7 @@ public struct MediaRequest: Equatable, Sendable {
 /// the App's own webhook with the session's token, and public `https:`
 /// addresses without it. It decides on the finished URL, and again on that
 /// of every redirect. The cases it is tested with are
-/// `mobile/native/fixtures/media/addresses.json`.
+/// `clients/phone-core/fixtures/media/addresses.json`.
 public struct MediaAddresses: Equatable, Sendable {
     public enum Use: String, Sendable {
         case path, url, artwork, upload

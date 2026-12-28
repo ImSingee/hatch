@@ -9,15 +9,15 @@ import XCTest
 #endif
 
 /// The grant on a real engine, in a test host app (an engine needs
-/// UIApplication). The fixture (`mobile/native/fixtures/grant-probe`, built
-/// by `mobile/native/scripts/test-ios.sh`) declares every capability and
+/// UIApplication). The fixture (`clients/phone-core/fixtures/grant-probe`, built
+/// by `clients/phone-core/scripts/test-ios.sh`) declares every capability and
 /// reports what it reached.
 @MainActor
 final class GrantTests: XCTestCase {
     private func probe(_ configure: (NshAppView) throws -> Void) async throws -> [String: String] {
         let bundle = try XCTUnwrap(
             Bundle(for: GrantTests.self).url(forResource: "bundle", withExtension: "js", subdirectory: "grant-probe"),
-            "run mobile/native/scripts/test-ios.sh, which builds the fixture")
+            "run clients/phone-core/scripts/test-ios.sh, which builds the fixture")
         let view = NshAppView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
         // An engine runs while its view is in a window.
         let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first

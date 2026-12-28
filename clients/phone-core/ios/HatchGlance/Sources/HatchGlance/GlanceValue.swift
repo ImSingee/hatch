@@ -55,7 +55,7 @@ public enum GlanceValue: Codable, Hashable, Sendable {
     }
 
     /// As JavaScript's `String(value)` shows it (the Kotlin interpreter and
-    /// `mobile/native/fixtures/glance/widget-number-text.json` agree): the
+    /// `clients/phone-core/fixtures/glance/widget-number-text.json` agree): the
     /// shortest digits that read back as the same number, in plain decimal
     /// from 1e-6 up to 1e21 and with an exponent (`1e-7`, `1e+21`) outside.
     static func format(_ value: Double) -> String {

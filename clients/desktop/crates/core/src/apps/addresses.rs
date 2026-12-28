@@ -1,7 +1,7 @@
 //! Where a file of an App may go and come from: the App's own webhook, and
 //! nowhere else, as the session's token goes with it. The rules are those of
 //! `docs/media.md` ("Where the token goes") for an upload, and
-//! `mobile/native/fixtures/media/addresses.json` holds every client to them.
+//! `clients/phone-core/fixtures/media/addresses.json` holds every client to them.
 
 use url::Url;
 
@@ -27,7 +27,7 @@ pub fn webhook(origin: &str, app_id: &str, path: &str) -> Option<Url> {
 
 /// Whether an App may have the system open `url`: `http(s)` with a host and
 /// no name or password before it, `mailto` and `tel`.
-/// `mobile/native/fixtures/device/links.json` holds every client to it.
+/// `clients/phone-core/fixtures/device/links.json` holds every client to it.
 pub fn is_link(url: &str) -> bool {
     if url.len() > MAX_LINK || !url.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
         return false;
@@ -120,7 +120,7 @@ mod tests {
     #[test]
     fn files_go_to_the_apps_own_webhook_only() {
         let fixture: Value = serde_json::from_str(include_str!(
-            "../../../../../../mobile/native/fixtures/media/addresses.json"
+            "../../../../../../clients/phone-core/fixtures/media/addresses.json"
         ))
         .unwrap();
         let cases = fixture["addresses"].as_array().unwrap();
@@ -142,7 +142,7 @@ mod tests {
     #[test]
     fn web_mail_and_phone_links_open_only() {
         let fixture: Value = serde_json::from_str(include_str!(
-            "../../../../../../mobile/native/fixtures/device/links.json"
+            "../../../../../../clients/phone-core/fixtures/device/links.json"
         ))
         .unwrap();
         for (key, opens) in [("opens", true), ("refused", false)] {

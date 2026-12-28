@@ -120,7 +120,7 @@ data class MediaQueue(val items: List<MediaItem>, val index: Int, val seconds: D
 /**
  * A queue under way: what the App and the system's controls ask for, and what
  * the device's player reports, decided here
- * (`mobile/native/fixtures/media/player.json`, `moves`).
+ * (`clients/phone-core/fixtures/media/player.json`, `moves`).
  */
 class MediaPlayback(queue: MediaQueue) {
     enum class Status(val wire: String) {

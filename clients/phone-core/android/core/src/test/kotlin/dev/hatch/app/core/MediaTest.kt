@@ -8,7 +8,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The shared cases (`mobile/native/fixtures/media`), which every client's core runs. */
+/** The shared cases (`clients/phone-core/fixtures/media`), which every client's core runs. */
 class MediaTest {
     private fun fixture(name: String) = Json.parse(File("../../fixtures/media/$name.json").readText()) as Map<*, *>
 

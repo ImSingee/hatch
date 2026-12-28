@@ -5,7 +5,7 @@ import Foundation
 /// This file has what Hatch lets in, before an App sees anything of it, and
 /// what it lets out of the App's answer: no network and no state, so that
 /// every rule is a function of the request. The desktop core's `check.rs`
-/// has the same rules, and `mobile/native/fixtures/device-http` the cases
+/// has the same rules, and `clients/phone-core/fixtures/device-http` the cases
 /// that both follow.
 public enum DeviceHttp {
     public static let capability = "device-http"

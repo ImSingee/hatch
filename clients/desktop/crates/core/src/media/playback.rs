@@ -1,6 +1,6 @@
 //! A queue: what `play` takes, and its moves, as the App, the system's
 //! controls and the device's player ask for them
-//! (`mobile/native/fixtures/media/player.json`).
+//! (`clients/phone-core/fixtures/media/player.json`).
 
 use super::Failure;
 use super::addresses::{MediaAddresses, MediaRequest, Use, decode};

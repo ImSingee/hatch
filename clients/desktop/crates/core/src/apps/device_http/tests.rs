@@ -9,9 +9,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::mpsc;
 
 const REQUESTS: &str =
-    include_str!("../../../../../../../mobile/native/fixtures/device-http/requests.json");
+    include_str!("../../../../../../../clients/phone-core/fixtures/device-http/requests.json");
 const ANSWERS: &str =
-    include_str!("../../../../../../../mobile/native/fixtures/device-http/answers.json");
+    include_str!("../../../../../../../clients/phone-core/fixtures/device-http/answers.json");
 
 const HERE: Ipv4Addr = Ipv4Addr::LOCALHOST;
 

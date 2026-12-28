@@ -9,8 +9,8 @@ the instance hears only what the App sends to its own backend.
 | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | App API                                            | `sdk-internal/app/src/native-health.ts`; for App authors `skills/building-apps/references/health.md`                                 |
 | Types an App may declare                           | `HEALTH_DATA_TYPES` in `packages/hatch-manifest/src/native-capabilities.ts`                                                          |
-| Arguments, days, pages, the minutes of a night     | `Health.swift`, `HealthDays.swift` in `mobile/native/ios/HatchAppCore`; `Health.kt`, `HealthDays.kt` in `mobile/native/android/core` |
-| Shared cases, which every shell's core runs        | `mobile/native/fixtures/health/health.json`                                                                                          |
+| Arguments, days, pages, the minutes of a night     | `Health.swift`, `HealthDays.swift` in `clients/phone-core/ios/HatchAppCore`; `Health.kt`, `HealthDays.kt` in `clients/phone-core/android/core` |
+| Shared cases, which every shell's core runs        | `clients/phone-core/fixtures/health/health.json`                                                                                          |
 | The calls: what is granted, when the user is asked | `HealthHost.swift` in `clients/ios/HatchShellCore`; `HealthHost.kt`, `HealthQuestions.kt` in `clients/android/shell-core`            |
 | HealthKit                                          | `SystemHealth.swift` in `clients/ios/App`                                                                                            |
 | Health Connect                                     | `SystemHealth.kt`, `HealthRecords.kt`, `HealthPermission.kt` in `clients/android/app`                                                |

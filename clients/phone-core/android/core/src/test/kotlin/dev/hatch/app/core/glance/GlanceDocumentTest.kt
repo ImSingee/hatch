@@ -10,7 +10,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** The shared fixtures (`mobile/native/fixtures/glance`), as the iOS interpreter reads them too. */
+/** The shared fixtures (`clients/phone-core/fixtures/glance`), as the iOS interpreter reads them too. */
 class GlanceDocumentTest {
     // Gradle runs the tests in the project's directory (`android/core`).
     private val fixtures = File(System.getProperty("hatch.glance.fixtures") ?: "../../fixtures/glance")

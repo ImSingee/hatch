@@ -3,7 +3,7 @@ import XCTest
 @testable import HatchAppCore
 
 /// The device's consent as an App meets it: through its host calls, by the
-/// shared cases (`mobile/native/fixtures/native-consent`).
+/// shared cases (`clients/phone-core/fixtures/native-consent`).
 final class NativeConsentGateTests: XCTestCase {
     private final class Handler: NativeCapabilityHandler, @unchecked Sendable {
         var calls = 0

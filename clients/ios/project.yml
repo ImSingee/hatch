@@ -11,9 +11,9 @@ packages:
   HatchShellCore:
     path: HatchShellCore
   HatchAppRuntime:
-    path: ../../mobile/native/ios/HatchAppRuntime
+    path: ../phone-core/ios/HatchAppRuntime
   HatchGlance:
-    path: ../../mobile/native/ios/HatchGlance
+    path: ../phone-core/ios/HatchGlance
 settings:
   base:
     # A release sets the version (scripts/release-version.ts), and EAS the

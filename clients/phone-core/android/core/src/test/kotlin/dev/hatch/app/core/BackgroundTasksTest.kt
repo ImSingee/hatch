@@ -5,7 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** The shared cases (`mobile/native/fixtures/background-tasks`), which every phone shell's core runs. */
+/** The shared cases (`clients/phone-core/fixtures/background-tasks`), which every phone shell's core runs. */
 class BackgroundTasksTest {
     private val fixture = Json.parse(File("../../fixtures/background-tasks/schedule.json").readText()) as Map<*, *>
 

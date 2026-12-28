@@ -1,4 +1,4 @@
-# The runtime's engine tests (`mobile/native/scripts/test-ios.sh` generates
+# The runtime's engine tests (`clients/phone-core/scripts/test-ios.sh` generates
 # the project with xcodegen and runs it in the iOS Simulator).
 name: HatchRuntimeTests
 options:

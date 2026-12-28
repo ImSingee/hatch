@@ -156,7 +156,7 @@ public struct MediaQueue: Equatable, Sendable {
 
 /// A queue under way: what the App and the system's controls ask for, and
 /// what the device's player reports, decided here
-/// (`mobile/native/fixtures/media/player.json`, `moves`).
+/// (`clients/phone-core/fixtures/media/player.json`, `moves`).
 public struct MediaPlayback: Equatable, Sendable {
     public enum Status: String, Sendable {
         case loading, playing, paused, ended, failed

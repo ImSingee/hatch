@@ -2,7 +2,7 @@ import XCTest
 
 @testable import HatchAppCore
 
-/// The shared cases (`mobile/native/fixtures/alarms`), which every shell's
+/// The shared cases (`clients/phone-core/fixtures/alarms`), which every shell's
 /// core runs.
 final class AlarmsTests: XCTestCase {
     private func cases(_ name: String) throws -> [[String: Any]] {

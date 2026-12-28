@@ -211,7 +211,7 @@ enum class NativeConsentDecision {
  * meanwhile for the same wait and share what comes of it.
  *
  * Every shell's gate runs the cases of
- * `mobile/native/fixtures/native-consent/gate.json`.
+ * `clients/phone-core/fixtures/native-consent/gate.json`.
  */
 class NativeConsentGate(val store: NativeConsentStore, private val prompt: NativeConsentPrompt) {
     private val refused = mutableSetOf<Pair<String, Map<String, List<String>>>>()

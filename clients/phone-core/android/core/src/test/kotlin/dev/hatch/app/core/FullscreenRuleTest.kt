@@ -5,7 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** The shared cases (`mobile/native/fixtures/fullscreen`), which every shell's core runs. */
+/** The shared cases (`clients/phone-core/fixtures/fullscreen`), which every shell's core runs. */
 class FullscreenRuleTest {
     @Test
     fun whenAnAppMayEnter() {

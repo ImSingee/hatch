@@ -3,7 +3,7 @@ import XCTest
 
 @testable import HatchAppCore
 
-/// The shared cases (`mobile/native/fixtures/app-actions`), which every
+/// The shared cases (`clients/phone-core/fixtures/app-actions`), which every
 /// client's core runs.
 final class AppActionsTests: XCTestCase {
     private func fixture(_ name: String) throws -> [String: Any] {

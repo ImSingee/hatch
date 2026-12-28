@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** The shared cases (`mobile/native/fixtures/app-actions`), which every client's core runs. */
+/** The shared cases (`clients/phone-core/fixtures/app-actions`), which every client's core runs. */
 class AppActionTest {
     private fun fixture(name: String): Map<*, *> {
         val folder = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "fixtures/app-actions") }.first { it.isDirectory }

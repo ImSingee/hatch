@@ -117,9 +117,9 @@ The native shells are released apart from the platform, and people update
 the platform and their apps separately, so an upgrade goes in two steps:
 
 1. **The apps first.** The iOS and Android apps
-   (`mobile/native/nsh-sdk.json`, and the `com.longbridge.nsh:nsh` coordinate
+   (`clients/phone-core/nsh-sdk.json`, and the `com.longbridge.nsh:nsh` coordinate
    in `clients/android/app/build.gradle` and
-   `mobile/native/android/runtime/build.gradle`) and the desktop app
+   `clients/phone-core/android/runtime/build.gradle`) and the desktop app
    (`clients/desktop/Cargo.toml`) move to the new runtime and are
    released while the platform still builds with the old one. A newer runtime
    runs the packages older releases built, their bytecode too while its
@@ -673,12 +673,12 @@ redirect is followed, wherever it leads (`not_allowed`). An upload carries
 ([app-webhooks.md](app-webhooks.md)). The backend's status reaches the App,
 and the SDK rejects one outside 2xx with the code `refused`. A 401 ends no
 session by itself: the shell asks `AuthService.GetStatus`. The shells run the
-cases of `mobile/native/fixtures/media/addresses.json`.
+cases of `clients/phone-core/fixtures/media/addresses.json`.
 
 **Links** are `http:` and `https:` with a host and without a user name before
 it, `mailto:` and `tel:`, in printable ASCII and at most 8192 bytes; anything
 else is `not_allowed`. The shells run the cases of
-`mobile/native/fixtures/device/links.json`. They open in the system's browser
+`clients/phone-core/fixtures/device/links.json`. They open in the system's browser
 or the application for them, also a link to the instance. `openApp` opens
 another App.
 
@@ -906,7 +906,7 @@ generic feature; no App ever needs a shell build of its own.
     again. A device that did not hear of the end before the App was granted
     it again knows of no end, and does not ask.
   - Every shell runs the cases of
-    `mobile/native/fixtures/native-consent/gate.json`. The Android and
+    `clients/phone-core/fixtures/native-consent/gate.json`. The Android and
     iOS clients ask for [alarms](alarms.md) and
     [health data](health.md), naming each type, and Hatch for Mac and both
     clients for the [server](device-http.md) an App has there. The user withdraws a consent
@@ -938,7 +938,7 @@ called again while the App is full screen answers without an event.
   view, and the shell hears nothing. So while one runs no touch is needed,
   but the App may not enter in the five seconds after its full screen ended.
   Every shell that offers it runs the cases of
-  `mobile/native/fixtures/fullscreen/enter.json`.
+  `clients/phone-core/fixtures/fullscreen/enter.json`.
 - `not_in_front`: the App is not on screen, or a dialog is over it: one of the
   system's or the shell's, and on a phone any dialog, the App's own too. On a
   Mac a dialog of `@hatch/ui` is part of the App's view and stays with it.

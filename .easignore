@@ -26,9 +26,9 @@
 node_modules/
 clients/ios/build/
 clients/ios/Hatch.xcodeproj/
-mobile/native/cli/
-mobile/native/ios/vendor/
-mobile/native/android/
+clients/phone-core/cli/
+clients/phone-core/ios/vendor/
+clients/phone-core/android/
 packages/hatch-platform-ui/.hatch/
 packages/hatch-platform-ui/nsh.json
 packages/hatch-platform-ui/app/tsconfig.json

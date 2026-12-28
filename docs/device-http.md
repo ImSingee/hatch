@@ -12,7 +12,7 @@ and sends the App's answer back.
 | Piece                                                | Where                                                                                                            |
 | ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | App API                                              | `sdk-internal/app/src/native-http-server.ts`; for App authors `skills/building-apps/references/device-server.md` |
-| Shared cases, for every shell's core                 | `mobile/native/fixtures/device-http/requests.json`, `answers.json`                                               |
+| Shared cases, for every shell's core                 | `clients/phone-core/fixtures/device-http/requests.json`, `answers.json`                                               |
 | Who gets in, what the App hears and may answer       | `apps/device_http/check.rs` in `clients/desktop/crates/core/src`                                                 |
 | When it listens, connections, limits, keys, networks | `apps/device_http.rs`, `device_http/{serve,keys,net}.rs` there                                                   |
 | Which Apps start again with Hatch                    | `device_http/restarts.rs` there                                                                                  |

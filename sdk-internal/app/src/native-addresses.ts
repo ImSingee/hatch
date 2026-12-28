@@ -1,7 +1,7 @@
 /**
  * Where a file of an App may go and come from: the App's own webhook, and
  * nowhere else. The rules are those of `docs/media.md` ("Where the token
- * goes") for an upload, and `mobile/native/fixtures/media/addresses.json`
+ * goes") for an upload, and `clients/phone-core/fixtures/media/addresses.json`
  * holds every client to them.
  */
 
@@ -91,7 +91,7 @@ const MAX_LINK_BYTES = 8192;
 /**
  * Whether an App may have the system open `url`: `http(s)` with a host and no
  * name or password before it, `mailto` and `tel`.
- * `mobile/native/fixtures/device/links.json` holds every client to it.
+ * `clients/phone-core/fixtures/device/links.json` holds every client to it.
  */
 export function isLink(url: string): boolean {
   if (url.length > MAX_LINK_BYTES || !/^[\x21-\x7e]+$/.test(url)) return false;

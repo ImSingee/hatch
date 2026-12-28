@@ -12,7 +12,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The shared cases (`mobile/native/fixtures/health`), which every shell's
+ * The shared cases (`clients/phone-core/fixtures/health`), which every shell's
  * core runs, and the pages of `samples`, whose cursor is this shell's own.
  */
 class HealthTest {

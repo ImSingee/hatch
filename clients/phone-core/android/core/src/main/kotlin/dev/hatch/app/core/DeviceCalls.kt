@@ -179,7 +179,7 @@ sealed interface DeviceCall {
         /**
          * Whether an App may have the system open [url]: `http(s)` with a host
          * and no name or password before it, `mailto` and `tel`.
-         * `mobile/native/fixtures/device/links.json` holds every client to it.
+         * `clients/phone-core/fixtures/device/links.json` holds every client to it.
          */
         internal fun isLink(url: String): Boolean {
             if (url.length > MAX_LINK || url.any { it !in '!'..'~' }) return false
@@ -209,7 +209,7 @@ sealed interface DeviceCall {
  * Where a file of an App may go and come from: the App's own webhook, and
  * nowhere else, as the session's token goes with it. The rules are those of
  * `docs/media.md` ("Where the token goes") for an upload, and
- * `mobile/native/fixtures/media/addresses.json` holds every client to them.
+ * `clients/phone-core/fixtures/media/addresses.json` holds every client to them.
  */
 object WebhookAddress {
     private val ESCAPE = Regex("%[0-9A-Fa-f]{2}")

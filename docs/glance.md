@@ -13,12 +13,12 @@ in `app.native` and granted on the platform
 | Piece                  | Where                                                                                         |
 | ---------------------- | --------------------------------------------------------------------------------------------- |
 | Format and validator   | `packages/hatch-platform-api/glance.ts`                                                       |
-| Shared fixtures        | `mobile/native/fixtures/glance/`                                                              |
+| Shared fixtures        | `clients/phone-core/fixtures/glance/`                                                              |
 | TSX components and API | `@hatch/app/glance` (`sdk-internal/app/src/glance*.ts`), for App backends                     |
 | Platform               | `src/server/glance/`, routes under `/api/app/<appId>/glance/`                                 |
-| iOS interpreter        | `mobile/native/ios/HatchGlance` (SwiftUI; no NSH, no JS)                                      |
+| iOS interpreter        | `clients/phone-core/ios/HatchGlance` (SwiftUI; no NSH, no JS)                                      |
 | iOS client             | `clients/ios`: the `Widgets` extension, `GlanceCenter`, `HeadlessApps` (below)                |
-| Android interpreter    | `mobile/native/android/core` (`dev.hatch.app.core.glance`) and `mobile/native/android/glance` |
+| Android interpreter    | `clients/phone-core/android/core` (`dev.hatch.app.core.glance`) and `clients/phone-core/android/glance` |
 | Generated assets       | `pnpm glance:generate` (icon paths, built-in theme colors)                                    |
 
 ## The document
@@ -478,7 +478,7 @@ device whose app has no key counts as failed:
   `ListAppLiveActivities` gives the push time as `pushAt`: a device that
   updates or ends the activity itself dates it so, or iOS would drop the
   newer content as older than the last push.
-- `mobile/native/fixtures/glance/activity-push-*.json` are payloads exactly
+- `clients/phone-core/fixtures/glance/activity-push-*.json` are payloads exactly
   as the platform builds them; the interpreter's tests decode them.
 
 Tokens rotate: a device registers its push-to-start token whenever iOS
@@ -573,7 +573,7 @@ The app reads the user's theme (`GetTheme`), which Apps have one of their own
 (`ListAppThemes`) and the theme of each of those that may show a widget or an
 activity (`GetAppTheme`). It computes the glance colors of each as
 `glanceThemeColors` does (`GlanceUserTheme`, checked against
-`mobile/native/fixtures/glance-themes/resolved-themes.json`). Widgets and the
+`clients/phone-core/fixtures/glance-themes/resolved-themes.json`). Widgets and the
 Lock Screen use their App's on that theme's own background, whatever the
 system's appearance is. The Dynamic Island is always black, so it uses the built-in
 dark colors. So do widgets where iOS takes their background away: in StandBy,
