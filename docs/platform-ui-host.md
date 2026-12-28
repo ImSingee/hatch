@@ -2540,7 +2540,13 @@ lays out Apps), which open in the Apps section (at their route; one that
 runs already, as `apps.navigate` says), and whose menu (a right
 click, or a held finger on touch screens) opens them, shows their
 details or unpins them; Apps can be added (the Apps offered to pin show once both the Apps and the pins are
-read, as only then is it known which are pinned). The Dashboards page (from the
+read, as only then is it known which are pinned). The pinned Apps are also
+beside every page, from the same state (`pins-state.ts`): under the sections in
+the sidebar, each with a menu that opens it, shows its details or unpins it, and
+behind a pin button at the end of the top tabs of a narrow desktop window
+(`AppShell`'s `shortcuts`). Their order, names and pages are changed on the Desk.
+The bottom tab bar of a phone has no room for them. Unlike the Web's dock, the
+list has only what is pinned, not the other Apps that run. The Dashboards page (from the
 switcher's Manage dashboards) makes, renames, describes, pins, orders and
 deletes dashboards on the Desk's own state, so that the Desk already shows
 a change on the way back; the order is changed with Move up and Move down, or by

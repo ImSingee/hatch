@@ -4,8 +4,9 @@
 # build laid out by bundle-macos.sh.
 #
 #   clients/desktop/scripts/package-macos.sh [--profile <name>]
-#     [--arch <aarch64|x86_64>]... [--out <dir>]
+#     [--identity <SHA-1>] [--arch <aarch64|x86_64>]... [--out <dir>]
 #
+# --identity signs them, as in bundle-macos.sh; without it, ad hoc.
 # Without --arch: both, which needs `rustup target add` for the other one and
 # Rosetta to check an x86_64 app on Apple silicon. An app built with
 # HATCH_CENTRAL_SERVER_URL and HATCH_UPDATE_PUBLIC_KEY (README.md, "Updates")
@@ -25,7 +26,7 @@ while [ $# -gt 0 ]; do
         *) echo "--arch is aarch64 or x86_64" >&2; exit 2 ;;
       esac
       ;;
-    --profile) bundle_args+=(--profile "${2-}") ;;
+    --profile | --identity) bundle_args+=("$1" "${2-}") ;;
     --out) out="${2-}" ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac

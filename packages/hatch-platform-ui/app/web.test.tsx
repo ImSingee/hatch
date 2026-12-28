@@ -49,11 +49,12 @@ const page = (
         },
       },
       ...network,
-      // Last: the first that matches answers.
-      [`POST ${ORIGIN}/*`]: network[`POST ${ORIGIN}/*`] ?? {
-        status: 404,
-        body: { code: 'not_found' },
-      },
+      // The first that fits answers: this one is the last.
+      ...(`POST ${ORIGIN}/*` in network
+        ? {}
+        : {
+            [`POST ${ORIGIN}/*`]: { status: 404, body: { code: 'not_found' } },
+          }),
     },
     host: {
       params: { address: ORIGIN + address },
@@ -174,4 +175,71 @@ test('leads to the same page of the classic UI when it cannot start', async () =
   expect(app.host.posts().at(-1)).toMatchObject({
     data: { url: `${ORIGIN}/app/seed-swap?from=mail&web-ui=react#beds/3` },
   });
+});
+
+/** Seed swap is pinned, and the Apps take a while to come. */
+const PINNED = {
+  [`POST ${ORIGIN}/api/rpc/hatch.platform.v1.PinService/ListPins`]: {
+    body: {
+      appPins: [
+        {
+          id: 'p1',
+          appId: 'a1',
+          appSlug: 'seed-swap',
+          label: 'Swaps',
+          route: '',
+          position: 0,
+          archived: false,
+        },
+      ],
+    },
+  },
+};
+
+test('adds one entry for an App opened from another page before the Apps are read', async () => {
+  const app = await page('/agent', undefined, {
+    ...PINNED,
+    [`POST ${ORIGIN}/api/rpc/hatch.platform.v1.AppService/ListApps`]: {
+      delay: 600,
+      body: {
+        resources: [
+          {
+            id: 'a1',
+            slug: 'seed-swap',
+            name: 'Seed swap',
+            status: 'deployed',
+            createdAt: '2026-12-07T08:00:00.000Z',
+            updatedAt: '2026-12-07T09:00:00.000Z',
+            view: { currentVersion: 1 },
+          },
+        ],
+      },
+    },
+  });
+  await app.waitFor('text:Swaps');
+  await app.press('text:Swaps');
+  await app.waitFor('text:Could not open Seed swap');
+  await app.wait(500);
+  // Not the list's first: Back would stop there.
+  expect(written(app)).toEqual(['push /app/seed-swap']);
+});
+
+test('follows the user on from a section that has not come', async () => {
+  const app = await page(
+    '/agent',
+    undefined,
+    PINNED,
+    './dev/late-apps-page.tsx',
+  );
+  await app.waitFor('text:Swaps');
+  await app.press('text:Swaps');
+  await app.wait(200);
+  await app.press('text:Notifications');
+  await app.waitUntil(() => written(app).length === 1);
+  await app.rightClick('text:Swaps');
+  await app.press('text:App details');
+  await app.wait(200);
+  await app.press('text:Agent');
+  await app.waitUntil(() => written(app).length === 2);
+  expect(written(app)).toEqual(['push /notifications', 'push /agent']);
 });

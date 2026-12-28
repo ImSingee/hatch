@@ -33,7 +33,12 @@ export type { TileGridProps, TileProps } from './layout/TileGrid';
 
 // Navigation.
 export { AppShell } from './navigation/AppShell';
-export type { AppSection, AppShellProps } from './navigation/AppShell';
+export type {
+  AppSection,
+  AppShellProps,
+  AppShortcut,
+  AppShortcuts,
+} from './navigation/AppShell';
 export { NavStack, createNavStack } from './navigation/NavStack';
 export type {
   NavRoutes,

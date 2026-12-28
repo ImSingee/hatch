@@ -27,6 +27,7 @@ import {
   sessionOf,
   settled,
   shownAgain,
+  withoutFailed,
 } from '../core/app-sessions';
 import type {
   AppSession,
@@ -159,6 +160,15 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
    * waits for all of them, since a host may hand back the same session,
    * which one of those closes would end. */
   const outstanding = inFlight();
+  /** An App archived since its open failed, or left without a screen, has
+   * nothing to try again: what the list says of it shows instead. */
+  const forgetFailures = () =>
+    sessions.set(
+      withoutFailed(
+        untracked(sessions),
+        untracked(apps).flatMap((app) => (canOpen(app) ? [] : [app.id])),
+      ),
+    );
   const refresh = oneAtATime(() =>
     ctx.instance
       .listApps()
@@ -173,6 +183,7 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
           ),
         );
         apps.set(list);
+        forgetFailures();
         loadFailed.set(null);
         reads.set(untracked(reads) + 1);
         iconReader.read(list);
@@ -487,6 +498,7 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
           .finally(() => {
             closedOpening.delete(attempt);
             forgetIfIdle();
+            forgetFailures();
           }),
       );
     },
