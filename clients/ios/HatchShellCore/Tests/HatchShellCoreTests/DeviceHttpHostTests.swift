@@ -51,7 +51,11 @@ final class DeviceHttpHostTests: XCTestCase {
     private var hangs = false
     /// How long it takes to answer, in seconds.
     private var slow = 0.0
+    /// How long the app stood still, in seconds: no timer of its own noticed.
+    private var away = 0.0
     private var reads = 0
+    /// Hears of each look at the grant as it begins, by its number.
+    private var looks: ((Int) -> Void)?
     private var readAt: [ContinuousClock.Instant] = []
     private var onScreen = true
     private var events: [(name: String, data: [String: Any])] = []
@@ -71,7 +75,7 @@ final class DeviceHttpHostTests: XCTestCase {
 
     /// The app starts, and opens the App with a grant for `access`.
     private func launch(
-        granted access: [String], patience: DeviceHttp.Patience = .init()
+        granted access: [String], patience: DeviceHttp.Patience = .init(), times: DeviceHttp.Times = .init()
     ) throws {
         store = NativeConsentStore(directory: directory)
         user = User()
@@ -80,7 +84,8 @@ final class DeviceHttpHostTests: XCTestCase {
                 store: { [unowned self] _ in store }, directory: { [unowned self] _ in directory },
                 ask: { [unowned self] in await standing.ask($0, $1) }, changed: { [unowned self] _ in changes += 1 },
                 listens: { [unowned self] in listens.append($0) }),
-            networks: ServedApp.Places(), patience: patience)
+            networks: ServedApp.Places(), patience: patience, times: times,
+            now: { [unowned self] in .now + .seconds(away) })
         standing = NativeStanding(
             capabilities: [DeviceHttp.capability],
             shell: .init(
@@ -89,6 +94,7 @@ final class DeviceHttpHostTests: XCTestCase {
                 describe: { [unowned self] _, _, _ in
                     reads += 1
                     readAt.append(.now)
+                    looks?(reads)
                     if slow > 0 { try await Task.sleep(nanoseconds: UInt64(slow * 1_000_000_000)) }
                     while hangs { try await Task.sleep(nanoseconds: 10_000_000) }
                     return Self.app(try grants.get(), archived: archived)
@@ -394,6 +400,221 @@ final class DeviceHttpHostTests: XCTestCase {
         let state = await start()
         XCTAssertNotNil(state["link"] as? String)
         XCTAssertNil(state["reason"] as? String)
+    }
+
+    private var requests: Int { events.count { $0.name == DeviceHttp.requestEvent } }
+
+    /// Asks the server that `state` tells of, with its link; a body of that
+    /// many bytes is to follow.
+    private func ask(_ state: [String: Any], body: Int = 0) throws -> Sender {
+        let link = try XCTUnwrap(URLComponents(string: state["link"] as! String))
+        let sender = Sender(UInt16(state["port"] as! Int))
+        sender.send(
+            """
+            \(body > 0 ? "POST" : "GET") /?\(link.query!) HTTP/1.1\r
+            Host: 127.0.0.1:\(link.port!)\r
+            Content-Length: \(body)\r
+            \r\n
+            """)
+        return sender
+    }
+
+    /// iOS had the app stand still, or the device slept: what the grant was
+    /// before says nothing of now.
+    func testARequestAfterTheAppStoodStillWaitsForTheGrant() async throws {
+        try allow()
+        let state = await start()
+        try await until("the first look") { self.reads == 1 }
+        // A moment is none.
+        away += 4
+        let soon = try ask(state)
+        try await until("the request") { self.requests == 1 }
+        XCTAssertEqual(reads, 1)
+
+        away += 3600
+        hangs = true
+        let sender = try ask(state)
+        try await until("a look at the grant") { self.reads == 2 }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(requests, 1)
+        hangs = false
+        try await until("the request that waited") { self.requests == 2 }
+
+        // The grant ended meanwhile.
+        away += 3600
+        grants = .success(nil)
+        let late = try ask(state)
+        let answer = await late.read()
+        XCTAssertEqual(answer, Data())
+        XCTAssertEqual(requests, 2)
+        XCTAssertEqual(host.sessions(avery), [])
+        for sender in [soon, sender] { sender.hangUp() }
+    }
+
+    /// Though nobody asks the server anything: in front again at once, or
+    /// with the next step of its own time.
+    func testTheGrantIsAskedForAnewOnceTheAppGoesOn() async throws {
+        try allow()
+        _ = await start()
+        try await until("the first look") { self.reads == 1 }
+        away += 3600
+        run.look()
+        try await until("the look in front") { self.reads == 2 }
+        away += 3600
+        try await until("the look after a step") { self.reads == 3 }
+    }
+
+    /// iOS lets an app stand still only once it is not in front: its server
+    /// waits off screen by then, and is back before the instance has answered.
+    func testAServerThatWasOffScreenLetsNobodyInBeforeTheGrantIsKnown() async throws {
+        try launch(granted: [], patience: .init(unconfirmed: 6))
+        try allow()
+        let state = await start()
+        try await until("the first look") { self.reads == 1 }
+        onScreen = false
+        run.look()
+        try await until("the pause") { self.listens.last == false }
+        // Some steps of its time.
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(reads, 1)
+
+        hangs = true
+        away += 3600
+        onScreen = true
+        run.look()
+        try await until("the server") { self.listens.last == true }
+        let sender = try ask(state)
+        try await until("a look at the grant") { self.reads == 2 }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(requests, 0)
+        hangs = false
+        try await until("the request that waited") { self.requests == 1 }
+        sender.hangUp()
+    }
+
+    /// Its sender was let in before the app stood still, and the App had not
+    /// heard of it yet.
+    func testARequestThatWasOnItsWayInWaitsForTheGrantAsWell() async throws {
+        try allow()
+        let state = await start()
+        try await until("the first look") { self.reads == 1 }
+        for known in [Optional([String]()), nil] {
+            let sender = try ask(state, body: 5)
+            sender.send("wat")
+            try await Task.sleep(nanoseconds: 300_000_000)
+            hangs = true
+            away += 3600
+            let before = (requests, reads)
+            sender.send("er")
+            try await until("a look at the grant") { self.reads > before.1 }
+            try await Task.sleep(nanoseconds: 200_000_000)
+            XCTAssertEqual(requests, before.0)
+            grants = .success(known)
+            hangs = false
+            if known != nil {
+                try await until("the request that waited") { self.requests == before.0 + 1 }
+                XCTAssertEqual(events.last { $0.name == DeviceHttp.requestEvent }?.data["body"] as? String, "water")
+                sender.hangUp()
+            } else {
+                let answer = await sender.read()
+                XCTAssertEqual(answer, Data())
+                XCTAssertEqual(requests, before.0)
+            }
+        }
+    }
+
+    /// The look that was under way as the app stood still.
+    func testAnAnswerFromBeforeTheAppStoodStillLetsNobodyIn() async throws {
+        try allow()
+        slow = 0.6
+        // The answer to the first says that the grant stands, the next not.
+        looks = { [unowned self] in if $0 == 2 { grants = .success(nil) } }
+        let state = await start()
+        try await until("the first look") { self.reads == 1 }
+        away += 3600
+        try await until("the second look") { self.reads == 2 }
+        let sender = try ask(state)
+        let answer = await sender.read()
+        XCTAssertEqual(answer, Data())
+        XCTAssertEqual(requests, 0)
+    }
+
+    /// The server ended as the app stood still, and with it the look: the
+    /// next server's grant is read again and again as any other's.
+    func testTheGrantOfTheNextServerIsReadAsWell() async throws {
+        try launch(granted: [], patience: .init(again: 0.05))
+        try allow()
+        hangs = true
+        _ = await start()
+        try await until("the first look") { self.reads == 1 }
+        away += 3600
+        host.stop(avery, session: "s1")
+        run.look()
+        hangs = false
+        try await Task.sleep(nanoseconds: 100_000_000)
+        let before = reads
+        _ = await start()
+        try await until("looks at the grant") { self.reads > before + 2 }
+        grants = .success(nil)
+        try await until("the end") { self.host.sessions(self.avery) == [] }
+    }
+
+    /// Nor does the one that a `start` waited for, for a server whose grant
+    /// nobody knew.
+    func testAnAnswerFromBeforeTheAppStoodStillConfirmsNoServer() async throws {
+        try launch(granted: [], patience: .init(again: 60, first: 60, unconfirmed: 0.2))
+        try allow()
+        grants = .failure(URLError(.notConnectedToInternet))
+        _ = await start()
+        try await until("the wait") { self.events.last?.data["reason"] as? String == "unconfirmed" }
+        grants = .success([])
+        slow = 0.6
+        let before = reads
+        async let started = start()
+        try await until("its look at the grant") { self.reads == before + 1 }
+        slow = 60
+        away += 3600
+        let state = await started
+        XCTAssertEqual(reads, before + 2)
+        XCTAssertEqual(state["reason"] as? String, "unconfirmed")
+        XCTAssertEqual(host.sessions(avery), [])
+    }
+
+    /// What the instance said elsewhere, as an App opens or for the check of
+    /// all consents, may have been asked for before as well.
+    func testOnlyALookOfItsOwnSaysThatTheGrantStillStands() async throws {
+        try allow()
+        let state = await start()
+        try await until("the first look") { self.reads == 1 }
+        hangs = true
+        defer { hangs = false }
+        away += 3600
+        host.described(avery, Self.app([]))
+        let sender = try ask(state)
+        try await until("a look at the grant") { self.reads == 2 }
+        host.described(avery, Self.app([]))
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(requests, 0)
+        sender.hangUp()
+    }
+
+    /// Without an answer in time the sender is not kept.
+    func testARequestWaitsForTheGrantOnlySoLong() async throws {
+        var times = DeviceHttp.Times()
+        times.idle = 0.3
+        try launch(granted: [], times: times)
+        try allow()
+        let state = await start()
+        try await until("the first look") { self.reads == 1 }
+        hangs = true
+        defer { hangs = false }
+        away += 3600
+        let sender = try ask(state)
+        let answer = await sender.read()
+        XCTAssertEqual(answer, Data())
+        XCTAssertEqual(requests, 0)
+        // The server goes on: the grant may stand.
+        XCTAssertEqual(host.sessions(avery), ["s1"])
     }
 
     func testAQuestionEndsWithWhatItAsksFor() async throws {

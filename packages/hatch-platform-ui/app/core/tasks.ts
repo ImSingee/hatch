@@ -66,6 +66,17 @@ export type TaskRun = {
   steps: number;
 };
 
+/** A run with the App it belongs to (`ListTaskRuns`). */
+export type AppRun = TaskRun & {
+  app: { id: string; slug: string; name: string };
+};
+
+export type AppRunPage = {
+  /** Newest first. */
+  items: readonly AppRun[];
+  nextCursor: string | null;
+};
+
 export type TaskRunPage = {
   /** Newest first. */
   items: readonly TaskRun[];
@@ -181,6 +192,22 @@ export function readTaskRuns(value: unknown): TaskRunPage {
   if (!record(value)) throw invalid('runs');
   return {
     items: entries(value.runs).flatMap((entry) => readRun(entry) ?? []),
+    nextCursor: textOrNull(value.nextCursor),
+  };
+}
+
+export function readAppRuns(value: unknown): AppRunPage {
+  if (!record(value)) throw invalid('runs');
+  return {
+    items: entries(value.runs).flatMap((entry) => {
+      const run = readRun(entry.run);
+      const app = {
+        id: text(entry.appId),
+        slug: text(entry.appSlug),
+        name: text(entry.appName),
+      };
+      return run && app.id && app.slug ? { ...run, app } : [];
+    }),
     nextCursor: textOrNull(value.nextCursor),
   };
 }

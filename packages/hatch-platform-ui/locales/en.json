@@ -103,7 +103,16 @@
     "nothingToAddDescription": "None of your Apps offers a widget. Ask the Agent to add one to an App you use.",
     "askForWidget": "Ask the Agent",
     "askForWidgetPrompt": "Add a dashboard widget to ",
-    "browseApps": "Browse Apps"
+    "browseApps": "Browse Apps",
+    "today": {
+      "title": "Today",
+      "runs": {
+        "one": "1 run",
+        "other": "%{count} runs"
+      },
+      "runsAtLeast": "At least %{count} runs",
+      "empty": "Nothing has run today"
+    }
   },
   "dashboards": {
     "title": "Dashboards",
@@ -557,6 +566,7 @@
     "archivedDescription": "It does not run, and keeps its source and data. Restore it from its details.",
     "pagelessTitle": "%{name} has no screen",
     "tasksDescription": "It works through its tasks: run one, or see what ran.",
+    "widgetsDescription": "It shows as widgets, on a dashboard.",
     "backendDescription": "It works in the background, for schedules, webhooks or other Apps.",
     "openTasks": "Open tasks",
     "pin": "Pin to the Desk",
@@ -830,7 +840,6 @@
     "goTo": "Go to",
     "settings": "Settings",
     "apps": "Apps",
-    "executions": "Executions",
     "meDetail": "Your account and settings",
     "empty": "Nothing matches. Try an App or page name."
   },
@@ -1278,7 +1287,6 @@
         "agent": "Agent",
         "apps": "Apps",
         "dashboards": "Dashboards",
-        "executions": "Runs",
         "settings": "Settings"
       }
     },
@@ -1381,6 +1389,12 @@
       "signOutDescription": "The session last active %{when} ends immediately and must sign in again. Other sessions on the same device are not affected.",
       "signOutFailed": "Could not sign the session out"
     }
+  },
+  "executions": {
+    "title": "Executions",
+    "description": "Runs of the tasks of all Apps",
+    "emptyTitle": "Nothing has run yet",
+    "emptyDescription": "Every run of an App’s task shows here, however it was started."
   },
   "tasks": {
     "title": "Tasks",

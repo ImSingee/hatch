@@ -531,7 +531,9 @@ class DeviceHttpRun internal constructor(
         this.access = access
         asked?.let { if (access == null || it.access > access) it.end(notGranted()) }
         server?.wish?.let { if (access == null || it.access > access) stop() }
-        known()
+        // This may have been asked for before the device slept.
+        noticeSleep()
+        if (!slept) known() else if (needsGrant) watch()
     }
 
     /** What the server is may be another now: the App runs on off screen as long as that has one there. */
@@ -617,7 +619,10 @@ class DeviceHttpRun internal constructor(
 
     /** For a start that would wait for the next look: the failure may be long over. */
     private suspend fun readOnce() {
-        if (withTimeoutOrNull(patience.answer) { host.shell.ask(account.account, app) } == true && !ended) known()
+        val began = host.shell.now()
+        val said = withTimeoutOrNull(patience.answer) { host.shell.ask(account.account, app) } == true
+        // One from before the device slept says nothing of now.
+        if (said && !ended && host.shell.now() - began <= patience.answer) known()
     }
 
     /**

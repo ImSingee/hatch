@@ -3,12 +3,12 @@
 import { cleanup } from 'nsh';
 import { t } from 'nsh/i18n';
 import { Button, EmptyState, If, List, ListItem } from '@hatch/ui';
-import type { BadgeProps } from '@hatch/ui';
+import type { BadgeProps, ListItemProps } from '@hatch/ui';
 import type { AppSummary } from '../core/apps';
 import { tasksPlace } from '../core/links';
 import type { TasksPage } from '../core/links';
 import { isActiveRun, platformRunError, runDuration } from '../core/tasks';
-import type { AppTasks, RunStatus, TaskRun } from '../core/tasks';
+import type { AppRun, AppTasks, RunStatus, TaskRun } from '../core/tasks';
 import type { DetailsTarget } from './AppDetails';
 import type { Ctx } from './context';
 import { agoText } from './context';
@@ -134,9 +134,11 @@ export function runErrorText(error: string): string {
   }
 }
 
-/** When a run started, how, and how it went. */
-export const runLine = (run: TaskRun): string =>
+/** When a run started, how, and how it went, after the `task` where the row
+ * does not name it. */
+const runLine = (run: TaskRun, task?: string): string =>
   [
+    task,
     agoText(run.startedAt ?? run.createdAt),
     run.schedule
       ? `${triggerText(run.trigger)}: ${run.schedule}`
@@ -151,16 +153,31 @@ export const runLine = (run: TaskRun): string =>
     .filter((part) => part)
     .join(' · ');
 
-export function RunRow(props: {
-  run: TaskRun;
-  /** What to call it: its task, or when it started where that is clear. */
-  title: string;
-  onPress: () => void;
-}) {
+/** An App at the start of a row about one of its runs. */
+export const appAvatar = (app: AppRun['app']): ListItemProps['avatar'] => ({
+  name: app.name,
+  shape: 'tile',
+  colorKey: app.id,
+});
+
+export function RunRow(
+  props: { run: TaskRun; onPress: () => void } & (
+    | {
+        /** What to call it: its task, as people read it. */
+        title: string;
+      }
+    | {
+        /** Among the runs of other Apps: the row is called by the App. */
+        app: AppRun['app'];
+      }
+  ),
+) {
+  const app = () => ('app' in props ? props.app : null);
   return (
     <ListItem
-      title={props.title}
-      description={runLine(props.run)}
+      avatar={app() ? appAvatar(app()!) : undefined}
+      title={'title' in props ? props.title : props.app.name}
+      description={runLine(props.run, app() ? props.run.task : undefined)}
       wrap
       badge={runBadge(props.run.status)}
       onPress={props.onPress}

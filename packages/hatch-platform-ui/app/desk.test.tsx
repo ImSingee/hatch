@@ -359,6 +359,9 @@ const widgetOpens = (app: App) =>
     .map((call) => call.data as Record<string, unknown>)
     .filter((data) => String(data.surface).startsWith('widget:'));
 
+/** The Desk's tile of a pin: the sidebar, which comes first, has it too. */
+const tile = (name: string) => `label:${name} >> nth=1`;
+
 async function openDesk(options: OpenOptions): Promise<App> {
   const app = await open('./main.tsx', {
     platform: 'macos',
@@ -459,7 +462,7 @@ test("stops native widgets while an App's details cover the Desk, and runs them 
   const { network } = instance();
   const app = await openDesk({ network, host: host(), clock: {} });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
-  await app.rightClick('label:Garden beds');
+  await app.rightClick(tile('Garden beds'));
   await app.press('label:App details');
   await app.waitFor('text:garden-desk · a1');
   await app.clock?.runFor(1600);
@@ -778,7 +781,7 @@ test('opens an App the Desk asks for when the Apps list is filtered', async () =
   await app.type('label:Search Apps', 'seed');
   await app.waitUntil(() => !app.shows('text:Garden desk'));
   await app.press('label:Desk');
-  await app.press('text:Garden beds');
+  await app.press(tile('Garden beds'));
   await app.waitUntil(() =>
     calls(app, 'apps.attach').some((call) =>
       (call.data as { sessionId: string }).sessionId.startsWith('s'),
@@ -903,11 +906,11 @@ test('brings a pinned App that runs in a window of its own to the front', async 
       (call) => (call.data as { surface: string }).surface === 'app',
     );
   await app.waitFor('text:Garden beds');
-  await app.press('text:Garden beds');
+  await app.press(tile('Garden beds'));
   await app.waitUntil(() => appOpens().length === 1);
   await app.waitFor('text:Show again');
   await app.press('label:Desk');
-  await app.press('text:Garden beds');
+  await app.press(tile('Garden beds'));
   await app.waitUntil(() => appOpens().length === 2);
 });
 
@@ -915,7 +918,7 @@ test('opens a pinned App, an App a widget asked for, and pins another', async ()
   const { network } = instance();
   const app = await openDesk({ network, host: host() });
   await app.waitFor('text:Garden beds');
-  await app.press('text:Garden beds');
+  await app.press(tile('Garden beds'));
   await app.waitUntil(() =>
     calls(app, 'apps.open').some(
       (call) => (call.data as { surface: string }).surface === 'app',
@@ -961,9 +964,13 @@ test('opens a pinned App, an App a widget asked for, and pins another', async ()
 const bodies = (app: App, method: string) =>
   rpcs(app, method).map((request) => JSON.parse(request.body ?? '{}'));
 
-/** The pins' names in the order they show. */
-const pinNames = (app: App, names: string[]) =>
-  app.texts().filter((text) => names.includes(text));
+/** The pins' names in the order they show: in the sidebar as on the Desk. */
+const pinNames = (app: App, names: string[]) => {
+  const shown = app.texts().filter((text) => names.includes(text));
+  const tiles = shown.slice(names.length);
+  expect(shown.slice(0, names.length)).toEqual(tiles);
+  return tiles;
+};
 
 test('orders the pins from their menus and by dragging a tile', async () => {
   const names = ['Garden beds', 'Swaps', 'Tools'];
@@ -977,25 +984,25 @@ test('orders the pins from their menus and by dragging a tile', async () => {
   });
   const app = await openDesk({ network, host: host() });
   await app.waitFor('text:Tools');
-  await app.rightClick('label:Tools');
+  await app.rightClick(tile('Tools'));
   expect(app.layout('label:Move forward')).toBeTruthy();
   await app.press('label:Move back');
   expect(pinNames(app, names)).toEqual(['Garden beds', 'Tools', 'Swaps']);
-  const from = app.layout('label:Garden beds');
-  const to = app.layout('label:Swaps');
+  const from = app.layout(tile('Garden beds'));
+  const to = app.layout(tile('Swaps'));
   const across = (to?.x ?? 0) - (from?.x ?? 0);
-  await app.drag('label:Garden beds', { x: across + 8 });
+  await app.drag(tile('Garden beds'), { x: across + 8 });
   expect(pinNames(app, names)).toEqual(['Tools', 'Swaps', 'Garden beds']);
   // On the near half of a tile: before it.
-  await app.drag('label:Garden beds', { x: -across - 8 });
+  await app.drag(tile('Garden beds'), { x: -across - 8 });
   expect(pinNames(app, names)).toEqual(['Garden beds', 'Tools', 'Swaps']);
   // Between two tiles, and past the last one of the row.
-  await app.drag('label:Garden beds', { x: 0.75 * across });
+  await app.drag(tile('Garden beds'), { x: 0.75 * across });
   expect(pinNames(app, names)).toEqual(['Tools', 'Garden beds', 'Swaps']);
-  await app.drag('label:Tools', { x: 1.75 * across });
+  await app.drag(tile('Tools'), { x: 1.75 * across });
   expect(pinNames(app, names)).toEqual(['Garden beds', 'Swaps', 'Tools']);
   // Beside itself it stays.
-  await app.drag('label:Swaps', { x: across / 4 });
+  await app.drag(tile('Swaps'), { x: across / 4 });
   expect(pinNames(app, names)).toEqual(['Garden beds', 'Swaps', 'Tools']);
   await app.waitUntil(() => rpcs(app, 'ReorderAppPins').length === 5);
   expect(bodies(app, 'ReorderAppPins')).toEqual([
@@ -1020,7 +1027,7 @@ test('pins an App once more, with a name and a page of its own', async () => {
   await app.press('text:Save');
   await app.waitUntil(() => !app.shows('text:Edit pin'));
   // Its page again, and nothing else.
-  await app.rightClick('label:Garden desk tools');
+  await app.rightClick(tile('Garden desk tools'));
   await app.press('label:Edit pin');
   await app.waitFor('text:Save');
   await app.clear('label:Page');
@@ -1046,7 +1053,7 @@ test('takes an App that runs to the page of one of its pins, and leaves it where
       .map((call) => call.data as { surface: string; route: string })
       .filter((data) => data.surface === 'app')
       .map((data) => data.route);
-  await app.press('label:Garden beds');
+  await app.press(tile('Garden beds'));
   await app.waitUntil(() => opened().length === 1);
   await app.waitUntil(() =>
     calls(app, 'apps.attach').some((call) =>
@@ -1062,7 +1069,7 @@ test('takes an App that runs to the page of one of its pins, and leaves it where
     route: '/tools',
   });
   await app.press('label:Desk');
-  await app.press('label:Garden beds');
+  await app.press(tile('Garden beds'));
   await app.waitUntil(() => !app.shows('text:Counter'));
   expect(opened()).toEqual(['/beds']);
   // With a second pin, each is a page of the App.
@@ -1070,10 +1077,10 @@ test('takes an App that runs to the page of one of its pins, and leaves it where
   state.events = `event: platform\ndata: ${JSON.stringify({ type: 'pins.updated' })}\n\n`;
   await app.press('label:Desk');
   await app.waitFor('label:Garden home');
-  await app.press('label:Garden beds');
+  await app.press(tile('Garden beds'));
   await app.waitUntil(() => opened().length === 2);
   await app.press('label:Desk');
-  await app.press('label:Garden home');
+  await app.press(tile('Garden home'));
   await app.waitUntil(() => opened().length === 3);
   expect(opened()).toEqual(['/beds', '/beds', '']);
 });
@@ -1088,7 +1095,7 @@ test('follows pins that change elsewhere, also the one being edited', async () =
   state.pins = [{ ...BEDS, label: 'Beds' }];
   changed();
   await app.waitUntil(() => !app.shows('text:Garden beds'));
-  await app.rightClick('label:Beds');
+  await app.rightClick(tile('Beds'));
   await app.press('label:Edit pin');
   await app.waitFor('text:Save');
   state.pins = [];
@@ -1100,7 +1107,7 @@ test('follows pins that change elsewhere, also the one being edited', async () =
 test("takes the Desk back to its home for a link to it, from an App's details", async () => {
   const { network } = instance();
   const app = await openDesk({ network, host: host([...ALL, 'links']) });
-  await app.rightClick('label:Garden beds');
+  await app.rightClick(tile('Garden beds'));
   await app.press('label:App details');
   await app.waitFor('text:garden-desk · a1');
   await app.host.send('hatch.host.link.open', { path: '/' });

@@ -111,6 +111,19 @@ function instance() {
           ...(to < of.length ? { nextCursor: String(to) } : {}),
         };
       }
+      case 'ListTaskRuns': {
+        const from = Number(body.cursor ?? 0);
+        const to = from + Number(body.limit);
+        return {
+          runs: state.runs.slice(from, to).map((one) => ({
+            appId: 'a1',
+            appSlug: 'garden',
+            appName: 'Garden',
+            run: one,
+          })),
+          ...(to < state.runs.length ? { nextCursor: String(to) } : {}),
+        };
+      }
       case 'RunAppTask': {
         const input = body.input as Json;
         const status = input.bed === 'nowhere' ? 'failed' : 'queued';
@@ -520,6 +533,77 @@ test('follows a run the filter brought, without the wait of the list before', as
   server.state.runs = [run('r1')];
   await app.clock?.runFor(3000);
   await app.waitFor('text:Succeeded', { timeout: 500 });
+});
+
+test('lists the runs of all Apps, a page at a time, and opens one', async () => {
+  const server = instance();
+  server.state.runs = Array.from({ length: 60 }, (_, index) =>
+    run(`r${index}`, { task: `task-${index}` }),
+  );
+  const app = await openAt('/executions', server);
+  await app.waitFor('text:/^task-0 · /');
+  expect(await address(app)).toBe('/executions');
+  expect(server.asked('ListTaskRuns')[0]).toEqual({ limit: 50 });
+  await app.scroll('text:/^task-0 · /', 99_999);
+  await app.waitUntil(() =>
+    server.asked('ListTaskRuns').some((body) => body.cursor === '50'),
+  );
+
+  await link(app, '/executions');
+  await app.press('text:/^task-1 · /');
+  await app.waitFor('text:Garden · Run');
+  expect(server.asked('GetAppTaskRun')[0]).toEqual({ id: 'a1', runId: 'r1' });
+  expect(await address(app)).toBe('/app/garden/tasks/runs/r1');
+  await app.press('label:Back');
+  await app.waitFor('text:/^task-0 · /');
+  expect(await address(app)).toBe('/executions');
+});
+
+test('says so when nothing has run, and when it cannot be read', async () => {
+  const server = instance();
+  server.state.runs = [];
+  const app = await openAt('/apps', server);
+  await app.press('label:Executions');
+  await app.waitFor('text:Nothing has run yet');
+  await app.press('label:Browse Apps');
+  await app.waitUntil(() => !app.shows('text:Nothing has run yet'));
+  expect(await address(app)).toBe('/apps');
+
+  server.state.fails.add('ListTaskRuns');
+  await link(app, '/executions');
+  await app.waitFor('text:Could not load the runs');
+  server.state.fails.clear();
+  await app.press('label:Try again');
+  await app.waitFor('text:Nothing has run yet');
+});
+
+test('shows what ran today beside a wide Desk', async () => {
+  const server = instance();
+  server.state.runs = [
+    ...Array.from({ length: 9 }, (_, index) =>
+      run(`r${index}`, { task: `task-${index}`, createdAt: minutesAgo(0) }),
+    ),
+    run('old', { task: 'old', createdAt: minutesAgo(60 * 24) }),
+  ];
+  // As wide as many a screen, with the sections beside the Desk.
+  const app = await openAt('/dashboard', server, { width: 1920, height: 1080 });
+  await app.waitFor('text:9 runs');
+  expect(app.shows('text:/^task-7 · /')).toBe(true);
+  expect(app.shows('text:/^task-8 · /')).toBe(false);
+  expect(app.shows('text:/^old · /')).toBe(false);
+  await app.press('text:/^task-2 · /');
+  await app.waitFor('text:Garden · Run');
+  expect(await address(app)).toBe('/app/garden/tasks/runs/r2');
+  await link(app, '/dashboard');
+  await app.press('label:Executions');
+  await app.waitFor('text:/^old · /');
+
+  // No room, no question.
+  const narrow = instance();
+  const small = await openAt('/dashboard', narrow, { width: 1500 });
+  await small.waitUntil(() => narrow.asked('ListApps').length > 0);
+  await small.wait(300);
+  expect(narrow.asked('ListTaskRuns')).toEqual([]);
 });
 
 test('says why the App runs no tasks', async () => {
