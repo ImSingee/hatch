@@ -50,7 +50,7 @@ export function AppPartsList(props: {
     appPartRequests(ctx.instance, app().id).capabilities,
   );
   const rows = (): PartRow[] => {
-    const { parts, slug, status } = app();
+    const { hasTasks, parts, slug, status } = app();
     const part = (
       id: AppPart,
       icon: IconData,
@@ -70,13 +70,13 @@ export function AppPartsList(props: {
             count(parts.jobs.length),
           )
         : null,
-      parts.tasks
+      hasTasks
         ? {
             id: 'tasks',
             icon: IconChecklist,
             title: t('appDetails.tasks'),
             description: t('appDetails.tasksDescription'),
-            value: count(parts.tasks),
+            value: parts.tasks === null ? undefined : count(parts.tasks),
             onPress: props.onTasks,
           }
         : null,
