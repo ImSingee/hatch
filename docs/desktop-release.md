@@ -124,8 +124,12 @@ HATCH_CENTRAL_SERVER_URL=<origin> HATCH_UPDATE_PUBLIC_KEY="$(cat hatch-updates.p
 ```
 
 It takes no Mac archive whose app has no ticket or was built with another
-server or key. Without `--mac` it builds the app itself, signed ad hoc: that is
-for acceptance.
+server or key. So this works from the first release that was built with both, as
+the repository variables of the same names. Until they are set, a release looks
+for no updates, and the next one is put in its place by hand.
+
+Without `--mac` the script builds the app itself, signed ad hoc: that is for
+acceptance.
 
 ## From an ad hoc Hatch to a signed one
 
