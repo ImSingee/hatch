@@ -6,8 +6,12 @@ name: Desktop Host
 # a release build laid out as an app. The host embeds the platform UI, so a
 # change to it runs this too. A push to master and a release (release.yml, on
 # its tag) upload the app people install as workflow artifacts: one archive
-# for each macOS architecture, and for Windows one and its installer. The
-# builds are signed ad hoc or not at all.
+# for each macOS architecture, and for Windows one and its installer. These
+# are signed ad hoc or not at all, but for a release's for macOS: a job of its
+# own signs and notarizes those, with the certificate and the key of the
+# environment `desktop-release`, which only `v*` tags may use
+# (docs/desktop-release.md). That job builds nothing and runs no package's
+# code; every other one, and every other run, never names the environment.
 #
 # The uploaded app is told of the central server by four repository
 # variables, HATCH_CENTRAL_SERVER_URL, HATCH_UPDATE_PUBLIC_KEY,
@@ -53,6 +57,28 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # In a minute, not after an hour of building. Whether each value is there is
+  # all this job gets to know.
+  release-values:
+    name: What signs the Mac app
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: desktop-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Look for the certificate and the notary key
+        run: clients/desktop/scripts/release-macos.sh --check
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 != '' && 'set' || '' }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD != '' && 'set' || '' }}
+          APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 != '' && 'set' || '' }}
+          APPLE_NOTARY_KEY_ID: ${{ vars.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ vars.APPLE_NOTARY_ISSUER_ID }}
+
   host:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
@@ -71,7 +97,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - uses: actions/setup-node@v7
         with:
@@ -110,14 +136,15 @@ jobs:
           & $bin --version
           "HATCH_DESKTOP_NSH_BIN=$bin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
+          toolchain: stable
           components: clippy, rustfmt
 
       # Pull requests restore master's cache but do not save their own.
       # Restored before the platform UI is built into target/: a restore
       # cleans what it did not cache there.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: clients/desktop -> target
           save-if: ${{ github.event_name == 'push' }}
@@ -163,8 +190,15 @@ jobs:
             ./target/debug/hatch-desktop
           fi
 
+      # What signs a release, with a certificate made for this run and nothing
+      # sent to Apple: the job that does it runs on a tag alone.
+      - name: Signing a release, tried (macOS)
+        if: runner.os == 'macOS'
+        timeout-minutes: 10
+        run: clients/desktop/scripts/test-release-macos.sh
+
       # Both apps start here, the x86_64 one under Rosetta: nothing else runs
-      # what is uploaded.
+      # what is uploaded. A release's are for the job below to sign.
       - name: Package the app (macOS)
         if: github.event_name != 'pull_request' && runner.os == 'macOS'
         env:
@@ -174,10 +208,12 @@ jobs:
           HATCH_RELEASE_CHANNEL: ${{ vars.HATCH_RELEASE_CHANNEL }}
         run: |
           rustup target add x86_64-apple-darwin
-          clients/desktop/scripts/package-macos.sh --out "$RUNNER_TEMP/package"
+          to_sign=()
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then to_sign=(--to-sign); fi
+          clients/desktop/scripts/package-macos.sh ${to_sign[@]+"${to_sign[@]}"} --out "$RUNNER_TEMP/package"
           for arch in aarch64 x86_64; do
             mkdir "$RUNNER_TEMP/$arch"
-            tar -xzf "$RUNNER_TEMP"/package/Hatch-*-macos-$arch.tar.gz -C "$RUNNER_TEMP/$arch"
+            tar -xzf "$RUNNER_TEMP"/package/Hatch-*-macos-$arch*.tar.gz -C "$RUNNER_TEMP/$arch"
             app="$RUNNER_TEMP/$arch/Hatch.app"
             codesign --verify --strict "$app"
             for file in MacOS/hatch-desktop Frameworks/libhatch_desktop_shell.dylib; do
@@ -199,9 +235,20 @@ jobs:
           clients\desktop\scripts\bundle-windows.ps1 -Release -Out $out
           clients\desktop\scripts\installer-windows.ps1 -App (Join-Path $out 'Hatch')
 
+      # Not for people: signed ad hoc, its actions would be listed in Shortcuts
+      # and never run.
+      - name: Hand the release over to be signed (macOS)
+        if: startsWith(github.ref, 'refs/tags/v') && runner.os == 'macOS'
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-to-sign
+          path: ${{ runner.temp }}/package/Hatch-*-to-sign.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
       # Each archive as it is, named by its file.
       - name: Upload the app (macOS, Apple silicon)
-        if: github.event_name != 'pull_request' && runner.os == 'macOS'
+        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/v') && runner.os == 'macOS'
         uses: actions/upload-artifact@v7
         with:
           path: ${{ runner.temp }}/package/Hatch-*-macos-aarch64.tar.gz
@@ -210,7 +257,7 @@ jobs:
           retention-days: 30
 
       - name: Upload the app (macOS, Intel)
-        if: github.event_name != 'pull_request' && runner.os == 'macOS'
+        if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/v') && runner.os == 'macOS'
         uses: actions/upload-artifact@v7
         with:
           path: ${{ runner.temp }}/package/Hatch-*-macos-x86_64.tar.gz
@@ -296,11 +343,10 @@ jobs:
           test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw \
             "$RUNNER_TEMP/released/Hatch.app/Contents/Info.plist")" = hatch
 
-      # The part of the app that Shortcuts and Siri see, which only a build
-      # signed with a certificate has: that it compiles, says what it offers,
-      # links into the library and starts. Last, as no published build has it:
-      # what is wrong here, or with the Xcode of the runner, keeps no app from
-      # its upload.
+      # The part of the app that Shortcuts and Siri see, which only a release
+      # has, so that a pull request sees it too: that it compiles, says what it
+      # offers, links into the library and starts. Last: what is wrong here, or
+      # with the Xcode of the runner, keeps no build of master from its upload.
       - name: Smoke run with the App actions (macOS)
         if: runner.os == 'macOS'
         working-directory: clients/desktop
@@ -318,3 +364,79 @@ jobs:
           codesign --force --sign - "$app/Contents/Frameworks/libhatch_desktop_shell.dylib"
           codesign --force --sign - "$app"
           "$app/Contents/MacOS/hatch-desktop"
+
+  # Signs, notarizes and staples the Mac app of a release, and publishes that
+  # and nothing else. Only this repository's scripts and the system's programs
+  # run while the certificate is here; the app starts once it is gone.
+  release-macos:
+    name: Sign the Mac app
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [release-values, host]
+    runs-on: macos-latest
+    # Apple has 45 minutes for the apps and for each disk image, and rarely
+    # takes five.
+    timeout-minutes: 180
+    environment: desktop-release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-to-sign
+          path: ${{ runner.temp }}/to-sign
+
+      - name: Sign, notarize and staple
+        run: clients/desktop/scripts/release-macos.sh --out "$RUNNER_TEMP/release" "$RUNNER_TEMP"/to-sign/*.tar.gz
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          APPLE_NOTARY_KEY_ID: ${{ vars.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ vars.APPLE_NOTARY_ISSUER_ID }}
+
+      # The script does so itself, unless it was killed.
+      - name: Delete the keychain
+        if: always()
+        run: rm -rf "$RUNNER_TEMP"/hatch-release.*
+
+      - name: Start what is published
+        run: |
+          for arch in aarch64 x86_64; do
+            mkdir "$RUNNER_TEMP/$arch"
+            tar -xzf "$RUNNER_TEMP"/release/Hatch-*-macos-$arch.tar.gz -C "$RUNNER_TEMP/$arch"
+            HATCH_DESKTOP_SMOKE=1 "$RUNNER_TEMP/$arch/Hatch.app/Contents/MacOS/hatch-desktop"
+          done
+
+      - name: Upload the app (Apple silicon, disk image)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/release/Hatch-*-macos-aarch64.dmg
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload the app (Intel, disk image)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/release/Hatch-*-macos-x86_64.dmg
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload the app (Apple silicon, for updates)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/release/Hatch-*-macos-aarch64.tar.gz
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload the app (Intel, for updates)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/release/Hatch-*-macos-x86_64.tar.gz
+          archive: false
+          if-no-files-found: error
+          retention-days: 30

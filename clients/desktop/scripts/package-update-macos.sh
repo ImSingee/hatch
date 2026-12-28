@@ -5,9 +5,14 @@
 #
 #   HATCH_CENTRAL_SERVER_URL=<origin> HATCH_UPDATE_PUBLIC_KEY=<key> \
 #     clients/desktop/scripts/package-update-macos.sh --key <file.secret> \
-#     [--profile <name>] [--identity <SHA-1>] [--arch <arch>]... [--with <archive>]
-#     [--previous <archive>]... [--notes <file>] [--out <dir>] [--rotate]
+#     [--mac <archive>]... [--with <archive>] [--previous <archive>]...
+#     [--notes <file>] [--out <dir>] [--rotate]
+#     [--profile <name>] [--identity <SHA-1>] [--arch <arch>]...
 #
+# --mac is an archive the release of the version made, one for each
+# architecture (docs/desktop-release.md): signed, notarized and with Apple's
+# ticket in it, which an app built here is not. Without it the archives are
+# built here, for acceptance.
 # The key pair is `nsh keygen`'s, made once: the public one goes in the app,
 # the secret one signs the manifest and never leaves the machine that
 # releases. --key's public half is read from the `.pub` beside it, and must be
@@ -31,6 +36,7 @@ out="$here/target/update"
 rotate=false
 windows=
 package_args=()
+macs=()
 manifest_args=()
 while [ $# -gt 0 ]; do
   if [ "$1" = --rotate ]; then
@@ -41,6 +47,10 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --key) key="${2-}" ;;
     --profile | --arch | --identity) package_args+=("$1" "${2-}") ;;
+    --mac)
+      [ -f "${2-}" ] || { echo "--mac names no archive" >&2; exit 2; }
+      macs+=("$2")
+      ;;
     --with)
       windows="${2-}"
       [ -f "$windows" ] || { echo "--with names no archive" >&2; exit 2; }
@@ -88,9 +98,49 @@ fi
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$out"
-built="$("$here/scripts/package-macos.sh" --out "$out" ${package_args[@]+"${package_args[@]}"})"
 archives=()
-while IFS= read -r archive; do archives+=("$archive"); done <<< "$built"
+if [ ${#macs[@]} -gt 0 ]; then
+  if [ ${#package_args[@]} -gt 0 ]; then
+    echo "--mac names what is built already: no --profile, --identity or --arch" >&2
+    exit 2
+  fi
+  of=
+  for archive in "${macs[@]}"; do
+    unpacked="$work/mac"
+    mkdir "$unpacked"
+    tar -xzf "$archive" -C "$unpacked"
+    app="$(find "$unpacked" -mindepth 1 -maxdepth 1 -name '*.app')"
+    info="$app/Contents/Info.plist"
+    codesign --verify --deep --strict "$app"
+    # The manifest holds the archive's digest, so the ticket is in it or never.
+    if ! xcrun stapler validate -q "$app"; then
+      echo "$archive is not notarized, or its app was packed before the ticket was stapled" >&2
+      exit 1
+    fi
+    # As package-macos.sh has the app it built say. This opens no window.
+    HATCH_DESKTOP_CHECK_UPDATES=1 "$app/Contents/MacOS/hatch-desktop" >&2
+    for value in "$HATCH_CENTRAL_SERVER_URL" "$HATCH_UPDATE_PUBLIC_KEY"; do
+      if ! LC_ALL=C grep -aqF -- "$value" "$app/Contents/Frameworks/libhatch_desktop_shell.dylib"; then
+        echo "$archive was built without $value" >&2
+        exit 1
+      fi
+    done
+    is="$(plutil -extract CFBundleIdentifier raw "$info") $(plutil -extract CFBundleShortVersionString raw "$info")"
+    if [ -n "$of" ] && [ "$is" != "$of" ]; then
+      echo "$archive is $is, not $of" >&2
+      exit 1
+    fi
+    of="$is"
+    arch="$(lipo -archs "$app/Contents/MacOS/hatch-desktop")"
+    target="$out/Hatch-${is#* }-macos-${arch/arm64/aarch64}.tar.gz"
+    [ "$archive" -ef "$target" ] || cp "$archive" "$target"
+    archives+=("$target")
+    rm -rf "$unpacked"
+  done
+else
+  built="$("$here/scripts/package-macos.sh" --out "$out" ${package_args[@]+"${package_args[@]}"})"
+  while IFS= read -r archive; do archives+=("$archive"); done <<< "$built"
+fi
 info="$work/Info.plist"
 tar -xzOf "${archives[0]}" \
   "$(tar -tzf "${archives[0]}" | grep -E '^[^/]+/Contents/Info\.plist$')" > "$info"
