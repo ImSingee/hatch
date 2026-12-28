@@ -2210,7 +2210,7 @@
     "restoreFailed": "Could not restore the version",
     "restoredTables": "The structure of its data tables was not rolled back. This version's code may not work with it.",
     "restoreAnyway": "Restore the code",
-    "tablesTitle": "Restore code made for other data tables?",
+    "tablesTitle": "Restore version %{version} of %{name}, made for other data tables?",
     "tablesDescription": "The App's code goes back to this version. Its data tables cannot: their structure and data stay as they are now, and this older code may not work with them.",
     "blocked": {
       "database": "It cannot be restored: the App's database was permanently deleted. To bring it back, put the files of this version's tag onto the current master, commit them and deploy. That makes a new database.",

@@ -449,12 +449,22 @@ export function providerSearches(
  * keeps up to 60,000 of an output, and a written file can be longer. */
 export const MAX_STEP_TEXT = 16_000;
 
+export type BoundedText = { start: string; hidden: number; end: string };
+
+/** `text`, grown since it was shown as `shown`: with the same part left out,
+ * so that nothing moves where the user reads. */
+export function grownText(text: string, shown: BoundedText): BoundedText {
+  const from = shown.hidden > 0 ? shown.start.length : text.length;
+  return {
+    start: text.slice(0, from),
+    hidden: shown.hidden,
+    end: text.slice(from + shown.hidden),
+  };
+}
+
 /** A text's start and end, and how many characters between them are left
  * out. The cuts are at line ends where one is near. */
-export function boundedText(
-  text: string,
-  limit = MAX_STEP_TEXT,
-): { start: string; hidden: number; end: string } {
+export function boundedText(text: string, limit = MAX_STEP_TEXT): BoundedText {
   if (text.length <= limit) return { start: text, hidden: 0, end: '' };
   const half = Math.floor(limit / 2);
   const near = Math.floor(half / 4);

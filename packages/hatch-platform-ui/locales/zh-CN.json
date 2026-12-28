@@ -2210,7 +2210,7 @@
     "restoreFailed": "无法恢复这个版本",
     "restoredTables": "数据表的结构没有回滚，可能与这个版本的代码不兼容。",
     "restoreAnyway": "恢复代码",
-    "tablesTitle": "要恢复数据表结构不同的代码吗？",
+    "tablesTitle": "要将 %{name} 恢复到数据表结构不同的版本 %{version} 吗？",
     "tablesDescription": "App 的代码会回到这个版本，数据表不会：结构和数据都保持现状，这个旧版本的代码可能与它们不兼容。",
     "blocked": {
       "database": "无法恢复：App 的数据库已被永久删除。要找回这个版本，请把它的标签里的文件放到当前 master 上，提交后部署，这会创建新的数据库。",

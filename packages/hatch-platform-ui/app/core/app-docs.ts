@@ -146,9 +146,11 @@ export function docsRequests(instance: Pick<Instance, 'rpc'>, id: string) {
           call('GetAppRpcReference', {}, signal).then(readApiReference),
         );
       } catch (error) {
-        if (error instanceof UiError && error.code === 'not_found')
-          return 'noApi';
-        throw error;
+        if (!(error instanceof UiError) || error.code !== 'not_found')
+          throw error;
+        // The same answer as for an App that is gone.
+        await call('GetApp', { byAddress: true }, signal);
+        return 'noApi';
       }
     },
     /** In the App's order. */
