@@ -146,7 +146,10 @@ class WebSurface(
             is InstancePages.Place.Screen -> leave(place.link)
             InstancePages.Place.Page -> {
                 val path = value.indexOfAny(charArrayOf('/', '?', '#'), value.indexOf("://") + 3)
-                if (path < 0) null else leave("hatch:" + value.substring(path))
+                if (path < 0) return null
+                val link = "hatch:" + value.substring(path)
+                // Longer than a link may be, say: the browser has it.
+                leave(if (HatchLinks.parse(link, allowLoopbackHttp = origin.startsWith("http://")) == null) value else link)
             }
             else -> null
         }

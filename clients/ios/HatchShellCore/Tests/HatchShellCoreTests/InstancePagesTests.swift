@@ -61,9 +61,14 @@ final class InstancePagesTests: XCTestCase {
     func testAPageMovesBetweenTheInstancesPagesOnly() {
         let page = surface()
         let origin = Self.origin
-        XCTAssertEqual(page.decideLoad("\(origin)/app/notes/manage", isTopFrame: true, type: .click), .load)
-        XCTAssertEqual(page.decideNewWindow("\(origin)/settings/users"), .load)
-        XCTAssertEqual(page.decideLanded("\(origin)/settings/users"), .load)
+        let add = "\(origin)/passkeys/add"
+        XCTAssertEqual(page.decideLoad(add, isTopFrame: true, type: .click), .load)
+        XCTAssertEqual(page.decideNewWindow(add), .load)
+        XCTAssertEqual(page.decideLanded(add), .load)
+        // The platform UI has these itself.
+        let users = "\(origin)/settings/users"
+        XCTAssertEqual(page.decideLoad(users, isTopFrame: true, type: .click), .link("hatch:settings/users"))
+        XCTAssertEqual(page.decideLanded("\(origin)/app/notes/manage#api"), .link("hatch:app/notes/manage#api"))
         for url in ["\(origin)/login", "\(origin)/login?redirect=%2Fsettings"] {
             XCTAssertEqual(page.decideLoad(url, isTopFrame: true, type: .other), .expired)
             XCTAssertEqual(page.decideLanded(url), .expired)

@@ -1,6 +1,6 @@
 /**
- * A Hatch client shows this web UI's own pages (Settings, an App's
- * management) inside its app, in a view that announces itself with a
+ * A Hatch client shows the pages only this web UI has (such as the one that
+ * adds a passkey) inside its app, in a view that announces itself with a
  * `HatchPage/<n>` token in the user agent (contract 1.10,
  * `docs/platform-ui-host.md`). The client's own screens and back button are
  * around it, so the page is drawn alone. The token only picks that layout:

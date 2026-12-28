@@ -112,25 +112,71 @@ pub fn has_screen(path: &str) -> bool {
     let Some(segments) = path_segments(&path[..end]) else {
         return false;
     };
-    let name = |value: &str, longest: usize| {
-        (1..=longest).contains(&value.len())
-            && value
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-    };
-    let id = |value: &str| name(value, 256);
+    let id = |value: &str| is_name(value, 256);
     let segments: Vec<&str> = segments.iter().map(String::as_str).collect();
     match segments.as_slice() {
         []
         | ["dashboard" | "dashboards" | "apps" | "app" | "agent" | "notifications"]
         | ["notifications", "log"] => true,
-        ["app", slug] | ["app", slug, "embed" | "manage"] => name(slug, 191),
+        ["app", slug] | ["app", slug, "embed"] if is_name(slug, 191) => true,
         ["dashboard" | "agent", of]
         | ["mobile", "dashboard", of]
         | ["notifications", "log", of]
         | ["more", "notification-history", of] => id(of),
+        ["executions" | "settings", ..] => management_path(&segments).is_some(),
+        // A link names them in this case only.
+        ["app", ..] => management_path(&segments).is_some_and(|path| path == segments.join("/")),
         _ => false,
     }
+}
+
+/// The pages of the settings the platform UI has (`SETTINGS_PAGES` in
+/// `packages/hatch-platform-ui/app/core/links.ts`).
+const SETTINGS: [&str; 10] = [
+    "about",
+    "account",
+    "agent-runner",
+    "appearance",
+    "backends",
+    "builder",
+    "notifications",
+    "providers",
+    "tailscale",
+    "users",
+];
+
+/// The path, as a link writes it, of the page of the settings, of an App's
+/// management or of runs that `segments` name, their fixed words in any case;
+/// `None` where the platform UI has no screen for it.
+pub(crate) fn management_path(segments: &[&str]) -> Option<String> {
+    let words: Vec<String> = segments.iter().map(|s| s.to_ascii_lowercase()).collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["executions"] | ["settings"] => Some(words[0].into()),
+        ["settings", page] if SETTINGS.contains(page) => Some(format!("settings/{page}")),
+        ["app", _, rest @ ..] if is_name(segments[1], 191) => {
+            let app = format!("app/{}", segments[1]);
+            match rest {
+                ["manage"] | ["tasks"] => Some(format!("{app}/{}", rest[0])),
+                ["tasks", "runs"] => Some(format!("{app}/tasks/runs")),
+                ["tasks", "runs", _] if is_name(segments[4], 256) => {
+                    Some(format!("{app}/tasks/runs/{}", segments[4]))
+                }
+                ["tasks", _] if is_name(segments[3], 256) => {
+                    Some(format!("{app}/tasks/{}", segments[3]))
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn is_name(value: &str, longest: usize) -> bool {
+    (1..=longest).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
 /// The slug of the App a link's `path` opens (`/app/<slug>`, with a route

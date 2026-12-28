@@ -163,7 +163,9 @@ public struct WebSurface: Sendable {
             guard let start = value.range(of: "://"),
                 let path = value[start.upperBound...].firstIndex(where: { "/?#".contains($0) })
             else { return nil }
-            return leave("hatch:" + value[path...])
+            let link = "hatch:" + value[path...]
+            // Longer than a link may be, say: the browser has it.
+            return leave(HatchLinks.parse(link, allowLoopbackHTTP: origin.hasPrefix("http://")) == nil ? value : link)
         default: return nil
         }
     }

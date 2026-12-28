@@ -2434,9 +2434,9 @@ mod apps {
         let engine = f.engine();
         let open = |data: Value| f.call(engine, APPS_OPEN, data).unwrap();
         let page = |path: Value| open(json!({ "surface": "page", "path": path }));
-        let first = page(json!("/settings"));
+        let first = page(json!("/passkeys/add"));
         assert_eq!(first["presentation"], "embedded");
-        let second = page(json!("/settings"));
+        let second = page(json!("/passkeys/add"));
         assert_ne!(first["sessionId"], second["sessionId"]);
         // What the host reads on its own may still come in.
         let handoffs = || {
@@ -2447,6 +2447,8 @@ mod apps {
         for refused in [
             json!("/app/notes/embed/"),
             json!("/api/rpc/x"),
+            json!("/settings/users"),
+            json!("/app/notes/manage"),
             json!("//evil.example/settings"),
             Value::Null,
         ] {
@@ -2456,7 +2458,7 @@ mod apps {
         assert_eq!(handoffs(), 2);
         // The browser opens the page the user went to in it.
         f.hello();
-        let at = format!("{}/settings/users", w.stub.origin());
+        let at = format!("{}/passkeys/more", w.stub.origin());
         f.host.page_at(second["sessionId"].as_str().unwrap(), &at);
         // Until the UI shows it, what is on screen is the UI's to say.
         f.host.menu(MenuCommand::OpenInBrowser);
@@ -3834,6 +3836,23 @@ mod standalone {
                 "hatch://app/todo?instance=b.example.com",
                 "hatch://app/todo?instance=https%3A%2F%2Fb.example.com",
             ),
+            // Where an address in this App's own page may lead.
+            (
+                "hatch:settings",
+                "hatch://settings?instance=https%3A%2F%2Fa.example.com",
+            ),
+            (
+                "hatch:executions",
+                "hatch://executions?instance=https%3A%2F%2Fa.example.com",
+            ),
+            (
+                "hatch:app/other/manage#data/rows",
+                "hatch://app/other/manage?instance=https%3A%2F%2Fa.example.com#data/rows",
+            ),
+            (
+                "hatch:app/todo/tasks/runs?task=sync",
+                "hatch://app/todo/tasks/runs?task=sync&instance=https%3A%2F%2Fa.example.com",
+            ),
         ] {
             f.host.open_link(link);
             assert_eq!(handed(&f), [expected]);
@@ -4705,6 +4724,10 @@ mod notifications {
             press(Some("https://a.example.com/app/garden?bed=2#top")),
             (true, Some("/app/garden?bed=2#top".into()))
         );
+        assert_eq!(
+            press(Some("https://a.example.com/settings/users")),
+            (true, Some("/settings/users".into()))
+        );
         // Nothing but a page, a mail or a call leaves the app.
         for refused in [
             "file:///Applications/Calculator.app",
@@ -4714,7 +4737,10 @@ mod notifications {
             assert_eq!(press(Some(refused)), itself, "{refused}");
         }
         assert!(fixture.shell.0.lock().unwrap().opened.is_empty());
-        for outside in ["https://example.com/a", "https://a.example.com/settings"] {
+        for outside in [
+            "https://example.com/a",
+            "https://a.example.com/passkeys/add",
+        ] {
             assert_eq!(press(Some(outside)), (false, None));
             assert_eq!(
                 fixture

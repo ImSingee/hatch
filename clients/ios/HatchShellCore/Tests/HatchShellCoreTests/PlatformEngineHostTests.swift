@@ -439,11 +439,11 @@ final class PlatformEngineHostTests: XCTestCase {
             let answer = try await object(engine, .appsOpen, ["surface": "page", "path": path])
             XCTAssertEqual((answer["error"] as? [String: Any])?["code"] as? String, "not_found", "\(path)")
         }
-        let first = try await object(engine, .appsOpen, ["surface": "page", "path": "/settings"])
-        let second = try await object(engine, .appsOpen, ["surface": "page", "path": "/settings"])
+        let first = try await object(engine, .appsOpen, ["surface": "page", "path": "/passkeys/add"])
+        let second = try await object(engine, .appsOpen, ["surface": "page", "path": "/passkeys/add"])
         XCTAssertNotNil(first["sessionId"])
         XCTAssertNotEqual(first["sessionId"] as? String, second["sessionId"] as? String)
-        XCTAssertEqual(launcher.pages, ["/settings", "/settings"])
+        XCTAssertEqual(launcher.pages, ["/passkeys/add", "/passkeys/add"])
         XCTAssertEqual(apps.sessionIds.count, 2)
     }
 

@@ -49,14 +49,24 @@ final class StandaloneHostTests: XCTestCase {
         for other in [
             "hatch://app/notes#/n/1", "hatch://app/todo/manage", "hatch://agent/c1?x=1",
             "hatch://app/todo?instance=https://other.example",
+            // Where an address in this App's own page may lead.
+            "hatch:settings", "hatch:executions", "hatch:app/notes/manage#data/rows",
+            "hatch:app/todo/tasks/runs?task=sync",
         ] {
             XCTAssertFalse(try takes(other), other)
         }
         // Each names its instance, and reads back as the same page.
         let read = left.compactMap { HatchLinks.parse($0) }
-        XCTAssertEqual(read.map(\.path), ["/app/notes#/n/1", "/app/todo/manage", "/agent/c1?x=1", "/app/todo"])
         XCTAssertEqual(
-            read.map(\.instance), [Self.origin, Self.origin, Self.origin, "https://other.example"])
+            read.map(\.path),
+            [
+                "/app/notes#/n/1", "/app/todo/manage", "/agent/c1?x=1", "/app/todo", "/settings", "/executions",
+                "/app/notes/manage#data/rows", "/app/todo/tasks/runs?task=sync",
+            ])
+        XCTAssertEqual(
+            read.map(\.instance),
+            [Self.origin, Self.origin, Self.origin, "https://other.example"]
+                + Array(repeating: Self.origin, count: 4))
     }
 
     /// The App was renamed, and another one has its old slug: a link opened

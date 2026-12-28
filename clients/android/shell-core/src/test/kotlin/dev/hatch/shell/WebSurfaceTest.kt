@@ -66,10 +66,10 @@ class WebSurfaceTest {
     @Test
     fun aPageOfTheInstanceSavesFilesOfItsPagesOnly() {
         val page = WebSurface(origin, WebSurface.Scope.Pages, ticket, "$origin/api/auth/handoffs/complete").also { it.signedIn = true; it.ready = true }
-        for (saved in listOf("$origin/api/app/a1/download?mode=source", "blob:$origin/1f0e", "$origin/settings")) {
+        for (saved in listOf("$origin/api/app/a1/download?mode=source", "blob:$origin/1f0e", "$origin/passkeys/add")) {
             assertEquals(Decision.Download, page.decideDownload(saved), saved)
         }
-        for (blocked in listOf("/api/rpc/x", "/dashboard", "/api/app/a1%2Fdownload")) {
+        for (blocked in listOf("/api/rpc/x", "/dashboard", "/settings", "/api/app/a1%2Fdownload")) {
             assertEquals(Decision.Block, page.decideDownload(origin + blocked), blocked)
         }
     }
@@ -131,14 +131,20 @@ class WebSurfaceTest {
         val app = surface()
         assertEquals(Decision.Load, app.decideLoad("$origin/app/notes/embed/#/detail", true, NavigationType.Click))
         assertEquals(Decision.Load, app.decideLoad("$origin/app/notes/embed/page.html?x=1", true, NavigationType.Click))
+        for (climbed in listOf("/app/notes/embed/../../../settings", "/app/notes/embed\\..\\..\\..\\settings", "/settings?t=$ticket")) {
+            assertEquals(Decision.Link("hatch:settings"), app.decideLoad("$origin$climbed", true, NavigationType.Click), climbed)
+            assertEquals(Decision.Block, app.decideLoad("$origin$climbed", true, NavigationType.Other), climbed)
+        }
+        // Longer than a link may be: the browser has it.
+        val long = "$origin/app/notes/manage#" + "a".repeat(2049)
+        assertEquals(Decision.External(long), app.decideLoad(long, true, NavigationType.Click))
+        assertEquals(Decision.Block, app.decideLoad(long, true, NavigationType.Other))
         for (escaped in
             listOf(
-                "/app/notes/embed/../../../settings",
                 "/app/notes/embed/%2e%2e/%2E%2E/%2e%2e/settings",
                 "/app/notes/embed/..%2f..%2f..%2fsettings",
                 "/app/notes/embed%2F..%2F..%2F..%2Fsettings",
                 "/app/notes/embed/%252e%252e/x",
-                "/app/notes/embed\\..\\..\\..\\settings",
                 "/app/notes/embed/%5c..%5c..%5c..%5csettings",
             )) {
             assertEquals(Decision.Block, app.decideLoad("$origin$escaped", true, NavigationType.Click), escaped)
@@ -160,7 +166,7 @@ class WebSurfaceTest {
             assertEquals(Decision.Block, app.decideLoad(origin + page, true, NavigationType.Other), page)
             assertEquals(Decision.Block, surface(signedIn = false).decideLoad(origin + page, true, NavigationType.Click), page)
         }
-        for (page in listOf("/api/rpc", "/cli/login", "/settings?t=$ticket")) {
+        for (page in listOf("/api/rpc", "/cli/login", "/passkeys/add?t=$ticket")) {
             assertEquals(Decision.Block, app.decideLoad(origin + page, true, NavigationType.Click), page)
         }
         assertEquals(Decision.Expired, app.decideLoad("$origin/login", true, NavigationType.Click))

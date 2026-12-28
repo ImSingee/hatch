@@ -4,6 +4,10 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SETTINGS_PAGES, linkTarget, tasksPath } from '../app/core/links';
 import {
+  hatchLinkPath,
+  parseHatchLink,
+} from '../app/core/shared/deep-link.gen';
+import {
   hasScreen,
   isPagePath,
   pagePath,
@@ -15,7 +19,7 @@ const vectors = JSON.parse(
   readFileSync(new URL('../page-vectors.json', import.meta.url), 'utf8'),
 ) as {
   origin: string;
-  addresses: { address: string; place: string }[];
+  addresses: { address: string; place: string; link?: string }[];
   paths: { path: string; opens: boolean }[];
 };
 
@@ -27,6 +31,21 @@ describe('pages of the instance', () => {
         address,
         place,
       });
+  });
+
+  // What a host sends the UI for an address a page of its view goes to.
+  it('has a link to the same screen for each address the UI shows', () => {
+    const screens = vectors.addresses.filter(({ place }) => place === 'screen');
+    for (const { address, link } of screens) {
+      const path = hatchLinkPath(parseHatchLink(link ?? '')!);
+      expect({
+        address,
+        opens: linkTarget(path, vectors.origin),
+      }).toEqual({
+        address,
+        opens: linkTarget(screenPath(address), vectors.origin),
+      });
+    }
   });
 
   // The instance gives a browser this UI for them (`src/web-ui.ts`).
@@ -52,8 +71,12 @@ describe('pages of the instance', () => {
       expect(screenPath(`${vectors.origin}${address}`)).toBe(path);
   });
 
-  it('has a screen for the pages of the settings that moved here', () => {
+  it('has a screen for the pages of the settings, as the hosts know', () => {
     const moved = ['/settings', ...SETTINGS_PAGES.map((p) => `/settings/${p}`)];
+    const known = vectors.addresses.map(({ address }) => address);
+    expect(known).toEqual(
+      expect.arrayContaining(moved.map((path) => `${vectors.origin}${path}`)),
+    );
     for (const path of [...moved, '/Settings/BACKENDS/']) {
       const address = `${vectors.origin}${path}`;
       expect({ path, has: hasScreen(address, vectors.origin) }).toEqual({

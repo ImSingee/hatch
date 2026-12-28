@@ -277,8 +277,8 @@ smaller heap (32 MB, an App has 96 MB) and its own storage under `.widgets/`
 beside the Apps'. Up to 12 run at once, counted apart from the Apps; one more
 is refused, and none is ended to make room. They run while the Desk shows.
 
-It shows the pages only the web has (an App's management, some of the
-settings) inside the app, signed in (`apps.open` with `surface: "page"`):
+It shows the pages only the web has (such as the one that adds a passkey)
+inside the app, signed in (`apps.open` with `surface: "page"`):
 in a web view like a web App's, which the instance's other pages, its Apps
 and its endpoints never take over; a frame in it never shows an App either.
 `crates/core/src/pages.rs` holds the rule, with the cases of

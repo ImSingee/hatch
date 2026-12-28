@@ -22,9 +22,9 @@ final class WebAppRunnerTests: XCTestCase {
     func testAMissingPageIsNotAMissingApp() async throws {
         let app = try await code(opening: Self.page, scope: { .app(target: $0) }, status: 404)
         XCTAssertEqual(app, AppOpenFailure.packageUnavailable)
-        let gone = try await code(opening: "/settings/gone", scope: { _ in .pages }, status: 404)
+        let gone = try await code(opening: "/passkeys/gone", scope: { _ in .pages }, status: 404)
         XCTAssertEqual(gone, AppOpenFailure.notFound)
-        let down = try await code(opening: "/settings", scope: { _ in .pages }, status: 503)
+        let down = try await code(opening: "/passkeys", scope: { _ in .pages }, status: 503)
         XCTAssertEqual(down, AppOpenFailure.packageUnavailable)
     }
 
@@ -39,7 +39,7 @@ final class WebAppRunnerTests: XCTestCase {
     /// The web's router changes the address without a load, as Open App on an
     /// App's Manage page does.
     func testAnAppThePagesRouterGoesToOpensAsALink() async throws {
-        let path = "/app/notes/manage"
+        let path = "/passkeys/add"
         let script = "<script>setTimeout(() => history.pushState(null, '', '/app/notes'), 500)</script>"
         let instance = try await LoopbackInstance(answering: path, with: 200, body: "<p>Manage\(script)")
         defer { instance.close() }
@@ -58,7 +58,7 @@ final class WebAppRunnerTests: XCTestCase {
     /// answers for those. An App's screen opens once, and the page behind it
     /// stays, the first one too.
     func testAPageSentToAnAppOpensItOnceAndStays() async throws {
-        let first = "/settings"
+        let first = "/passkeys"
         let instance = try await LoopbackInstance(answering: first, with: 200, body: "<a href=/hop>Open</a>")
         defer { instance.close() }
         var told: [String] = []
@@ -68,7 +68,7 @@ final class WebAppRunnerTests: XCTestCase {
         defer { runner.stop() }
         try await runner.start()
         let web = try XCTUnwrap(runner.view as? WKWebView)
-        for page in [first, "/settings/users"] {
+        for page in [first, "/passkeys/add"] {
             if page != first {
                 try await web.evaluateJavaScript("history.pushState(null, '', '\(page)'); true")
             }
@@ -117,7 +117,7 @@ final class WebAppRunnerTests: XCTestCase {
             try await click(link)
             try await waitUntil { left.count > before }
         }
-        XCTAssertEqual(left, ["hatch:agent", "hatch:/settings", "https://elsewhere.example/a"])
+        XCTAssertEqual(left, ["hatch:agent", "hatch:settings", "https://elsewhere.example/a"])
         XCTAssertEqual(web.url?.path, Self.page.hasSuffix("/") ? String(Self.page.dropLast()) : Self.page)
     }
 

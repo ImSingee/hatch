@@ -183,12 +183,53 @@ object HatchLinks {
             "mobile" -> second == "dashboard" && count == 3 && id(third)
             "apps" -> count == 1
             "app" ->
-                count == 1 || (name(second, 191) && (count == 2 || (count == 3 && (third == "embed" || third == "manage"))))
+                count == 1 ||
+                    (name(second, 191) && (count == 2 || (count == 3 && third == "embed"))) ||
+                    // A link names them in this case only.
+                    managementPath(segments) == segments.joinToString("/")
+            "executions", "settings" -> managementPath(segments) != null
             "agent" -> count == 1 || (count == 2 && id(second))
             "notifications" ->
                 count == 1 || (count == 2 && second == "log") || (count == 3 && second == "log" && id(third))
             "more" -> count == 3 && second == "notification-history" && id(third)
             else -> false
+        }
+    }
+
+    /** The pages of the settings the platform UI has (`SETTINGS_PAGES` in `packages/hatch-platform-ui/app/core/links.ts`). */
+    private val SETTINGS =
+        setOf(
+            "about", "account", "agent-runner", "appearance", "backends", "builder", "notifications", "providers", "tailscale",
+            "users",
+        )
+    private val SLUG = Regex("[A-Za-z0-9_-]{1,191}")
+    private val ID = Regex("[A-Za-z0-9_-]{1,256}")
+
+    /**
+     * The path, as a link writes it, of the page of the settings, of an
+     * App's management or of runs that [segments] name, their fixed words in
+     * any case; null where the platform UI has no screen for it.
+     */
+    internal fun managementPath(segments: List<String>): String? {
+        fun word(index: Int) = segments.getOrElse(index) { "" }.lowercase()
+        val count = segments.size
+        return when (word(0)) {
+            "executions" -> "executions".takeIf { count == 1 }
+            "settings" ->
+                if (count == 1) "settings" else "settings/${word(1)}".takeIf { count == 2 && word(1) in SETTINGS }
+            "app" -> {
+                if (count < 3 || !SLUG.matches(segments[1])) return null
+                val app = "app/${segments[1]}/${word(2)}"
+                when {
+                    word(2) == "manage" -> app.takeIf { count == 3 }
+                    word(2) != "tasks" -> null
+                    count == 3 -> app
+                    word(3) == "runs" && count == 4 -> "$app/runs"
+                    word(3) == "runs" -> "$app/runs/${segments[4]}".takeIf { count == 5 && ID.matches(segments[4]) }
+                    else -> "$app/${segments[3]}".takeIf { count == 4 && ID.matches(segments[3]) }
+                }
+            }
+            else -> null
         }
     }
 

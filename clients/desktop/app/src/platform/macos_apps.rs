@@ -1911,7 +1911,7 @@ pub(super) mod tests {
                     ticket: "t".repeat(24),
                 },
                 scope: Scope::Pages,
-                page: format!("{origin}/settings"),
+                page: format!("{origin}/passkeys"),
             },
             Box::new(|started| {
                 started.unwrap();
@@ -1928,7 +1928,7 @@ pub(super) mod tests {
         let at = |path: &str| format!("at {origin}{path}");
         let opened = settle(|told| told.iter().any(|one| one == "started"));
         assert_eq!(opened.last().map(String::as_str), Some("started"));
-        assert!(opened.contains(&at("/settings")), "{opened:?}");
+        assert!(opened.contains(&at("/passkeys")), "{opened:?}");
 
         let leaves_from = |page: &str, leave: &str| {
             run_script(web, leave);
@@ -1953,20 +1953,20 @@ pub(super) mod tests {
         SEEN.set(Some(true));
 
         // The page the view opened with has none before it to go back to.
-        leaves_from("/settings", "location.href = '/hop'");
+        leaves_from("/passkeys", "location.href = '/hop'");
 
         // A load to another page, and the page's own routing.
-        run_script(web, "location.href = '/executions'");
-        assert_eq!(settle(|told| !told.is_empty()), [at("/executions")]);
-        run_script(web, "history.pushState({}, '', '/settings/users')");
-        assert_eq!(settle(|told| !told.is_empty()), [at("/settings/users")]);
+        run_script(web, "location.href = '/passkeys/more'");
+        assert_eq!(settle(|told| !told.is_empty()), [at("/passkeys/more")]);
+        run_script(web, "history.pushState({}, '', '/passkeys/add')");
+        assert_eq!(settle(|told| !told.is_empty()), [at("/passkeys/add")]);
 
         for leave in [
             "location.href = '/hop'",
             "document.querySelector('a').click()",
             "location.href = '/app/notes'",
         ] {
-            leaves_from("/settings/users", leave);
+            leaves_from("/passkeys/add", leave);
         }
         shown.stop();
     }

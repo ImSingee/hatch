@@ -509,18 +509,17 @@ The UI listens for `hatch.host.apps.closed` before its first `apps.open`.
 
 #### Pages of the instance: `apps.open` with `surface: 'page'`
 
-Capability `pages`. Some pages only the web has: most of Settings, an App's
-management, executions. A host that lists `pages` (with `apps.attach`) shows
-them inside the app, signed in as the user, in a web view it opens with a
-sign-in handoff of its own, as it opens a `web` App
-(`docs/browser-handoffs.md`: the ticket goes in a form post, never in an
-address or a log). Request:
+Capability `pages`. Some pages only the web has, such as the one that adds a
+passkey. A host that lists `pages` (with `apps.attach`) shows them inside the
+app, signed in as the user, in a web view it opens with a sign-in handoff of
+its own, as it opens a `web` App (`docs/browser-handoffs.md`: the ticket goes
+in a form post, never in an address or a log). Request:
 
 ```ts
 {
   surface: 'page';
   path: string;
-} // '/settings', '/app/notes/manage#data'
+} // '/passkeys/add'
 ```
 
 The answer, `apps.attach`, `apps.close` and `apps.closed` are an App
@@ -546,14 +545,14 @@ refused: one with an escaped slash, backslash or percent sign (`%2f`, `%5c`,
 `%25`), or with a `.` or `..` segment written with an escape (`%2e%2e`). The
 browser and the routes read those each in their own way, and no page has one.
 
-| Place       | Addresses                                                                                                                                                     | The view                                                               |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `page`      | any page not below: `/settings…`, `/executions`, `/app/<slug>/manage…`, `/app/<slug>/tasks…`                                                                  | shows it, in place, a link to a new window too                         |
-| `screen`    | what the UI shows itself: `/`, `/dashboard…`, `/apps`, `/app/<slug>` and its `/embed`, `/agent` (with `prompt` and `appId`), `/agent/<id>`, `/notifications…` | leaves it as a `hatch:` link (`link.open`), and the UI closes the page |
-| `signIn`    | `/login`                                                                                                                                                      | its session ended: `apps.closed` with `closed`                         |
-| `download`  | `/api/app/<id>/download`, `/api/agent/attachments/<id>`                                                                                                       | saves it, as a web App's                                               |
-| `refused`   | `/api`, `/cli`, `/mobile`, every first segment that starts with `.` or `_`, an App's other paths, ids no route takes, an address that hides its path          | stays where it was                                                     |
-| `elsewhere` | another origin                                                                                                                                                | opens the system browser when the user follows it                      |
+| Place       | Addresses                                                                                                                                                                                                                                                                                                                                        | The view                                                               |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- |
+| `page`      | any page not below: `/passkeys/add`, a page of the settings, of an App's management or of its tasks that the UI does not have                                                                                                                                                                                                                    | shows it, in place, a link to a new window too                         |
+| `screen`    | what the UI shows itself: `/`, `/dashboard…`, `/dashboards`, `/apps`, `/app/<slug>` and its `/embed`, `/app/<slug>/manage` (with its fragment), `/app/<slug>/tasks…` (`/runs` with `task`), `/executions`, `/settings` and the pages of it the UI has (`SETTINGS_PAGES`), `/agent` (with `prompt` and `appId`), `/agent/<id>`, `/notifications…` | leaves it as a `hatch:` link (`link.open`), and the UI closes the page |
+| `signIn`    | `/login`                                                                                                                                                                                                                                                                                                                                         | its session ended: `apps.closed` with `closed`                         |
+| `download`  | `/api/app/<id>/download`, `/api/agent/attachments/<id>`                                                                                                                                                                                                                                                                                          | saves it, as a web App's                                               |
+| `refused`   | `/api`, `/cli`, `/mobile`, every first segment that starts with `.` or `_`, an App's other paths, ids no route takes, an address that hides its path                                                                                                                                                                                             | stays where it was                                                     |
+| `elsewhere` | another origin                                                                                                                                                                                                                                                                                                                                   | opens the system browser when the user follows it                      |
 
 - An App never runs in a page's view, not in a frame either
   (`/app/<slug>/embed/…`, and its web build's files under
@@ -561,14 +560,22 @@ browser and the routes read those each in their own way, and no page has one.
   reads so at any depth of its escapes): the view holds the user's session on
   the platform, and an App keeps its own surface and cookie store. The
   vectors' `frames` are the hosts' cases for it.
+- The rule follows the UI's screens. Once the UI has a screen for a page, the
+  page becomes `screen` in the UI's rule and in every host's in one change:
+  else an app would show the web's version beside its own, and an address would
+  open one or the other by where it was pressed.
 - `apps.open` takes a path of at most 4,096 characters that starts with one
   slash and holds no backslash, white space or control character, and only
   one whose place is `page`.
 - Opening a page never changes anything: no page the rule allows acts on its
   address alone. A later page that would must be refused here.
-- The link of `/agent` keeps the address's `prompt` and `appId`, and nothing
-  else of its query: a link names another instance there (`instance`). Where
-  no link can carry them, as words that are too many, the place is `page`.
+- The link of `/agent` keeps the address's `prompt` and `appId`, that of an
+  App's runs its `task`, and nothing else of the query: a link names another
+  instance there (`instance`). Where no link can carry an `/agent`'s words, an
+  App's part or a `task`, as too long, the place is `page`: every host's
+  parser takes each link the rule makes, so an address the user follows never
+  ends in nothing. In an App's own view, which shows no page, such an address
+  opens the browser.
 - Storage is as a `web` App's: in a store of the view's own, cleared when
   the session ends.
 
@@ -582,14 +589,9 @@ from it.
 **In the UI** a page takes the place of the sections, one at a time, under
 a bar with the UI's back button, which always leaves it (Android's system
 back goes back inside the page first). The UI draws opening, failing and
-closing in its own words and theme; a host draws nothing. It opens the pages
-of the settings the UI does not have, an App's tasks, and the links of chats,
-notifications and `hatch:` that lead to such a page. The rule still calls the
-settings the UI has and an App's Manage a `page`: what is on screen in a view
-goes on to them in place. The UI itself shows its own
-(`hasMoved` in `app/core/pages.ts`). A link, a push or an
-App that takes the screen closes the page.
-Leaving a page reads again what it may have changed: the theme (with
+closing in its own words and theme; a host draws nothing. It opens the
+links of chats, notifications and `hatch:` that lead to such a page. A link, a
+push or an App that takes the screen closes the page. Leaving a page reads again what it may have changed: the theme (with
 `theme.changed`, so the host draws it), the language, the account in Me, the
 Apps and the App's details. A host that follows the platform events (the
 desktop's) draws a theme picked on the page at once, around it too. An App a link names that is not in the list is
@@ -1491,7 +1493,10 @@ sections, no list, no Desk.
   archived, was deleted, or the instance cannot be reached. The host refuses
   `apps.open` for any other App, and lists neither `pages` nor `widgets`.
 - **Links** (`link.open`) and `apps.navigate` name only this App: the host
-  hands every other address of the instance to Hatch itself. It learns the
+  hands every other address of the instance to Hatch itself, the App's own
+  `/manage` and `/tasks` and the settings too, also where the App's page leads
+  there. A phone without Hatch opens the browser; the macOS host says that it
+  needs Hatch when it finds none. It learns the
   App's slug from `apps.open` and keeps it for the next start. A link before
   the first one has the slug kept, or the one in `app`, which another App may
   have taken since a rename: the UI opens a
