@@ -17,7 +17,7 @@ import {
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 29;
+export const HOST_CONTRACT_MINOR = 30;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -548,8 +548,8 @@ export type ServersChangedEvent = { servers: HostServer[] };
 export type AppsAttachRequest = {
   sessionId: string;
   viewId: string;
-  /** The view is beside a screen, which goes on naming the browser's tab.
-   * Other hosts have nothing to do with it. */
+  /** 1.30: the view is beside a screen, which goes on naming the browser's
+   * tab. Only the page host reads it. */
   beside?: true;
 };
 /** `false` when the session has ended: the UI opens the App again. */
