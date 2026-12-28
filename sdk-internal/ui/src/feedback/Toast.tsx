@@ -1,4 +1,4 @@
-import { Overlay, Text, View, signal } from 'nsh';
+import { Overlay, Text, View, cleanup, keyboardFrame, signal } from 'nsh';
 import type { JSX } from 'nsh';
 import {
   Toast as BaseToast,
@@ -241,22 +241,35 @@ function ToastCard(props: { entry: () => ToastEntry }): JSX.Element {
   );
 }
 
-/** Where toasts show. `mount` renders it; Apps do not. */
-export function ToastRegion(): JSX.Element {
+/**
+ * Where toasts show: `mount` renders one over the page, and each dialog and
+ * sheet its own while it is the one on top. Apps render none.
+ *
+ * `above`: how much at the bottom of a dialog or sheet is its actions, which
+ * a toast leaves free.
+ */
+export function ToastRegion(props: { above?: number }): JSX.Element {
+  // The pointer may rest on a toast as its region goes.
+  cleanup(() => expanded.set(false));
+  const over = () => props.above !== undefined;
+  /** A sheet rises over the keyboard, and its actions with it. */
+  const lifted = () =>
+    over() ? (props.above ?? 0) + keyboardFrame().height : 0;
   // Over the whole surface, whatever panes it is split into.
   const compact = () => sizeOf(paneWidth()) === 'compact';
   // On iOS and Android toasts rise above an `AppShell`'s bottom bar.
-  const clear = () => mobileLook && bottomBarShown();
+  const clear = () => !over() && mobileLook && bottomBarShown();
   return (
     <Overlay
       class={`pointer-events-none inset-x-0 bottom-0 p-4 ${BOTTOM} ${compact() ? 'items-center' : 'items-end'} ${clear() ? 'mb-20' : ''}`}
       // Clear of the camera on a phone held sideways, as the shell's panes:
       // on iOS an overlay's own `env(safe-area-inset-left)` is 0.
-      style={
-        mobileLook
+      style={{
+        ...(mobileLook
           ? { marginLeft: windowSides().left, marginRight: windowSides().right }
-          : undefined
-      }
+          : {}),
+        ...(lifted() > 0 ? { marginBottom: lifted(), paddingBottom: 8 } : {}),
+      }}
     >
       <ToastStack
         placement={compact() ? 'bottomCenter' : 'bottomRight'}

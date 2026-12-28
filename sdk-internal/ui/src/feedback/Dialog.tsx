@@ -21,6 +21,7 @@ import {
   InOverlayContext,
   StackedActionsContext,
   countOverlay,
+  holdToasts,
 } from '../core/overlay';
 import { BACKDROP, BAR_TEXT, FOCUS_RING, sheetSides } from '../core/styles';
 import { SurfaceContext } from '../core/surface';
@@ -28,6 +29,8 @@ import { BODY, HeadingText, TITLE } from '../display/Text';
 import { IconX } from '../icons/icons.gen';
 import { Button, IconButton } from '../input/Button';
 import { label } from '../core/labels';
+import { If } from '../core/control';
+import { ToastRegion } from './Toast';
 
 type OverlayProps = {
   /** Shown while true. */
@@ -175,11 +178,26 @@ function OverlayBody(props: {
   );
 }
 
-function Footer(props: { children?: JSX.Element }): JSX.Element {
+function Footer(props: {
+  children?: JSX.Element;
+  onHeight?: (height: number) => void;
+}): JSX.Element {
   return (
-    <View class={WINDOW.footer}>
+    <View
+      class={WINDOW.footer}
+      onLayout={(event) => props.onHeight?.(event.bounds.size.height)}
+    >
       <View class={WINDOW.footerRow}>{props.children}</View>
     </View>
+  );
+}
+
+/** The toasts, over the dialog or sheet on top and clear of its actions. */
+function Toasts(props: { here: boolean; above: number }): JSX.Element {
+  return (
+    <If when={props.here}>
+      <ToastRegion above={props.above} />
+    </If>
   );
 }
 
@@ -225,6 +243,8 @@ export function Dialog(props: DialogProps): JSX.Element {
   }
   const open = staysOpen(props);
   countOverlay(open);
+  const toasts = holdToasts(open);
+  const footer = signal(0);
   const close = () => props.onOpenChange(false);
   /** Filling a narrow iPad window, the dialog starts below its controls,
    * which are below the safe area already. */
@@ -263,8 +283,17 @@ export function Dialog(props: DialogProps): JSX.Element {
         >
           {props.children}
         </OverlayBody>
-        {props.actions ? <Footer>{props.actions}</Footer> : null}
+        {props.actions ? (
+          <Footer onHeight={footer.set}>{props.actions}</Footer>
+        ) : null}
       </InOverlayContext.Provider>
+      <Toasts
+        here={toasts()}
+        above={
+          // A window in the middle has its actions away from the edge.
+          props.actions && windowSize().width < DIALOG_FILLS ? footer() : 0
+        }
+      />
     </BaseDialog>
   );
 }
@@ -303,6 +332,8 @@ function PlatformSheetHeader(props: {
 function PlatformSheet(props: SheetProps): JSX.Element {
   const ios = look === 'ios';
   const open = staysOpen(props);
+  const toasts = holdToasts(open);
+  const footer = signal(0);
   const close = () => props.onOpenChange(false);
   /** Its Cancel showed since it opened: the row stays when it is locked
    * later, or all under it would move while the user types. */
@@ -334,7 +365,10 @@ function PlatformSheet(props: SheetProps): JSX.Element {
         props.actions ? (
           <InOverlayContext.Provider value>
             <StackedActionsContext.Provider value>
-              <View class="px-5 pb-[env(safe-area-inset-bottom)]">
+              <View
+                class="px-5 pb-[env(safe-area-inset-bottom)]"
+                onLayout={(event) => footer.set(event.bounds.size.height)}
+              >
                 <View class="flex-col-reverse gap-3 pb-4 pt-2">
                   {props.actions}
                 </View>
@@ -380,6 +414,7 @@ function PlatformSheet(props: SheetProps): JSX.Element {
           </OverlayBody>
         </SurfaceContext.Provider>
       </InOverlayContext.Provider>
+      <Toasts here={toasts()} above={props.actions ? footer() : 0} />
     </BaseSheet>
   );
 }
@@ -393,6 +428,8 @@ export function Sheet(props: SheetProps): JSX.Element {
   const open = staysOpen(props);
   countOverlay(open);
   if (mobileLook && touch) return <PlatformSheet {...props} />;
+  const toasts = holdToasts(open);
+  const footer = signal(0);
   const bottom = touch;
   const close = () => props.onOpenChange(false);
   return (
@@ -417,7 +454,7 @@ export function Sheet(props: SheetProps): JSX.Element {
       footer={
         props.actions ? (
           <InOverlayContext.Provider value>
-            <Footer>{props.actions}</Footer>
+            <Footer onHeight={footer.set}>{props.actions}</Footer>
           </InOverlayContext.Provider>
         ) : undefined
       }
@@ -440,6 +477,7 @@ export function Sheet(props: SheetProps): JSX.Element {
           {props.children}
         </OverlayBody>
       </InOverlayContext.Provider>
+      <Toasts here={toasts()} above={props.actions ? footer() : 0} />
     </BaseSheet>
   );
 }

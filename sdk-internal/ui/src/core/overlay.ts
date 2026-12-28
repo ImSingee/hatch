@@ -1,4 +1,4 @@
-import { cleanup, context, effect } from 'nsh';
+import { cleanup, context, effect, signal, untracked } from 'nsh';
 
 /** The dialogs and sheets that show. */
 const shown = new Set<object>();
@@ -17,6 +17,33 @@ export function countOverlay(open: () => boolean): void {
 export function overlayShown(): boolean {
   return shown.size > 0;
 }
+
+/** The dialogs and sheets that show and can hold the toasts, the last opened
+ * at the end. */
+const hosts = signal<readonly object[]>([]);
+
+/**
+ * Makes the calling dialog or sheet a place for the toasts while `open`:
+ * NSH draws an `Overlay` over the dialog it is in, and one of the page under
+ * every dialog opened after it. Answers whether the toasts belong in this
+ * one, which is so while it is the last opened.
+ */
+export function holdToasts(open: () => boolean): () => boolean {
+  const host = {};
+  const leave = () => {
+    const left = untracked(hosts).filter((other) => other !== host);
+    if (left.length !== untracked(hosts).length) hosts.set(left);
+  };
+  effect(() => {
+    if (open()) hosts.set([...untracked(hosts), host]);
+    else leave();
+  });
+  cleanup(leave);
+  return () => hosts().at(-1) === host;
+}
+
+/** Whether the toasts belong over the page: no dialog or sheet shows. */
+export const toastsOnPage = (): boolean => hosts().length === 0;
 
 /**
  * True inside a `Dialog`, `Sheet` or the alert dialog. NSH binds Escape to a

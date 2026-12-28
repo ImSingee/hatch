@@ -4,7 +4,7 @@
  * while their items change, list pages open any item, follow their items,
  * keep the detail and survive resizes, tiles take their grid places, cards keep
  * their content as their title changes, page dots their page (kept in view
- * among more than fit), toast actions run, the library follows
+ * among more than fit), toast actions run and toasts show over what is on top, the library follows
  * the shell's theme and the App's words for its own, sections and stack
  * pages keep the shell's route and
  * title, links open outside where the shell does that, notification cards draw what the platform compiles on every look
@@ -187,6 +187,12 @@ describe.skipIf(!nsh)('with NSH', () => {
 
   it('runs toast actions, never disabled ones', () => {
     expect(run(['test', 'app/toast.test.tsx'], fixture('toast'))).toMatch(
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
+    );
+  }, 240_000);
+
+  it('shows toasts over the dialog or sheet on top, clear of its actions', () => {
+    expect(run(['test', 'app/over.test.tsx'], fixture('toast'))).toMatch(
       /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
