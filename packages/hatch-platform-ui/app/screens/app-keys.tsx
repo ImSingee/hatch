@@ -23,7 +23,7 @@ import {
 } from '@hatch/ui';
 import { appPartRequests, keyProblem } from '../core/app-parts';
 import type { KeyProblem, KeyValue } from '../core/app-parts';
-import { UiError } from '../core/errors';
+import { UiError, mayBeDone } from '../core/errors';
 import { errorText, exactTime, isCancelled } from './context';
 import type { Ctx } from './context';
 import { FormDialog } from './FormDialog';
@@ -117,7 +117,10 @@ export function AppKeys(props: { ctx: Ctx; appId: string }) {
             of={of}
             hold={hold}
             onWritten={written.set}
-            onClose={() => opened.set(null)}
+            onClose={() => {
+              // Not another one, opened since.
+              if (untracked(opened) === of) opened.set(null);
+            }}
             onChanged={() => void keys.read.follow()}
           />
         )}
@@ -220,18 +223,25 @@ function KeyForm(props: KeyFormProps & { entry: KeyValue | null }) {
   const key = signal(entry?.key ?? '');
   const value = signal(entry?.value ?? '');
   const secret = signal(hidden);
-  const deleting = signal(false);
+  /** What the instance is asked to do. Leaving meanwhile, or asking for
+   * both, would let the end of one meet what came after it. */
+  const busy = signal<'save' | 'delete' | null>(null);
+  /** The key as it was before what is written here. */
+  const base = signal(entry);
   const close = () => {
     props.onWritten(false);
     props.onClose();
   };
   /** Whether what is written may take the place of what is there now. */
   const mayReplace = async (now: KeyValue | null) => {
+    // Also a new one whose first saving was not answered.
+    const known = untracked(base);
+    if (now && now.key === known?.key && now.updatedAt === known.updatedAt)
+      return true;
     if (!entry) {
       if (now) throw new Error(t('appKeys.taken'));
       return true;
     }
-    if (now?.updatedAt === entry.updatedAt) return true;
     return AlertDialog.confirm({
       title: now ? t('appKeys.changedTitle') : t('appKeys.goneTitle'),
       description: now
@@ -255,16 +265,27 @@ function KeyForm(props: KeyFormProps & { entry: KeyValue | null }) {
       return;
     }
     props.hold(true);
+    busy.set('save');
     try {
       const now = await requests.key(name);
       if (!isThere(now)) {
         if (!(await mayReplace(now))) return;
-        await requests.setKey(name, text, hide);
+        try {
+          await requests.setKey(name, text, hide);
+        } catch (error) {
+          // A secret does not say whether it is the one written here.
+          const left = mayBeDone(error)
+            ? await requests.key(name).catch(() => null)
+            : null;
+          if (left?.secret && hide) base.set(left);
+          throw error;
+        }
       }
     } catch (error) {
       if (isCancelled(error) || !(error instanceof UiError)) throw error;
       throw new Error(failureText(error));
     } finally {
+      busy.set(null);
       // Also after a failure: the App may have changed it meanwhile.
       props.onChanged();
     }
@@ -282,7 +303,7 @@ function KeyForm(props: KeyFormProps & { entry: KeyValue | null }) {
     )
       return;
     props.hold(true);
-    deleting.set(true);
+    busy.set('delete');
     try {
       await requests.removeKey(name);
       Toast.success(t('appKeys.deleted'));
@@ -291,7 +312,7 @@ function KeyForm(props: KeyFormProps & { entry: KeyValue | null }) {
       if (!isCancelled(error))
         Toast.error(t('appKeys.deleteFailed'), failureText(error));
     } finally {
-      deleting.set(false);
+      busy.set(null);
       props.onChanged();
     }
   };
@@ -351,20 +372,20 @@ function KeyForm(props: KeyFormProps & { entry: KeyValue | null }) {
           <Button
             label={t('appKeys.delete')}
             kind="danger-tint"
-            disabled={deleting()}
+            disabled={busy() !== null}
             onPress={() => void remove(entry.key)}
           />
         ) : null}
         <Row gap="sm">
           <Button
             label={t('appKeys.cancel')}
-            disabled={deleting()}
+            disabled={busy() !== null}
             onPress={close}
           />
           <Button
             type="submit"
             kind="primary"
-            disabled={deleting()}
+            disabled={busy() !== null}
             label={entry ? t('appKeys.save') : t('appKeys.addAction')}
           />
         </Row>

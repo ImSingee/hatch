@@ -702,6 +702,10 @@ test('gives native widgets the units of the width on show', async () => {
     // A tablet's pane beside its sidebar.
     ['ios', 1024, { w: 5, h: 3 }],
     ['macos', 1400, { w: 6, h: 3 }],
+    // The column beside the widgets comes once they keep their desktop
+    // layout with it: not here yet, and there from the next width on.
+    ['macos', 1600, { w: 6, h: 3 }],
+    ['macos', 1680, { w: 6, h: 3 }],
   ] as const) {
     const { network } = instance();
     const app = await openDesk({

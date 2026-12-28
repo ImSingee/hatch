@@ -7,6 +7,7 @@ import {
   listAllTaskRuns,
   listAppTasks,
   listTaskRuns,
+  appWebhookSecret,
   rotateAppWebhookSecret,
   startTaskRun,
 } from '~server/apps/tasks/service';
@@ -1033,6 +1034,14 @@ export function registerPlatformApi(
     try {
       const { id } = await find(input.id);
       return await cancelTaskRun(id, input.runId);
+    } catch (error) {
+      throw publicError(error);
+    }
+  });
+  router.rpc(AppService.method.getAppWebhookSecret, async (input) => {
+    try {
+      const { id } = await find(input.id);
+      return { appId: id, ...(await appWebhookSecret(id)) };
     } catch (error) {
       throw publicError(error);
     }

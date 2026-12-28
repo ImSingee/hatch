@@ -132,6 +132,11 @@ function ReleaseBody(
       busy.set(null);
     }
   };
+  const seen = onScreen();
+  let left = false;
+  cleanup(() => {
+    left = true;
+  });
   const restore = () =>
     work('check', t('appDeployments.restoreFailed'), async () => {
       // A release since this page was read may have changed the tables, or
@@ -140,10 +145,13 @@ function ReleaseBody(
       props.put(now);
       const found = now.releases.find((one) => one.id === id);
       if (!found?.canRestore) return;
+      // Nothing is asked over what the user has gone on to meanwhile, and
+      // nothing done that they no longer see.
+      if (left || !untracked(seen)) return;
       if (
         found.tablesDiffer &&
         !(await AlertDialog.confirm({
-          title: t('appDeployments.tablesTitle'),
+          title: t('appDeployments.tablesTitle', { name: now.name, version }),
           description: t('appDeployments.tablesDescription'),
           confirmLabel: t('appDeployments.restoreAnyway'),
         }))
@@ -161,11 +169,6 @@ function ReleaseBody(
       await props.changed();
       ctx.appChanged(untracked(app));
     });
-  const seen = onScreen();
-  let left = false;
-  cleanup(() => {
-    left = true;
-  });
   const rebuild = (commit: string) =>
     work('rebuild', t('appDeployments.rebuildFailed'), async () => {
       const deployment = await requests

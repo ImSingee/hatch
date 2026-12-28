@@ -1,10 +1,11 @@
 /** A log: a long one without its middle until the user asks for all of it,
  * and the whole of it to copy. */
-import { locale, signal } from 'nsh';
+import { locale, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import { Button, If, Row, Stack } from '@hatch/ui';
 import { StepText } from '@hatch/ui/surfaces';
-import { MAX_STEP_TEXT, boundedText } from '../core/steps';
+import { boundedText, grownText } from '../core/steps';
+import type { BoundedText } from '../core/steps';
 import { copier } from './copy';
 import type { Ctx } from './ctx';
 
@@ -19,7 +20,13 @@ export function LogText(props: {
 }) {
   const copy = copier(props.ctx.host);
   const all = signal(false);
-  const shown = () => boundedText(props.text, all() ? Infinity : MAX_STEP_TEXT);
+  /** What was shown when the user scrolled up from the end to read. */
+  const left = signal<BoundedText | null>(null);
+  const shown = () => {
+    const at = left();
+    if (all()) return boundedText(props.text, Infinity);
+    return at ? grownText(props.text, at) : boundedText(props.text);
+  };
   return (
     <Stack gap="sm" align="stretch">
       <StepText
@@ -35,6 +42,7 @@ export function LogText(props: {
         }
         end={shown().end}
         follow={props.follow}
+        onEnd={(atEnd) => left.set(atEnd ? null : untracked(shown))}
       />
       <If when={shown().hidden > 0 || (copy !== null && props.text !== '')}>
         <Row gap="sm" wrap>

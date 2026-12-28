@@ -181,16 +181,22 @@ export class UnsettledError extends Error {
   }
 }
 
-/** Does `work`. When its answer is lost, `done` looks whether it is so. */
+/** Does `work`. When its answer is lost, `done` looks whether it is so.
+ * `false`: it is so, though the instance failed at it, and what follows the
+ * change may be missing. */
 export async function settle(
   work: () => Promise<void>,
   done: () => Promise<boolean>,
-): Promise<void> {
+): Promise<boolean> {
   try {
     await work();
+    return true;
   } catch (error) {
     if (!mayBeDone(error)) throw error;
-    if (!(await done().catch(() => false))) throw new UnsettledError(error);
+    // The instance's own failure is its last word: nothing is under way.
+    const own = error instanceof UiError && error.own;
+    if (await done().catch(() => false)) return !own;
+    throw own ? error : new UnsettledError(error);
   }
 }
 
@@ -267,21 +273,23 @@ export function manageRequests(instance: Pick<Instance, 'rpc' | 'image'>) {
         async () => (await read(id)).slug === slug,
       );
     },
-    async archive(id: string, archived: boolean): Promise<void> {
+    /** `false`: it shows so, but may not be complete. */
+    async archive(id: string, archived: boolean): Promise<boolean> {
       const method = archived ? 'ArchiveApp' : 'UnarchiveApp';
-      await settle(
+      return settle(
         async () =>
           void (await call(method, { id }, undefined, LONG_CHANGE_MS)),
         async () => ((await read(id)).status === 'archived') === archived,
       );
     },
-    /** With all its data. One that is gone already counts as deleted. */
-    async remove(id: string): Promise<void> {
+    /** With all its data. One that is gone already counts as deleted.
+     * `false`: it is gone, but its files may not all be. */
+    async remove(id: string): Promise<boolean> {
       const gone = (error: unknown) => {
         if (error instanceof UiError && error.code === 'not_found') return true;
         throw error;
       };
-      await settle(
+      return settle(
         () =>
           call('DeleteApp', { id }, undefined, LONG_CHANGE_MS).then(
             () => undefined,

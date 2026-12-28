@@ -1,10 +1,9 @@
 /**
  * A webhook's address, for whoever shows one (a task, an App): what to call,
- * Copy, and New secret where the address needs the App's secret. No answer
- * of the instance names the secret in use, so the address stands here
- * without it, and with it once, when the user made a new one.
+ * with the App's secret in it as others need it, Copy, and New secret. It is
+ * shown and copied only while the secret in it is known to be the one in use.
  */
-import { signal, untracked } from 'nsh';
+import { effect, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
@@ -12,18 +11,26 @@ import {
   Card,
   IconCopy,
   IconKey,
+  IconRefresh,
   If,
   Row,
+  Skeleton,
   Stack,
   Text,
   Toast,
 } from '@hatch/ui';
+import { mayBeDone } from '../core/errors';
 import { errorText } from './context';
 import type { Ctx } from './context';
-import { showOnce, unsure } from './once';
+import { createRead } from './read';
 
-/** The apps whose secret is being replaced. */
-const making = signal<readonly string[]>([]);
+/** How often the secret is read while it shows: no event says that another
+ * device or the CLI replaced it. */
+const READ_MS = 15_000;
+
+/** The Apps whose secret is being replaced, also from a page the user left
+ * meanwhile. */
+const replacing = signal<readonly string[]>([]);
 
 export function WebhookAddress(props: {
   ctx: Ctx;
@@ -39,49 +46,101 @@ export function WebhookAddress(props: {
 }) {
   const { ctx } = props;
   const { copy } = ctx.host;
-  const address = () => ctx.instance.origin + props.path;
-  const makeSecret = async () => {
-    const { id, name } = untracked(props.app);
-    const to = untracked(address);
-    if (untracked(making).includes(id)) return;
+  const id = () => props.app().id;
+  const read = createRead(
+    ctx,
+    async (stop) => ({
+      secret: untracked(() => props.open)
+        ? null
+        : await ctx.instance.webhookSecret(untracked(id), stop),
+    }),
+    { every: () => (props.open ? Infinity : READ_MS) },
+  );
+  /** The secret is being replaced, or was and is not read again yet. */
+  const unknown = signal(false);
+  const busy = () => replacing().includes(id());
+  let was = false;
+  effect(() => {
+    const now = busy();
+    if (now) unknown.set(true);
+    else if (was)
+      untracked(
+        () =>
+          void read.follow().then(() => {
+            if (!untracked(busy)) unknown.set(false);
+          }),
+      );
+    was = now;
+  });
+  const known = () => !busy() && !unknown() && !read.failed();
+  /** `null` while it is not known, and where the App has no secret. */
+  const address = () => {
+    const at = ctx.instance.origin + props.path;
+    if (props.open) return at;
+    const secret = known() ? read.value()?.secret : null;
+    return secret ? `${at}?secret=${encodeURIComponent(secret)}` : null;
+  };
+  const replace = async () => {
+    const app = untracked(props.app);
+    if (untracked(replacing).includes(app.id)) return;
     if (
       !(await AlertDialog.confirm({
         title: t('webhook.newSecretTitle'),
-        description: t('webhook.newSecretDescription', { app: name }),
+        description: t('webhook.newSecretDescription', { app: app.name }),
         confirmLabel: t('webhook.newSecret'),
         destructive: true,
       }))
     )
       return;
-    making.set([...untracked(making), id]);
+    replacing.set([...untracked(replacing), app.id]);
     try {
-      await unsure(
-        showOnce(async () => {
-          const secret = await ctx.instance.newWebhookSecret(id);
-          return {
-            title: () => t('webhook.secretTitle'),
-            description: () => t('webhook.secretDescription'),
-            value: `${to}?secret=${encodeURIComponent(secret)}`,
-            copy: () => t('webhook.copy'),
-            copied: () => t('webhook.copied'),
-            copyFailed: () => t('webhook.copyFailed'),
-          };
-        }),
-        () => t('webhook.unsure', { app: name }),
-      );
+      await ctx.instance.newWebhookSecret(app.id);
+      Toast.success(t('webhook.newSecretMade'));
     } catch (error) {
-      Toast.error(t('webhook.newSecretFailed'), errorText(error));
+      if (mayBeDone(error))
+        Toast.show({
+          title: t('webhook.unsureTitle'),
+          description: t('webhook.unsure', { app: app.name }),
+          tone: 'warning',
+          duration: 12,
+        });
+      else Toast.error(t('webhook.newSecretFailed'), errorText(error));
     } finally {
-      making.set(untracked(making).filter((one) => one !== id));
+      replacing.set(untracked(replacing).filter((one) => one !== app.id));
     }
   };
   return (
     <Card padding="md">
       <Stack gap="sm" align="stretch">
         <Text weight="strong">{props.title}</Text>
-        <Text size="sm" mono selectable>
-          {address()}
-        </Text>
+        <If
+          when={address()}
+          else={
+            <If
+              when={!props.open && !busy() && read.failed()}
+              else={
+                <If
+                  when={known() && read.value()}
+                  else={<Skeleton lines={2} />}
+                >
+                  <Text size="sm">{t('webhook.noSecret')}</Text>
+                </If>
+              }
+            >
+              {(error) => (
+                <Text size="sm" tone="danger">
+                  {`${t('webhook.readFailed')} ${errorText(error())}`}
+                </Text>
+              )}
+            </If>
+          }
+        >
+          {(at) => (
+            <Text size="sm" mono selectable>
+              {at()}
+            </Text>
+          )}
+        </If>
         <Text size="sm" tone="muted">
           {props.note}
         </Text>
@@ -91,21 +150,33 @@ export function WebhookAddress(props: {
               size="sm"
               icon={IconCopy}
               label={t('webhook.copy')}
-              onPress={() =>
-                void copy(untracked(address)).then(
-                  () => Toast.success(t('webhook.copied')),
-                  () => Toast.error(t('webhook.copyFailed')),
-                )
-              }
+              disabled={address() === null}
+              onPress={() => {
+                const at = untracked(address);
+                if (at !== null)
+                  void copy(at).then(
+                    () => Toast.success(t('webhook.copied')),
+                    () => Toast.error(t('webhook.copyFailed')),
+                  );
+              }}
             />
           ) : null}
+          <If when={!props.open && !busy() && read.failed()}>
+            <Button
+              size="sm"
+              icon={IconRefresh}
+              label={t('app.retry')}
+              loading={read.asked()}
+              onPress={() => void read.refresh()}
+            />
+          </If>
           <If when={!props.open}>
             <Button
               size="sm"
               icon={IconKey}
               label={t('webhook.newSecret')}
-              loading={making().includes(props.app().id)}
-              onPress={() => void makeSecret()}
+              loading={busy()}
+              onPress={() => void replace()}
             />
           </If>
         </Row>

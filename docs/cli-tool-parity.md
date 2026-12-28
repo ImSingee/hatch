@@ -711,20 +711,23 @@ prompt.
 
 ## App tasks: CLI only, no Agent Tool
 
-`hatch app task list|run|runs|get-run|cancel|rotate-webhook-secret` calls
-`AppService/ListAppTasks`, `RunAppTask`, `ListAppTaskRuns`, `GetAppTaskRun`,
-`CancelAppTaskRun` and `RotateAppWebhookSecret`, which
-use the same `src/server/apps/tasks/service.ts` service as the App's Tasks
-pages and the Operations panel. Sessions, API keys and Run JWTs have the same
+`hatch app task list|run|runs|get-run|cancel|webhook-secret|rotate-webhook-secret`
+calls `AppService/ListAppTasks`, `RunAppTask`, `ListAppTaskRuns`,
+`GetAppTaskRun`, `CancelAppTaskRun`, `GetAppWebhookSecret` and
+`RotateAppWebhookSecret`, which use the same
+`src/server/apps/tasks/service.ts` service as the App's Tasks pages and the
+Operations panel. Sessions, API keys and Run JWTs have the same
 authority; a run started with a Run JWT records `agent` as its actor. No
 operation is bound to a device or browser. The CLI covers every Web UI read
 and action: task definitions with input schema, schedules and next run times,
 webhook paths, queue and concurrency figures, run history with task and status
 filters, the run inspector (steps, log, input, output, queue position), manual
 runs and cancel. `run --wait` additionally waits for the result. The App's
-shared webhook secret, which the Web UI shows on the task page, is printed only
-by `rotate-webhook-secret`, which mints a new one (it also replaces the App
-webhook's secret). No Agent Tool is added.
+shared webhook secret, which the Web UI shows on the task page and with the App
+webhook, is printed at any time by `webhook-secret`, and by
+`rotate-webhook-secret`, which mints a new one (it also replaces the App
+webhook's secret); no other command or RPC answer carries it. No Agent Tool is
+added.
 
 ## App AI settings: CLI only, no Agent Tool
 

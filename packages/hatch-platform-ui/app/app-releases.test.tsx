@@ -107,6 +107,9 @@ function instance() {
     /** Methods whose work is done and whose answer is lost. */
     lost: [] as string[],
     slow: {} as Record<string, number>,
+    /** Events for the next connection to `/api/events`. */
+    events: '',
+    gone: false,
   };
   const answer = (method: string, body: Json): Json => {
     switch (method) {
@@ -173,11 +176,19 @@ function instance() {
       calls.push({ method, body });
       if (method === 'WatchAppDeploymentLogs')
         return state.streams.shift() ?? new Promise<StubResponse>(() => {});
-      const refused = state.refused[method];
+      const refused =
+        method === 'GetApp' && state.gone
+          ? refusal('NOT_FOUND', 'not_found', 404)
+          : state.refused[method];
       if (refused) return refused;
       const said = answer(method, body) as StubResponse['body'];
       if (state.lost.includes(method)) return { status: 502, body: 'gone' };
       return { body: said, delay: state.slow[method] ?? 0 };
+    },
+    [`GET ${ORIGIN}/api/events`]: () => {
+      const body = state.events;
+      state.events = '';
+      return { headers: { 'content-type': 'text/event-stream' }, body };
     },
   };
   const sent = (method: string) =>
@@ -239,7 +250,7 @@ test('restores a version once the user knows its tables stay', async () => {
   await app.press('text:Version 2');
   await app.waitFor('text:vite build\ndone');
   await app.press('label:Restore');
-  await app.waitFor('text:Restore code made for other data tables?');
+  await app.waitFor('text:/^Restore version 2 of Garden/');
   expect(server.sent('RollbackApp')).toEqual([]);
   await app.press('role:alertdialog >> label:Restore the code');
   await app.waitFor('text:Restored version 2');
@@ -256,7 +267,35 @@ test('asks about the tables as they are when the user restores', async () => {
   await app.waitFor('label:Restore');
   server.state.releases[1].dataSchemaMismatch = true;
   await app.press('label:Restore');
-  await app.waitFor('text:Restore code made for other data tables?');
+  await app.waitFor('text:/^Restore version 2 of Garden/');
+  expect(server.sent('RollbackApp')).toEqual([]);
+});
+
+test('follows what goes live elsewhere while a version is open', async () => {
+  const server = instance();
+  const { app } = await openPart(server, VERSIONS, 'text:Version 2');
+  await app.press('text:Version 2');
+  await app.waitFor('label:Restore');
+  expect(app.enabled('label:Restore')).toBe(true);
+  server.state.releases = server.state.releases.map((one) => ({
+    ...one,
+    isCurrent: one.version === 2,
+    canRollback: one.version === 3,
+  }));
+  server.state.events = `event: platform\ndata: ${JSON.stringify({ type: 'app.deployment.activated', appId: 'a1', deploymentId: 'd2' })}\n\n`;
+  await app.waitUntil(() => !app.shows('label:Restore'), { timeout: 15000 });
+});
+
+test('asks nothing about a version over the page the user has gone to', async () => {
+  const server = instance();
+  const { app } = await openPart(server, VERSIONS, 'text:Version 2');
+  await app.press('text:Version 2');
+  await app.waitFor('label:Restore');
+  server.state.slow.GetApp = 700;
+  await app.press('label:Restore');
+  await app.press('label:Back');
+  await app.wait(1200);
+  expect(app.shows('role:alertdialog')).toBe(false);
   expect(server.sent('RollbackApp')).toEqual([]);
 });
 
@@ -470,6 +509,56 @@ test('leaves a growing log where the user reads it', async () => {
   expect(at()).toBe(before);
 });
 
+test('keeps what a long log leaves out while the user reads in it', async () => {
+  const server = instance();
+  server.state.deployments = [deployment('b1', 'building')];
+  const lines = (from: number, to: number) =>
+    Array.from({ length: to - from }, (_, at) => ({
+      seq: from + at,
+      text: `line ${from + at} `.padEnd(50, '.'),
+    }));
+  const cut = (body: StubResponse): StubResponse => ({
+    ...body,
+    body: String(body.body).slice(0, -7),
+  });
+  const building = deployment('b1', 'building');
+  const more: ((next: StubResponse) => void)[] = [];
+  const later = () =>
+    new Promise<StubResponse>((resolve) => void more.push(resolve));
+  server.state.streams = [
+    cut(stream([{ deployment: building, lines: lines(1, 401) }])),
+    later(),
+  ];
+  const { app } = await openPart(server, VERSIONS, 'text:Deploy b1');
+  await app.press('text:Deploy b1');
+  await app.waitFor('text:/line 400 \\.+$/');
+  /** The first line after what is left out. */
+  const first = () =>
+    Array.from({ length: 401 }, (_, at) => at).find((at) =>
+      app.shows(`text:/^line ${at} [\\s\\S]*line 400 /`),
+    );
+  const from = first()!;
+  expect(from).toBeGreaterThan(100);
+  const place = () =>
+    app.layout(`text:/^line ${from} /`)!.y - app.layout('text:Build log')!.y;
+  const end = place();
+  await app.scroll(`text:/^line ${from} /`, -200);
+  await app.waitUntil(() => place() > end);
+  const before = place();
+  await app.waitUntil(() => more.length === 1);
+  more[0](
+    stream([
+      { deployment: deployment('b1', 'failed'), lines: lines(401, 460) },
+    ]),
+  );
+  await app.waitFor('text:/line 459 /');
+  expect(app.shows(`text:/^line ${from} /`)).toBe(true);
+  expect(place()).toBe(before);
+  // At the end again, no more is laid out than of any other log.
+  await app.scroll(`text:/^line ${from} /`, 5000);
+  await app.waitUntil(() => !app.shows(`text:/^line ${from} /`));
+});
+
 test('shows all of a long log', async () => {
   const server = instance();
   server.state.log = Array.from({ length: 2000 }, (_, at) => `line ${at}`).join(
@@ -598,6 +687,20 @@ test('says why an App without a live version has no API and no documents', async
   );
   await app.press('label:Refresh');
   await app.waitFor('text:The live version has no API');
+});
+
+test('does not say that a deleted App has no API', async () => {
+  const server = instance();
+  server.state.refused.GetAppRpcReference = refusal(
+    'NOT_FOUND',
+    'not_found',
+    404,
+  );
+  const { app } = await openAt(server, '/app/garden/manage#api');
+  await app.waitFor('text:The live version has no API');
+  server.state.gone = true;
+  await app.press('label:Refresh');
+  await app.waitFor('text:/no longer exists/');
 });
 
 test('names what a method takes when its fields were not kept', async () => {
