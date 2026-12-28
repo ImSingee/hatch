@@ -36,8 +36,12 @@ app() {
   rm -rf "$work/app"
   mkdir -p "$app/Contents/"{MacOS,Frameworks,Resources/Metadata.appintents}
   echo '{}' > "$app/Contents/Resources/Metadata.appintents/extract.actionsdata"
-  echo 'int main(void) { return 0; }' > "$work/program.c"
-  echo "const char *built_with = \"$HATCH_CENTRAL_SERVER_URL $HATCH_UPDATE_PUBLIC_KEY\";" > "$work/library.c"
+  # What HATCH_DESKTOP_CHECK_UPDATES has the app say.
+  cat > "$work/program.c" << C
+#include <stdio.h>
+int main(void) { puts("$HATCH_CENTRAL_SERVER_URL\\n$HATCH_UPDATE_PUBLIC_KEY"); return 0; }
+C
+  echo 'const char *name = "hatch";' > "$work/library.c"
   xcrun clang -target "$target" "$work/program.c" -o "$app/Contents/MacOS/hatch-desktop"
   xcrun clang -target "$target" -dynamiclib "$work/library.c" \
     -o "$app/Contents/Frameworks/libhatch_desktop_shell.dylib"
@@ -217,8 +221,12 @@ done
 echo 'ok: an update of what was released'
 ! update --mac "$work/to-sign/aarch64.tar.gz" || wrong 'made an update of an app without a ticket'
 grep -q 'is not notarized' "$work/said" || wrong 'does not say that the ticket is missing'
-! HATCH_CENTRAL_SERVER_URL=https://other.example.com update "${macs[@]}" || wrong 'made an update for another server'
-grep -q 'was built without https://other.example.com' "$work/said" || wrong 'does not say which server is missing'
+# The second is a part of the right one.
+for server in https://other.example.com https://updates.example.co; do
+  ! HATCH_CENTRAL_SERVER_URL="$server" update "${macs[@]}" || wrong "made an update for $server"
+  grep -q "was built with https://updates.example.com and .*, not $server and " "$work/said" ||
+    wrong 'does not say which server the app has'
+done
 echo 'ok: no update without a ticket, or for another server'
 
 run 1 refuse-app 'The signature is odd.' -- --out "$work/out" "${both[@]}"

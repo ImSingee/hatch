@@ -118,14 +118,13 @@ if [ ${#macs[@]} -gt 0 ]; then
       echo "$archive is not notarized, or its app was packed before the ticket was stapled" >&2
       exit 1
     fi
-    # As package-macos.sh has the app it built say. This opens no window.
-    HATCH_DESKTOP_CHECK_UPDATES=1 "$app/Contents/MacOS/hatch-desktop" >&2
-    for value in "$HATCH_CENTRAL_SERVER_URL" "$HATCH_UPDATE_PUBLIC_KEY"; do
-      if ! LC_ALL=C grep -aqF -- "$value" "$app/Contents/Frameworks/libhatch_desktop_shell.dylib"; then
-        echo "$archive was built without $value" >&2
-        exit 1
-      fi
-    done
+    # The server and the key it was built with, a line each, once it found
+    # them to be good. This opens no window.
+    has="$(HATCH_DESKTOP_CHECK_UPDATES=1 "$app/Contents/MacOS/hatch-desktop")"
+    if [ "$has" != "$HATCH_CENTRAL_SERVER_URL"$'\n'"$HATCH_UPDATE_PUBLIC_KEY" ]; then
+      echo "$archive was built with ${has/$'\n'/ and }, not $HATCH_CENTRAL_SERVER_URL and $HATCH_UPDATE_PUBLIC_KEY" >&2
+      exit 1
+    fi
     is="$(plutil -extract CFBundleIdentifier raw "$info") $(plutil -extract CFBundleShortVersionString raw "$info")"
     if [ -n "$of" ] && [ "$is" != "$of" ]; then
       echo "$archive is $is, not $of" >&2

@@ -338,6 +338,9 @@ jobs:
           codesign --verify --strict "$app"
           test -f "$app/Contents/Resources/Hatch.icns"
           HATCH_DESKTOP_SMOKE=1 "$app/Contents/MacOS/hatch-desktop"
+          # What package-update-macos.sh --mac compares.
+          test "$(HATCH_DESKTOP_CHECK_UPDATES=1 "$app/Contents/MacOS/hatch-desktop")" = \
+            "https://updates.example.com"$'\n'"$(cat "$RUNNER_TEMP/update.pub")"
           # The released identity, which only its links tell from a profile's.
           clients/desktop/scripts/bundle-macos.sh --out "$RUNNER_TEMP/released"
           test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw \
