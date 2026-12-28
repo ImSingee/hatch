@@ -1,6 +1,6 @@
 /** The Data Tables of an App: their rows, which can be added, changed and
  * deleted, and how the schema came to be. */
-import { effect, locale, signal, untracked } from 'nsh';
+import { cleanup, effect, locale, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
@@ -42,7 +42,7 @@ import type {
   RowProblem,
   SchemaChange,
 } from '../core/data-tables';
-import { UiError } from '../core/errors';
+import { UiError, mayBeDone } from '../core/errors';
 import { errorText, exactTime, isCancelled } from './context';
 import type { Ctx } from './ctx';
 import { FormDialog } from './FormDialog';
@@ -61,7 +61,11 @@ type Place = {
 };
 
 /** A row to change, or with no `id` one to add. */
-type Opened = { table: string; fields: DataField[]; id: string | null };
+type Opened = { table: string; id: string | null };
+
+/** What the page's Refresh reads besides the tables: called while a part
+ * shows, with how to read it again. */
+type AlsoRead = (again: () => Promise<void>) => void;
 
 export function DataTables(props: { ctx: Ctx; appId: string; slug: string }) {
   const { ctx, appId } = untracked(() => ({ ...props }));
@@ -71,11 +75,22 @@ export function DataTables(props: { ctx: Ctx; appId: string; slug: string }) {
     of: `data-tables:${appId}`,
   }));
   const tables = createRead(ctx, requests.tables);
+  const parts = new Set<() => Promise<void>>();
+  const also: AlsoRead = (again) => {
+    parts.add(again);
+    cleanup(() => parts.delete(again));
+  };
+  const refresh = async () => {
+    await Promise.all([
+      tables.refresh(),
+      ...[...parts].map((again) => again()),
+    ]);
+  };
   return (
     <ReadPage
       title={t('dataTables.title')}
       width="wide"
-      read={tables}
+      read={{ ...tables, refresh }}
       failedTitle={t('dataTables.loadFailed')}
     >
       {(names) => (
@@ -93,6 +108,7 @@ export function DataTables(props: { ctx: Ctx; appId: string; slug: string }) {
             ctx={ctx}
             requests={requests}
             tables={names}
+            also={also}
             onChanged={() => void tables.follow()}
           />
         </If>
@@ -105,6 +121,7 @@ function Tables(props: {
   ctx: Ctx;
   requests: Requests;
   tables: () => DataTableName[];
+  also: AlsoRead;
   onChanged: () => void;
 }) {
   const { ctx, requests } = props;
@@ -138,6 +155,7 @@ function Tables(props: {
       stop.removeEventListener('abort', end);
     }
   });
+  props.also(read.refresh);
   let last = untracked(place);
   effect(() => {
     const now = place();
@@ -153,9 +171,12 @@ function Tables(props: {
   };
   const failed = () => (failedAt() === place() ? read.failed() : null);
   const opened = signal<Opened | null>(null);
+  /** The user changed the text of the row that is open. */
+  const written = signal(false);
+  ctx.holdsUnsaved(() => opened() !== null && written());
   const open = (id: string | null) => {
-    const now = untracked(shown);
-    if (now) opened.set({ table: now.at.table, fields: now.fields, id });
+    written.set(false);
+    opened.set({ table: untracked(place).table, id });
   };
   const changed = () => {
     void read.follow();
@@ -169,6 +190,12 @@ function Tables(props: {
       before: before.slice(0, -1),
     });
   };
+  // Its last rows were deleted.
+  effect(() => {
+    const now = shown();
+    if (now && now.at.before.length > 0 && now.page.rows.length === 0)
+      untracked(back);
+  });
   const forward = (next: string) => {
     const { table, cursor, before } = untracked(place);
     place.set({ table, cursor: next, before: [...before, cursor] });
@@ -234,7 +261,7 @@ function Tables(props: {
           )}
         </ReadBody>
       </Stack>
-      <History ctx={ctx} requests={requests} />
+      <History ctx={ctx} requests={requests} also={props.also} />
       <FormDialog
         of={opened()}
         size="lg"
@@ -251,6 +278,7 @@ function Tables(props: {
             requests={requests}
             of={row}
             hold={hold}
+            onWritten={written.set}
             onClose={() => opened.set(null)}
             onChanged={changed}
           />
@@ -286,28 +314,33 @@ function Rows(props: {
 }
 
 /** Reads the row whole, once: what the user writes is compared with what they
- * saw, and a row read again would take their text away. */
+ * saw, and a row read again would take their text away. The table's fields
+ * come with it: a deployment may have changed them since the page read them. */
 function RowEditor(props: {
   requests: Requests;
   of: Opened;
   hold: Hold;
+  onWritten: (written: boolean) => void;
   onClose: () => void;
   onChanged: () => void;
 }) {
   const { requests, of } = props;
-  const state = signal<{ row: DataRow | null } | { error: unknown } | null>(
-    null,
-  );
-  const load = async (id: string) => {
+  const state = signal<
+    { row: DataRow | null; fields: DataField[] } | { error: unknown } | null
+  >(null);
+  const load = async () => {
     state.set(null);
     try {
-      state.set({ row: await requests.row(of.table, id) });
+      const [fields, row] = await Promise.all([
+        requests.fields(of.table),
+        of.id === null ? null : requests.row(of.table, of.id),
+      ]);
+      state.set({ row, fields });
     } catch (error) {
       if (!isCancelled(error)) state.set({ error });
     }
   };
-  if (of.id !== null) void load(of.id);
-  else state.set({ row: null });
+  void load();
   return (
     <Each of={[state()]}>
       {(now) =>
@@ -317,11 +350,15 @@ function RowEditor(props: {
           if ('error' in current)
             return (
               <EmptyState
-                title={t('dataTables.rowFailed')}
+                title={
+                  of.id === null
+                    ? t('dataTables.loadFailed')
+                    : t('dataTables.rowFailed')
+                }
                 description={errorText(current.error)}
                 action={{
                   label: t('app.retry'),
-                  onPress: () => void load(of.id as string),
+                  onPress: () => void load(),
                 }}
               />
             );
@@ -338,21 +375,35 @@ function RowEditor(props: {
                 }}
               />
             );
-          return <RowForm {...props} row={current.row} />;
+          return (
+            <RowForm {...props} row={current.row} fields={current.fields} />
+          );
         })
       }
     </Each>
   );
 }
 
+/** The row a change was for is not there. */
+class RowGoneError extends Error {}
+
 /** Why the table did not take a change. */
-function failureText(error: unknown): string {
-  if (error instanceof UiError) {
-    if (error.code === 'not_found') return t('dataTables.rowGone');
-    if (error.code === 'conflict') return t('dataTables.conflict');
-    if (error.status === 400) return t('dataTables.refused');
-    if (error.status === 413) return t('dataTables.tooLong');
-  }
+function failureText(error: unknown, what: 'insert' | 'patch' | 'delete') {
+  if (error instanceof RowGoneError) return t('dataTables.rowGone');
+  if (what === 'insert' && mayBeDone(error)) return t('dataTables.unsure');
+  if (error instanceof UiError)
+    switch (error.code) {
+      case 'not_found':
+        return t('dataTables.unavailable');
+      case 'conflict':
+        return what === 'delete'
+          ? t('dataTables.inUse')
+          : t('dataTables.conflict');
+      case 'invalid':
+        return t('dataTables.refused');
+      case 'too_large':
+        return t('dataTables.tooLong');
+    }
   return errorText(error);
 }
 
@@ -386,22 +437,28 @@ function RowForm(props: {
   of: Opened;
   /** `null`: a new one. */
   row: DataRow | null;
+  fields: DataField[];
   hold: Hold;
+  onWritten: (written: boolean) => void;
   onClose: () => void;
   onChanged: () => void;
 }) {
-  const { requests, of, row } = props;
-  const text = signal(rowText(row));
-  const parse = () => parseRow(untracked(text), of.fields, row === null);
+  const { requests, of, row, fields } = props;
+  const before = rowText(row);
+  const text = signal(before);
+  const parse = () => parseRow(untracked(text), fields, row === null);
   const working = signal(false);
-  const work = async (change: () => Promise<void>) => {
+  const work = async (
+    what: 'insert' | 'patch' | 'delete',
+    change: () => Promise<void>,
+  ) => {
     props.hold(true);
     working.set(true);
     try {
       await change();
     } catch (error) {
       if (isCancelled(error)) throw error;
-      throw new Error(failureText(error));
+      throw new Error(failureText(error, what));
     } finally {
       working.set(false);
       // Also after a failure: the row may be another one by now.
@@ -413,16 +470,16 @@ function RowForm(props: {
     const parsed = parse();
     if ('problem' in parsed) return;
     if (!row || of.id === null)
-      return work(async () => {
+      return work('insert', async () => {
         await requests.insert(of.table, parsed.row);
         Toast.success(t('dataTables.added'));
       });
     const { id } = of;
-    const change = rowChange(row, parsed.row);
+    const change = rowChange(row, parsed.row, fields);
     if (!change) return props.onClose();
-    return work(async () => {
+    return work('patch', async () => {
       if (!(await requests.patch(of.table, id, change)))
-        throw new UiError('not_found', 'The row is gone.');
+        throw new RowGoneError();
       Toast.success(t('dataTables.saved'));
     });
   };
@@ -437,7 +494,7 @@ function RowForm(props: {
     )
       return;
     try {
-      await work(async () => {
+      await work('delete', async () => {
         await requests.removeRow(of.table, id);
         Toast.success(t('dataTables.deleted'));
       });
@@ -449,7 +506,7 @@ function RowForm(props: {
         );
     }
   };
-  const kinds = of.fields
+  const kinds = fields
     .map(({ name, kind, optional }) =>
       optional
         ? t('dataTables.optionalField', { name, kind })
@@ -478,6 +535,7 @@ function RowForm(props: {
         value={text()}
         onChange={(now) => {
           text.set(now);
+          props.onWritten(now !== before);
           props.hold(true);
         }}
       />
@@ -511,7 +569,7 @@ function RowForm(props: {
 }
 
 /** Read only when asked for: each change comes with its SQL. */
-function History(props: { ctx: Ctx; requests: Requests }) {
+function History(props: { ctx: Ctx; requests: Requests; also: AlsoRead }) {
   const asked = signal(false);
   return (
     <Section
@@ -535,7 +593,7 @@ function History(props: { ctx: Ctx; requests: Requests }) {
   );
 }
 
-function Changes(props: { ctx: Ctx; requests: Requests }) {
+function Changes(props: { ctx: Ctx; requests: Requests; also: AlsoRead }) {
   const { ctx, requests } = props;
   /** Every change read so far; one never changes, so they only add up. */
   const known = signal<ReadonlyMap<number, SchemaChange>>(new Map());
@@ -554,6 +612,7 @@ function Changes(props: { ctx: Ctx; requests: Requests }) {
     if (untracked(older) === undefined) older.set(next);
     return true;
   });
+  props.also(read.refresh);
   const loading = signal(false);
   const more = async (cursor: string) => {
     if (untracked(loading)) return;

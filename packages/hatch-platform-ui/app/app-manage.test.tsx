@@ -21,6 +21,12 @@ function instance() {
   const calls: { method: string; body: Json }[] = [];
   const state = {
     fails: new Map<string, StubResponse>(),
+    /** Methods that do their work, and whose answer is lost. */
+    lost: new Set<string>(),
+    /** How long the answer of a method takes, in milliseconds. */
+    slow: new Map<string, number>(),
+    /** Events for the next connection to `/api/events`. */
+    events: '',
     gone: false,
     pins: ['a1'],
     backendState: 'running',
@@ -77,6 +83,10 @@ function instance() {
       case 'ListApps':
         return { resources: state.gone ? [] : [resource()] };
       case 'GetApp':
+        if (body.id === 'shed')
+          return {
+            resource: { ...state.app, id: 'a2', slug: 'shed', name: 'Shed' },
+          };
         return state.gone
           ? failure(404, 'not_found')
           : { resource: resource() };
@@ -149,9 +159,16 @@ function instance() {
       const failed = state.fails.get(method);
       if (failed) return failed;
       const said = answer(method, body);
+      const delay = state.slow.get(method);
+      if (state.lost.has(method)) return { ...failure(504, 'unknown'), delay };
       return typeof (said as StubResponse).status === 'number' && 'body' in said
-        ? (said as StubResponse)
-        : { body: said as StubResponse['body'] };
+        ? { ...(said as StubResponse), delay }
+        : { body: said as StubResponse['body'], delay };
+    },
+    [`GET ${ORIGIN}/api/events`]: () => {
+      const body = state.events;
+      state.events = '';
+      return { headers: { 'content-type': 'text/event-stream' }, body };
     },
     [`GET ${ORIGIN}/*`]: () => ({
       headers: { 'content-type': 'image/png' },
@@ -222,7 +239,12 @@ test('changes the address, and says when another App has it', async () => {
 test('uploads an icon and removes it', async () => {
   const server = instance();
   const app = await openManage(server);
-  app.onPick(() => [{ name: 'i.png', type: 'image/png', data: pixel() }]);
+  // Not smaller than the instance takes it: a WebP would lose its
+  // transparency on the way.
+  app.onPick((request) => {
+    expect(request.maxDimension).toBe(4096);
+    return [{ name: 'i.png', type: 'image/png', data: pixel() }];
+  });
   await app.press('label:Upload a picture');
   await app.waitFor('label:Replace the icon');
   expect(server.asked('SetAppIcon')).toEqual([{ id: 'a1', image: PIXEL }]);
@@ -362,9 +384,88 @@ test('deletes the App once that is confirmed, and leaves its page', async () => 
   await app.waitUntil(() => !app.shows('text:Garden'));
 });
 
+test('takes an App for deleted that is gone although the answer was lost', async () => {
+  const server = instance();
+  server.state.lost.add('DeleteApp');
+  const app = await openManage(server);
+  app.onDialog(() => 'Delete App');
+  await app.press('label:More actions');
+  await app.press('label:Delete App');
+  await app.waitFor('text:Garden deleted');
+  await app.waitUntil(() => !app.shows('text:At a glance'));
+});
+
+test('says that a deletion without an answer may still be under way', async () => {
+  const server = instance();
+  server.state.fails.set('DeleteApp', failure(504, 'unknown'));
+  const app = await openManage(server);
+  app.onDialog(() => 'Delete App');
+  await app.press('label:More actions');
+  await app.press('label:Delete App');
+  await app.waitFor('text:/may still be under way/');
+  expect(app.shows('text:Could not delete the App')).toBe(false);
+  expect(app.shows('text:At a glance')).toBe(true);
+});
+
+test('leaves the page the user went to when a deletion ends', async () => {
+  const server = instance();
+  server.state.slow.set('DeleteApp', 600);
+  const app = await openManage(server);
+  app.onDialog(() => 'Delete App');
+  await app.press('label:More actions');
+  await app.press('label:Delete App');
+  await app.waitUntil(() => server.asked('DeleteApp').length === 1);
+  await app.host.send('hatch.host.link.open', { path: '/app/shed/manage' });
+  await app.waitFor('text:/^.app.shed$/');
+  await app.waitFor('text:Garden deleted');
+  await app.wait(300);
+  expect(app.shows('text:/^.app.shed$/')).toBe(true);
+});
+
+test('follows an App that is archived and deleted elsewhere', async () => {
+  const server = instance();
+  const app = await openManage(server);
+  await app.waitFor('text:Running');
+  const event = `event: platform\ndata: ${JSON.stringify({ type: 'apps.updated' })}\n\n`;
+  server.state.app.status = 'archived';
+  server.state.events = event;
+  await app.waitFor('text:An archived App does not run.');
+  server.state.gone = true;
+  server.state.events = event;
+  await app.waitFor('text:Could not load this App');
+  expect(app.shows('text:At a glance')).toBe(false);
+});
+
+test('says how many pins it removes', async () => {
+  const server = instance();
+  server.state.pins = ['a1', 'a1', 'a1'];
+  const app = await openManage(server);
+  await app.waitFor('text:Pinned');
+  await app.press('label:More actions');
+  await app.press('label:Remove its 3 pins');
+  await app.waitUntil(() => !app.shows('text:Pinned'));
+});
+
+test('stays in the address dialog until the change is answered', async () => {
+  const server = instance();
+  server.state.slow.set('RenameApp', 500);
+  server.state.lost.add('RenameApp');
+  const app = await openManage(server);
+  await app.press('label:Change the address');
+  await app.waitFor('label:Address');
+  await app.clear('label:Address');
+  await app.type('label:Address', 'orchard');
+  await app.press('label:Change');
+  await app.keyboard.press('Escape');
+  expect(app.shows('label:Address')).toBe(true);
+  // Its answer was lost, though the App has the address.
+  await app.waitFor('text:Address changed');
+  await app.waitFor('text:/^.app.orchard$/');
+});
+
 test('keeps the page when the App could not be deleted', async () => {
   const server = instance();
-  server.state.fails.set('DeleteApp', failure(503, 'unavailable'));
+  server.state.fails.set('DeleteApp', failure(409, 'failed_precondition'));
   const app = await openManage(server);
   app.onDialog(() => 'Delete App');
   await app.press('label:More actions');

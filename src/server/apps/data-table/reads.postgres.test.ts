@@ -157,6 +157,29 @@ describe.skipIf(!databaseUrl)('Data Table reads on PostgreSQL', () => {
     ).toMatchObject({ title: 'b', body, meta });
   });
 
+  it('lists a row that raw SQL made larger than any it writes', async () => {
+    const data = postgres(target.url, { max: 1, onnotice: () => {} });
+    try {
+      await data`update data.notes set body = repeat('c', 300000) where id = ${row}`;
+      const query = { table: 'notes' };
+      await expect(queryDataTable('app', query)).rejects.toMatchObject({
+        status: 413,
+      });
+      const page = await queryDataTable('app', query, { maxValueChars: 20 });
+      expect(page.items[0]).toMatchObject({ id: row, body: 'c'.repeat(20) });
+      expect(page.shortened).toContainEqual({
+        id: row,
+        field: 'body',
+        length: 300_000,
+      });
+      expect(
+        await getDataTableRow('app', { ...query, id: row, field: 'title' }),
+      ).toEqual({ id: row, title: 'b' });
+    } finally {
+      await data.end();
+    }
+  });
+
   it('pages through the schema changes, newest first', async () => {
     const page = (cursor: string | undefined, resultMaxChars = 60_000) =>
       listDataTableMigrations(

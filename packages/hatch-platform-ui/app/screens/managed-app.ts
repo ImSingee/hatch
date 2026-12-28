@@ -1,6 +1,9 @@
 /** What the parts of an App's management page share. */
 import type { Signal } from 'nsh';
+import { t } from 'nsh/i18n';
+import { UnsettledError } from '../core/app-manage';
 import type { manageRequests } from '../core/app-manage';
+import { errorText } from './context';
 import type { Ctx } from './ctx';
 
 export type ManagedApp = {
@@ -12,3 +15,9 @@ export type ManagedApp = {
    * read what they show of it. */
   changed: () => Promise<void>;
 };
+
+/** Why a change of the App failed, or that it may still be under way. */
+export const changeErrorText = (error: unknown): string =>
+  error instanceof UnsettledError
+    ? t('appDetails.unsettled')
+    : errorText(error);

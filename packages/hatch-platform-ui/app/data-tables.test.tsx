@@ -19,6 +19,8 @@ function instance(count = 3) {
     fail: null as StubResponse | null,
     /** The answer to a change. */
     refuse: null as StubResponse | null,
+    /** Does a change, and loses its answer. */
+    lose: false,
     /** Holds the answer about this table back. */
     slow: null as { table: string; until: Promise<void> } | null,
     rows: Array.from({ length: count }, (_, n): Json => ({
@@ -146,14 +148,15 @@ function instance(count = 3) {
       inputs.push(input);
       if (state.fail) return state.fail;
       if (state.refuse && input.action === 'mutate') return state.refuse;
-      return {
-        body: { result: await answer(input) } as StubResponse['body'],
-      };
+      const result = await answer(input);
+      if (state.lose && input.action === 'mutate')
+        return { status: 502, body: '' };
+      return { body: { result } as StubResponse['body'] };
     },
   };
   const sent = (action: string) =>
     inputs.filter((input) => input.action === action);
-  return { state, network, inputs, sent };
+  return { state, schema, network, inputs, sent };
 }
 
 async function openDetails(
@@ -331,11 +334,97 @@ test('shows no answer about another table or page', async () => {
     }),
   };
   await app.press('label:Next page');
+  await app.waitUntil(() => !app.shows('text:/^Bed/'));
   await app.press('label:Table');
   await app.press('text:tools');
-  answer();
+  // Without the answer about the page the user left.
   await app.waitFor('text:Spade');
-  expect(app.shows('text:Bed 3')).toBe(false);
+  answer();
+  await app.press('label:Table');
+  await app.press('text:beds');
+  await app.waitUntil(() => !app.shows('text:Spade'));
+  await app.waitFor('text:Bed 1');
+});
+
+test('Refresh reads the rows again, and the history once it is open', async () => {
+  const server = instance();
+  const app = await openTables(server);
+  server.state.rows[0].title = 'Bed 1, dug over';
+  await app.press('label:Refresh');
+  await app.waitFor('text:Bed 1, dug over');
+  expect(server.sent('migrations')).toEqual([]);
+  await app.press('label:Show the changes');
+  await app.waitFor('text:alter table beds');
+  await app.press('label:Refresh');
+  await app.waitUntil(() => server.sent('migrations').length === 2);
+});
+
+test('says that a row may be there already when the answer was lost', async () => {
+  const server = instance();
+  const app = await openTables(server);
+  await app.press('label:Add a row');
+  await app.waitFor('label:Row');
+  await write(app, { title: 'Bed 9' });
+  server.state.lose = true;
+  await app.press('label:Add');
+  await app.waitFor('text:/may be there already/');
+  expect(app.value('label:Row')).toContain('Bed 9');
+  expect(server.sent('mutate')).toHaveLength(1);
+});
+
+test('takes the fields of a table as they are when a row opens', async () => {
+  const server = instance();
+  const app = await openTables(server);
+  // A new version adds a field while the page shows.
+  (server.schema.beds as { fields: Json }).fields.size = {
+    kind: 'integer',
+    optional: true,
+  };
+  server.state.rows[1].size = 4;
+  await app.press('text:Bed 2');
+  await app.waitFor('label:Row');
+  await write(app, { title: 'Bed 2', note: null, size: 5 });
+  await app.press('label:Save');
+  await app.waitUntil(() => !app.shows('role:dialog'));
+  expect(server.sent('mutate').at(-1)).toMatchObject({
+    operations: [{ value: { size: 5 }, unset: [] }],
+  });
+});
+
+test('goes a page back when the last row of a later page is deleted', async () => {
+  const server = instance();
+  const app = await openTables(server);
+  await app.press('label:Next page');
+  await app.press('text:Bed 3');
+  await app.waitFor('label:Row');
+  await app.press('label:Delete the row');
+  await app.waitFor('text:Delete this row?');
+  await app.press('label:Delete the row >> nth=0');
+  await app.waitFor('text:Bed 1');
+  expect(app.enabled('label:Previous page')).toBe(false);
+});
+
+test('says why the tables take no change now', async () => {
+  const server = instance();
+  const app = await openTables(server);
+  await app.press('label:Add a row');
+  await app.waitFor('label:Row');
+  await write(app, { title: 'x' });
+  const add = async (status: number, code: string, text: string) => {
+    server.state.refuse = { status, body: { code, message: '' } };
+    await app.press('label:Add');
+    await app.waitFor(`text:${text}`);
+  };
+  await add(503, 'unavailable', '/^The tables are being changed/');
+  await add(404, 'not_found', '/^This App has no data tables now/');
+  await add(409, 'aborted', '/names a row that does not exist/');
+  await app.press('label:Cancel');
+  await app.press('text:Bed 1');
+  await app.waitFor('label:Delete the row');
+  await app.press('label:Delete the row');
+  await app.waitFor('text:Delete this row?');
+  await app.press('label:Delete the row >> nth=0');
+  await app.waitFor('text:Other rows still refer to this one.');
 });
 
 test('says when the rows of a page cannot be read, and tries again', async () => {

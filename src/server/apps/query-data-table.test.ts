@@ -247,6 +247,9 @@ describe('queryAppDataTable', () => {
     ['23505', 409, 'must be unique (items_by_name)'],
     ['23503', 409, 'does not exist'],
     ['22003', 400, 'out of the range'],
+    ['22P05', 400, 'U+0000'],
+    ['22P02', 400, 'does not take one of the values'],
+    ['54000', 400, 'too long for an index'],
   ])(
     'names a broken rule (%s) without the values Postgres quotes',
     async (code, status, text) => {

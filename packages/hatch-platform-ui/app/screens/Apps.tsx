@@ -481,8 +481,9 @@ export function Apps(props: {
             ctx={props.ctx}
             appId={route.appId}
             slug={route.slug}
-            onGone={() => nav.pop()}
             onPart={(target) => nav.push({ name: 'appPart', ...target })}
+            onGone={() => nav.remove(route)}
+            onChanged={props.onChanged}
             onOpen={(app) => ask({ appId: app.id, slug: app.slug, route: '' })}
             onTasks={() => show(targetOf(route), { name: 'tasks' })}
           />

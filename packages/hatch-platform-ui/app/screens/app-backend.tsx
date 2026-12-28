@@ -23,7 +23,7 @@ import {
   BackendFacts,
   createBackendActions,
 } from './backend-parts';
-import { errorText } from './context';
+import { changeErrorText } from './managed-app';
 import type { ManagedApp } from './managed-app';
 import { createRead } from './read';
 import { ReadBody } from './ReadPart';
@@ -220,7 +220,7 @@ export function AppDatabasePart(props: {
         action={t('appDetails.database.delete')}
         destructive
         onAnswer={remove}
-        failure={errorText}
+        failure={changeErrorText}
       />
     </Section>
   );
@@ -288,7 +288,7 @@ export function AppDataTablesPart(props: {
         action={t('appDetails.dataTables.delete')}
         destructive
         onAnswer={remove}
-        failure={errorText}
+        failure={changeErrorText}
       />
     </Section>
   );
