@@ -131,6 +131,14 @@ body {
     monospace;
   opacity: 0.75;
 }
+/* Text that is hidden in another way does not count (`ENOUGH_TO_DRAW`). */
+#loading .enough {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 @keyframes dots {
   40% {
     opacity: 1;

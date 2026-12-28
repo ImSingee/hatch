@@ -31,8 +31,10 @@ type Words = { en: string; 'zh-CN': string };
 const both = (words: Words) =>
   `<span lang="en">${words.en}</span><span lang="zh-CN">${words['zh-CN']}</span>`;
 
-/** The logo is asked for before the engine takes the line: WebKit draws nothing
- * of the page until it has some of it. */
+/** WebKit draws nothing of a page that is still loading before it holds some
+ * 200 characters, which this one does not: the logo came seconds late. */
+const ENOUGH_TO_DRAW = `<div class="enough" aria-hidden="true">${'.'.repeat(240)}</div>`;
+
 export function loadingMarkup(
   words: Record<
     'slow' | 'stalled' | 'failed' | 'stuck' | 'again' | 'classic',
@@ -47,6 +49,7 @@ export function loadingMarkup(
 <div role="status">${line('slow')}${line('stalled')}${line('failed')}${line('stuck')}</div>
 <div class="ways"><button type="button" id="again">${both(words.again)}</button><a id="classic" href="?web-ui=react">${both(words.classic)}</a></div>
 <pre></pre>
+${ENOUGH_TO_DRAW}
 </div>`;
 }
 
