@@ -1,41 +1,144 @@
 /* Over the styles NSH packages with the page (its loading and error
-   screens): the user's theme, and the way back to the React UI. */
+   screens): the user's theme, and what shows until the UI does. */
 html,
 body {
   background: var(--hatch-ground, #ffffff);
   color: var(--hatch-text, #1c1c1e);
 }
-/* Needs no script: shown when the UI has not come up after ten seconds, or
-   at once when the page says that it failed; gone with the loading screen. */
-#classic {
+/* What shows until the UI does (`loading-page.ts`), in place of NSH's own
+   words, which are English only. */
+:root #status {
+  display: none;
+}
+#loading {
   position: fixed;
-  inset: auto 0 max(32px, env(safe-area-inset-bottom));
-  margin: auto;
-  width: fit-content;
-  padding: 8px 12px;
-  color: inherit;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  box-sizing: border-box;
+  padding: 24px max(24px, env(safe-area-inset-right))
+    max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+  overflow: auto;
+  text-align: center;
   font:
-    15px/1.4 system-ui,
+    15px/1.5 system-ui,
     sans-serif;
-  visibility: hidden;
-  animation: classic 0s 10s forwards;
 }
-#status.failed ~ #classic {
-  visibility: visible;
-}
-#status[hidden] ~ #classic {
+#status[hidden] ~ #loading {
   display: none;
 }
-#classic [lang='zh-CN'],
-:root[lang='zh-CN'] #classic [lang='en'] {
+@media (scripting: none) {
+  #loading {
+    display: none;
+  }
+}
+#loading img {
+  flex: none;
+}
+#loading p {
+  max-width: 36ch;
+  margin: 0;
+}
+#loading [data-when],
+:root[data-loading] #loading .ways,
+:root:not([data-loading]) #again,
+#loading pre:empty,
+#loading [lang='zh-CN'],
+:root[lang='zh-CN'] #loading [lang='en'] {
   display: none;
 }
-:root[lang='zh-CN'] #classic [lang='zh-CN'] {
+:root[lang='zh-CN'] #loading [lang='zh-CN'] {
   display: inline;
 }
-@keyframes classic {
-  to {
-    visibility: visible;
+:root[data-loading='slow'] #loading [data-when='slow'],
+:root[data-loading='stalled'] #loading [data-when='stalled'],
+:root[data-loading='failed'] #loading [data-when='failed'],
+:root[data-loading='stuck'] #loading [data-when='stuck'] {
+  display: block;
+}
+:root:is(
+    [data-loading='stalled'],
+    [data-loading='failed'],
+    [data-loading='stuck']
+  )
+  #loading {
+  .dots {
+    display: none;
+  }
+  .ways {
+    display: flex;
+  }
+}
+#loading .ways {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  /* A browser too old for the page's script gets the way on all the same. */
+  animation: appear 10s step-end;
+}
+:root[data-loading] #loading .ways {
+  animation: none;
+}
+@keyframes appear {
+  from {
+    visibility: hidden;
+  }
+}
+#loading .dots {
+  display: flex;
+  gap: 6px;
+}
+#loading i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.35;
+  animation: dots 1.2s ease-in-out infinite;
+}
+#loading i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+#loading i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+#again,
+#classic {
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 10px 16px;
+  color: inherit;
+  font: inherit;
+}
+#again {
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  border-radius: 10px;
+  background: none;
+  cursor: pointer;
+}
+#loading pre {
+  max-width: 100%;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    12px/1.5 ui-monospace,
+    monospace;
+  opacity: 0.75;
+}
+@keyframes dots {
+  40% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #loading i {
+    animation: none;
   }
 }
 /* A phone's browser: what fits in a sheet has nothing to scroll, so a pull on

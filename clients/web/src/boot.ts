@@ -1,7 +1,14 @@
 /** The page's first script, before its first paint: the last theme, the
- * language, and where the way back to the React UI leads. */
+ * language, the files to ask for at once, what shows until the UI does, and
+ * where the way back to the React UI leads. */
+import { firstScreens } from '../../../packages/hatch-platform-ui/app/core/first-screens';
 import { readLocale } from '../../../src/i18n/locale';
+import type { EarlyFiles } from './early-files';
 import { drawFirstPaint, readFirstPaint } from './first-paint';
+import { start } from './start';
+
+/** Written by the build (`scripts/build-platform-ui-web.ts`). */
+declare const __EARLY_FILES__: EarlyFiles;
 
 const paint = readFirstPaint();
 if (paint) {
@@ -11,6 +18,8 @@ if (paint) {
     ?.setAttribute('content', paint.background);
 }
 document.documentElement.lang = readLocale();
+
+start(__EARLY_FILES__, firstScreens(location.href));
 
 // The link alone drops the rest of the address.
 document.addEventListener('click', (event) => {
