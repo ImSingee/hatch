@@ -483,6 +483,10 @@ every dashboard unpinned, oldest first). Reordering moves the listed ids to
 the front and keeps the rest in their relative order; unknown or repeated ids
 are rejected, for the Web UI as well.
 
+On a phone's width, whether a browser shows a dashboard's widgets one a page or
+in one column is kept in that browser only; it is not a platform setting, so it
+has no command.
+
 ## Dashboards: CLI only, no Agent Tool
 
 `hatch dashboard ...` calls `DashboardService`, backed by
