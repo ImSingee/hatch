@@ -47,6 +47,7 @@ final class ServedApp: DeviceHttpOutside {
 
     deinit { try? FileManager.default.removeItem(at: directory) }
 
+    func whenSure(_ then: @escaping () -> Void) { then() }
     func request(_ request: [String: Any]) {
         requests.append(request)
         if let answer = answers?(request) { _ = server.respond(request["requestId"] as! String, answer) }

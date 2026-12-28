@@ -15,7 +15,6 @@ import {
   ListItem,
   Page,
   Select,
-  Toast,
 } from '@hatch/ui';
 import type { SelectOption } from '@hatch/ui';
 import { kindsOf } from '../core/notifications';
@@ -103,13 +102,6 @@ export function NotificationLog(props: {
         }))
       : [];
   };
-
-  const loadMore = () =>
-    void log
-      .loadMore()
-      .catch((error) =>
-        Toast.error(t('notifications.loadFailed'), errorText(error)),
-      );
 
   const nothing = () =>
     !log.loading() && log.items().length === 0 && !log.hasMore();
@@ -213,7 +205,7 @@ export function NotificationLog(props: {
           getKey={(item) => item.id}
           loading={log.loading()}
           loadingMore={log.loadingMore()}
-          onEndReached={loadMore}
+          onEndReached={log.reachedEnd}
           renderItem={(item) => (
             <ListItem
               title={notificationHeadline(item())}
@@ -235,6 +227,15 @@ export function NotificationLog(props: {
             />
           )}
         />
+        <If when={log.moreFailed()}>
+          {(error) => (
+            <RetryNote
+              title={t('app.loadMoreFailed')}
+              description={errorText(error())}
+              onRetry={() => void log.loadMore()}
+            />
+          )}
+        </If>
       </If>
     </Page>
   );

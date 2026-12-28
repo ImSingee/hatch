@@ -25,6 +25,7 @@ import type { Notifications } from './Notifications';
 import type { Standalone, StandaloneSignIn } from './Standalone';
 import type { Tailscale } from './Tailscale';
 import type { DeliverySettings } from './DeliverySettings';
+import type { Tasks } from './Tasks';
 import type { Users } from './Users';
 
 /** The pages of the settings, which Me shows. */
@@ -56,4 +57,5 @@ export type Screens = SettingsScreens & {
   Notifications: typeof Notifications;
   Standalone: typeof Standalone;
   StandaloneSignIn: typeof StandaloneSignIn;
+  Tasks: typeof Tasks;
 };

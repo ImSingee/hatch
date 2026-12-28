@@ -55,8 +55,8 @@ import { appPath } from '../core/apps';
 import type { AppSummary, AppTarget } from '../core/apps';
 import type { DeskChange } from '../core/desk';
 import { Instance } from '../core/instance';
-import { linkTarget, managePath } from '../core/links';
-import type { AppPartPlace, SettingsPage } from '../core/links';
+import { linkTarget, managePath, tasksPath } from '../core/links';
+import type { AppPartPlace, SettingsPage, TasksPage } from '../core/links';
 import { hasMoved, pagePlace, screenPath } from '../core/pages';
 import type { HostApi } from '../host/api';
 import { browser } from '../host/browser';
@@ -367,6 +367,8 @@ function Signed(props: {
     appId: string | null;
     /** The page of a part of them, over them. */
     place?: AppPartPlace;
+    /** A page about its tasks, not its details. */
+    tasks?: TasksPage;
     at: number;
   } | null>(null);
   const settingsOpening = signal<{ page: SettingsPage | null } | null>(null);
@@ -401,6 +403,10 @@ function Signed(props: {
         return;
       case 'appDetails':
         appDetails.set({ appId: target.slug, place: target.place, at });
+        section.set('apps');
+        return;
+      case 'appTasks':
+        appDetails.set({ appId: target.slug, tasks: target.page, at });
         section.set('apps');
         return;
       case 'agent':
@@ -681,6 +687,9 @@ function Signed(props: {
                         openApp={openApp}
                         askAgent={(prompt) => newChat({ prompt })}
                         browseApps={() => openLink(SECTION_PATHS.apps)}
+                        openTasks={(appId) =>
+                          openLink(tasksPath(appId, { name: 'tasks' }))
+                        }
                         opening={dashboardOpening}
                         onOpening={() => dashboardOpening.set(null)}
                         onChanged={onDeskChanged}
@@ -714,6 +723,7 @@ function Signed(props: {
                         AppPart={props.screens.AppPart}
                         apps={appsOf}
                         beside={beside}
+                        Tasks={props.screens.Tasks}
                         onAppShown={(shown) => appShown.set(shown)}
                         request={request}
                         details={appDetails}

@@ -22,7 +22,6 @@ import type { AppManage } from '../core/app-manage';
 import { appPartRequests } from '../core/app-parts';
 import type { AppPart } from '../core/links';
 import type { ManagedApp } from './managed-app';
-import { openWebPage } from './manage';
 import { numberText } from './provider-parts';
 import { createRead } from './read';
 
@@ -40,6 +39,7 @@ export function AppPartsList(props: {
   managed: ManagedApp;
   app: () => AppManage;
   onOpen: (part: AppPart) => void;
+  onTasks: () => void;
 }) {
   const { ctx } = props.managed;
   const { app } = props;
@@ -50,7 +50,7 @@ export function AppPartsList(props: {
     appPartRequests(ctx.instance, app().id).capabilities,
   );
   const rows = (): PartRow[] => {
-    const { parts, slug, status } = app();
+    const { hasTasks, parts, status } = app();
     const part = (
       id: AppPart,
       icon: IconData,
@@ -77,14 +77,14 @@ export function AppPartsList(props: {
             count(parts.jobs.length),
           )
         : null,
-      parts.tasks
+      hasTasks
         ? {
             id: 'tasks',
             icon: IconChecklist,
             title: t('appDetails.tasks'),
-            value: count(parts.tasks),
-            onPress: () =>
-              openWebPage(ctx, `/app/${encodeURIComponent(slug)}/tasks`),
+            description: t('appDetails.tasksDescription'),
+            value: parts.tasks === null ? undefined : count(parts.tasks),
+            onPress: props.onTasks,
           }
         : null,
       parts.webhook ? part('webhook', IconLink, t('appWebhook.title')) : null,

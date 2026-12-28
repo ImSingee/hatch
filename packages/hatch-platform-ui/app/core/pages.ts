@@ -5,7 +5,7 @@
  * (`InstancePages` in each host's core); `page-vectors.json` holds the
  * cases all of them agree on.
  */
-import { ID, SLUG, settingsPage } from './links';
+import { ID, SLUG, settingsPage, tasksPage } from './links';
 import { parseHatchLink } from './shared/deep-link.gen';
 
 /** The longest path `apps.open` takes for a page. */
@@ -145,12 +145,26 @@ export function hasMoved(value: string, origin: string): boolean {
         words.length === 1 ||
         (words.length === 2 && settingsPage(words[1]) !== null)
       );
-    case 'app':
-      return words.length === 3 && words[2]?.toLowerCase() === 'manage';
+    case 'app': {
+      const third = words[2]?.toLowerCase();
+      if (third === 'manage') return words.length === 3;
+      const [first, ...rest] = words.slice(3);
+      return (
+        third === 'tasks' &&
+        tasksPage(
+          first === undefined ? [] : [fixedCase(first, 'runs'), ...rest],
+          '',
+        ) !== null
+      );
+    }
     default:
       return false;
   }
 }
+
+/** `word` as `fixed` when that is what it says, in any case. */
+const fixedCase = (word: string, fixed: string): string =>
+  word.toLowerCase() === fixed ? fixed : word;
 
 /** Whether the platform UI has a screen for `value`. */
 export const hasScreen = (value: string, origin: string): boolean =>
@@ -177,7 +191,11 @@ export function screenPath(value: string): string {
     .split('/')
     .filter(Boolean)
     .map((segment, index) =>
-      fixed.includes(index) ? words[index].toLowerCase() : segment,
+      fixed.includes(index)
+        ? words[index].toLowerCase()
+        : first === 'app' && index === 3
+          ? fixedCase(segment, 'runs')
+          : segment,
     );
   // As the hosts make its link (`pagePlace`).
   if (first === 'agent' && words.length === 1)

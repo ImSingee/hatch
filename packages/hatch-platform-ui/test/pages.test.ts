@@ -2,7 +2,7 @@
  * each address is, which every native host reads too. */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { SETTINGS_PAGES, linkTarget } from '../app/core/links';
+import { SETTINGS_PAGES, linkTarget, tasksPath } from '../app/core/links';
 import {
   hasScreen,
   isPagePath,
@@ -46,7 +46,6 @@ describe('pages of the instance', () => {
       ['/agent?prompt=Hi#Z', '/agent?prompt=Hi'],
       ['/App/Seeds/#Rows/2', '/app/Seeds#Rows/2'],
       ['/Notifications/LOG/N1', '/notifications/log/N1'],
-      // React's page.
       ['/App/Seeds/Manage', '/app/Seeds/manage'],
       ['/App/Seeds/Manage/Rows', '/App/Seeds/Manage/Rows'],
     ])
@@ -69,6 +68,40 @@ describe('pages of the instance', () => {
       expect(hasScreen(`${vectors.origin}${path}`, vectors.origin)).toBe(false);
   });
 
+  it("has a screen for the pages about an App's tasks, and no deeper", () => {
+    for (const [path, page] of [
+      ['/app/notes/tasks', { name: 'tasks' }],
+      ['/APP/notes/Tasks/', { name: 'tasks' }],
+      ['/app/notes/tasks/sync', { name: 'task', task: 'sync' }],
+      ['/app/notes/tasks/runs', { name: 'runs' }],
+      ['/app/notes/tasks/runs?task=sync', { name: 'runs', task: 'sync' }],
+      ['/app/notes/tasks/RUNS/r1', { name: 'run', runId: 'r1' }],
+    ] as const) {
+      const address = `${vectors.origin}${path}`;
+      expect({ path, has: hasScreen(address, vectors.origin) }).toEqual({
+        path,
+        has: true,
+      });
+      const target = linkTarget(screenPath(address), vectors.origin);
+      expect(target).toEqual({ kind: 'appTasks', slug: 'notes', page });
+      expect(tasksPath('notes', page)).toBe(
+        screenPath(address).replace(/\/$/, ''),
+      );
+    }
+    for (const path of [
+      '/app/notes/tasks/runs/r1/x',
+      '/app/notes/tasks/sync/r1',
+      '/app/notes/tasks/a.b',
+      '/app/notes/manage/x',
+    ]) {
+      const address = `${vectors.origin}${path}`;
+      expect({ path, has: hasScreen(address, vectors.origin) }).toEqual({
+        path,
+        has: false,
+      });
+    }
+  });
+
   it('opens only the first paths the hosts take', () => {
     for (const { path, opens } of vectors.paths)
       expect({ path, opens: isPagePath(path, vectors.origin) }).toEqual({
@@ -80,10 +113,10 @@ describe('pages of the instance', () => {
   it('keeps the query and the fragment of an address it opens', () => {
     expect(
       pagePath(
-        `${vectors.origin}/app/notes/tasks/runs?task=sync#r1`,
+        `${vectors.origin}/app/notes/tasks/sync/x?tab=data#r1`,
         vectors.origin,
       ),
-    ).toBe('/app/notes/tasks/runs?task=sync#r1');
+    ).toBe('/app/notes/tasks/sync/x?tab=data#r1');
     expect(pagePath(`${vectors.origin}/app/notes`, vectors.origin)).toBeNull();
     expect(
       pagePath('https://evil.example/settings', vectors.origin),
