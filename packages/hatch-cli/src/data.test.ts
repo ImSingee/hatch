@@ -71,6 +71,7 @@ it.each([
   [['get', 'a1', '--table', 'notes'], '--id'],
   [['inspect', 'a1', '--table', 'notes', '--names-only'], '--names-only'],
   [['migrations', 'a1', '--limit', '0'], '--limit'],
+  [['migrations', 'a1', '--cursor', 'abc'], '--cursor'],
   [['query', 'a1', '--file', '-', '--max-value-chars', '5'], '--max-value'],
   [['inspect', 'a1', '--max-value-chars', '50'], '--max-value-chars'],
 ])('refuses data-table %j before any request', async (args, named) => {

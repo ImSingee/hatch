@@ -223,13 +223,18 @@ export async function runData(
         id: String(v.id),
         ...(v.field === undefined ? {} : { field: String(v.field) }),
       };
-    else if (action === 'migrations')
+    else if (action === 'migrations') {
+      if (v.cursor !== undefined && !/^\d{1,18}$/.test(String(v.cursor)))
+        throw new CliError(
+          'invalid_arguments',
+          '--cursor must be the nextCursor of the previous page.',
+        );
       body = {
         action: 'migrations',
         ...(v.cursor === undefined ? {} : { cursor: String(v.cursor) }),
         ...(migrationLimit === undefined ? {} : { limit: migrationLimit }),
       };
-    else if (action === 'sql')
+    } else if (action === 'sql')
       body = {
         action: 'raw_sql',
         sql: await readTextInput(

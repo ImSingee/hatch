@@ -697,9 +697,12 @@ export async function queryDataTable(
       const cuts: ShortenedValue[][] = [];
       let items = page.map((row) => {
         const { [CURSOR_NULL_ALIAS]: _cursorNull, ...stored } = row;
-        const whole = serializeStoredRow(stored);
-        if (options.maxValueChars === undefined) return whole;
-        const cut = shortenValues(whole, options.maxValueChars);
+        if (options.maxValueChars === undefined)
+          return serializeStoredRow(stored);
+        // Raw SQL and a new field's default can make a stored row larger than
+        // DATA_ROW_MAX_BYTES: only what is left of it has to fit.
+        const cut = shortenValues(serializeRow(stored), options.maxValueChars);
+        assertRowSize(cut.row);
         cuts.push(cut.shortened);
         return cut.row;
       });
@@ -799,8 +802,9 @@ export async function queryDataTable(
 
 /**
  * One row with every value whole, or only its `id` and one field; null when
- * the row is not there. A stored row is never larger than DATA_ROW_MAX_BYTES,
- * so neither is the answer.
+ * the row is not there. An answer larger than DATA_ROW_MAX_BYTES is refused:
+ * the platform writes no such row, but raw SQL and a new field's default can
+ * make one, which is read by the field or with raw SQL.
  */
 export async function getDataTableRow(
   id: string,

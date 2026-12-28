@@ -479,7 +479,8 @@
     "providerListUnusable": "The provider did not answer with a list of models. Check its base URL.",
     "tailscaleUnavailable": "This instance has no Tailscale program.",
     "tooLarge": "This is larger than the instance takes.",
-    "tooMany": "The instance takes no more of these for now. Try again later."
+    "tooMany": "The instance takes no more of these for now. Try again later.",
+    "tablesBusy": "The tables are being changed by a deployment. Try again in a moment."
   },
   "apps": {
     "title": "Apps",
@@ -1011,6 +1012,8 @@
     "delete": "Delete App",
     "deleted": "%{name} deleted",
     "deleteFailed": "Could not delete the App",
+    "unsettledTitle": "No answer came",
+    "unsettled": "The change may still be under way. Look again in a moment.",
     "deleteTitle": "Delete %{name}?",
     "deleteDescription": "This deletes the App with its database, its stored files, all its deployments and its widgets on every dashboard. It cannot be undone.",
     "editWithAgent": "Edit with the Agent",
@@ -1035,7 +1038,7 @@
       "upload": "Upload a picture",
       "replace": "Replace the icon",
       "remove": "Remove the icon",
-      "hint": "PNG, JPEG or WebP up to 4 MB, cropped to a square. The Agent can design an icon too.",
+      "hint": "PNG, JPEG or WebP, at least 64 pixels on each side and up to 4 MB, cropped to a square. The Agent can design an icon too.",
       "changed": "Icon changed",
       "removed": "Icon removed",
       "failed": "Could not change the icon"
@@ -1060,7 +1063,7 @@
       "offDescription": "Icons already on a home screen stop working for good. Turned on again, the page has a new address.",
       "picture": "Upload another picture",
       "pictureRemove": "Use the App’s icon",
-      "pictureHint": "PNG, JPEG or WebP up to 4 MB, cropped to a square. Without one, the App’s own icon shows. Icons already added may keep their old picture.",
+      "pictureHint": "PNG, JPEG or WebP, at least 64 pixels on each side and up to 4 MB, cropped to a square. Without one, the App’s own icon shows. Icons already added may keep their old picture.",
       "pictureChanged": "Picture changed",
       "pictureRemoved": "Picture removed",
       "pictureFailed": "Could not change the picture"
@@ -1156,7 +1159,10 @@
     "missingField": "“%{field}” needs a value.",
     "wrongType": "“%{field}” does not fit: it takes %{type}.",
     "wrongChoice": "“%{field}” takes one of these: %{choices}.",
-    "conflict": "Another row already has a value that must be unique, or this row is still in use.",
+    "conflict": "Another row already has a value that must be unique, or a reference names a row that does not exist.",
+    "inUse": "Other rows still refer to this one.",
+    "unavailable": "This App has no data tables now: it was archived, or its new version uses none.",
+    "unsure": "No answer came. The row may be there already: look at the last page before you add it again.",
     "refused": "The table does not take this row. Check its values.",
     "tooLong": "The row is too long. All of it together can have up to 256 KB.",
     "cancel": "Cancel",
