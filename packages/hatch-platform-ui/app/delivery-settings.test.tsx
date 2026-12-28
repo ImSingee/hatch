@@ -494,6 +494,7 @@ test('is not left while it is being sent', async () => {
   await app.keyboard.press('escape');
   expect(app.layout('role:dialog') !== null).toBe(true);
   expect(app.enabled('role:dialog >> label:Cancel')).toBe(false);
+  expect(app.enabled('role:dialog >> label:/^Send it to/')).toBe(false);
   await app.waitUntil(() => app.layout('role:dialog') === null);
   expect(server.sent('CreateRoute').length).toBe(1);
 });

@@ -98,6 +98,8 @@ export function EditForm(props: {
       id={props.id}
       // A window that asks before it goes needs no draft.
       saveDraft={false}
+      // What is typed while it is sent would go with the window.
+      disabled={edit.sending()}
       initialValues={props.initialValues}
       onChange={edit.changed}
       validate={(values) => ({
