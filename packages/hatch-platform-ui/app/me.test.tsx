@@ -355,12 +355,6 @@ test('shows who is signed in, where, and this app', async () => {
     '2.4.0',
   ])
     await app.waitFor(`text:${text}`);
-  await app.press('text:Notification delivery');
-  await app.waitUntil(() => calls(app, 'url.open').length === 1);
-  expect(calls(app, 'url.open')[0].data).toEqual({
-    url: `${ORIGIN}/settings/notifications`,
-    mode: 'browser',
-  });
   await app.press('text:Open source licenses');
   await app.waitUntil(() => calls(app, 'licenses.show').length === 1);
 });
@@ -1221,7 +1215,7 @@ function pagesHost(
   capabilities: string[] = [],
 ): OpenOptions['host'] {
   let sessions = 0;
-  return host([...ALL, 'apps.attach', 'pages', ...capabilities], {
+  return host([...ALL, 'apps.attach', 'pages', 'links', ...capabilities], {
     'hatch.host.apps.open': () => ({
       sessionId: `s${++sessions}`,
       presentation: 'embedded',
@@ -1231,15 +1225,19 @@ function pagesHost(
   });
 }
 
+/** Shows a page only the web has. */
+const openWebPage = (app: App) =>
+  app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
+
 const ANDROID: OpenOptions = { platform: 'android', width: 412, height: 892 };
 
 test('shows a settings page of the web inside the app, and Back leaves them', async () => {
   const { network } = instance();
   const app = await openMe({ ...ANDROID, network, host: pagesHost() });
-  await app.press('text:Notification delivery');
+  await openWebPage(app);
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   expect(calls(app, 'apps.open').map((call) => call.data)).toEqual([
-    { surface: 'page', path: '/settings/notifications' },
+    { surface: 'page', path: '/passkeys/add' },
   ]);
   expect(calls(app, 'apps.attach')[0].data).toMatchObject({ sessionId: 's1' });
   // The page alone: the sections and their tab bar are out of the way.
@@ -1259,7 +1257,7 @@ test('follows what the user changed on a page: the language, the theme', async (
     network,
     host: pagesHost({}, ['theme']),
   });
-  await app.press('text:Notification delivery');
+  await openWebPage(app);
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   state.language = 'zh-CN';
   await app.press('label:Back');
@@ -1276,7 +1274,7 @@ test('shows the theme a page changed, though a read was still out', async () => 
     host: pagesHost(),
     clock: {},
   });
-  await app.press('text:Notification delivery');
+  await openWebPage(app);
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   state.theme = 'night-garden';
   state.themeDelay = 0;
@@ -1291,7 +1289,7 @@ test('knows the Apps as a page left them: one renamed opens, one deleted goes', 
   const app = await openMe({
     ...ANDROID,
     network,
-    host: pagesHost({}, ['links']),
+    host: pagesHost(),
     clock: {},
   });
   const link = (path: string) =>
@@ -1323,7 +1321,7 @@ test('reads an App a link named by its slug again after a page renamed it', asyn
   const app = await openMe({
     ...ANDROID,
     network,
-    host: pagesHost({}, ['links']),
+    host: pagesHost(),
   });
   await app.host.send('hatch.host.link.open', {
     path: '/app/garden-desk/manage',
@@ -1343,7 +1341,7 @@ test('reads an App again after its page, though a refresh was still out', async 
   const app = await openMe({
     ...ANDROID,
     network,
-    host: pagesHost({}, ['links']),
+    host: pagesHost(),
   });
   await app.host.send('hatch.host.link.open', {
     path: '/app/garden-desk/manage',
@@ -1365,7 +1363,7 @@ test("shows a page of the web inside the app, back on the App's details after", 
     width: 1200,
     height: 900,
     network,
-    host: pagesHost({}, ['links']),
+    host: pagesHost(),
   });
   await app.waitFor('label:Garden beds');
   await app.rightClick('label:Garden beds');
@@ -1396,7 +1394,7 @@ test('says why a page did not open, tries again, and offers the browser', async 
       },
     }),
   });
-  await app.press('text:Notification delivery');
+  await openWebPage(app);
   await app.waitFor('text:Could not open the page');
   await app.press('label:Open again');
   await app.waitUntil(() => calls(app, 'apps.open').length === 2);
@@ -1404,10 +1402,10 @@ test('says why a page did not open, tries again, and offers the browser', async 
   await app.press('label:Open in browser');
   await app.waitFor('text:Avery Example');
   expect(calls(app, 'url.open')[0].data).toEqual({
-    url: `${ORIGIN}/settings/notifications`,
+    url: `${ORIGIN}/passkeys/add`,
     mode: 'browser',
   });
-  await app.press('text:Notification delivery');
+  await openWebPage(app);
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
 });
 
@@ -1422,7 +1420,7 @@ test('opens the browser where this device cannot show pages', async () => {
       },
     }),
   });
-  await app.press('text:Notification delivery');
+  await openWebPage(app);
   await app.waitUntil(() => calls(app, 'url.open').length === 1);
   await app.waitFor('text:Avery Example');
   expect(app.shows('text:Could not open the page')).toBe(false);
@@ -1431,7 +1429,7 @@ test('opens the browser where this device cannot show pages', async () => {
 test('opens a page the host closed again', async () => {
   const { network } = instance();
   const app = await openMe({ ...ANDROID, network, host: pagesHost() });
-  await app.press('text:Notification delivery');
+  await openWebPage(app);
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   await app.host.send('hatch.host.apps.closed', {
     sessionId: 's1',
@@ -1456,7 +1454,7 @@ for (const how of ['closes', 'is left'])
       host: pagesHost(),
       clock: {},
     });
-    await app.press('text:Notification delivery');
+    await openWebPage(app);
     await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
     state.signedOut = true;
     if (how === 'closes')
@@ -1474,9 +1472,9 @@ test('a link to a screen takes the place of the page, and one to a page shows it
   const app = await openMe({
     ...ANDROID,
     network,
-    host: pagesHost({}, ['links']),
+    host: pagesHost(),
   });
-  await app.press('text:Notification delivery');
+  await openWebPage(app);
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   await app.host.send('hatch.host.link.open', { path: '/apps' });
   await app.waitFor('text:Seed swap');

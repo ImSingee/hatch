@@ -59,6 +59,12 @@ export type UiErrorCode =
   | 'builder_offline'
   /** A later restore took the commit off the App's history. */
   | 'commit_gone'
+  /** Push was turned off on the device itself. */
+  | 'device_push_off'
+  /** The Agent has no model to answer with. */
+  | 'agent_no_model'
+  /** The file is no key of Apple's push service. */
+  | 'apns_key_invalid'
   /** The AI provider refused to list its models (`refusal`). */
   | 'provider_list_refused'
   /** It answered, though not with a list of models. */
@@ -151,6 +157,12 @@ export function errorCodeOf(
       return 'builder_offline';
     case 'COMMIT_NOT_ON_MASTER':
       return 'commit_gone';
+    case 'NOTIFICATION_DEVICE_PUSH_OFF':
+      return 'device_push_off';
+    case 'NOTIFICATION_AGENT_NO_MODEL':
+      return 'agent_no_model';
+    case 'APNS_KEY_INVALID':
+      return 'apns_key_invalid';
     case 'TAILSCALE_UNAVAILABLE':
       return 'tailscale_unavailable';
     case 'PROVIDER_LIST_REFUSED':

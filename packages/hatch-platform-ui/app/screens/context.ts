@@ -62,6 +62,12 @@ export function errorText(error: unknown): string {
       return t('error.builderOffline');
     case 'commit_gone':
       return t('error.commitGone');
+    case 'device_push_off':
+      return t('error.devicePushOff');
+    case 'agent_no_model':
+      return t('error.agentNoModel');
+    case 'apns_key_invalid':
+      return t('error.apnsKeyInvalid');
     case 'tailscale_unavailable':
       return t('error.tailscaleUnavailable');
     case 'link_not_opened':

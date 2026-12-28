@@ -121,7 +121,12 @@ export function titleSearch(): () => JSX.Element | undefined {
 
 const SETTINGS: Record<
   SettingsPage,
-  { title: () => string; icon: typeof IconBolt }
+  {
+    title: () => string;
+    /** What it is called where its group does not say that it is settings. */
+    name?: () => string;
+    icon: typeof IconBolt;
+  }
 > = {
   about: { title: () => t('about.title'), icon: IconInfoCircle },
   account: { title: () => t('account.title'), icon: IconUser },
@@ -129,6 +134,11 @@ const SETTINGS: Record<
   appearance: { title: () => t('appearance.title'), icon: IconPalette },
   backends: { title: () => t('backends.title'), icon: IconBolt },
   builder: { title: () => t('builder.title'), icon: IconHammer },
+  notifications: {
+    title: () => t('me.notifications'),
+    name: () => t('notifications.settings.title'),
+    icon: IconBell,
+  },
   providers: { title: () => t('providers.title'), icon: IconSparkles },
   tailscale: { title: () => t('tailscale.title'), icon: IconCloud },
   users: { title: () => t('users.title'), icon: IconUsers },
@@ -184,6 +194,7 @@ export function Search(props: {
       options: SETTINGS_PAGES.map((page) => ({
         id: `/settings/${page}`,
         label: SETTINGS[page].title(),
+        keywords: [SETTINGS[page].name?.() ?? ''],
         icon: SETTINGS[page].icon,
       })),
     },

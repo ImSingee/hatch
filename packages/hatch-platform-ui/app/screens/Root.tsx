@@ -74,7 +74,6 @@ import type { AppsState } from './apps-state';
 import { BesideLayout, besideSplit, surfaceFold } from './Beside';
 import { createLanguage } from './language-state';
 import { createLeaving } from './leaving';
-import { NewWebhookAddress } from './webhook-address';
 import { errorText, isCancelled } from './context';
 import type { Ctx } from './context';
 import { createNotifications } from './notifications-state';
@@ -82,6 +81,7 @@ import { createPages } from './pages-state';
 import type { NewChatSeed } from './new-chat-state';
 import { createRead } from './read';
 import { createStart } from './start';
+import { ShownOnce } from './once';
 import type { Screens } from './screens';
 import { WebPage } from './WebPage';
 import { createMentionApps } from './mentions-state';
@@ -737,6 +737,7 @@ function Signed(props: {
                     content: () => (
                       <Notifications
                         ctx={ctx}
+                        Settings={props.screens.DeliverySettings}
                         state={notifications}
                         openApp={openApp}
                         opening={pushOpened}
@@ -765,7 +766,7 @@ function Signed(props: {
           </SearchContext.Provider>
         </OverPage>
       </BelowAnnouncements>
-      <NewWebhookAddress ctx={ctx} />
+      <ShownOnce ctx={ctx} />
       <Search ctx={ctx} search={search} goTo={goTo} openApp={openFound} />
     </BesideLayout>
   );

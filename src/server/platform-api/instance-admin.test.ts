@@ -379,3 +379,52 @@ console.log(${JSON.stringify(
     expect(config.enabled).toBe(false);
   });
 });
+
+describe('notification settings', () => {
+  it('says why it refuses what a client could not know', async () => {
+    await db.delete(schema.agentProviders);
+    const reason = async (method: string, body: object) => {
+      const { status, data } = await call(
+        `NotificationService/${method}`,
+        body,
+      );
+      return { status, code: data.details?.[0]?.debug?.code };
+    };
+    expect(
+      await reason('CreateResponseRoute', { sourceType: 'any', agent: true }),
+    ).toEqual({ status: 409, code: 'NOTIFICATION_AGENT_NO_MODEL' });
+    expect(
+      await reason('CreateApnsCredential', {
+        topic: 'com.example.todo',
+        teamId: 'TEAM000001',
+        keyId: 'KEY0000001',
+        privateKey: 'not a key',
+        production: true,
+      }),
+    ).toEqual({ status: 400, code: 'APNS_KEY_INVALID' });
+    // The user turned push off in the phone's app.
+    await db.insert(schema.session).values({
+      id: 'phone',
+      token: 'phone',
+      userId: user.id,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    await db.insert(schema.notificationDestinations).values({
+      id: 'd1',
+      type: 'device',
+      name: 'Phone',
+      sessionId: 'phone',
+      userId: user.id,
+      platform: 'ios',
+      apnsToken: 'token',
+      apnsEnvironment: 'production',
+      e2eKeyId: 'key',
+      e2eKeyCiphertext: 'key',
+      enabled: false,
+      disabledReason: 'device',
+    });
+    expect(
+      await reason('UpdateDestination', { id: 'd1', enabled: true }),
+    ).toEqual({ status: 409, code: 'NOTIFICATION_DEVICE_PUSH_OFF' });
+  });
+});

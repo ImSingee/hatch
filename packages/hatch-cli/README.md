@@ -1933,7 +1933,10 @@ hatch notification response-route create --source-type channel --source <channel
 
 A response route targets a webhook, or an App whose manifest sets
 `notifications.destination.responses` (`destination list` marks those
-`responses`). `retry` also retries failed answer deliveries.
+`responses`). `--agent` without any AI model on the instance is
+`NOTIFICATION_AGENT_NO_MODEL` (exit 6). `retry` also retries failed answer
+deliveries. `destination enable` for a device whose user turned push off in its
+app is `NOTIFICATION_DEVICE_PUSH_OFF` (exit 6): only that app can turn it on.
 
 `unread --after-id <id> --after-at <time>` counts from a read position the
 caller had (a read-through id and time `unread` printed), and
@@ -1973,8 +1976,8 @@ others. A key may serve one environment or both, so `--environment` is what
 Apple shows for it: `production` (TestFlight, ad hoc and App Store builds),
 `sandbox` (builds run from Xcode) or `both`. The key is read only from
 `--key-file` (a path, or `-` for stdin, at most 4096 bytes) and never printed.
-A file that is not a `.p8` key exits 2 (`invalid_input`, or `BAD_REQUEST` when
-the platform refuses the key). A second key for the same app and environment,
+A file that is not a `.p8` key exits 2 (`invalid_input`, or `APNS_KEY_INVALID`
+when the platform refuses the key). A second key for the same app and environment,
 or one of another team, is a conflict (exit 6): use `replace`, which keeps the
 team and environments unless `--team` or `--environment` changes them. `delete`
 needs `--yes`, cannot be undone and prints `{devicesWithoutKey}`: those devices

@@ -20,7 +20,6 @@ import {
   IconPalette,
   IconRepeat,
   IconRobot,
-  IconSend,
   IconServer,
   IconShield,
   IconSparkles,
@@ -44,7 +43,6 @@ import type { SettingsPage } from '../core/links';
 import { oneAtATime } from '../core/promises';
 import type { MessageMode } from '../core/account';
 import type { HostConsents } from '../host/api';
-import { browser } from '../host/browser';
 import { createAccount } from './account-state';
 import type { AccountState } from './account-state';
 import type { Ctx } from './context';
@@ -58,7 +56,6 @@ import {
   ThisApp,
   languagePicker,
 } from './me-parts';
-import { NotificationSettings } from './NotificationSettings';
 import { RetryNote } from './RetryNote';
 import { Permissions } from './Permissions';
 import type { SettingsScreens } from './screens';
@@ -67,7 +64,6 @@ import type { ThemeState } from './theme-state';
 
 type Route =
   | { name: 'me' }
-  | { name: 'notifications' }
   | { name: 'menuBar' }
   | { name: 'permissions' }
   | { name: 'settings'; page: SettingsPage };
@@ -103,6 +99,7 @@ export function Me(props: {
     Appearance,
     Backends,
     Builder,
+    DeliverySettings,
     Tailscale,
     Users,
   } = props.screens;
@@ -130,6 +127,8 @@ export function Me(props: {
         return <Backends ctx={props.ctx} />;
       case 'builder':
         return <Builder ctx={props.ctx} />;
+      case 'notifications':
+        return <DeliverySettings ctx={props.ctx} />;
       case 'providers':
         return <AiProviders ctx={props.ctx} />;
       case 'tailscale':
@@ -142,8 +141,6 @@ export function Me(props: {
     <NavStack stack={nav}>
       {(route) => {
         switch (route.name) {
-          case 'notifications':
-            return <NotificationSettings ctx={props.ctx} />;
           case 'menuBar':
             return <MenuBarSettings ctx={props.ctx} />;
           case 'permissions':
@@ -178,7 +175,7 @@ function Overview(props: {
   language: LanguageState;
   theme: ThemeState;
   account: AccountState;
-  open: (name: 'notifications' | 'menuBar' | 'permissions') => void;
+  open: (name: 'menuBar' | 'permissions') => void;
   openSettings: (page: SettingsPage) => void;
 }) {
   const { ctx, language, account } = props;
@@ -225,14 +222,6 @@ function Overview(props: {
 
   const origin = instance.origin;
   const address = origin.replace(/^https?:\/\//, '');
-  /** On a row that leaves the installed app; in a browser it is one more page
-   * of the site. */
-  const onWeb = () => (browser ? undefined : t('me.onWeb'));
-  const openWeb = (path: string) =>
-    void ctx.openUrl(`${origin}${path}`).catch((error) => {
-      if (!isCancelled(error))
-        Toast.error(t('me.webNotOpened'), errorText(error));
-    });
 
   const languages = languagePicker(language);
 
@@ -348,7 +337,7 @@ function Overview(props: {
             <ListItem
               icon={IconBell}
               title={t('me.notifications')}
-              onPress={() => props.open('notifications')}
+              onPress={() => props.openSettings('notifications')}
             />
             {host.consents ? (
               <ListItem
@@ -390,13 +379,6 @@ function Overview(props: {
               icon={IconUsers}
               title={t('users.title')}
               onPress={() => props.openSettings('users')}
-            />
-            <ListItem
-              icon={IconSend}
-              title={t('me.delivery')}
-              description={t('me.deliveryDescription')}
-              value={onWeb()}
-              onPress={() => openWeb('/settings/notifications')}
             />
             <ListItem
               icon={IconCloud}

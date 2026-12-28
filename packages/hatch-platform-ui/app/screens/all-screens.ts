@@ -19,6 +19,7 @@ import { Notifications } from './Notifications';
 import type { Screens } from './screens';
 import { Standalone, StandaloneSignIn } from './Standalone';
 import { Tailscale } from './Tailscale';
+import { DeliverySettings } from './DeliverySettings';
 import { Users } from './Users';
 
 export const allScreens: Screens = {
@@ -44,5 +45,6 @@ export const allScreens: Screens = {
   Standalone,
   StandaloneSignIn,
   Tailscale,
+  DeliverySettings,
   Users,
 };

@@ -24,6 +24,7 @@ import type { NewChat } from './NewChat';
 import type { Notifications } from './Notifications';
 import type { Standalone, StandaloneSignIn } from './Standalone';
 import type { Tailscale } from './Tailscale';
+import type { DeliverySettings } from './DeliverySettings';
 import type { Users } from './Users';
 
 /** The pages of the settings, which Me shows. */
@@ -36,6 +37,7 @@ export type SettingsScreens = {
   Backends: typeof Backends;
   Builder: typeof Builder;
   Tailscale: typeof Tailscale;
+  DeliverySettings: typeof DeliverySettings;
   Users: typeof Users;
 };
 

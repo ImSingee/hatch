@@ -1,8 +1,8 @@
 /**
- * The section's settings, as the phone shows them: push on this device
- * (through the host, `hatch.host.push.*` 1.3) and this device's name on
- * the instance. Which notifications reach it is set with routes on the
- * web, but for the application of one App, which gets that App's.
+ * Push on this device (through the host, `hatch.host.push.*` 1.3) and this
+ * device's name on the instance: a part of the notification settings
+ * (`DeliverySettings`), and all of them in the application of one App, which
+ * gets that App's notifications.
  */
 import { cleanup, platform, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
@@ -43,9 +43,8 @@ type SettingsCtx = Pick<Ctx, 'host' | 'instance' | 'showsAt'>;
 
 export function NotificationSettings(props: {
   ctx: SettingsCtx;
-  /** Which notifications reach this device, in place of what is true of
-   * Hatch itself. */
-  note?: string;
+  /** Which notifications reach this device. */
+  note: string;
 }) {
   const push = props.ctx.host.push;
   props.ctx.showsAt(() => '/settings/notifications');
@@ -56,27 +55,32 @@ export function NotificationSettings(props: {
       ) : (
         <EmptyState
           icon={IconBell}
-          // A desktop host shows the system's notifications by itself.
-          title={
-            platform.desktop
-              ? t('notifications.settings.desktopTitle')
-              : t('notifications.settings.unavailableTitle')
-          }
-          description={
-            platform.desktop
-              ? t('notifications.settings.desktopDescription')
-              : t('notifications.settings.unavailableDescription')
-          }
+          title={pushUnavailable().title}
+          description={pushUnavailable().description}
         />
       )}
     </Page>
   );
 }
 
-function PushSettings(props: {
+/** What a host without push does instead. */
+export const pushUnavailable = () =>
+  // A desktop host shows the system's notifications by itself.
+  platform.desktop
+    ? {
+        title: t('notifications.settings.desktopTitle'),
+        description: t('notifications.settings.desktopDescription'),
+      }
+    : {
+        title: t('notifications.settings.unavailableTitle'),
+        description: t('notifications.settings.unavailableDescription'),
+      };
+
+export function PushSettings(props: {
   ctx: SettingsCtx;
   push: HostPush;
   note?: string;
+  onRenamed?: () => void;
 }) {
   const { ctx, push } = props;
   const state = signal<PushState | null>(null);
@@ -196,6 +200,7 @@ function PushSettings(props: {
     try {
       await ctx.instance.renameDevice(current.id, next, controller.signal);
       renaming.set(false);
+      props.onRenamed?.();
       await readDevice();
     } catch (error) {
       if (!isCancelled(error))
@@ -302,9 +307,11 @@ function PushSettings(props: {
           </Section>
         )}
       </If>
-      <Text size="sm" tone="muted">
-        {props.note ?? t('notifications.settings.routesNote')}
-      </Text>
+      {props.note ? (
+        <Text size="sm" tone="muted">
+          {props.note}
+        </Text>
+      ) : null}
       <Dialog
         open={renaming()}
         onOpenChange={(open) => {

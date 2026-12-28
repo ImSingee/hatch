@@ -180,6 +180,10 @@ export const lazyScreens = {
     () => import('./Tailscale').then((file) => file.Tailscale),
     () => t('tailscale.title'),
   ),
+  DeliverySettings: lazy(
+    () => import('./DeliverySettings').then((file) => file.DeliverySettings),
+    () => t('notifications.settings.title'),
+  ),
   Users: lazy(
     () => import('./Users').then((file) => file.Users),
     () => t('users.title'),
@@ -193,6 +197,7 @@ const settings: Record<SettingsPage, Lazy<never>> = {
   appearance: lazyScreens.Appearance,
   backends: lazyScreens.Backends,
   builder: lazyScreens.Builder,
+  notifications: lazyScreens.DeliverySettings,
   providers: lazyScreens.AiProviders,
   tailscale: lazyScreens.Tailscale,
   users: lazyScreens.Users,

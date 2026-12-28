@@ -1,0 +1,173 @@
+/**
+ * What the instance says only once (a secret, a token): it stands in a dialog
+ * over every page until the user is done with it, also when they left the
+ * page that asked for it. A browser asks before it goes with it.
+ */
+import { cleanup, effect, signal, untracked } from 'nsh';
+import { t } from 'nsh/i18n';
+import {
+  Button,
+  Card,
+  Dialog,
+  Each,
+  IconButton,
+  IconCheck,
+  IconCopy,
+  If,
+  Row,
+  Stack,
+  Text,
+  Toast,
+} from '@hatch/ui';
+import { mayBeDone } from '../core/errors';
+import type { Ctx } from './context';
+
+/** The texts are asked for as they show: the language may change. */
+export type Once = {
+  title: () => string;
+  description: () => string;
+  value: string;
+  copy: () => string;
+  copied: () => string;
+  copyFailed: () => string;
+  /** How to use it, under it. */
+  more?: () => { label: string; text: string; code?: boolean }[];
+};
+
+const shown = signal<Once | null>(null);
+/** Answers on their way. */
+const asked = signal(0);
+
+/** Shows what `ask` answers. A failure is the caller's. */
+export async function showOnce(ask: () => Promise<Once>): Promise<void> {
+  asked.set(untracked(asked) + 1);
+  try {
+    shown.set(await ask());
+  } finally {
+    asked.set(untracked(asked) - 1);
+  }
+}
+
+/** `run`, which replaces a secret: when no answer came it may have done so,
+ * and that is said in place of a failure. Any other failure is the caller's. */
+export async function unsure(
+  run: Promise<void>,
+  description: () => string,
+): Promise<void> {
+  try {
+    await run;
+  } catch (error) {
+    if (!mayBeDone(error)) throw error;
+    Toast.show({
+      title: t('once.unsureTitle'),
+      description: description(),
+      tone: 'warning',
+      duration: 12,
+    });
+  }
+}
+
+/** Mounted once, over the pages. */
+export function ShownOnce(props: { ctx: Ctx }) {
+  const { copy } = props.ctx.host;
+  /** Whether it was copied, said in the dialog: a phone draws a toast under
+   * it. */
+  const copied = signal<boolean | null>(null);
+  effect(() => {
+    if (shown()) copied.set(null);
+  });
+  props.ctx.holdsUnsaved(() => asked() > 0 || shown() !== null);
+  cleanup(() => shown.set(null));
+  return (
+    <Dialog
+      open={shown() !== null}
+      onOpenChange={(open) => {
+        if (!open) shown.set(null);
+      }}
+      locked
+      title={shown()?.title() ?? ''}
+      description={shown()?.description()}
+      actions={
+        <>
+          {copy ? (
+            <Button
+              icon={copied() ? IconCheck : IconCopy}
+              label={(copied() ? shown()?.copied() : shown()?.copy()) ?? ''}
+              onPress={() =>
+                void copy(untracked(shown)?.value ?? '').then(
+                  () => copied.set(true),
+                  () => copied.set(false),
+                )
+              }
+            />
+          ) : null}
+          <Button
+            kind="primary"
+            label={t('once.done')}
+            onPress={() => shown.set(null)}
+          />
+        </>
+      }
+    >
+      <Stack gap="md" align="stretch">
+        <Text mono selectable>
+          {shown()?.value ?? ''}
+        </Text>
+        <If when={copied() === false}>
+          <Text size="sm" tone="danger">
+            {shown()?.copyFailed() ?? ''}
+          </Text>
+        </If>
+        <Each of={shown()?.more?.() ?? []} key="index">
+          {(part) => <UsePart part={part} copy={copy} />}
+        </Each>
+      </Stack>
+    </Dialog>
+  );
+}
+
+/** One part of how to use it: a sentence, or something to copy. */
+export function UsePart(props: {
+  part: () => { label: string; text: string; code?: boolean };
+  copy: Ctx['host']['copy'];
+}) {
+  const { part, copy } = props;
+  const copied = signal<boolean | null>(null);
+  return (
+    <Stack gap="xs" align="stretch">
+      <Row gap="sm" justify="between" align="center">
+        <Text size="sm" tone="muted">
+          {part().label}
+        </Text>
+        {part().code && copy ? (
+          <IconButton
+            icon={copied() ? IconCheck : IconCopy}
+            label={
+              copied()
+                ? t('once.copiedPart', { name: part().label })
+                : t('once.copyPart', { name: part().label })
+            }
+            onPress={() =>
+              void copy(untracked(part).text).then(
+                () => copied.set(true),
+                () => copied.set(false),
+              )
+            }
+          />
+        ) : null}
+      </Row>
+      <If when={part().code} else={<Text size="sm">{part().text}</Text>}>
+        <Card padding="sm">
+          <Text size="sm" mono selectable>
+            {part().text}
+          </Text>
+        </Card>
+      </If>
+      <If when={copied() === false}>
+        <Text size="sm" tone="danger">
+          {t('once.copyFailed')}
+        </Text>
+      </If>
+    </Stack>
+  );
+}
