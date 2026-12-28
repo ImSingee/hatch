@@ -460,6 +460,7 @@ test('can be neither left nor deleted while a key is being saved', async () => {
   await app.waitUntil(() => server.keyChanges().length === 1);
   expect(app.enabled('label:Delete the key')).toBe(false);
   expect(app.enabled('label:Cancel')).toBe(false);
+  expect(app.enabled('label:Value')).toBe(false);
   await app.keyboard.press('Escape');
   expect(app.shows('label:Value')).toBe(true);
   await app.waitUntil(() => !app.shows('role:dialog'));

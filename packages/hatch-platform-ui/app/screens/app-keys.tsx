@@ -325,6 +325,8 @@ function KeyForm(props: KeyFormProps & { entry: KeyValue | null }) {
     <Form
       id="app-key"
       saveDraft={false}
+      // The window closes with the answer, and what is typed until then with it.
+      disabled={busy() !== null}
       validate={(): Record<string, string> => {
         const problem = keyProblem(
           entry ? null : untracked(key),
@@ -385,7 +387,6 @@ function KeyForm(props: KeyFormProps & { entry: KeyValue | null }) {
           <Button
             type="submit"
             kind="primary"
-            disabled={busy() !== null}
             label={entry ? t('appKeys.save') : t('appKeys.addAction')}
           />
         </Row>

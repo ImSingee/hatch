@@ -524,6 +524,8 @@ function RowForm(props: {
     <Form
       id="data-table-row"
       saveDraft={false}
+      // The window closes with the answer, and what is typed until then with it.
+      disabled={working()}
       validate={(): Record<string, string> => {
         const parsed = parse();
         return 'problem' in parsed ? { row: problemText(parsed.problem) } : {};
@@ -614,9 +616,17 @@ function Changes(props: { ctx: Ctx; requests: Requests; also: AlsoRead }) {
       ]),
     );
   const read = createRead(ctx, async (stop) => {
-    const { items, next } = await requests.changes(null, stop);
+    const before = untracked(known);
+    const again = untracked(older) !== undefined;
+    let page = await requests.changes(null, stop);
+    const items = [...page.items];
+    // More may be new than one page has: on to those known already.
+    while (again && page.next && !page.items.some(({ id }) => before.has(id))) {
+      page = await requests.changes(page.next, stop);
+      items.push(...page.items);
+    }
     take(items);
-    if (untracked(older) === undefined) older.set(next);
+    if (!again) older.set(page.next);
     return true;
   });
   props.also(read.refresh);
