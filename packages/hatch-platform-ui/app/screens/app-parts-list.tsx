@@ -21,7 +21,7 @@ import type { AppManage } from '../core/app-manage';
 import { appPartRequests } from '../core/app-parts';
 import type { AppPart } from './AppDetails';
 import type { ManagedApp } from './managed-app';
-import { openManage, openWebPage } from './manage';
+import { openManage } from './manage';
 import { numberText } from './provider-parts';
 import { createRead } from './read';
 
@@ -39,6 +39,7 @@ export function AppPartsList(props: {
   managed: ManagedApp;
   app: () => AppManage;
   onOpen: (part: AppPart) => void;
+  onTasks: () => void;
 }) {
   const { ctx } = props.managed;
   const { app } = props;
@@ -75,8 +76,7 @@ export function AppPartsList(props: {
             icon: IconChecklist,
             title: t('appDetails.tasks'),
             value: count(parts.tasks),
-            onPress: () =>
-              openWebPage(ctx, `/app/${encodeURIComponent(slug)}/tasks`),
+            onPress: props.onTasks,
           }
         : null,
       parts.webhook ? part('webhook', IconLink, t('appWebhook.title')) : null,

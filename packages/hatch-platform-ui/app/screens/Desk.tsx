@@ -549,6 +549,8 @@ export function Desk(props: {
   ctx: Ctx;
   AppPart: Screens['AppPart'];
   openApp: (target: AppTarget) => void;
+  /** Shows the tasks of the App `appId`, in Apps. */
+  openTasks: (appId: string) => void;
   /** Starts a chat with the Agent, with this in the message. */
   askAgent: (prompt?: string) => void;
   /** Shows the list of all Apps. */
@@ -600,6 +602,10 @@ export function Desk(props: {
               // way back.
               nav.popToRoot();
               props.openApp({ appId: app.id, slug: app.slug, route: '' });
+            }}
+            onTasks={() => {
+              nav.popToRoot();
+              props.openTasks(route.appId);
             }}
           />
         ) : route.name === 'appPart' ? (

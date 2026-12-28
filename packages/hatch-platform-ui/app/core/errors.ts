@@ -21,6 +21,10 @@ export type UiErrorCode =
   | 'invalid_response'
   /** A run request whose answer was lost: the run may have started. */
   | 'ambiguous_run'
+  /** The request is larger than the instance takes. */
+  | 'too_large'
+  /** The instance takes no more of these for now. */
+  | 'too_many'
   /** The event stream broke off; reconnect to resume. */
   | 'stream_interrupted'
   | 'cancelled'
@@ -116,6 +120,11 @@ export function errorCodeOf(
   publicCode?: string,
 ): UiErrorCode {
   switch (publicCode) {
+    // Connect answers both with one code and one HTTP status, 429.
+    case 'PAYLOAD_TOO_LARGE':
+      return 'too_large';
+    case 'TOO_MANY_REQUESTS':
+      return 'too_many';
     case 'DASHBOARD_WIDGET_UNAVAILABLE':
       return 'widget_unavailable';
     case 'PASSWORD_INCORRECT':
@@ -175,7 +184,9 @@ export function errorCodeOf(
   if (status === 403) return 'forbidden';
   if (status === 404) return 'not_found';
   if (status === 409) return 'conflict';
-  if (status === 400 || status === 413 || status === 422) return 'invalid';
+  if (status === 413) return 'too_large';
+  if (status === 429) return 'too_many';
+  if (status === 400 || status === 422) return 'invalid';
   return 'server';
 }
 

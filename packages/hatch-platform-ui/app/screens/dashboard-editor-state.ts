@@ -45,7 +45,14 @@ export type DraftStatus =
   | 'unknown';
 
 /** Refusals after which nothing was saved, for certain. */
-const REFUSED = ['invalid', 'forbidden', 'not_found', 'unauthenticated'];
+const REFUSED = [
+  'invalid',
+  'too_large',
+  'too_many',
+  'forbidden',
+  'not_found',
+  'unauthenticated',
+];
 
 export type DashboardEditor = ReturnType<typeof createDashboardEditor>;
 
