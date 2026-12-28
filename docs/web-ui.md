@@ -174,10 +174,22 @@ named by its content or `nsh package` writes another page than expected.
 - The page is drawn before anything it loads is there: its first script
   (`clients/web/src/boot.ts`), which draws the theme this browser showed last,
   and its styles lie in the page, allowed by their hashes.
-- "Open the classic version" (`?web-ui=react`) appears when the page's files or
-  the engine have not loaded after ten seconds, or at once when they fail to,
-  and on the UI's own "Could not start" screen for a failure after that. It
-  leads to the same address in React.
+- That script asks at once for the engine, the small files every page loads and
+  those of the screens the address shows first (`app/core/first-screens.ts`);
+  the parts of the engine a screen uses follow the engine. The build reads the
+  names from what `nsh package` wrote (`earlyFiles`), and fails when it finds a
+  screen's file no more. Later visits ask only for the engine and for
+  screens this browser has not had yet: local storage (`hatch.web.loaded`) keeps
+  which screens of this build have come. When nothing arrives for ten seconds
+  they ask for all, as the browser may have dropped some.
+- Until the UI runs the page shows the logo, and after four seconds that it is
+  still loading (`clients/web/src/loading-page.ts`). "Try again" and "Open the
+  classic version" (`?web-ui=react`, the same address in React) come only when
+  something is wrong, with what it is: a file failed; nothing has arrived for
+  ten seconds while files are on their way (a slow line that delivers does not
+  count, and they go when bytes come again); or everything has arrived and the
+  UI does not start. The UI's own "Could not start" screen has the link too. A
+  browser too old for the script gets the link after ten seconds.
 - A build that fails leaves the package of the one before it in place: the
   native and the web package are made beside it and take its place together.
 

@@ -17,7 +17,7 @@ import {
   Stack,
   signal,
 } from '@hatch/ui';
-import type { AppPartPlace, LinkTarget, SettingsPage } from '../core/links';
+import { firstScreens } from '../core/first-screens';
 import { browser } from '../host/browser';
 import type { Screens } from './screens';
 
@@ -202,72 +202,19 @@ export const lazyScreens = {
   ),
 } satisfies Screens;
 
-const settings: Record<SettingsPage, Lazy<never>> = {
-  about: lazyScreens.AboutHatch,
-  account: lazyScreens.Account,
-  'agent-runner': lazyScreens.AgentRunner,
-  appearance: lazyScreens.Appearance,
-  backends: lazyScreens.Backends,
-  builder: lazyScreens.Builder,
-  notifications: lazyScreens.DeliverySettings,
-  providers: lazyScreens.AiProviders,
-  tailscale: lazyScreens.Tailscale,
-  users: lazyScreens.Users,
-};
-
-/** The parts of an App whose pages have Markdown. */
-const READS: AppPartPlace['part'][] = ['api', 'docs'];
-
-/** What a page opened at `target` shows first. */
-function firstOf(target: LinkTarget | null): Lazy<never>[] {
-  const {
-    Agent,
-    AppMarkdown,
-    AppPart,
-    Apps,
-    Chat,
-    Desk,
-    Executions,
-    Me,
-    NewChat,
-    Notifications,
-    Tasks,
-  } = lazyScreens;
-  switch (target?.kind) {
-    case 'agent':
-      return [Agent, target.chatId ? Chat : NewChat];
-    case 'appDetails':
-      if (!target.place) return [Apps];
-      return READS.includes(target.place.part)
-        ? [Apps, AppPart, AppMarkdown]
-        : [Apps, AppPart];
-    case 'app':
-    case 'apps':
-      return [Apps];
-    case 'appTasks':
-      return [Apps, Tasks];
-    case 'executions':
-      return [Apps, Executions];
-    case 'notifications':
-      return [Notifications];
-    case 'me':
-      return target.page ? [Me, settings[target.page]] : [Me];
-    default:
-      return [Desk];
-  }
-}
-
 /**
- * Loads what a page opened at `target` shows first, at once: the session and
+ * Loads what a page opened at `address` shows first, at once: the session and
  * the rest of the page do not have to be there. Then the other sections, one
  * after the other, so that they open without a wait, and still do once the
  * instance has another build. Not the pages of the settings, of an App's
  * tasks and of all runs, nor the chat on the Desk: few visits show one.
  */
-export async function loadScreens(target: LinkTarget | null): Promise<void> {
+export async function loadScreens(address: string | null): Promise<void> {
   const { Agent, Apps, BesideApp, Chat, Desk, Me, NewChat, Notifications } =
     lazyScreens;
-  await Promise.all(firstOf(target).map(({ load }) => load()));
+  await Promise.all(
+    firstScreens(address).map((name) => lazyScreens[name].load()),
+  );
   // What the first screen asks the instance for goes first.
   await new Promise((resolve) => setTimeout(resolve, 1000));
   for (const { load } of [

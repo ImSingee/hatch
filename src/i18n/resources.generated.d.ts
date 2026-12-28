@@ -2154,6 +2154,10 @@ export type TranslationResource = {
   'window.restore': 'Restore window';
   'page.rail.noMatch': 'Nothing matches “{{query}}”.';
   'system.classicUi': 'Open the classic version';
+  'system.loading.slow': 'Still loading. The first visit takes the longest.';
+  'system.loading.stalled': 'Nothing has arrived for a while. Check your connection.';
+  'system.loading.failed': 'Part of Hatch could not be loaded.';
+  'system.loading.stuck': 'Hatch has loaded, but it does not start.';
   'system.notFound.title': 'Page not found';
   'system.notFound.heading': 'Nothing lives at this address';
   'system.notFound.body': 'The address may be mistyped, or the page was moved, renamed or deleted.';

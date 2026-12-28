@@ -7,11 +7,15 @@
  * `<out>/files/` is what it loads, from `/api/platform-ui/`
  * (`src/server/web-ui.ts`), each file named by its content.
  */
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { build } from 'esbuild';
 import { buildWebHost } from '../clients/web/scripts/build.ts';
+import type { EarlyFiles } from '../clients/web/src/early-files.ts';
+import { loadingMarkup } from '../clients/web/src/loading-page.ts';
+import { FIRST_SCREENS } from '../packages/hatch-platform-ui/app/core/first-screens.ts';
 import {
   PLATFORM_UI_NAME,
   PLATFORM_UI_NSH_APP_ID,
@@ -39,7 +43,10 @@ function replaceOnce(text: string, from: string, to: string): string {
   return text.replace(from, () => to);
 }
 
-async function bundle(entry: string): Promise<string> {
+async function bundle(
+  entry: string,
+  define: Record<string, unknown>,
+): Promise<string> {
   const result = await build({
     entryPoints: [path.join(repo, 'clients/web/src', entry)],
     bundle: true,
@@ -48,6 +55,12 @@ async function bundle(entry: string): Promise<string> {
     target: ['chrome120', 'firefox128', 'safari17'],
     minify: true,
     write: false,
+    define: Object.fromEntries(
+      Object.entries(define).map(([name, value]) => [
+        name,
+        JSON.stringify(value),
+      ]),
+    ),
     logLevel: 'warning',
   });
   return result.outputFiles[0].text;
@@ -63,12 +76,142 @@ function inline(tag: 'script' | 'style', text: string): string {
   return `<${tag}>${text}</${tag}>`;
 }
 
-/** The page is drawn before anything it loads is there, so that a request
- * that never ends does not keep the way back to React from showing. */
-function pageOf(files: string, boot: string, css: string): string {
+const read = (files: string, name: string) =>
+  fs.readFileSync(path.join(files, name), 'utf8');
+
+const without = (files: string, name: string) => {
+  for (const copy of ['', '.br', '.gz'])
+    fs.rmSync(path.join(files, name + copy), { force: true });
+};
+
+/** What `nsh` tells its page's start script. */
+type NshApp = {
+  chunks: Record<string, string>;
+  chunkSides?: Record<string, string[]>;
+  code: string;
+  entryChunks?: string[];
+  host?: string;
+  runtime: string;
+  sides?: Record<string, { url: string; needs: string[] }>;
+};
+
+function appOf(page: string): NshApp {
+  const json =
+    /<script type="application\/json" id="nsh-app">([^]*?)<\/script>/.exec(
+      page,
+    )?.[1];
+  if (!json) throw new Error('nsh packaged a page that names no app.');
+  return JSON.parse(json) as NshApp;
+}
+
+const nameOf = (url: string) => url.slice(FILES_URL.length);
+
+/** `start` and every file its code loads with it: by an `import` of its own
+ * or, as NSH's runtime does, by the address of a script it adds. */
+function reachOf(files: string, start: string[]): Set<string> {
+  const reached = new Set(start);
+  for (const name of reached) {
+    if (!name.endsWith('.js')) continue;
+    for (const [, from, added] of read(files, name).matchAll(
+      /\b(?:from|import)\s*["'`](\.[^"'`]+)["'`]|\.src=new URL\(["'`](\.[^"'`]+)["'`],import\.meta\.url\)/g,
+    ))
+      reached.add(path.posix.join(path.posix.dirname(name), from ?? added));
+  }
+  return reached;
+}
+
+/** The files the page asks for before NSH names them (`early-files.ts`). */
+function earlyFiles(files: string, page: string): EarlyFiles {
+  const app = appOf(page);
+  const code = nameOf(app.code);
+  const engine = (
+    JSON.parse(
+      /<script type="application\/json" id="nsh-fetch">([^]*?)<\/script>/.exec(
+        page,
+      )?.[1] ?? '[]',
+    ) as string[]
+  ).map(nameOf);
+  if (!engine.includes(code) || !engine.some((name) => name.endsWith('.wasm')))
+    throw new Error('nsh packaged a page that asks for no engine.');
+  const browser = /import\(["'`]\.\/([^"'`]+\/runtime\.js)["'`]\)/.exec(
+    read(files, nameOf(app.runtime)),
+  )?.[1];
+  if (!browser || !app.host)
+    throw new Error("nsh's runtime does not load as it did.");
+  const every = reachOf(files, [code, browser, nameOf(app.host)]);
+  if (![...every].some((name) => name.endsWith('/realm.js')))
+    throw new Error("nsh's runtime does not start the UI as it did.");
+
+  const chunkOf = new Map(
+    Object.entries(app.chunks).map(([id, url]) => [nameOf(url), id]),
+  );
+  /** With the parts of the engine NSH loads before a chunk runs. */
+  const withParts = (reached: Set<string>): Set<string> => {
+    const parts = new Set(
+      [...reached].flatMap(
+        (name) => app.chunkSides?.[chunkOf.get(name)!] ?? [],
+      ),
+    );
+    for (const part of parts) {
+      reached.add(nameOf(app.sides![part].url));
+      for (const needed of app.sides![part].needs) parts.add(needed);
+    }
+    return reached;
+  };
+  // `Apps:lazy(()=>__nsh_import(`Apps2.js`,…`: the screens of `lazyScreens`.
+  const chunkOfScreen = new Map(
+    [
+      ...read(files, code).matchAll(
+        /(\w+):[\w$]+\(\(\)=>__nsh_import\([`"']([^`"']+)[`"']/g,
+      ),
+    ].map(([, screen, id]) => [screen, id]),
+  );
+
+  const all: string[] = [];
+  const places = (names: Iterable<string>, but: Iterable<string> = []) => {
+    const known = new Set(but);
+    return [...names]
+      .filter((name) => !known.has(name))
+      .map((name) => {
+        if (!fs.existsSync(path.join(files, name)))
+          throw new Error(`nsh packaged no ${name}.`);
+        const place = all.indexOf(name);
+        return place < 0 ? all.push(name) - 1 : place;
+      });
+  };
+  const early = {
+    engine: places(engine),
+    every: places(every, engine),
+    screens: Object.fromEntries(
+      FIRST_SCREENS.map((screen) => {
+        const id = chunkOfScreen.get(screen);
+        if (!id) throw new Error(`nsh packaged no file for ${screen}.`);
+        return [
+          screen,
+          places(withParts(reachOf(files, [nameOf(app.chunks[id])])), [
+            ...engine,
+            ...every,
+          ]),
+        ];
+      }),
+    ),
+    files: all.map((name) => FILES_URL + name),
+  };
+  return {
+    build: createHash('sha256').update(all.join()).digest('hex').slice(0, 10),
+    ...early,
+  };
+}
+
+/** The page is drawn before anything it loads is there, so that it says what
+ * is wrong when nothing comes. */
+async function pageOf(files: string, css: string): Promise<string> {
   let page = fs
     .readFileSync(path.join(files, 'index.html'), 'utf8')
     .replaceAll(PLACEHOLDER, FILES_URL);
+  const boot = await bundle('boot.ts', {
+    __EARLY_FILES__: earlyFiles(files, page),
+  });
   const viewport = /<meta name="viewport" content="[^"]*">/.exec(page)?.[0];
   if (!viewport) throw new Error('nsh packaged a page without a viewport.');
   // Text can be enlarged, as in the React UI.
@@ -88,21 +231,49 @@ ${inline('script', boot)}`,
   );
   const styles = /<link rel="stylesheet" href="([^"]*)">/.exec(page);
   if (!styles) throw new Error('nsh packaged a page without its styles.');
-  const nshCss = path.join(files, styles[1].slice(FILES_URL.length));
+  const nshCss = nameOf(styles[1]);
   page = replaceOnce(
     page,
     styles[0],
-    `${inline('style', fs.readFileSync(nshCss, 'utf8'))}\n${inline('style', css)}`,
+    `${inline('style', read(files, nshCss))}\n${inline('style', css)}`,
   );
-  for (const copy of ['', '.br', '.gz'])
-    fs.rmSync(nshCss + copy, { force: true });
-  const prefetch = /<script (?=src="[^"]*\/nsh-prefetch\.)/.exec(page)?.[0];
-  if (!prefetch) throw new Error('nsh packaged a page without a prefetch.');
-  page = replaceOnce(page, `${prefetch}src=`, `${prefetch}defer src=`);
+  without(files, nshCss);
+  // The page's own script asks for what this one would, and hands the answers
+  // to NSH's start script under the same name.
+  const prefetch =
+    /<script type="application\/json" id="nsh-fetch">[^]*?<\/script>\s*<script src="([^"]*\/nsh-prefetch\.[^"]*)"><\/script>\n?/.exec(
+      page,
+    );
+  const start = /<script type="module" src="([^"]*)">/.exec(page)?.[1];
+  const starts = start ? read(files, nameOf(start)) : '';
+  if (
+    !prefetch ||
+    ![
+      'typeof fetches === "undefined"',
+      // What the page follows (`loading-page.ts`).
+      'status.className = "failed"',
+      'status.hidden = true',
+      'could not start',
+    ].every((part) => starts.includes(part))
+  )
+    throw new Error('nsh packaged a page that starts in another way.');
+  page = replaceOnce(page, prefetch[0], '');
+  without(files, nameOf(prefetch[1]));
+  const words = (key: keyof typeof en) => ({
+    en: en[key],
+    'zh-CN': zhCN[key as keyof typeof zhCN],
+  });
   return replaceOnce(
     page,
     '<noscript>',
-    `<a id="classic" href="?web-ui=react"><span lang="en">${en['system.classicUi']}</span><span lang="zh-CN">${zhCN['system.classicUi']}</span></a>\n<noscript>`,
+    `${loadingMarkup({
+      slow: words('system.loading.slow'),
+      stalled: words('system.loading.stalled'),
+      failed: words('system.loading.failed'),
+      stuck: words('system.loading.stuck'),
+      again: words('common.tryAgain'),
+      classic: words('system.classicUi'),
+    })}\n<noscript>`,
   );
 }
 
@@ -117,35 +288,21 @@ const LIGHT_SCREENS = ['Agent', 'AppPart', 'Apps', 'Desk', 'Me', 'QuickChat'];
  * Markdown part into the first download, or into that of a screen that shows
  * none. */
 function checkPage(files: string, page: string): void {
-  const json =
-    /<script type="application\/json" id="nsh-app">([^]*?)<\/script>/.exec(
-      page,
-    )?.[1];
-  const app = JSON.parse(json ?? '{}') as {
-    chunks?: Record<string, string>;
-    chunkSides?: Record<string, string[]>;
-    entryChunks?: string[];
-    host?: string;
-    sides?: Record<string, unknown>;
-  };
+  const app = appOf(page);
   if (!app.host) throw new Error('nsh packaged the page without its host.');
-  const chunks = app.chunks ?? {};
-  const byFile = new Map(
-    Object.entries(chunks).map(([name, url]) => [path.basename(url), name]),
-  );
+  const { chunks } = app;
   const withMarkdown = (start: string[]): boolean => {
-    const reached = new Set(start);
-    for (const name of reached) {
-      if (!chunks[name]) throw new Error(`nsh packaged no chunk ${name}.`);
-      const code = fs.readFileSync(
-        path.join(files, path.basename(chunks[name])),
-        'utf8',
-      );
-      for (const [, file] of code.matchAll(/(?:from|import)\s*"\.\/([^"/]+)"/g))
-        if (byFile.has(file)) reached.add(byFile.get(file)!);
-    }
-    return [...reached].some((name) =>
-      app.chunkSides?.[name]?.includes(MARKDOWN_PART),
+    const reached = reachOf(
+      files,
+      start.map((id) => {
+        if (!chunks[id]) throw new Error(`nsh packaged no chunk ${id}.`);
+        return nameOf(chunks[id]);
+      }),
+    );
+    return Object.keys(chunks).some(
+      (id) =>
+        reached.has(nameOf(chunks[id])) &&
+        app.chunkSides?.[id]?.includes(MARKDOWN_PART),
     );
   };
   if (!app.sides?.[MARKDOWN_PART] || withMarkdown(app.entryChunks ?? []))
@@ -208,9 +365,8 @@ export async function buildPlatformUiWeb(
       path.join(work, 'cache'),
     );
     const files = path.join(work, 'site', PLATFORM_UI_NAME);
-    const page = pageOf(
+    const page = await pageOf(
       files,
-      await bundle('boot.ts'),
       fs.readFileSync(path.join(repo, 'clients/web/src/page.css'), 'utf8'),
     );
     for (const name of fs.readdirSync(files))
