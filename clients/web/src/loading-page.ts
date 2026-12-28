@@ -21,7 +21,8 @@ export type LoadingState =
   | 'slow'
   /** Files are on their way, and nothing of them has come for a while. */
   | 'stalled'
-  /** A file did not load. */
+  /** A file did not load, or its code failed while it did: NSH says the same
+   * of both. */
   | 'failed'
   /** Every file is there, and the UI does not start. */
   | 'stuck';

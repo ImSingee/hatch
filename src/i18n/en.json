@@ -2154,7 +2154,7 @@
   "system.classicUi": "Open the classic version",
   "system.loading.slow": "Still loading. Only the first visit takes this long.",
   "system.loading.stalled": "Nothing has arrived for a while. Check your connection.",
-  "system.loading.failed": "A file of Hatch could not be loaded.",
+  "system.loading.failed": "Part of Hatch could not be loaded.",
   "system.loading.stuck": "Hatch has loaded, but it does not start.",
   "system.notFound.title": "Page not found",
   "system.notFound.heading": "Nothing lives at this address",
