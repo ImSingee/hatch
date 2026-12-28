@@ -437,6 +437,7 @@ export function messageField(
       // oxlint-disable-next-line jsx-a11y/no-autofocus -- the App asks for it, on a page to write in
       autoFocus={props.autoFocus === true && !touch}
       disabled={props.disabled}
+      readonly={props.disabled === true}
       accessibilityLabel={props.label}
     />
   );

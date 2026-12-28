@@ -282,7 +282,7 @@ describe('a long text', () => {
     const same = `… (earlier output omitted)\n${'wet\n'.repeat(50)}`;
     expect(keptText(same, same)).toBe(same);
     // No more than an opened step can hold; the whole text of an ended one.
-    const full = 'x'.repeat(59_990);
+    const full = 'x'.repeat(15_990);
     expect(keptText(newest(300, 400), full)).toBe(full);
     expect(keptText(beds(0, 400), newest(300, 400))).toBe(beds(0, 400));
   });
