@@ -4,7 +4,7 @@
 # (macos/launcher) loads, as the applications made of one App do.
 #
 #   clients/desktop/scripts/bundle-macos.sh [--release] [--profile <name>]
-#     [--identity <SHA-1>] [--out <dir>]
+#     [--identity <SHA-1> | --to-sign] [--out <dir>]
 #
 # Signed ad hoc, or with --identity by the certificate of the login keychain
 # that has this SHA-1 (`security find-identity -v -p codesigning`), with the
@@ -13,6 +13,10 @@
 # not start an app without a team for them. It needs Xcode. A signed copy that
 # is no longer needed is to be removed with `lsregister -u`, or Shortcuts goes
 # on listing its actions.
+#
+# --to-sign builds that same app but signs it ad hoc, for release-macos.sh to
+# sign: the machine that holds the certificate then runs no build. Not to be
+# installed as it is, since its actions would be listed and never run.
 #
 # Without --profile: the released identity, `app.hatch.desktop` named "Hatch".
 # Development and acceptance copies take a profile: the bundle id becomes
@@ -29,27 +33,35 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 build=debug
 app_profile=
 profiled=false
-identity=
+identity=()
+intents=false
 out="$here/target/bundle"
 while [ $# -gt 0 ]; do
   case "$1" in
     --release) build=release ;;
     --profile) profiled=true; app_profile="${2-}"; shift ;;
     --identity)
-      # No name, which several may have, and not `-`: an app without a team
-      # would list actions that never run.
-      identity="$(tr a-f A-F <<< "${2-}")"
-      if ! [[ "$identity" =~ ^[0-9A-F]{40}$ ]]; then
+      # Checked before the build, not after it.
+      if ! [[ "${2-}" =~ ^[0-9A-Fa-f]{40}$ ]]; then
         echo "--identity takes the SHA-1 of a certificate" >&2
         exit 2
       fi
+      identity=(--identity "$2")
       shift
       ;;
+    --to-sign) intents=true ;;
     --out) out="${2-}"; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
 done
+if [ ${#identity[@]} -gt 0 ]; then
+  if [ "$intents" = true ]; then
+    echo "--to-sign is for an app that --identity does not sign" >&2
+    exit 2
+  fi
+  intents=true
+fi
 id=app.hatch.desktop
 name=Hatch
 scheme=hatch
@@ -111,14 +123,14 @@ PLIST
 cargo_args=(build --locked -p hatch-launcher -p hatch-desktop-shell --manifest-path "$here/Cargo.toml"
   --message-format=json-render-diagnostics)
 [ "$build" = release ] && cargo_args+=(--release)
-if [ -n "$identity" ]; then
+if [ "$intents" = true ]; then
   triple="${CARGO_BUILD_TARGET:-$(rustc -vV | sed -n 's/^host: //p')}"
-  intents="$making/intents"
-  mkdir "$intents"
+  swift="$making/intents"
+  mkdir "$swift"
   "$here/scripts/build-intents-macos.sh" --id "$id" --plist "$app/Contents/Info.plist" \
-    --arch "${triple%%-*}" --out "$intents" >&2
-  cp -R "$intents/Resources/." "$app/Contents/Resources/"
-  export HATCH_INTENTS_LIB="$intents/libHatchIntents.a"
+    --arch "${triple%%-*}" --out "$swift" >&2
+  cp -R "$swift/Resources/." "$app/Contents/Resources/"
+  export HATCH_INTENTS_LIB="$swift/libHatchIntents.a"
   cargo_args+=(--features hatch-desktop-shell/intents)
 fi
 # The files Cargo reports, wherever CARGO_TARGET_DIR or CARGO_BUILD_TARGET
@@ -145,16 +157,7 @@ fi
 cp "$launcher" "$app/Contents/MacOS/hatch-desktop"
 cp "$library" "$app/Contents/Frameworks/libhatch_desktop_shell.dylib"
 
-# Inside out: the app's signature seals the library's. No entitlements: the
-# Apps' engine and the web pages run without any.
-sign=(codesign --force)
-if [ -n "$identity" ]; then
-  sign+=(--sign "$identity" --timestamp --options runtime)
-else
-  sign+=(--sign - --timestamp=none)
-fi
-"${sign[@]}" "$app/Contents/Frameworks/libhatch_desktop_shell.dylib"
-"${sign[@]}" "$app"
+"$here/scripts/sign-macos.sh" ${identity[@]+"${identity[@]}"} "$app"
 rm -rf "$out/$name.app"
 mv "$app" "$out/"
 echo "$out/$name.app"
