@@ -117,7 +117,7 @@ final class WebAppRunnerTests: XCTestCase {
             try await click(link)
             try await waitUntil { left.count > before }
         }
-        XCTAssertEqual(left, ["hatch:agent", "hatch:/settings", "https://elsewhere.example/a"])
+        XCTAssertEqual(left, ["hatch:agent", "hatch:settings", "https://elsewhere.example/a"])
         XCTAssertEqual(web.url?.path, Self.page.hasSuffix("/") ? String(Self.page.dropLast()) : Self.page)
     }
 
