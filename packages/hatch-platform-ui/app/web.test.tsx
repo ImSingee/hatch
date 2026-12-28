@@ -5,11 +5,17 @@
  * is `test/page-address.test.ts`'s.
  */
 import { expect, open, test } from 'nsh/test';
+import type { App } from 'nsh/test';
 
 const ORIGIN = 'https://hatch.example.test';
 
-const page = (address: string, contract = { min: 1, max: 1 }, network = {}) =>
-  open('./dev/web-page.tsx', {
+const page = (
+  address: string,
+  contract = { min: 1, max: 1 },
+  network = {},
+  file = './dev/web-page.tsx',
+) =>
+  open(file, {
     platform: 'web',
     width: 1100,
     height: 760,
@@ -64,6 +70,14 @@ const page = (address: string, contract = { min: 1, max: 1 }, network = {}) =>
     },
   });
 
+/** What the page wrote into the address and the history. */
+const written = (app: App) =>
+  app.host
+    .posts()
+    .map(({ data }) => data as { url: string; history?: string })
+    .filter(({ history }) => history)
+    .map(({ url, history }) => `${history} ${url.slice(ORIGIN.length)}`);
+
 test('starts with what the address names, and makes no other section', async () => {
   const app = await page('/agent');
   await app.waitFor('text:Seed swap');
@@ -95,20 +109,29 @@ test('says each time that the session was refused, which has no token to tell it
 
 test('writes the address of an App that did not open, as of one that did', async () => {
   const app = await page('/app/seed-swap#beds/3');
-  const written = () =>
-    app.host
-      .posts()
-      .map(({ data }) => data as { url: string; history?: string })
-      .filter(({ history }) => history)
-      .map(({ url, history }) => `${history} ${url.slice(ORIGIN.length)}`);
   await app.waitFor('text:Could not open Seed swap');
   // It names the App already, and where in it.
-  expect(written()).toEqual([]);
+  expect(written(app)).toEqual([]);
   await app.press('text:Agent');
-  await app.waitUntil(() => written().length === 1);
+  await app.waitUntil(() => written(app).length === 1);
   await app.press('text:Apps');
-  await app.waitUntil(() => written().length === 2);
-  expect(written()).toEqual(['push /agent', 'push /app/seed-swap#beds/3']);
+  await app.waitUntil(() => written(app).length === 2);
+  expect(written(app)).toEqual(['push /agent', 'push /app/seed-swap#beds/3']);
+});
+
+test("keeps the address of an App's tasks while their file is on its way", async () => {
+  const app = await page(
+    '/app/seed-swap/tasks/runs?task=sort',
+    undefined,
+    {},
+    './dev/late-tasks-page.tsx',
+  );
+  // The list behind them is there already.
+  await app.waitUntil(() =>
+    app.requests().some(({ url }) => url.endsWith('/ListPins')),
+  );
+  await app.wait(200);
+  expect(written(app)).toEqual([]);
 });
 
 test('leads to the same page of the classic UI when it cannot start', async () => {

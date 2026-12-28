@@ -67,12 +67,15 @@ import { periodOf } from '../core/days';
 import type { DeskChange } from '../core/desk';
 import { AppDetails, AppPartPage } from './AppDetails';
 import type { DetailsTarget, PartTarget } from './AppDetails';
+import { tasksPlace } from '../core/links';
+import type { TasksPage } from '../core/links';
 import { AttachedSurface } from './surface';
 import { openErrorText } from './app-actions';
 import type { AppActions, BesideControl } from './app-actions';
 import type { AppThemes } from './app-themes-state';
 import type { AppsState } from './apps-state';
 import type { Ctx } from './context';
+import type { Screens } from './screens';
 import { titleSearch } from './Search';
 import { errorText } from './context';
 import { createRead } from './read';
@@ -362,7 +365,13 @@ function ListedApp(props: {
 type Route =
   | { name: 'apps' }
   | ({ name: 'app' } & DetailsTarget)
-  | ({ name: 'appPart' } & PartTarget);
+  | ({ name: 'appPart' } & PartTarget)
+  | ({ name: 'tasks'; page: TasksPage } & DetailsTarget);
+
+const targetOf = ({ appId, slug }: DetailsTarget): DetailsTarget => ({
+  appId,
+  slug,
+});
 
 export function Apps(props: {
   ctx: Ctx;
@@ -370,14 +379,21 @@ export function Apps(props: {
    * App beside the sections; made when Apps first shows. */
   apps: () => { state: AppsState; actions: AppActions };
   beside: BesideControl;
+  /** The pages about an App's tasks. */
+  Tasks: Screens['Tasks'];
   /** Whether an App itself, not a page about it, is what the section shows. */
   onAppShown?: (shown: boolean) => void;
   /** An App another screen asked to open, newest first; `at` tells one
    * request from the next, and orders it with `details`. */
   request?: () => (AppTarget & { at: number }) | null;
-  /** An App's details to show, from a link (its id or slug, as `GetApp`
-   * takes either): kept until Apps takes it; `at` as `request`'s. */
-  details?: () => { appId: string | null; at: number } | null;
+  /** An App's details to show, or a page about its tasks, from a link (its
+   * id or slug, as `GetApp` takes either): kept until Apps takes it; `at` as
+   * `request`'s. */
+  details?: () => {
+    appId: string | null;
+    tasks?: TasksPage;
+    at: number;
+  } | null;
   onDetails?: () => void;
   /** Starts a chat with the Agent, which builds Apps: about the App
    * `appId`, or for a new one. */
@@ -408,6 +424,9 @@ export function Apps(props: {
     // The list shows the App, beside or instead of the list.
     nav.popToRoot();
   };
+  /** Shows an App's details over what is there, or a page about its tasks. */
+  const show = (app: DetailsTarget, page?: TasksPage) =>
+    nav.push(page ? { name: 'tasks', page, ...app } : { name: 'app', ...app });
   /** When the newest App request was made (its `at`, ordered with the
    * links'). */
   let requestedAt = 0;
@@ -434,11 +453,26 @@ export function Apps(props: {
       wanted.set(null);
       nav.popToRoot();
       if (request.appId !== null)
-        nav.push({ name: 'app', appId: request.appId, slug: request.appId });
+        show({ appId: request.appId, slug: request.appId }, request.tasks);
       else home.set(request.at);
       props.onDetails?.();
     });
   });
+  const tasks = (app: DetailsTarget, page: TasksPage) => {
+    // Here too, not in the page alone: its file may still be on its way, and
+    // the address would name the list meanwhile.
+    props.ctx.showsAt(() => tasksPlace(app.appId, app.slug, page));
+    return (
+      <props.Tasks
+        ctx={props.ctx}
+        app={app}
+        page={page}
+        open={(next) => show(app, next)}
+        details={() => show(app)}
+        askAgent={props.askAgent}
+      />
+    );
+  };
   return (
     <NavStack stack={nav}>
       {(route) =>
@@ -450,9 +484,12 @@ export function Apps(props: {
             onGone={() => nav.pop()}
             onPart={(target) => nav.push({ name: 'appPart', ...target })}
             onOpen={(app) => ask({ appId: app.id, slug: app.slug, route: '' })}
+            onTasks={() => show(targetOf(route), { name: 'tasks' })}
           />
         ) : route.name === 'appPart' ? (
           <AppPartPage ctx={props.ctx} target={route} />
+        ) : route.name === 'tasks' ? (
+          tasks(targetOf(route), route.page)
         ) : (
           <AppList
             ctx={props.ctx}
@@ -462,7 +499,7 @@ export function Apps(props: {
             request={wanted}
             home={home}
             onAppShown={(shown) => appShown.set(shown)}
-            details={(app) => nav.push({ name: 'app', ...app })}
+            details={show}
             askAgent={props.askAgent}
             onChanged={props.onChanged}
           />
@@ -482,7 +519,8 @@ function AppList(props: {
    * more (its session keeps running). */
   home: () => number;
   onAppShown: (shown: boolean) => void;
-  details: (app: DetailsTarget) => void;
+  /** Shows the App's details, or a page about its tasks. */
+  details: (app: DetailsTarget, page?: TasksPage) => void;
   askAgent: (appId?: string) => void;
   onChanged: (listener: (what: DeskChange) => void) => () => void;
 }) {
@@ -778,6 +816,19 @@ function AppList(props: {
           icon: IconInfoCircle,
           onSelect: () => props.details({ appId: app.id, slug: app.slug }),
         },
+        ...(app.hasTasks
+          ? [
+              {
+                label: t('appDetails.tasks'),
+                icon: IconListCheck,
+                onSelect: () =>
+                  props.details(
+                    { appId: app.id, slug: app.slug },
+                    { name: 'tasks' },
+                  ),
+              },
+            ]
+          : []),
         ...(app.status === 'archived' ? [] : more(app)),
         ...(running || opening
           ? [

@@ -38,7 +38,8 @@ export function Profile(props: { account: AccountState }) {
       Toast.error(
         t('account.picture.failed'),
         // The instance could not read it as one of the kinds it takes.
-        error instanceof UiError && error.code === 'invalid'
+        error instanceof UiError &&
+          (error.code === 'invalid' || error.code === 'too_large')
           ? t('account.picture.hint')
           : errorText(error),
       );
