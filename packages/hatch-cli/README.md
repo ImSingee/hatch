@@ -145,6 +145,7 @@ hatch app deployments list <id-or-slug> --json
 hatch app deployments queue --json
 hatch app deployments logs <id-or-slug> <deployment-id> --follow
 hatch app deployments build-log <id-or-slug> <deployment-id>
+hatch app deployments artifact <id-or-slug> <deployment-id> --out ./version.tar.gz
 hatch app deployments cancel <id-or-slug> <deployment-id> --yes --json
 hatch app rollback <id-or-slug> --version 1 --json
 hatch app rename <id-or-slug> --slug <new-slug> --json
@@ -272,9 +273,22 @@ is rejected with `workspace_instance_mismatch`.
   have only this log (`logs` answers `NOT_FOUND` for them); for newer ones
   `logs` also has the release steps. An id that is no version of the App
   exits 5 with `NOT_FOUND`.
+  `app deployments artifact <id> <deployment-id> --out <path|->` downloads
+  what such a version was built into, as a `.tar.gz`; `hasArtifact` in the
+  history says whether its files are still kept, and a version without them
+  answers `NOT_FOUND` (5). It prints the written path, version, size and
+  SHA-256; `--json` prints them as one object and cannot be combined with
+  `--out -`, which writes the bytes to stdout. An existing file is refused
+  with `output_exists` (6) unless `--force` replaces it. A download whose size
+  or SHA-256 is not what the platform announced writes nothing and fails with
+  `package_incomplete` (7).
 - **Rollback:** synchronous API call with a real release version; display the
   returned compatibility object and App `dataSchemaMismatch`. Data schema and
   contents are forward-only; rollback does not undo a destructive migration.
+  A version whose App name is longer than the platform takes now is refused
+  with `DEPLOYMENT_APP_NAME_TOO_LONG` (shorten the name and deploy that), and
+  one whose kept files are not the released ones with
+  `DEPLOYMENT_ARTIFACT_MISMATCH` (deploy its commit again); both exit 6.
   Platform `master` moves back to the restored release. Checkouts are not
   touched: later commits stay local and return with the next push or deploy.
 - **Rename:** `app rename <id-or-slug> --slug <new-slug>` changes the slug in

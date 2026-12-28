@@ -20,11 +20,10 @@ import type { BadgeProps } from '@hatch/ui';
 import { docsRequests, shortName } from '../core/app-docs';
 import type { ApiField, ApiMethod, ApiReference } from '../core/app-docs';
 import { AppCommand } from './app-command';
-import { AppMarkdown } from './app-markdown';
 import type { PartPageProps } from './AppPart';
+import { LivePage, liveValue } from './live-page';
 import { LogText } from './log-text';
 import { createRead } from './read';
-import { ReadPage } from './ReadPage';
 
 /** What one page under the API is about: `Service/Method`, or a file. */
 const FILE = 'file:';
@@ -52,7 +51,8 @@ export function AppApi(props: PartPageProps) {
   const { ctx, appId, slug, open } = props;
   const api = createRead(ctx, docsRequests(ctx.instance, appId).api);
   return (
-    <ReadPage
+    <LivePage
+      icon={IconCode}
       title={t('appApi.title')}
       description={t('appApi.description')}
       read={api}
@@ -70,7 +70,7 @@ export function AppApi(props: PartPageProps) {
               <Section title={service().name}>
                 <Stack gap="md" align="stretch">
                   <If when={service().description}>
-                    {(text) => <AppMarkdown ctx={ctx} text={text()} />}
+                    {(text) => <props.Markdown ctx={ctx} text={text()} />}
                   </If>
                   <List
                     items={service().methods}
@@ -110,7 +110,7 @@ export function AppApi(props: PartPageProps) {
           <AppCommand ctx={ctx} command={`hatch app docs rpc ${slug}`} />
         </>
       )}
-    </ReadPage>
+    </LivePage>
   );
 }
 
@@ -120,18 +120,18 @@ export function AppApiItem(props: PartPageProps & { item: string }) {
   const api = createRead(ctx, docsRequests(ctx.instance, appId).api);
   const path = item.startsWith(FILE) ? item.slice(FILE.length) : null;
   const file = () =>
-    api.value()?.files.find((one) => one.path === path) ?? null;
+    liveValue(api)?.files.find((one) => one.path === path) ?? null;
   const method = () => {
     const [service, name] = item.split('/');
     return (
-      api
-        .value()
+      liveValue(api)
         ?.services.find((one) => one.name === service)
         ?.methods.find((one) => one.name === name) ?? null
     );
   };
   return (
-    <ReadPage
+    <LivePage
+      icon={IconCode}
       title={path ?? item.slice(item.indexOf('/') + 1)}
       description={path === null ? item.slice(0, item.indexOf('/')) : undefined}
       read={api}
@@ -155,15 +155,22 @@ export function AppApiItem(props: PartPageProps & { item: string }) {
             </If>
           }
         >
-          {(found) => <MethodBody ctx={ctx} api={shown} method={found} />}
+          {(found) => (
+            <MethodBody
+              ctx={ctx}
+              Markdown={props.Markdown}
+              api={shown}
+              method={found}
+            />
+          )}
         </If>
       )}
-    </ReadPage>
+    </LivePage>
   );
 }
 
 function MethodBody(
-  props: Pick<PartPageProps, 'ctx'> & {
+  props: Pick<PartPageProps, 'ctx' | 'Markdown'> & {
     api: () => ApiReference;
     method: () => ApiMethod;
   },
@@ -184,22 +191,25 @@ function MethodBody(
         )}
       </If>
       <If when={method().description}>
-        {(text) => <AppMarkdown ctx={ctx} text={text()} />}
+        {(text) => <props.Markdown ctx={ctx} text={text()} />}
       </If>
-      <If when={api().messages}>
-        {(messages) => (
-          <>
-            <Fields
-              title={t('appApi.request', { type: method().input })}
-              fields={messages().get(method().input) ?? null}
-            />
-            <Fields
-              title={t('appApi.response', { type: method().output })}
-              fields={messages().get(method().output) ?? null}
-            />
-          </>
-        )}
+      <If when={api().messages === null}>
+        <Text size="sm" tone="muted">
+          {t('appApi.fieldsUnknown')}
+        </Text>
       </If>
+      <Fields
+        ctx={ctx}
+        Markdown={props.Markdown}
+        title={t('appApi.request', { type: method().input })}
+        fields={api().messages?.get(method().input) ?? null}
+      />
+      <Fields
+        ctx={ctx}
+        Markdown={props.Markdown}
+        title={t('appApi.response', { type: method().output })}
+        fields={api().messages?.get(method().output) ?? null}
+      />
     </>
   );
 }
@@ -209,34 +219,55 @@ const fieldText = (field: ApiField) =>
     field.type,
     field.optional ? t('appApi.optional') : null,
     field.oneof === null ? null : t('appApi.oneof', { name: field.oneof }),
-    field.description,
   ]
     .filter(Boolean)
     .join(' · ');
 
-/** `null`: a message of Google's, which the reference does not list. */
-function Fields(props: { title: string; fields: ApiField[] | null }) {
+/** `null`: a message of Google's, which the reference does not list, or of a
+ * version whose fields were not kept. */
+function Fields(
+  props: Pick<PartPageProps, 'ctx' | 'Markdown'> & {
+    title: string;
+    fields: ApiField[] | null;
+  },
+) {
   return (
     <Section title={props.title}>
       <If when={props.fields}>
         {(fields) => (
-          <List
-            items={fields()}
-            getKey={(field) => field.name}
-            empty={t('appApi.noFields')}
-            renderItem={(field) => (
-              <ListItem
-                title={field().name}
-                description={fieldText(field())}
-                wrap
-                badge={
-                  field().deprecated
-                    ? { label: t('appApi.deprecated'), tone: 'danger' }
-                    : undefined
-                }
-              />
-            )}
-          />
+          <If
+            when={fields().length > 0}
+            else={
+              <Text size="sm" tone="muted">
+                {t('appApi.noFields')}
+              </Text>
+            }
+          >
+            <Stack gap="lg" align="stretch">
+              <Each of={fields()} key={(field) => field.name}>
+                {(field) => (
+                  <Stack gap="xs" align="stretch">
+                    <Row gap="sm" align="center" wrap>
+                      <Text weight="strong" selectable>
+                        {field().name}
+                      </Text>
+                      <If when={field().deprecated}>
+                        <Badge label={t('appApi.deprecated')} tone="danger" />
+                      </If>
+                    </Row>
+                    <Text size="sm" tone="muted" selectable>
+                      {fieldText(field())}
+                    </Text>
+                    <If when={field().description}>
+                      {(text) => (
+                        <props.Markdown ctx={props.ctx} text={text()} />
+                      )}
+                    </If>
+                  </Stack>
+                )}
+              </Each>
+            </Stack>
+          </If>
         )}
       </If>
     </Section>

@@ -117,7 +117,7 @@ export function createNewChat(
     },
 
     /** Puts what an address asks for in the message. An App the instance
-     * does not list is left out. What the user wrote stays, and so does a
+     * does not list is left out; an archived one is not. What the user wrote stays, and so does a
      * message on its way, which comes back when it fails. */
     async seed({ prompt = '', appId }: NewChatSeed): Promise<void> {
       if (untracked(sending) || !untracked(unwritten)) return;
@@ -127,7 +127,7 @@ export function createNewChat(
       await ctx.mentionApps.load();
       if (mine !== seeds) return;
       const app = untracked(ctx.mentionApps.apps)?.find(
-        (entry) => entry.id === appId && entry.status !== 'archived',
+        (entry) => entry.id === appId,
       );
       batch(() => {
         seeding.set(false);

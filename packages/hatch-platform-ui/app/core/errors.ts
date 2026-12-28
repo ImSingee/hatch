@@ -25,6 +25,9 @@ export type UiErrorCode =
   | 'too_large'
   /** The instance takes no more of these for now. */
   | 'too_many'
+  /** The instance does not answer for an App's Data Tables now: a deployment
+   * is changing them. Nothing was done. */
+  | 'tables_busy'
   /** The event stream broke off; reconnect to resume. */
   | 'stream_interrupted'
   | 'cancelled'
@@ -69,6 +72,10 @@ export type UiErrorCode =
   | 'agent_no_model'
   /** The file is no key of Apple's push service. */
   | 'apns_key_invalid'
+  /** The App's name in the version is longer than the instance takes now. */
+  | 'version_name_too_long'
+  /** What the version was built into is not what was released. */
+  | 'version_files_changed'
   /** The AI provider refused to list its models (`refusal`). */
   | 'provider_list_refused'
   /** It answered, though not with a list of models. */
@@ -172,6 +179,10 @@ export function errorCodeOf(
       return 'agent_no_model';
     case 'APNS_KEY_INVALID':
       return 'apns_key_invalid';
+    case 'DEPLOYMENT_APP_NAME_TOO_LONG':
+      return 'version_name_too_long';
+    case 'DEPLOYMENT_ARTIFACT_MISMATCH':
+      return 'version_files_changed';
     case 'TAILSCALE_UNAVAILABLE':
       return 'tailscale_unavailable';
     case 'PROVIDER_LIST_REFUSED':

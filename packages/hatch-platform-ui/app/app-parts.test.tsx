@@ -55,18 +55,26 @@ function instance() {
       id: `r${3 - n}`,
       job: 'tidy',
       trigger: 'scheduled',
-      ok: true,
-      status: 200,
+      ok: false,
+      status: 500,
       detail: `run ${3 - n}`,
       durationMs: '12',
       createdAt: AT,
     })) as Json[],
     /** What a run now answers. */
-    run: { ok: true, status: 200 } as Json,
+    run: { ok: true, status: 200, detail: '{}' } as Json,
+    app: { status: 'deployed' } as Json,
+    view: {} as Json,
+    /** Methods whose answer is lost, with what was asked done; those of the
+     * keys with their action: `QueryAppKv set`. */
+    lost: [] as string[],
+    /** Methods refused, with what the instance answers. */
+    refused: {} as Record<string, StubResponse>,
     keys: [
       { key: 'greeting', value: 'hello', updatedAt: AT },
       { key: 'token', secret: true, updatedAt: AT },
     ] as Json[],
+    keysPage: 100,
     picked: null as string | null,
     capabilities: [
       {
@@ -81,8 +89,15 @@ function instance() {
   const kv = (input: Json): Json => {
     const at = state.keys.findIndex(({ key }) => key === input.key);
     switch (input.action) {
-      case 'list':
-        return { items: state.keys, nextCursor: null };
+      case 'list': {
+        // As with large values: one row at a time.
+        const from = Number(input.cursor ?? 0);
+        const more = from + state.keysPage < state.keys.length;
+        return {
+          items: state.keys.slice(from, from + state.keysPage),
+          nextCursor: more ? String(from + state.keysPage) : null,
+        };
+      }
       case 'get':
         return { record: state.keys[at] ?? null };
       case 'set': {
@@ -107,10 +122,11 @@ function instance() {
             id: 'a1',
             slug: 'garden',
             name: 'Garden',
-            status: 'deployed',
             createdAt: AT,
             updatedAt: AT,
+            ...state.app,
             view: {
+              ...state.view,
               currentVersion: 1,
               capabilities: ['frontend', 'backend'],
               ops: state.ops,
@@ -187,7 +203,13 @@ function instance() {
       const method = /\.v1\.\w+\/(\w+)$/.exec(request.url)?.[1] ?? '';
       const body = JSON.parse(request.body ?? '{}') as Json;
       calls.push({ method, body });
-      return { body: answer(method, body) as StubResponse['body'] };
+      const input = body.input as Json | undefined;
+      const name = input ? `${method} ${String(input.action)}` : method;
+      if (state.refused[name]) return state.refused[name];
+      const done = { body: answer(method, body) as StubResponse['body'] };
+      return state.lost.includes(name)
+        ? { status: 502, body: '<html>Bad gateway</html>' }
+        : done;
     },
   };
   const sent = (method: string) =>
@@ -263,6 +285,9 @@ test('runs a job now, says how it went, and shows the run', async () => {
   const app = await openPart(server, 'Scheduled jobs', 'text:/run 3/');
   await app.press('label:Run now');
   await app.waitFor('text:tidy ran');
+  await app.waitFor('text:Done');
+  // What it answered only says why one failed.
+  expect(app.shows('text:/\\{\\}/')).toBe(false);
   server.state.run = { status: 503, detail: 'The shelf is empty' };
   await app.press('label:Run now');
   await app.waitFor('text:tidy failed');
@@ -283,6 +308,33 @@ test('keeps the older runs shown when it reads again', async () => {
   await app.waitFor('text:/by hand/');
   // Four by now, on two pages.
   await app.waitFor('text:/run 1/');
+});
+
+test('says that a job may have started when no answer came', async () => {
+  const server = instance();
+  server.state.lost = ['RunAppCronJob'];
+  const app = await openPart(server, 'Scheduled jobs', 'text:/run 3/');
+  await app.press('label:Run now');
+  await app.waitFor('text:tidy may have started');
+  expect(app.shows('text:tidy failed')).toBe(false);
+});
+
+test("keeps an archived App's runs, and starts none", async () => {
+  const server = instance();
+  server.state.app = { status: 'archived' };
+  server.state.ops = { cron: { enabled: true, jobs: [] } };
+  const app = await openPart(server, 'Scheduled jobs', 'text:/run 3/');
+  await app.waitFor('text:Restore the App to run its jobs');
+  expect(app.shows('text:This App has no scheduled jobs')).toBe(false);
+});
+
+test('starts no job of a version the platform does not run', async () => {
+  const server = instance();
+  server.state.view = {
+    compatibility: { version: 1, latestVersion: 9, minimumSupportedVersion: 2 },
+  };
+  const app = await openPart(server, 'Scheduled jobs', 'text:/run 3/');
+  expect(app.enabled('label:Run now')).toBe(false);
 });
 
 test('makes a new secret only once confirmed, and shows its address', async () => {
@@ -353,6 +405,77 @@ test('replaces a secret value only with one that was entered', async () => {
   ]);
 });
 
+test('says why a key was not saved', async () => {
+  const server = instance();
+  server.state.refused['QueryAppKv set'] = {
+    status: 409,
+    body: { code: 'aborted', message: 'KV entry limit reached' },
+  };
+  const app = await openPart(server, 'Keys and values', 'text:greeting');
+  await app.press('label:Add a key');
+  await app.type('label:Key', 'color');
+  await app.type('label:Value', 'red');
+  await app.press('label:Add');
+  await app.waitFor('text:This App has 1,000 keys, the most it can have.');
+});
+
+test('asks before it replaces a value the App changed meanwhile', async () => {
+  const server = instance();
+  const app = await openPart(server, 'Keys and values', 'text:greeting');
+  await app.press('text:greeting');
+  await app.type('label:Value', '!');
+  server.state.keys[0] = {
+    key: 'greeting',
+    value: 'good day',
+    updatedAt: '2026-12-07T10:00:00.000Z',
+  };
+  await app.press('label:Save');
+  await app.waitFor('text:The App changed this value');
+  expect(server.keyChanges()).toEqual([]);
+  await app.press('role:alertdialog >> label:Cancel');
+  await app.waitUntil(() => !app.shows('role:alertdialog'));
+  expect(app.value('label:Value')).toBe('hello!');
+  await app.press('label:Save');
+  await app.press('role:alertdialog >> label:Replace');
+  await app.waitUntil(() => server.keyChanges().length === 1);
+  expect(server.keyChanges()).toEqual([
+    { action: 'set', key: 'greeting', value: 'hello!', secret: false },
+  ]);
+});
+
+test('shows a value as it is now, and writes none that is the same', async () => {
+  const server = instance();
+  server.state.keys[0].key = 'gree\u0085ting';
+  const app = await openPart(server, 'Keys and values', 'text:/hello/');
+  server.state.keys[0].value = 'good day';
+  await app.press('text:/hello/');
+  await app.waitUntil(() => app.value('label:Value') === 'good day');
+  await app.press('label:Save');
+  await app.waitUntil(() => !app.shows('role:dialog'));
+  expect(server.keyChanges()).toEqual([]);
+  // Its name is not one the page would take.
+  await app.press('text:/good day/');
+  await app.waitFor('label:Value');
+  await app.type('label:Value', '!');
+  await app.press('label:Save');
+  await app.waitUntil(() => server.keyChanges().length === 1);
+});
+
+test('goes on to a useful number of keys, reading each page once', async () => {
+  const server = instance();
+  server.state.keysPage = 1;
+  server.state.keys = Array.from({ length: 30 }, (_, n) => ({
+    key: `key-${n}`,
+    value: 'long',
+    updatedAt: AT,
+  }));
+  const app = await openPart(server, 'Keys and values', 'text:key-0');
+  await app.press('label:Show more');
+  await app.waitFor('text:key-20');
+  expect(app.shows('text:key-21')).toBe(false);
+  expect(server.sent('QueryAppKv')).toHaveLength(21);
+});
+
 test('deletes a key only once confirmed', async () => {
   const server = instance();
   const app = await openPart(server, 'Keys and values', 'text:greeting');
@@ -399,6 +522,33 @@ test('grants all a feature declares, and takes it back', async () => {
   ]);
 });
 
+test('says what a grant leaves out', async () => {
+  const server = instance();
+  const [health] = server.state.capabilities;
+  server.state.capabilities = [
+    {
+      ...health,
+      state: 'granted',
+      grant: { params: [], effectiveParams: [], grantedAt: AT },
+    },
+  ];
+  const app = await openPart(server, 'Device features', 'text:Asked for:');
+  await app.waitFor('text:Can read: Sleep, Steps');
+  await app.waitFor('text:Nothing of this is granted yet.');
+});
+
+test('reads the grants again with the App', async () => {
+  const server = instance();
+  const app = await openDetails(server);
+  await app.waitFor('text:0 of 1');
+  server.state.capabilities = server.state.capabilities.map((one) => ({
+    ...one,
+    state: 'granted',
+  }));
+  await app.press('label:Refresh');
+  await app.waitFor('text:1 of 1');
+});
+
 test('still lists a grant the live version declares no longer', async () => {
   const server = instance();
   server.state.manifest = {};
@@ -427,4 +577,24 @@ test('names what another App no longer has', async () => {
   expect(
     app.shows('text:Reads tables: notes, gone (not in the live version)'),
   ).toBe(true);
+});
+
+test('says nothing of the tables of an App that does not run', async () => {
+  const server = instance();
+  const { appAccess } = server.state.ops as { appAccess: { outgoing: Json[] } };
+  appAccess.outgoing[0] = {
+    ...appAccess.outgoing[0],
+    targetStatus: 'archived',
+    dataTables: { read: [{ name: 'notes', present: false }] },
+  };
+  const app = await openPart(server, 'Other Apps', 'text:Archived');
+  expect(app.shows('text:Reads tables: notes')).toBe(true);
+});
+
+test('comes back to the App whose links led to another', async () => {
+  const app = await openPart(instance(), 'Other Apps', 'text:Shed');
+  await app.press('label:Details');
+  await app.waitFor('text:At a glance');
+  await app.press('label:Back');
+  await app.waitFor('text:Reads tables: notes, gone (not in the live version)');
 });

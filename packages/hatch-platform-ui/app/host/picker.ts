@@ -53,11 +53,12 @@ export async function pickFiles(): Promise<LocalFile[]> {
  * 256 pixels at most. */
 const PICTURE_MAX_DIMENSION = 1024;
 
-/** One picture; `null` when the user picked none. */
-export async function pickPicture(): Promise<Blob | null> {
-  const [picked] = await Picker.pickImages({
-    maxDimension: PICTURE_MAX_DIMENSION,
-  });
+/** One picture; `null` when the user picked none. One larger than
+ * `maxDimension` is made smaller, which makes a JPEG of all but a PNG. */
+export async function pickPicture(
+  maxDimension = PICTURE_MAX_DIMENSION,
+): Promise<Blob | null> {
+  const [picked] = await Picker.pickImages({ maxDimension });
   return picked?.file ?? null;
 }
 

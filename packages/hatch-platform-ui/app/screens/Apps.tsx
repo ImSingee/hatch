@@ -65,10 +65,11 @@ import { appPath, canOpen, shownApps, targetApp } from '../core/apps';
 import type { AppOrder, AppSummary, AppTarget } from '../core/apps';
 import { periodOf } from '../core/days';
 import type { DeskChange } from '../core/desk';
-import { partPlace, tasksPlace } from '../core/links';
+import { tasksPlace } from '../core/links';
 import type { AppPartPlace, TasksPage } from '../core/links';
 import { AppDetails } from './AppDetails';
 import type { DetailsTarget, PartTarget } from './AppDetails';
+import { PartRoute } from './PartRoute';
 import { AttachedSurface } from './surface';
 import { openErrorText } from './app-actions';
 import type { AppActions, BesideControl } from './app-actions';
@@ -375,6 +376,7 @@ const targetOf = ({ appId, slug }: DetailsTarget): DetailsTarget => ({
 
 export function Apps(props: {
   ctx: Ctx;
+  AppMarkdown: Screens['AppMarkdown'];
   AppPart: Screens['AppPart'];
   /** The Apps' state and what the screen does with them, shared with the
    * App beside the sections; made when Apps first shows. */
@@ -466,16 +468,17 @@ export function Apps(props: {
       props.onDetails?.();
     });
   });
-  const part = (target: PartTarget) => {
-    props.ctx.showsAt(() => partPlace(target.appId, target.slug, target));
-    return (
-      <props.AppPart
-        ctx={props.ctx}
-        target={target}
-        onPart={(next) => nav.push({ name: 'appPart', ...next })}
-      />
-    );
-  };
+  const part = (target: PartTarget) => (
+    <PartRoute
+      ctx={props.ctx}
+      AppPart={props.AppPart}
+      Markdown={props.AppMarkdown}
+      target={target}
+      onChanged={props.onChanged}
+      onPart={(next) => nav.push({ name: 'appPart', ...next })}
+      onApp={(app) => show(app)}
+    />
+  );
   const tasks = (app: DetailsTarget, page: TasksPage) => {
     // Here too, not in the page alone: its file may still be on its way, and
     // the address would name the list meanwhile.
@@ -499,8 +502,9 @@ export function Apps(props: {
             ctx={props.ctx}
             appId={route.appId}
             slug={route.slug}
-            onGone={() => nav.pop()}
             onPart={(target) => nav.push({ name: 'appPart', ...target })}
+            onGone={() => nav.remove(route)}
+            onChanged={props.onChanged}
             onOpen={(app) => ask({ appId: app.id, slug: app.slug, route: '' })}
             onTasks={() => show(targetOf(route), { name: 'tasks' })}
           />

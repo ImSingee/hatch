@@ -68,6 +68,9 @@ neither has a setting, a database field or a CLI command.
 - **The model picked last** in this browser is one entry of the local storage
   for both UIs (`hatch.agent.last-selected-model`).
 - **Answers** to notifications are recorded as given on the web.
+- **Back from a page a link opened in another section** leads through the pages
+  above it there (a deployment opened on the Builder page leads to the App's
+  deployments, then to the App), not to the page the link was on.
 
 **Between the two.** NSH leaves for a page of React's with a normal page load.
 React's router follows links inside its page, so when the choice is NSH the
@@ -110,10 +113,12 @@ each screen is a file of its own (`app/screens/lazy-screens.tsx`), loaded with
 the parts of NSH's engine only it needs. A native package holds them all
 (`app/main.tsx`, `all-screens.ts`).
 
-| Opened at                     | First download (Brotli) |
-| ----------------------------- | ----------------------- |
-| the Desk, Apps, the chats, Me | about 1.8 MB            |
-| a chat, Notifications         | about 2.6 MB            |
+| Opened at                            | First download (Brotli) |
+| ------------------------------------ | ----------------------- |
+| the Desk, Apps, the chats, Me        | about 1.8 MB            |
+| a page under an App's details        | about 2.0 MB            |
+| a chat, Notifications                | about 2.6 MB            |
+| an App's API or one of its documents | about 2.8 MB            |
 
 The first code block in a chat adds 0.8 MB of syntaxes.
 

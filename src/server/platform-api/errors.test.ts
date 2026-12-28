@@ -28,6 +28,17 @@ describe('public RPC error codes', () => {
     expect(error.rawMessage).toMatch(/is not on master/);
   });
 
+  it.each([
+    ['deployment.nameTooLong', 'DEPLOYMENT_APP_NAME_TOO_LONG'],
+    ['deployment.artifactMismatch', 'DEPLOYMENT_ARTIFACT_MISMATCH'],
+  ])('says why a version cannot be restored: %s', (domain, code) => {
+    const error = publicError(new AppError('No.', 409, { code: domain }));
+    expect(error.findDetails(PublicErrorSchema)[0]).toMatchObject({
+      code,
+      httpStatus: 409,
+    });
+  });
+
   it("carries a provider's own refusal, which a client shows as it is", () => {
     const refused = (details: string) =>
       publicError(

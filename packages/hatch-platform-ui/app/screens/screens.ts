@@ -11,6 +11,7 @@ import type { Agent } from './Agent';
 import type { AgentRunner } from './AgentRunner';
 import type { AiProviders } from './AiProviders';
 import type { Appearance } from './Appearance';
+import type { AppMarkdown } from './app-markdown';
 import type { AppPartPage } from './AppPart';
 import type { Apps } from './Apps';
 import type { Backends } from './Backends';
@@ -45,6 +46,7 @@ export type SettingsScreens = {
 export type Screens = SettingsScreens & {
   Agent: typeof Agent;
   AnnouncementTexts: typeof AnnouncementTexts;
+  AppMarkdown: typeof AppMarkdown;
   AppPart: typeof AppPartPage;
   Apps: typeof Apps;
   BesideApp: typeof BesideApp;

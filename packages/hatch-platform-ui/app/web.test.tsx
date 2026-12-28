@@ -12,7 +12,7 @@ const ORIGIN = 'https://hatch.example.test';
 const page = (
   address: string,
   contract = { min: 1, max: 1 },
-  network = {},
+  network: Record<string, object> = {},
   file = './dev/web-page.tsx',
 ) =>
   open(file, {
@@ -48,8 +48,12 @@ const page = (
           ],
         },
       },
-      [`POST ${ORIGIN}/*`]: { status: 404, body: { code: 'not_found' } },
       ...network,
+      // Last: the first that matches answers.
+      [`POST ${ORIGIN}/*`]: network[`POST ${ORIGIN}/*`] ?? {
+        status: 404,
+        body: { code: 'not_found' },
+      },
     },
     host: {
       params: { address: ORIGIN + address },
@@ -124,7 +128,7 @@ test("keeps the address of an App's tasks while their file is on its way", async
     '/app/seed-swap/tasks/runs?task=sort',
     undefined,
     {},
-    './dev/late-tasks-page.tsx',
+    './dev/late-files-page.tsx',
   );
   // The list behind them is there already.
   await app.waitUntil(() =>
@@ -132,6 +136,47 @@ test("keeps the address of an App's tasks while their file is on its way", async
   );
   await app.wait(200);
   expect(written(app)).toEqual([]);
+});
+
+/** The App with the pages under its details; the instance finds it by an
+ * address it had before, too. */
+const managed = {
+  [`POST ${ORIGIN}/api/rpc/hatch.platform.v1.AppService/GetApp`]: {
+    body: {
+      resource: {
+        id: 'a1',
+        slug: 'seed-swap',
+        name: 'Seed swap',
+        status: 'deployed',
+        createdAt: '2026-12-07T08:00:00.000Z',
+        updatedAt: '2026-12-07T09:00:00.000Z',
+        view: {
+          currentVersion: 1,
+          ops: { kv: { enabled: true, entryCount: 0 } },
+        },
+      },
+    },
+  },
+};
+
+test("says the address of a part of an App before the part's file is there", async () => {
+  const app = await page(
+    '/app/seed-swap/manage',
+    undefined,
+    managed,
+    './dev/late-files-page.tsx',
+  );
+  await app.press('text:Keys and values');
+  await app.wait(200);
+  // Into the entry the step made, and no other: one Back undoes it.
+  expect(written(app)).toEqual(['replace /app/seed-swap/manage#kv']);
+});
+
+test('corrects the address of a part opened by a slug the App has left', async () => {
+  const app = await page('/app/old-swap/manage#kv', undefined, managed);
+  await app.waitUntil(() =>
+    written(app).includes('replace /app/seed-swap/manage#kv'),
+  );
 });
 
 test('leads to the same page of the classic UI when it cannot start', async () => {

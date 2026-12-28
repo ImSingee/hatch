@@ -4881,6 +4881,33 @@ test('fills a new chat with what a link asks for, and sends nothing', async () =
   await app.waitUntil(() => app.value('label:Message') === 'Add a chart');
 });
 
+test('mentions an archived App in a new chat when a link names it', async () => {
+  const old = { id: 'app3', slug: 'old', name: 'Old plot', status: 'archived' };
+  const server = makesChats([], {
+    [LIST_APPS]: () => ({ body: { resources: [...APPS.resources, old] } }),
+  });
+  const app = await open('./main.tsx', {
+    platform: 'android',
+    width: 390,
+    height: 844,
+    host: linkHost(),
+    network: server.network,
+  });
+  await app.waitFor('text:Agent');
+  await app.host.send('hatch.host.link.open', {
+    path: '/agent?appId=app3&prompt=Water',
+  });
+  await app.waitUntil(() => app.value('label:Message') === '@Old plot Water');
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  expect(runStarts(app)[0]).toMatchObject({
+    content: [
+      { type: 'app', id: 'app3', name: 'Old plot', slug: 'old' },
+      { type: 'text', text: ' Water' },
+    ],
+  });
+});
+
 test('keeps what the user wrote when a link asks for a new chat', async () => {
   const lost = { status: 503, body: { code: 'unavailable' }, delay: 1_000 };
   const server = makesChats([lost, lost], {

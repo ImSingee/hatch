@@ -5,6 +5,7 @@ import { AnnouncementTexts } from './AnnouncementTexts';
 import { Agent } from './Agent';
 import { AgentRunner } from './AgentRunner';
 import { Appearance } from './Appearance';
+import { AppMarkdown } from './app-markdown';
 import { AppPartPage } from './AppPart';
 import { Apps } from './Apps';
 import { Backends } from './Backends';
@@ -30,6 +31,7 @@ export const allScreens: Screens = {
   AgentRunner,
   AiProviders,
   AnnouncementTexts,
+  AppMarkdown,
   AppPart: AppPartPage,
   Appearance,
   Apps,

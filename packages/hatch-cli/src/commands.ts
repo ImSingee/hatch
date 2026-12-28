@@ -322,7 +322,8 @@ const definitions: readonly CliCommandDefinition[] = [
   {
     path: ['app', 'rollback'],
     usage: 'app rollback <id> --version <number>',
-    description: 'Activate a previous App deployment.',
+    description:
+      "Make a previous version live again: its code, not the App's data. Data Tables keep their present schema and contents (dataSchemaMismatch in the answer says that they differ from the version's). A version whose App name is longer than the platform takes now is refused with DEPLOYMENT_APP_NAME_TOO_LONG, one whose kept files are not the released ones with DEPLOYMENT_ARTIFACT_MISMATCH (both exit 6).",
   },
   {
     path: ['app', 'rename'],

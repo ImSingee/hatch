@@ -8,14 +8,13 @@
  * Open works for an App with nothing deployed too: Apps then says why it does
  * not run.
  */
-import { signal, untracked } from 'nsh';
+import { cleanup, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
   Avatar,
   Badge,
   Button,
-  Card,
   EmptyState,
   IconAlertTriangle,
   IconArchive,
@@ -39,11 +38,13 @@ import {
   Text,
   Toast,
 } from '@hatch/ui';
-import { manageRequests } from '../core/app-manage';
-import type { AppManage, Compatibility } from '../core/app-manage';
+import { UnsettledError, manageRequests } from '../core/app-manage';
+import type { AppManage } from '../core/app-manage';
 import { managePath } from '../core/links';
 import type { AppPartPlace } from '../core/links';
 import type { AppSummary } from '../core/apps';
+import type { DeskChange } from '../core/desk';
+import { UiError } from '../core/errors';
 import { ApplicationSection } from './Application';
 import {
   AppBackendPart,
@@ -56,8 +57,10 @@ import { AppHomeActions } from './app-home-actions';
 import { AppPartsList } from './app-parts-list';
 import { AppShortcutPart } from './app-shortcut';
 import { AppThemeSection } from './AppTheme';
+import { CompatibilityNote } from './CompatibilityNote';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
+import { changeErrorText } from './managed-app';
 import type { ManagedApp } from './managed-app';
 import { createPicture } from './picture';
 import { createRead } from './read';
@@ -70,6 +73,9 @@ export type DetailsTarget = { appId: string; slug: string };
 /** The page of a part of them. */
 export type PartTarget = DetailsTarget & AppPartPlace;
 
+const isGone = (error: unknown) =>
+  error instanceof UiError && error.code === 'not_found';
+
 export function AppDetails(props: {
   ctx: Ctx;
   appId: string;
@@ -80,6 +86,8 @@ export function AppDetails(props: {
   onPart: (target: PartTarget) => void;
   /** The App was deleted: the page has nothing to show any more. */
   onGone: () => void;
+  /** Hears what the instance's events say of the Apps and the pins. */
+  onChanged: (listener: (what: DeskChange) => void) => () => void;
   /** Shows its tasks. */
   onTasks: () => void;
 }) {
@@ -93,28 +101,52 @@ export function AppDetails(props: {
     return found;
   });
   const pins = createRead(ctx, requests.pinned);
-  const app = read.value;
+  const busy = signal<string | null>(null);
+  /** Nothing once the App is gone, as when it was deleted elsewhere. While
+   * this page deletes it, the answer decides. */
+  const app = () =>
+    isGone(read.failed()) && busy() === null ? null : read.value();
+  cleanup(
+    props.onChanged((what) => {
+      if (what === 'pins' || what === 'all') void pins.follow();
+      if (what === 'apps' || what === 'all') {
+        void read.follow();
+        followOthers();
+      }
+    }),
+  );
   ctx.showsAt(() => ({
     path: managePath(app()?.slug ?? props.slug),
     of: `details:${props.appId}`,
   }));
   /** The page may be asked for by slug (a link): the pins have the id the App
    * answered with. */
-  const pinned = () => pins.value()?.has(id()) === true;
+  const pinCount = () => pins.value()?.get(id()) ?? 0;
+  const pinned = () => pinCount() > 0;
   const icon = createPicture(
     () => app()?.iconPath ?? null,
     (path, stop) => ctx.instance.appIcon(path, 128, stop),
   );
+  /** What else the page reads of the App, again with it. */
+  const others = new Set<() => void>();
+  const followOthers = () => {
+    for (const again of others) again();
+  };
   const refresh = async () => {
     void pins.follow();
+    followOthers();
     await read.refresh();
   };
-  const busy = signal<string | null>(null);
   const managed: ManagedApp = {
     ctx,
     requests,
     busy,
+    also(again) {
+      others.add(again);
+      cleanup(() => others.delete(again));
+    },
     async changed() {
+      followOthers();
       await read.follow();
       const now = untracked(app);
       if (now) ctx.appChanged(now);
@@ -129,7 +161,13 @@ export function AppDetails(props: {
     try {
       await work();
     } catch (error) {
-      if (!isCancelled(error)) Toast.error(failedTitle, errorText(error));
+      if (error instanceof UnsettledError)
+        Toast.show({
+          title: t('appDetails.unsettledTitle'),
+          description: changeErrorText(error),
+          tone: 'warning',
+        });
+      else if (!isCancelled(error)) Toast.error(failedTitle, errorText(error));
       void read.follow();
     } finally {
       busy.set(null);
@@ -215,9 +253,12 @@ export function AppDetails(props: {
                 label={t('appDetails.more')}
                 items={[
                   {
-                    label: pinned()
-                      ? t('appDetails.unpin')
-                      : t('appDetails.pin'),
+                    label:
+                      pinCount() > 1
+                        ? t('apps.unpinAll', { count: pinCount() })
+                        : pinned()
+                          ? t('appDetails.unpin')
+                          : t('appDetails.pin'),
                     icon: IconPin,
                     // Which of the two is not known before the pins are read.
                     disabled: busy() !== null || pins.value() === null,
@@ -411,61 +452,5 @@ export function AppDetails(props: {
         )}
       </If>
     </Page>
-  );
-}
-
-/** Why the App's version does not run on this platform, or soon may not. */
-function CompatibilityNote(props: {
-  of: () => Compatibility;
-  onAgent: () => void;
-}) {
-  const kind = () => {
-    const { supported, isLatest, version, latest } = props.of();
-    if (version > latest) return 'platform';
-    if (!supported) return 'app';
-    return isLatest ? null : 'available';
-  };
-  const words = () => {
-    const { version, latest, minimum } = props.of();
-    switch (kind()) {
-      case 'platform':
-        return {
-          title: t('appDetails.compatibility.platformTitle'),
-          text: t('appDetails.compatibility.platform', { version, latest }),
-        };
-      case 'app':
-        return {
-          title: t('appDetails.compatibility.appTitle'),
-          text: t('appDetails.compatibility.app', { version, minimum }),
-        };
-      default:
-        return {
-          title: t('appDetails.compatibility.availableTitle'),
-          text: t('appDetails.compatibility.available', { version, latest }),
-        };
-    }
-  };
-  return (
-    <If when={kind() !== null}>
-      <Card padding="md">
-        <Row gap="sm" justify="between" wrap>
-          <Stack gap="xs" grow>
-            <Text
-              weight="strong"
-              tone={kind() === 'available' ? undefined : 'danger'}
-            >
-              {words().title}
-            </Text>
-            <Text size="sm">{words().text}</Text>
-          </Stack>
-          <If when={kind() !== 'platform'}>
-            <Button
-              label={t('appDetails.compatibility.agent')}
-              onPress={props.onAgent}
-            />
-          </If>
-        </Row>
-      </Card>
-    </If>
   );
 }

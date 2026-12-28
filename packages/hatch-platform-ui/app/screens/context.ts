@@ -24,6 +24,8 @@ export function errorText(error: unknown): string {
       return t('error.conflict');
     case 'too_large':
       return t('error.tooLarge');
+    case 'tables_busy':
+      return t('error.tablesBusy');
     case 'too_many':
       return t('error.tooMany');
     case 'widget_unavailable':
@@ -72,6 +74,10 @@ export function errorText(error: unknown): string {
       return t('error.agentNoModel');
     case 'apns_key_invalid':
       return t('error.apnsKeyInvalid');
+    case 'version_name_too_long':
+      return t('error.versionNameTooLong');
+    case 'version_files_changed':
+      return t('error.versionFilesChanged');
     case 'tailscale_unavailable':
       return t('error.tailscaleUnavailable');
     case 'link_not_opened':

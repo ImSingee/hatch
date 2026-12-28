@@ -15,6 +15,24 @@ import {
   queryDataTable,
 } from './data-table/service';
 
+/** Why Postgres takes no such value, by its error code. */
+function refusedValue(code: string): string | null {
+  switch (code) {
+    case '22003':
+    case '22008':
+      return 'A value is out of the range of its field.';
+    case '22021':
+    case '22P05':
+      return 'Text cannot contain the character U+0000.';
+    case '54000':
+      return 'A value is too long for an index of its table.';
+    default:
+      return code.startsWith('22') && code.length === 5
+        ? 'The table does not take one of the values.'
+        : null;
+  }
+}
+
 /** What Postgres says of a change that breaks a rule of the table, without
  * the values its own text quotes; other errors as they are. */
 function brokenRule(error: unknown): unknown {
@@ -36,12 +54,8 @@ function brokenRule(error: unknown): unknown {
         `still referred to${by}.${nothing}`,
       409,
     );
-  if (code.startsWith('22') && code.length === 5)
-    return new AppError(
-      `A value is out of the range of its field.${nothing}`,
-      400,
-    );
-  return error;
+  const refused = refusedValue(code);
+  return refused ? new AppError(`${refused}${nothing}`, 400) : error;
 }
 
 export async function queryAppDataTable(

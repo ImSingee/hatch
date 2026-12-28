@@ -154,13 +154,14 @@ function CapabilityCard(props: {
         t('capabilities.lapsedNote'),
         ...limitLines(id, grant.limits),
       ].join('\n');
-    return partial
-      ? [
-          t('capabilities.partialNote'),
-          ...limitLines(id, grant.effective),
-        ].join('\n')
-      : null;
+    if (!partial) return null;
+    const held = limitLines(id, grant.effective);
+    return held.length > 0
+      ? [t('capabilities.partialNote'), ...held].join('\n')
+      : t('capabilities.partialNone');
   };
+  /** What stands there is only asked for, or not all of it is granted. */
+  const asked = () => of().declared && canGrant(of());
   return (
     <Card padding="md">
       <Stack gap="md" align="stretch">
@@ -168,8 +169,12 @@ function CapabilityCard(props: {
           <Row gap="sm" wrap>
             <Text weight="strong">{name()}</Text>
             <Badge
-              label={STATE[of().state].label()}
-              tone={STATE[of().state].tone}
+              label={
+                of().partial && of().state === 'granted'
+                  ? t('capabilities.partial')
+                  : STATE[of().state].label()
+              }
+              tone={of().partial ? 'warning' : STATE[of().state].tone}
               dot
             />
             <If when={of().sensitive}>
@@ -177,6 +182,9 @@ function CapabilityCard(props: {
             </If>
           </Row>
           <If when={limits().length > 0}>
+            <If when={asked()}>
+              <Text size="sm">{t('capabilities.asked')}</Text>
+            </If>
             <Text size="sm">{limits().join('\n')}</Text>
           </If>
           <If when={note()}>{(text) => <Text size="sm">{text()}</Text>}</If>
