@@ -9,7 +9,6 @@ import { t } from 'nsh/i18n';
 import { Each, If } from '@hatch/ui';
 import { StepDiff, StepRow, StepText, WorkLine } from '@hatch/ui/surfaces';
 import {
-  boundedText,
   requestJson,
   stepCanceled,
   stepInputs,
@@ -20,6 +19,7 @@ import type { InputField, StepOutput } from '../core/steps';
 import type { Step } from '../core/transcript';
 import { workDuration } from '../core/work';
 import type { WorkItem, WorkPhase } from '../core/work';
+import { createBounded } from './bounded-text';
 import type { ChatState } from './chat-state';
 
 type ToolStep = Extract<Step, { kind: 'tool' }>;
@@ -170,22 +170,17 @@ function Value(props: {
   kind?: 'code' | 'prose';
   follow?: boolean;
 }) {
-  const shown = () => boundedText(props.text);
+  const { shown, gap, onEnd } = createBounded(() => props.text);
   return (
     <StepText
       label={props.label}
       text={props.text === '' ? props.empty : shown().start}
       muted={props.text === ''}
       kind={props.kind}
-      gap={
-        shown().hidden > 0
-          ? t('chat.step.hidden', {
-              count: new Intl.NumberFormat(locale()).format(shown().hidden),
-            })
-          : undefined
-      }
+      gap={gap()}
       end={shown().end}
       follow={props.follow}
+      onEnd={onEnd}
     />
   );
 }

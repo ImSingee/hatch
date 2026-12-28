@@ -395,6 +395,34 @@ test('shows a long log without its middle, all of it, and copies it', async () =
   await app.waitUntil(() => app.count(middle) > 0);
 });
 
+test('stays where the user reads in the log of a run that goes on', async () => {
+  const server = instance();
+  const lines = (from: number, to: number) =>
+    Array.from(
+      { length: to - from },
+      (_, index) => `line ${from + index} ${'.'.repeat(40)}\n`,
+    ).join('');
+  server.state.runs = [run('r1', { status: 'running' })];
+  server.state.details = { log: lines(0, 401) };
+  const app = await openAt('/app/garden/tasks/runs/r1', server);
+  await app.waitFor('text:/line 400 /');
+  /** The first line after what is left out. */
+  const from = Array.from({ length: 401 }, (_, index) => index).find((index) =>
+    app.shows(`text:/^line ${index} [\\s\\S]*line 400 /`),
+  )!;
+  expect(from).toBeGreaterThan(100);
+  const place = () =>
+    app.layout(`text:/^line ${from} /`)!.y - app.layout('text:Log')!.y;
+  const end = place();
+  await app.scroll(`text:/^line ${from} /`, -200);
+  await app.waitUntil(() => place() > end);
+  const before = place();
+  server.state.details = { log: lines(0, 460) };
+  await app.waitFor('text:/line 459 /');
+  expect(app.shows(`text:/^line ${from} /`)).toBe(true);
+  expect(place()).toBe(before);
+});
+
 test('shows each attempt of a step, with why the first one failed', async () => {
   const server = instance();
   server.state.runs = [run('r1', { stepCount: 2 })];
