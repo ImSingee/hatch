@@ -2,7 +2,7 @@
  * A dashboard's widgets one a page, swiped sideways, with a dot for each and
  * a way to all of them in one column: the Desk of the web UI on a phone.
  */
-import { signal } from 'nsh';
+import { signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { Carousel, CarouselContent, CarouselItem } from 'nsh/base';
 import { t } from 'nsh/i18n';
@@ -49,6 +49,9 @@ export function WidgetPages(props: {
             <CarouselItem
               class="w-full shrink-0"
               accessibilityLabel={label(at())}
+              // WebKit scrolls to what the keyboard reaches without a word
+              // to the carousel.
+              onFocusIn={() => picked.set(untracked(at))}
             >
               <TileGrid columns={1}>
                 <Tile x={0} y={0} w={1} h={Math.max(MIN_ROWS, entry().place.h)}>

@@ -1196,6 +1196,15 @@ test('shows a widget a page on a phone in a browser, and all when asked', async 
   expect(app.shows('label:Greenhouse')).toBe(false);
   await app.press(`${page(2, 'Harvest')} >> nth=1`);
   await app.waitUntil(() => onShow('Harvest') && !onShow('Counter'));
+  // The keyboard goes on into the next widget: its page is the one on show.
+  const current = (index: number, name: string) =>
+    app.accessibility(`${page(index, name)} >> nth=1`)?.selected;
+  await app.press(`${page(1, 'Counter')} >> nth=1`);
+  await app.waitUntil(() => onShow('Counter') && !onShow('Harvest'));
+  for (let step = 0; step < 20 && !current(2, 'Harvest'); step += 1)
+    await app.keyboard.press('tab');
+  expect(current(2, 'Harvest')).toBe(true);
+  await app.waitUntil(() => onShow('Harvest') && !onShow('Counter'));
   // Widgets are not made again as the pages go by.
   expect(widgetOpens(app)).toHaveLength(1);
 
