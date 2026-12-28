@@ -2389,7 +2389,7 @@
     "removedDestination": "Removed destination",
     "routes": "Routes",
     "routesText": "Which notifications go where. One that matches several routes reaches each destination once.",
-    "noRoutes": "No routes yet, so notifications are recorded but sent nowhere.",
+    "noRoutes": "No routes yet, so notifications are recorded but not sent. Only an app made for one App still gets that App's.",
     "newRoute": "New route",
     "createRoute": "Create route",
     "deleteRoute": "Delete route",

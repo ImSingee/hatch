@@ -344,6 +344,7 @@ function ChannelForm(
                     size="sm"
                     icon={IconX}
                     label={t('delivery.removeKind')}
+                    disabled={props.edit.sending()}
                     onPress={() =>
                       kinds.set(
                         untracked(kinds).filter((_, row) => row !== index()),
@@ -361,6 +362,7 @@ function ChannelForm(
               size="sm"
               icon={IconPlus}
               label={t('delivery.addKind')}
+              disabled={props.edit.sending()}
               onPress={() =>
                 kinds.set([
                   ...untracked(kinds),

@@ -288,6 +288,7 @@ function KeyForm(
           <Button
             icon={IconFile}
             label={t('delivery.chooseKeyFile')}
+            disabled={props.edit.sending()}
             onPress={() => void pick()}
           />
           <Text size="sm">{file() ?? ''}</Text>

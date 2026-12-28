@@ -46,6 +46,8 @@ const PHONE: Json = {
 
 function instance() {
   const calls: { method: string; body: Json }[] = [];
+  /** The one the app runs on. */
+  const thisDevice = { id: 'd1' };
   const state: Record<string, Json[]> = {
     destinations: [
       { ...PHONE },
@@ -129,7 +131,9 @@ function instance() {
     switch (method) {
       case 'GetCurrentDevice':
         return {
-          destination: state.destinations.find(({ id }) => id === 'd1'),
+          destination: state.destinations.find(
+            ({ id }) => id === thisDevice.id,
+          ),
         };
       case 'ListDestinations':
         return { destinations: state.destinations };
@@ -215,7 +219,10 @@ function instance() {
         return { channel, token: 'chtok-1' };
       }
       case 'RotateChannelToken':
-        return { channel: state.channels[0], token: 'chtok-2' };
+        return {
+          channel: state.channels[0],
+          token: `chtok-${1 + sent(method).length}`,
+        };
       case 'ReplaceApnsCredential':
         return change('keys');
       case 'DeleteApnsCredential':
@@ -239,7 +246,7 @@ function instance() {
   };
   const sent = (method: string) =>
     calls.filter((call) => call.method === method).map(({ body }) => body);
-  return { state, fail, slow, network, sent };
+  return { state, thisDevice, fail, slow, network, sent };
 }
 
 async function openSettings(
@@ -247,6 +254,8 @@ async function openSettings(
   platform: 'android' | 'macos' = 'macos',
   /** The device's own push, on a host that has it: on or off. */
   push?: { enabled: boolean },
+  /** What the host does with a text to copy, when it can. */
+  copy?: (request: unknown) => unknown,
 ): Promise<App> {
   const app = await open('./main.tsx', {
     platform,
@@ -258,8 +267,14 @@ async function openSettings(
         'hatch.host.hello': {
           contract: { min: 1, max: 1 },
           host: { name: 'Hatch', version: '2.4.0', platform },
-          capabilities: ['url.open', 'links', ...(push ? ['push'] : [])],
+          capabilities: [
+            'url.open',
+            'links',
+            ...(push ? ['push'] : []),
+            ...(copy ? ['clipboard.write'] : []),
+          ],
         },
+        ...(copy ? { 'hatch.host.clipboard.write': copy } : {}),
         'hatch.host.push.get': () => ({ permission: 'granted', ...push }),
         'hatch.host.push.set': (request: unknown) => {
           const { enabled } = request as { enabled: boolean };
@@ -453,6 +468,63 @@ test('sends of a webhook only what was changed', async () => {
   ]);
 });
 
+test('puts back what a save without an answer may have changed', async () => {
+  const server = instance();
+  const lost = { status: 502, body: 'Bad gateway' };
+  const app = await openSettings(server);
+  server.fail.UpdateDestination = lost;
+  await act(app, 'House', 'Edit webhook');
+  await app.type('role:dialog >> label:Name', ' lights');
+  await app.press('label:Save');
+  await app.waitUntil(() => server.sent('UpdateDestination').length === 1);
+  await app.waitUntil(() => app.enabled('role:dialog >> label:Cancel'));
+  delete server.fail.UpdateDestination;
+  await app.clear('role:dialog >> label:Name');
+  await app.type('role:dialog >> label:Name', 'House');
+  await app.press('label:Save');
+  await app.waitUntil(() => app.layout('role:dialog') === null);
+  expect(server.sent('UpdateDestination')).toEqual([
+    { id: 'd2', name: 'House lights' },
+    { id: 'd2', name: 'House' },
+  ]);
+
+  server.fail.UpdateGroup = lost;
+  await app.press('text:Phones');
+  await app.press('role:dialog >> label:House');
+  await app.press('label:Save');
+  await app.waitUntil(() => server.sent('UpdateGroup').length === 1);
+  await app.waitUntil(() => app.enabled('role:dialog >> label:Cancel'));
+  delete server.fail.UpdateGroup;
+  // It was done, and another added a device since.
+  server.state.groups[0].destinationIds = ['d1', 'd2', 'd3'];
+  await app.press('role:dialog >> label:House');
+  await app.press('label:Save');
+  await app.waitUntil(() => app.layout('role:dialog') === null);
+  expect(server.sent('UpdateGroup')).toEqual([
+    { id: 'g1', destinationIds: { ids: ['d1', 'd2'] } },
+    { id: 'g1', destinationIds: { ids: ['d1', 'd3'] } },
+  ]);
+});
+
+test('names the device the user named, not one that took its place', async () => {
+  const server = instance();
+  const app = await openSettings(server, 'macos', { enabled: true });
+  await app.press('text:Name on the instance');
+  await app.type('role:dialog >> label:Name', ' two');
+  server.state.destinations.push({ ...PHONE, id: 'd9', name: 'New phone' });
+  server.thisDevice.id = 'd9';
+  await app.host.send('hatch.host.push.changed', {
+    enabled: true,
+    permission: 'granted',
+  });
+  await app.waitFor('text:New phone');
+  await app.press('role:dialog >> label:Save');
+  await app.waitUntil(() => server.sent('UpdateDestination').length === 1);
+  expect(server.sent('UpdateDestination')).toEqual([
+    { id: 'd1', name: 'Work phone two' },
+  ]);
+});
+
 test('takes a name of spaces for none', async () => {
   const server = instance();
   const app = await openSettings(server);
@@ -499,6 +571,20 @@ test('is not left while it is being sent', async () => {
   expect(server.sent('CreateRoute').length).toBe(1);
 });
 
+test('keeps the parts of a form as they are while it is being sent', async () => {
+  const server = instance();
+  server.slow.UpdateChannel = 400;
+  const app = await openSettings(server);
+  await act(app, 'CI', 'Edit channel');
+  await app.press('label:Add kind');
+  await app.press('role:dialog >> label:Remove kind >> nth=1');
+  await app.type('role:dialog >> label:Name', ' two');
+  await app.press('label:Save');
+  await app.waitUntil(() => server.sent('UpdateChannel').length === 1);
+  expect(app.enabled('role:dialog >> label:Add kind')).toBe(false);
+  await app.waitUntil(() => app.layout('role:dialog') === null);
+});
+
 test('says that something new may be there when no answer came', async () => {
   const server = instance();
   for (const method of ['CreateWebhook', 'CreateChannel', 'CreateRoute'])
@@ -539,6 +625,37 @@ test('shows one secret after another', async () => {
   expect(app.shows('text:whsec-2')).toBe(true);
   await app.press('label:Done');
   await app.waitFor('text:/x-hatch-secret: chtok-2/');
+});
+
+test('says of each secret whether that one was copied', async () => {
+  const server = instance();
+  server.slow.RotateChannelToken = 300;
+  let copied = () => {};
+  const app = await openSettings(
+    server,
+    'macos',
+    undefined,
+    () =>
+      new Promise((answer) => {
+        copied = () => answer({ copied: true });
+      }),
+  );
+  await act(app, 'CI', 'Replace token');
+  await app.press('role:alertdialog >> label:Replace token');
+  await act(app, 'CI', 'Replace token');
+  await app.press('role:alertdialog >> label:Replace token');
+  await app.waitFor('text:/x-hatch-secret: chtok-2/');
+  await app.waitUntil(() => server.sent('RotateChannelToken').length === 2);
+  await app.waitUntil(() => server.sent('ListChannels').length > 2);
+  await app.press('role:dialog >> label:Copy Example');
+  copied();
+  await app.waitFor('role:dialog >> label:Example copied');
+  await app.press('role:dialog >> label:Copy token');
+  await app.press('label:Done');
+  await app.waitFor('text:/x-hatch-secret: chtok-3/');
+  copied();
+  await app.waitFor('role:dialog >> label:Copy Example');
+  await app.waitFor('role:dialog >> label:Copy token');
 });
 
 test('shows a switch as set until the page has read again', async () => {
