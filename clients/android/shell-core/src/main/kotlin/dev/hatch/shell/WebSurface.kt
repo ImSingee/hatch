@@ -42,8 +42,7 @@ class WebHandoff private constructor(val consumeUrl: String, val completionUrl: 
 /**
  * What the view of a web App, or of a page of the instance, does with a
  * navigation, as the iOS client has it (`clients/ios/HatchShellCore`,
- * `WebSurface`). For an App: a port of the Mobile app's rules
- * (`mobile/src/core/surface-navigation.ts`), which keep it on its own page.
+ * `WebSurface`). For an App: the rules that keep it on its own page.
  * For a page: it may move between the instance's pages ([InstancePages]),
  * and what the platform UI has a screen for opens there. A `hatch:` link
  * either follows opens in the app, never through the system and back.

@@ -15,7 +15,9 @@ mkdir -p "$ios/build/PlatformUI" "$ios/build/Notices" "$ios/build/TestFixtures"
 
 # EAS CLI reads the targets of an Xcode project only from a folder `ios`.
 work="$(mktemp -d)"
-trap 'rm -f "$work/ios" "$work"/*.json; rmdir "$work"' EXIT
+# EAS CLI and pnpm may leave files of their own there. The link goes first, so
+# that nothing follows it into the sources.
+trap 'rm -f "$work/ios"; rm -rf "$work"' EXIT
 cp "$ios/app.json" "$ios/eas.json" "$ios/package.json" "$work/"
 ln -s "$ios" "$work/ios"
 cd "$work"

@@ -90,7 +90,7 @@ describe('media', () => {
     // the same: what it takes unchanged, what it refuses still to refuse.
     const { addresses } = JSON.parse(
       readFileSync(
-        path.resolve('mobile/native/fixtures/media/addresses.json'),
+        path.resolve('clients/phone-core/fixtures/media/addresses.json'),
         'utf8',
       ),
     ) as {

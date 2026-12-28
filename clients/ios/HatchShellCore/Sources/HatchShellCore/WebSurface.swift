@@ -42,8 +42,7 @@ public struct WebHandoff: Equatable, Sendable {
 }
 
 /// What the view of a web App, or of a page of the instance, does with a
-/// navigation. For an App: a port of the Mobile app's rules
-/// (`mobile/src/core/surface-navigation.ts`), which keep it on its own page.
+/// navigation. For an App: the rules that keep it on its own page.
 /// For a page: it may move between the instance's pages (`InstancePages`),
 /// and what the platform UI has a screen for opens there. A `hatch:` link
 /// either follows opens in the app, never through the system and back.

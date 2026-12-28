@@ -10,16 +10,16 @@ Work that belongs on the server is an App task, which runs on time and keeps
 a history (`skills/building-apps/references/tasks.md`). A device task has
 neither: the system decides when it runs, and whether.
 
-| Part                                      | What it does                                                            |
-| ----------------------------------------- | ----------------------------------------------------------------------- |
-| `backgroundTasks`, `backgroundTaskStatus` | The App's side, in `sdk-internal/app/src/native.ts`                     |
-| `mobile/native/fixtures/background-tasks` | The rule for when tasks run, as cases every shell's core is tested with |
-| `BackgroundTasks.swift` (`HatchAppCore`)  | That rule in Swift, the records and what `set` accepts                  |
-| `BackgroundTaskCenter` (`HatchShellCore`) | The iOS client: keeps the lists, runs what is due, clears               |
-| `App/Sources/BackgroundRefresh.swift`     | `BGAppRefreshTask` behind it                                            |
-| `BackgroundTasks.kt` (`hatch-app-core`)   | The same rule, records and `set` in Kotlin                              |
-| `BackgroundTaskHost` (`shell-core`)       | The Android client: keeps the lists, runs what is due, clears           |
-| `BackgroundApps.kt` (`clients/android`)   | WorkManager behind it, and where a run gets its engine                  |
+| Part                                           | What it does                                                            |
+| ---------------------------------------------- | ----------------------------------------------------------------------- |
+| `backgroundTasks`, `backgroundTaskStatus`      | The App's side, in `sdk-internal/app/src/native.ts`                     |
+| `clients/phone-core/fixtures/background-tasks` | The rule for when tasks run, as cases every shell's core is tested with |
+| `BackgroundTasks.swift` (`HatchAppCore`)       | That rule in Swift, the records and what `set` accepts                  |
+| `BackgroundTaskCenter` (`HatchShellCore`)      | The iOS client: keeps the lists, runs what is due, clears               |
+| `App/Sources/BackgroundRefresh.swift`          | `BGAppRefreshTask` behind it                                            |
+| `BackgroundTasks.kt` (`hatch-app-core`)        | The same rule, records and `set` in Kotlin                              |
+| `BackgroundTaskHost` (`shell-core`)            | The Android client: keeps the lists, runs what is due, clears           |
+| `BackgroundApps.kt` (`clients/android`)        | WorkManager behind it, and where a run gets its engine                  |
 
 The iOS client offers it, also as the app of one App
 ([standalone-ios.md](standalone-ios.md)), and so does the Android client
@@ -94,7 +94,7 @@ in those, so an App keeps one `Storage` entry per item instead of a list.
 ## When tasks run
 
 The rule is the same on every shell, and pure:
-`mobile/native/fixtures/background-tasks/schedule.json` holds its cases.
+`clients/phone-core/fixtures/background-tasks/schedule.json` holds its cases.
 
 - A task is due an interval after its last run began, or after it was
   registered. `set` keeps the times of a name that stays.

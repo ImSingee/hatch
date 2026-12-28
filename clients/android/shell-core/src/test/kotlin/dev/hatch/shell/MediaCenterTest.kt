@@ -28,7 +28,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
-/** The player's rules on a played device (`docs/media.md`; the shared cases are `mobile/native/fixtures/media/player.json`). */
+/** The player's rules on a played device (`docs/media.md`; the shared cases are `clients/phone-core/fixtures/media/player.json`). */
 @OptIn(ExperimentalCoroutinesApi::class)
 class MediaCenterTest {
     private class Apps : MediaApps {
@@ -460,7 +460,7 @@ class MediaCenterTest {
     /** `ends` of the shared cases, but for what a file is answered with ([MediaFileTest]). */
     @Test
     fun whatEndsAQueue() = runTest {
-        val cases = (Json.parse(Repo.file("mobile/native/fixtures/media/player.json").readText()) as Map<*, *>)["ends"] as List<*>
+        val cases = (Json.parse(Repo.file("clients/phone-core/fixtures/media/player.json").readText()) as Map<*, *>)["ends"] as List<*>
         var ran = 0
         for (case in cases) {
             case as Map<*, *>

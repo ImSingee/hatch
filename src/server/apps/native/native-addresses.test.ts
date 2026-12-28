@@ -9,7 +9,10 @@ import {
 const fixture = (file: string) =>
   JSON.parse(
     readFileSync(
-      new URL(`../../../../mobile/native/fixtures/${file}`, import.meta.url),
+      new URL(
+        `../../../../clients/phone-core/fixtures/${file}`,
+        import.meta.url,
+      ),
       'utf8',
     ),
   ) as Record<string, unknown>;

@@ -9,9 +9,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFails
 import kotlin.test.assertNotNull
 
-/** What is let in and out, by the cases every client has (`mobile/native/fixtures/device-http`). */
+/** What is let in and out, by the cases every client has (`clients/phone-core/fixtures/device-http`). */
 class DeviceHttpChecksTest {
-    private fun fixture(name: String) = Json.parse(Repo.file("mobile/native/fixtures/device-http/$name.json").readText()) as Map<*, *>
+    private fun fixture(name: String) = Json.parse(Repo.file("clients/phone-core/fixtures/device-http/$name.json").readText()) as Map<*, *>
 
     private fun bytes(body: Any?): ByteArray =
         when (body) {

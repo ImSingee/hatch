@@ -445,7 +445,7 @@ final class MediaCenterTests: XCTestCase {
     /// (`AVMediaDeviceTests`).
     func testWhatEndsAQueue() async throws {
         let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("../../../../../mobile/native/fixtures/media/player.json")
+            .appendingPathComponent("../../../../../clients/phone-core/fixtures/media/player.json")
         let cases = try XCTUnwrap(
             (JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as? [String: Any])?["ends"]
                 as? [[String: Any]])

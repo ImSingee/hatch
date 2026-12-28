@@ -220,7 +220,7 @@ class MediaFileTest {
     /** `ends` of the shared cases: what a file is answered with. */
     @Test
     fun whatAFileIsAnsweredWith() {
-        val cases = (Json.parse(Repo.file("mobile/native/fixtures/media/player.json").readText()) as Map<*, *>)["ends"] as List<*>
+        val cases = (Json.parse(Repo.file("clients/phone-core/fixtures/media/player.json").readText()) as Map<*, *>)["ends"] as List<*>
         var ran = 0
         for (case in cases) {
             case as Map<*, *>

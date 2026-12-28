@@ -75,7 +75,7 @@ impl Failure {
 #[cfg(test)]
 fn cases(name: &str) -> serde_json::Value {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../mobile/native/fixtures/media")
+        .join("../../../../clients/phone-core/fixtures/media")
         .join(name);
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }

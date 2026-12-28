@@ -23,7 +23,7 @@ import {
   nativePackageCapabilities,
 } from './nsh-config';
 
-const native = new URL('../../../../mobile/native/', import.meta.url);
+const native = new URL('../../../../clients/phone-core/', import.meta.url);
 const desktop = new URL(
   '../../../../clients/desktop/crates/core/src/apps/',
   import.meta.url,

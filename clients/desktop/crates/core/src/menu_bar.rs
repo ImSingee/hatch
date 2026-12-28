@@ -508,7 +508,7 @@ mod tests {
     fn a_bound_value_shows_as_every_glance_host_shows_it() {
         let shown = |text: &Value, data: &Value| bar(text, data).1;
         let numbers: Value = serde_json::from_str(include_str!(
-            "../../../../../mobile/native/fixtures/glance/widget-number-text.json"
+            "../../../../../clients/phone-core/fixtures/glance/widget-number-text.json"
         ))
         .unwrap();
         let texts = numbers["layouts"]["small"]["children"].as_array().unwrap();

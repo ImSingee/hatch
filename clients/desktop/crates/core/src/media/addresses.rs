@@ -2,7 +2,7 @@
 //! the App's own webhook with the session's token, and public `https:`
 //! addresses without it. It decides on the finished URL, and again on that of
 //! every redirect. The cases it is tested with are
-//! `mobile/native/fixtures/media/addresses.json`.
+//! `clients/phone-core/fixtures/media/addresses.json`.
 
 use crate::apps::is_app_id;
 use url::Url;

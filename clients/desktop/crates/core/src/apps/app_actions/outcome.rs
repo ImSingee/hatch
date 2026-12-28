@@ -158,7 +158,7 @@ mod tests {
     use serde_json::json;
 
     const ANSWERS: &str =
-        include_str!("../../../../../../../mobile/native/fixtures/app-actions/answers.json");
+        include_str!("../../../../../../../clients/phone-core/fixtures/app-actions/answers.json");
 
     /// `{ "repeat": { of, times } }` stands for that text, repeated.
     fn whole(value: &Value) -> Value {

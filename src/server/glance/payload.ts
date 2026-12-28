@@ -1,6 +1,6 @@
 /**
  * Live Activity APNs payloads (`apns-push-type: liveactivity`), exactly as
- * `mobile/native/fixtures/glance/activity-push-*.json` show them. Unlike
+ * `clients/phone-core/fixtures/glance/activity-push-*.json` show them. Unlike
  * notification pushes they are not encrypted: ActivityKit draws
  * `content-state` itself (`docs/glance.md`).
  */

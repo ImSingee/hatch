@@ -2,7 +2,7 @@
 //! what an App declares, how its inputs are filled, what the user picks from
 //! ([`choices`]) and what a run comes to ([`outcome`]). The rules are those of
 //! the iOS client (`AppActions.swift`, `AppActionLists.swift`), and the
-//! fixtures in `mobile/native/fixtures/app-actions` hold for both. The host
+//! fixtures in `clients/phone-core/fixtures/app-actions` hold for both. The host
 //! reads the lists and runs the actions (`host/app_actions.rs`).
 
 pub mod choices;
@@ -409,7 +409,7 @@ pub(crate) mod tests {
     }
 
     const VALUES: &str =
-        include_str!("../../../../../../mobile/native/fixtures/app-actions/values.json");
+        include_str!("../../../../../../clients/phone-core/fixtures/app-actions/values.json");
 
     #[test]
     fn the_shared_cases_fill_the_inputs() {

@@ -10,11 +10,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/**
- * The Mobile app's vectors (`mobile/src/core/surface-navigation.test.ts`,
- * `core.test.ts`), as the iOS client runs them, for a web App's view, which
- * routes to no Hatch page.
- */
+/** The iOS client's vectors for a web App's view, which routes to no Hatch page. */
 class WebSurfaceTest {
     private val origin = "https://hatch.example"
     private val ticket = "T1cketValueThatIsLongEnough_0123"

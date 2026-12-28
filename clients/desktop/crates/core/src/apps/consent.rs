@@ -1,7 +1,7 @@
 //! The second gate of a sensitive native capability
 //! (`docs/app-native-runtime.md`, "Device consent"): besides the platform's
 //! grant, the user of this device consents, per App. The rule is the one of
-//! every shell (`mobile/native/fixtures/native-consent/gate.json`), and a
+//! every shell (`clients/phone-core/fixtures/native-consent/gate.json`), and a
 //! port of Android's (`NativeConsent.kt`).
 
 use super::catalog::{ALWAYS_SENSITIVE, Params, SENSITIVE_PARAMS};
@@ -461,7 +461,7 @@ mod tests {
     use std::time::Duration;
 
     const CASES: &str =
-        include_str!("../../../../../../mobile/native/fixtures/native-consent/gate.json");
+        include_str!("../../../../../../clients/phone-core/fixtures/native-consent/gate.json");
 
     #[derive(Deserialize)]
     struct Cases {

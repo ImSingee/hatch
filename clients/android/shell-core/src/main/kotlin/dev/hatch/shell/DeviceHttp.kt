@@ -14,7 +14,7 @@ import java.util.Base64
  * what it lets out of the App's answer: no network and no state, so that
  * every rule is a function of the request. The desktop core's `check.rs` and
  * the iOS app's `DeviceHttpChecks.swift` have the same rules, and
- * `mobile/native/fixtures/device-http` the cases that all follow.
+ * `clients/phone-core/fixtures/device-http` the cases that all follow.
  */
 object DeviceHttp {
     const val CAPABILITY = "device-http"

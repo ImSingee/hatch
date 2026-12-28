@@ -14,7 +14,7 @@ import {
   WRITABLE_HEALTH_DATA_TYPES,
 } from '../../../../packages/hatch-manifest/src/native-capabilities';
 import english from '../../../../packages/hatch-platform-ui/locales/en.json';
-import fixture from '../../../../mobile/native/fixtures/health/health.json';
+import fixture from '../../../../clients/phone-core/fixtures/health/health.json';
 
 /** Whether the SDK lets an App write each of its types: `tsc` checks it. */
 const SDK: {

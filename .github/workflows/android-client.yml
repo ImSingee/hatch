@@ -3,7 +3,7 @@ name: Android Client
 # Tests the Android client's host logic (clients/android/shell-core) and
 # builds the app (clients/android) in Debug and Release, with its device
 # tests compiled, each time a change lands on master and on a pull request
-# that changes the client, the phone runtime core it links (mobile/native),
+# that changes the client, the phone runtime core it links (clients/phone-core),
 # the platform UI it ships (packages/hatch-platform-ui and the SDK code it
 # builds from) or the dependencies that build it. The device tests run only
 # on a device or an emulator: clients/android/scripts/test-device.sh.
@@ -14,7 +14,7 @@ on:
   pull_request:
     paths:
       - 'clients/android/**'
-      - 'mobile/native/**'
+      - 'clients/phone-core/**'
       - 'packages/hatch-platform-ui/**'
       - 'packages/hatch-platform-api/**'
       - 'packages/hatch-design-tokens/**'
@@ -77,7 +77,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.HATCH_NSH_SDK_CACHE }}
-          key: nsh-sdk-${{ runner.os }}-${{ hashFiles('mobile/native/nsh-sdk.json') }}
+          key: nsh-sdk-${{ runner.os }}-${{ hashFiles('clients/phone-core/nsh-sdk.json') }}
 
       # The built-in platform UI built with the SDK's NSH release, and the
       # notices.

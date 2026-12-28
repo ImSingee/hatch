@@ -332,7 +332,7 @@ final class AVMediaDeviceTests: XCTestCase {
     /// `ends` of the shared cases: what a file is answered with.
     func testWhatAFileIsAnsweredWith() async throws {
         let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .appendingPathComponent("../../../../../mobile/native/fixtures/media/player.json")
+            .appendingPathComponent("../../../../../clients/phone-core/fixtures/media/player.json")
         let cases = try XCTUnwrap(
             (JSONSerialization.jsonObject(with: Data(contentsOf: fixture)) as? [String: Any])?["ends"]
                 as? [[String: Any]])

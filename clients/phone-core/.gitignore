@@ -1,0 +1,13 @@
+# The NSH embedding SDKs and command line, fetched by scripts/fetch-nsh-sdk.mjs (nsh-sdk.json pins them).
+/ios/vendor/
+/android/vendor/
+# SwiftPM and Gradle outputs.
+/ios/**/.build/
+/ios/**/.swiftpm/
+/ios/**/Package.resolved
+/android/.gradle/
+/android/.kotlin/
+/android/**/build/
+/android/local.properties
+/fixtures/**/.nsh/
+/cli/

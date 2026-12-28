@@ -14,8 +14,8 @@ A native App that holds the `media` capability plays sound and video
 | Piece                                                              | Where                                                                                              |
 | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
 | App API                                                            | `sdk-internal/app/src/native-media.ts`; for App authors `skills/building-apps/references/media.md` |
-| Addresses, redirects and the token, which every client's core runs | `mobile/native/fixtures/media/addresses.json`                                                      |
-| `play`'s arguments, the queue, what ends playback                  | `mobile/native/fixtures/media/player.json`                                                         |
+| Addresses, redirects and the token, which every client's core runs | `clients/phone-core/fixtures/media/addresses.json`                                                 |
+| `play`'s arguments, the queue, what ends playback                  | `clients/phone-core/fixtures/media/player.json`                                                    |
 | Both in Swift                                                      | `MediaAddresses.swift` and `MediaPlayback.swift` (`HatchAppCore`)                                  |
 | The iOS client's player                                            | `MediaCenter`, `MediaCalls`, `AVMediaDevice` and `MediaLoader` (`HatchShellCore`)                  |
 | Its lock screen controls and `HatchMediaView`                      | `clients/ios/App/Sources/AppMedia.swift`                                                           |
