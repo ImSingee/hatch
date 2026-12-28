@@ -26,6 +26,11 @@ pub const THEMES: &str = ".themes";
 /// do not). A name no App id takes, as [`CACHE`].
 pub const WIDGETS: &str = ".widgets";
 
+/// The Apps' icons for the system's Shortcuts, `<App id>.png`, beside the list
+/// that names them (`host/app_actions.rs`). A name no App id takes, as
+/// [`CACHE`].
+pub const ICONS: &str = ".icons";
+
 /// The directory of the account `user_id` signs in as on the instance
 /// whose storage name is `storage`: its Apps' storage, `<App id>/` each,
 /// and NSH's caches for them ([`CACHE`]).

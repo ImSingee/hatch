@@ -52,9 +52,11 @@ app: {
   iOS 17.2 `actions`, and on iOS 26 and later `alarm`. Its Android app offers
   `background-task`, `media`, `widget`, `live-activity`, `alarm`, `actions`,
   `device-http`, `fullscreen` ([below](#full-screen)) and, on Android 14 and
-  later, `health`, and Hatch for Mac offers `menu-bar`, `media`, `fullscreen` and
-  `device-http`. No shell offers any other capability yet. Declare one only when
-  the user asks for it, and build the App so it works without it (below).
+  later, `health`. Hatch for Mac offers `menu-bar`, `media`, `fullscreen` and
+  `device-http`, and `actions` only in a build signed with a developer
+  certificate ([Actions](app-actions.md)). No shell offers any other capability
+  yet. Declare one only when the user asks for it, and build the App so it works
+  without it (below).
 - `widget`, `live-activity` and `menu-bar` are used from the backend:
   [Home-screen widgets, Live Activities and the menu bar](glance.md).
 - `alarm` rings on the phone with the App closed: [Alarms](alarms.md).

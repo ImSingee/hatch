@@ -430,14 +430,15 @@ A hairline between groups of content.
 
 The frame of an App with top-level sections. It decides the navigation from the App's own pane: a sidebar when the pane is wide, a bottom tab bar on narrow touch screens, a row of tabs at the top in a narrow desktop window. On macOS people can hide the sidebar. Each section's `content` is usually a `Page` or a `NavStack`. The selected section is the first segment of the App's address (`/<section id>`, then the section's `NavStack` path), so a deep link or a reload opens the same section and the shell can navigate between them.
 
-| Prop                  | Type                    | Description                                                                              |
-| --------------------- | ----------------------- | ---------------------------------------------------------------------------------------- |
-| `title` (required)    | `string`                | The App's name, shown above the sidebar.                                                 |
-| `sections` (required) | `readonly AppSection[]` | Two to six top-level sections.                                                           |
-| `value`               | `string`                | The selected section's id, when the App controls it.                                     |
-| `defaultValue`        | `string`                | The section shown first, when the App does not control it and the address names none.    |
-| `onChange`            | `(id: string) => void`  | Called with the new value as the user changes it.                                        |
-| `actions`             | `JSX.Element`           | Buttons at the foot of the sidebar, or at the end of the top tab row: settings, account. |
+| Prop                  | Type                    | Description                                                                                                                                                                                        |
+| --------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `title` (required)    | `string`                | The App's name, shown above the sidebar.                                                                                                                                                           |
+| `sections` (required) | `readonly AppSection[]` | Two to six top-level sections.                                                                                                                                                                     |
+| `value`               | `string`                | The selected section's id, when the App controls it.                                                                                                                                               |
+| `defaultValue`        | `string`                | The section shown first, when the App does not control it and the address names none.                                                                                                              |
+| `onChange`            | `(id: string) => void`  | Called with the new value as the user changes it.                                                                                                                                                  |
+| `actions`             | `JSX.Element`           | Buttons at the foot of the sidebar, or at the end of the top tab row: settings, account.                                                                                                           |
+| `shortcuts`           | `AppShortcuts`          | What the user opens from every section: a list under the sections in the sidebar, a menu at the end of the top tab row. A bottom tab bar has no room for them: show them on a page of the App too. |
 
 #### NavStack
 
@@ -1753,6 +1754,28 @@ One top-level section of the App.
 | `badge`              | `string`            | A short count or word beside the label, such as unread items.     |
 | `disabled`           | `boolean`           | Turns it off: it shows dimmed and takes no input.                 |
 | `content` (required) | `() => JSX.Element` |                                                                   |
+
+#### AppShortcuts
+
+What the user keeps at hand from every section, such as pinned things.
+
+| Field              | Type                     | Description                                                  |
+| ------------------ | ------------------------ | ------------------------------------------------------------ |
+| `title` (required) | `string`                 | The heading over them, and the name of their menu: "Pinned". |
+| `icon` (required)  | `IconData`               | The icon of the menu's button.                               |
+| `items` (required) | `readonly AppShortcut[]` | The items.                                                   |
+
+#### AppShortcut
+
+One of the `AppShell`'s shortcuts.
+
+| Field                | Type                   | Description                                                                                              |
+| -------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------- |
+| `id` (required)      | `string`               |                                                                                                          |
+| `label` (required)   | `string`               | What it is, in sentence case; screen readers read it as its name.                                        |
+| `icon` (required)    | `IconTileIcon`         | The picture before the label: an image, else a monogram.                                                 |
+| `onPress` (required) | `() => void`           | Called when it is pressed.                                                                               |
+| `menu`               | `readonly MenuEntry[]` | The row's context menu in the sidebar: a right click (or Control-click), a held finger on touch screens. |
 
 #### TabItem
 

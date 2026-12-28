@@ -339,8 +339,9 @@ neither.
   permission; without it the server goes on, and only the list of Apps shows it.
   The screen of an alarm that is swiped away ends none.
 - **A device that sleeps** takes a request as its Wi-Fi wakes it, which not
-  every one does at once. After more than a few seconds asleep it asks for the
-  grant first, and lets nobody in before the instance answered. Hatch keeps it
+  every one does at once. After more than about 10 seconds asleep it asks for the
+  grant first, and lets nobody in before the instance answered, nor passes on a
+  request of someone who connected before it slept. Hatch keeps it
   awake while someone who was let in is connected; for anyone else until the
   grant is read, and 3 seconds more. Its log counts the connections that asked nothing.
 - **A revoke may be missed** by a device that sleeps: it hears of one as it

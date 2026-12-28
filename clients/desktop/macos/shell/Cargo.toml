@@ -15,6 +15,11 @@ crate-type = ["cdylib"]
 test = false
 doctest = false
 
+[features]
+# With the Swift part that offers the Apps' actions to Shortcuts, compiled by
+# scripts/build-intents-macos.sh: HATCH_INTENTS_LIB names its library.
+intents = []
+
 [target.'cfg(target_os = "macos")'.dependencies]
 hatch-desktop.workspace = true
 
