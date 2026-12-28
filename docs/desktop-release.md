@@ -24,7 +24,8 @@ no app without a team.
    else of the secrets.
 2. The **macOS** job tests and builds as ever, then packs the app with
    `package-macos.sh --to-sign`. It has no certificate and never names the
-   environment.
+   environment. What it hands over is what gets signed, so every action in
+   the workflow is pinned to a commit: keep it so.
 3. **Sign the Mac app** gets those archives and runs
    `clients/desktop/scripts/release-macos.sh`: no package is installed and
    nothing is built there, so no other project's code runs beside the
