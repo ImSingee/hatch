@@ -1,22 +1,26 @@
-import { locale, signal, untracked } from 'nsh';
+import { computed, locale, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
-import { boundedText, grownText } from '../core/steps';
+import { boundedText, grownText, keptText } from '../core/steps';
 import type { BoundedText } from '../core/steps';
 
 /** What shows of `text`, which can be long and still grow: without its middle
- * unless `all`, and with the same part left out while the user reads away
- * from its end. */
+ * unless `all`. While the user reads away from its end, the same part is left
+ * out and no line goes. */
 export function createBounded(
   text: () => string,
   all: () => boolean = () => false,
 ) {
   /** What was shown when the user left the end. */
   const left = signal<BoundedText | null>(null);
+  let kept = '';
+  const whole = computed(() => {
+    kept = left() ? keptText(text(), kept) : text();
+    return kept;
+  });
   const shown = (): BoundedText => {
-    const now = text();
-    if (all()) return boundedText(now, Infinity);
+    if (all()) return boundedText(whole(), Infinity);
     const at = left();
-    return at ? grownText(now, at) : boundedText(now);
+    return at ? grownText(whole(), at) : boundedText(whole());
   };
   return {
     shown,

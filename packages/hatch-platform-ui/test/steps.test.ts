@@ -17,6 +17,7 @@ import {
   argumentTarget,
   boundedText,
   grownText,
+  keptText,
   editDiff,
   requestJson,
   stepInputs,
@@ -261,5 +262,28 @@ describe('a long text', () => {
     const shown = boundedText('a'.repeat(30_000));
     for (const text of ['b'.repeat(30_000), `${'a'.repeat(8000)}final`])
       expect(grownText(text, shown)).toEqual(boundedText(text));
+  });
+
+  it('keeps what is read of a command of which only the newest lines come', () => {
+    const beds = (from: number, to: number) =>
+      Array.from({ length: to - from }, (_, i) => `bed ${from + i}\n`).join('');
+    const newest = (from: number, to: number) =>
+      `… (earlier output omitted)\n${beds(from, to)}`;
+    // The whole output still, then its newest lines, then newer ones.
+    const once = keptText(newest(40, 140), beds(0, 100));
+    expect(once).toBe(beds(0, 140));
+    expect(keptText(newest(40, 140), once)).toBe(once);
+    expect(keptText(newest(90, 190), newest(40, 140))).toBe(newest(40, 190));
+    // Lines between that never came.
+    expect(keptText(newest(300, 400), beds(0, 100))).toBe(
+      `${beds(0, 100)}\n${newest(300, 400)}`,
+    );
+    // Lines that are all the same.
+    const same = `… (earlier output omitted)\n${'wet\n'.repeat(50)}`;
+    expect(keptText(same, same)).toBe(same);
+    // No more than an opened step can hold; the whole text of an ended one.
+    const full = 'x'.repeat(59_990);
+    expect(keptText(newest(300, 400), full)).toBe(full);
+    expect(keptText(beds(0, 400), newest(300, 400))).toBe(beds(0, 400));
   });
 });

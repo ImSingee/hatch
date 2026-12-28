@@ -3862,12 +3862,13 @@ test('a call opened while it runs stays open in the saved reply', async () => {
   expect(app.shows('label:Water the beds, water')).toBe(true);
 });
 
-test('an output that grows stays where the user reads in it', async () => {
-  const lines = (to: number) =>
-    Array.from(
-      { length: to },
-      (_, index) => `bed ${index} ${'.'.repeat(40)}`,
-    ).join('\n');
+test('the output of a running command stays where the user reads in it', async () => {
+  // As the instance sends it: the newest lines only.
+  const lines = (from: number, to: number) =>
+    `… (earlier output omitted)\n${Array.from(
+      { length: to - from },
+      (_, index) => `bed ${from + index} ${'.'.repeat(40)}`,
+    ).join('\n')}`;
   const update = (seq: number, output: string) => ({
     seq,
     event: { type: 'tool_update', id: 't1', name: 'run_command', output },
@@ -3901,9 +3902,9 @@ test('an output that grows stays where the user reads in it', async () => {
               args: { purpose: 'Water the beds', command: 'water' },
             },
           },
-          update(3, lines(401)),
+          update(3, lines(320, 401)),
         ]);
-      if (after < 4) return asked.then(() => sse([update(4, lines(460))]));
+      if (after < 4) return asked.then(() => sse([update(4, lines(380, 460))]));
       return new Promise(() => undefined);
     },
   });
@@ -3917,20 +3918,15 @@ test('an output that grows stays where the user reads in it', async () => {
   await app.waitFor('label:Water the beds, water, running');
   await app.press('label:Water the beds, water, running');
   await app.waitFor('text:/bed 400 /');
-  /** The first line after what is left out. */
-  const from = Array.from({ length: 401 }, (_, index) => index).find((index) =>
-    app.shows(`text:/^bed ${index} [\\s\\S]*bed 400 /`),
-  )!;
-  expect(from).toBeGreaterThan(100);
   const place = () =>
-    app.layout(`text:/^bed ${from} /`)!.y - app.layout('text:Output')!.y;
+    app.layout('text:/bed 320 /')!.y - app.layout('text:Output')!.y;
   const end = place();
-  await app.scroll(`text:/^bed ${from} /`, -200);
+  await app.scroll('text:/bed 320 /', -200);
   await app.waitUntil(() => place() > end);
   const before = place();
   more();
   await app.waitFor('text:/bed 459 /');
-  expect(app.shows(`text:/^bed ${from} /`)).toBe(true);
+  expect(app.shows('text:/bed 320 /')).toBe(true);
   expect(place()).toBe(before);
 });
 

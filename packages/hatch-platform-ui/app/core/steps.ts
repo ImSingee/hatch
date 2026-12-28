@@ -468,6 +468,28 @@ export function grownText(text: string, shown: BoundedText): BoundedText {
   };
 }
 
+/** What the instance puts before the newest lines of a command that runs, once
+ * its output is longer than what it sends of it (`src/agent/runtime.ts`). */
+const EARLIER_OMITTED = '… (earlier output omitted)\n';
+/** As much as the instance keeps of an output. */
+const MAX_KEPT_TEXT = 60_000;
+
+/** `text` as someone goes on reading it who has read `kept`. The newest lines
+ * of a command drop the ones before them, which must stay where they are read:
+ * they are added to `kept`, after what says that some are missing if there are
+ * lines between. Past `MAX_KEPT_TEXT` it grows no more. */
+export function keptText(text: string, kept: string): string {
+  if (!text.startsWith(EARLIER_OMITTED) || text === kept) return text;
+  const newest = text.slice(EARLIER_OMITTED.length);
+  // Where `kept` ends with what the newest lines start with.
+  const line = newest.slice(0, newest.indexOf('\n') + 1) || newest;
+  let at = kept.indexOf(line, Math.max(0, kept.length - newest.length));
+  while (at >= 0 && !newest.startsWith(kept.slice(at)))
+    at = kept.indexOf(line, at + 1);
+  const all = at >= 0 ? kept.slice(0, at) + newest : `${kept}\n${text}`;
+  return all.length > MAX_KEPT_TEXT ? kept : all;
+}
+
 /** A text's start and end, and how many characters between them are left
  * out. The cuts are at line ends where one is near. */
 export function boundedText(text: string, limit = MAX_STEP_TEXT): BoundedText {
