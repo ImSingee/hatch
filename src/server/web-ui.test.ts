@@ -101,6 +101,7 @@ describe('which web UI answers a page', () => {
     '/settings',
     '/settings/backends',
     '/settings/builder',
+    '/settings/notifications',
     '/settings/agent-runner',
     '/settings/about',
     '/settings/account',
@@ -120,7 +121,6 @@ describe('which web UI answers a page', () => {
   });
 
   it.each([
-    '/settings/notifications',
     '/app/notes/tasks',
     '/executions',
     '/no-such-page',

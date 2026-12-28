@@ -1,6 +1,7 @@
 /**
- * Instance administration RPCs (users, sign-up, Tailscale, models): the services
- * behind the Web UI's settings, for every credential, never anonymous.
+ * Instance administration RPCs (users, sign-up, Tailscale, models, what the
+ * notification settings refuse): the services behind the Web UI's settings, for
+ * every credential, never anonymous.
  */
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';

@@ -45,14 +45,18 @@ service NotificationService {
   // credential's. A device's push is signed with the key for its app's topic
   // and APNs environment. Private keys are stored encrypted, never returned.
   rpc ListApnsCredentials(ListApnsCredentialsRequest) returns (ListApnsCredentialsResponse);
+  // APNS_KEY_INVALID (400) when the private key is not an APNs .p8 key.
   rpc CreateApnsCredential(CreateApnsCredentialRequest) returns (CreateApnsCredentialResponse);
   // A new key in place of the old one; devices keep their registration.
+  // APNS_KEY_INVALID as above.
   rpc ReplaceApnsCredential(ReplaceApnsCredentialRequest) returns (ReplaceApnsCredentialResponse);
   // Devices of the app stay registered; their pushes fail until it has a key.
   rpc DeleteApnsCredential(DeleteApnsCredentialRequest) returns (DeleteApnsCredentialResponse);
 
   rpc ListDestinations(ListDestinationsRequest) returns (ListDestinationsResponse);
   rpc CreateWebhook(CreateWebhookRequest) returns (CreateWebhookResponse);
+  // NOTIFICATION_DEVICE_PUSH_OFF (409) on enabling a device whose user turned
+  // push off in its app: only that app turns it on again.
   rpc UpdateDestination(UpdateDestinationRequest) returns (UpdateDestinationResponse);
   rpc RotateWebhookSecret(RotateWebhookSecretRequest) returns (RotateWebhookSecretResponse);
   rpc DeleteDestination(DeleteDestinationRequest) returns (DeleteDestinationResponse);
@@ -86,6 +90,7 @@ service NotificationService {
 
   // Response routes: where answers to reply forms are sent.
   rpc ListResponseRoutes(ListResponseRoutesRequest) returns (ListResponseRoutesResponse);
+  // NOTIFICATION_AGENT_NO_MODEL (409) for the Agent without any AI model.
   rpc CreateResponseRoute(CreateResponseRouteRequest) returns (CreateResponseRouteResponse);
   rpc UpdateResponseRoute(UpdateResponseRouteRequest) returns (UpdateResponseRouteResponse);
   rpc DeleteResponseRoute(DeleteResponseRouteRequest) returns (DeleteResponseRouteResponse);
