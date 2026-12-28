@@ -15,23 +15,31 @@ const tagsPending = () =>
         .length === 0,
   );
 
+/** The files that came to the page and to the frame NSH runs the UI in, which
+ * loads the UI's code itself and has a list of its own. */
+const filesCame = () =>
+  [window, ...Array.from({ length: frames.length }, (_, i) => frames[i])]
+    .map((view) => {
+      try {
+        return view.performance.getEntriesByType('resource').length;
+      } catch {
+        // Of another site: none of NSH's.
+        return 0;
+      }
+    })
+    .reduce((sum, count) => sum + count, 0);
+
 export function start(
   files: EarlyFiles,
   screens: string[],
   times?: LoadingTimes,
 ): () => void {
   const { arrived, stop } = watchLoading(
-    () => early.pending() || tagsPending(),
+    { pending: () => early.pending() || tagsPending(), came: filesCame },
     times,
   );
   const early = loadEarly(files, screens, arrived);
-  // Those of others too: of NSH's scripts, and of the UI once it runs.
-  const observer = new PerformanceObserver(arrived);
-  observer.observe({ type: 'resource' });
   // The name NSH's start script looks for: it takes these answers.
   Object.assign(window, { fetches: early.answers });
-  return () => {
-    observer.disconnect();
-    stop();
-  };
+  return stop;
 }

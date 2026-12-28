@@ -72,17 +72,19 @@ const TIMES: LoadingTimes = {
 };
 
 /**
- * Follows the start from the page's first script on. `pending`: the files
- * still on their way. Time counts in steps, not by the clock: while the
+ * Follows the start from the page's first script on. `pending`: whether files
+ * the page knows of are still on their way; `came`: how many came, those that
+ * others asked for too. Time counts in steps, not by the clock: while the
  * machine sleeps or the engine keeps the page busy, nothing can arrive.
  */
 export function watchLoading(
-  pending: () => boolean,
+  { pending, came }: { pending: () => boolean; came: () => number },
   times: LoadingTimes = TIMES,
 ): { arrived: () => void; stop: () => void } {
   const page = document.documentElement;
   let waited = 0;
   let quiet = 0;
+  let known = 0;
   /** A script of the page itself did not load. */
   let broken = '';
   let status: HTMLElement | null = null;
@@ -112,7 +114,9 @@ export function watchLoading(
   const observer = new MutationObserver(show);
   const timer = setInterval(() => {
     waited += times.tickMs;
-    quiet += times.tickMs;
+    const now = came();
+    quiet = now === known ? quiet + times.tickMs : 0;
+    known = now;
     if (!status) {
       status = document.getElementById(STATUS);
       if (status)

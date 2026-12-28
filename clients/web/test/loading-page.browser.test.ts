@@ -9,6 +9,7 @@ import { start } from '../src/start';
 
 const TIMES = { slowMs: 100, stalledMs: 400, stuckMs: 1200, tickMs: 20 };
 const FILES: EarlyFiles = {
+  build: 'test',
   files: ['/api/platform-ui/nsh.wasm'],
   engine: [0],
   every: [],
@@ -119,6 +120,20 @@ test('a UI that has all its files and does not start says that', async () => {
   await expect
     .element(page.getByText('It does not start').first())
     .toBeVisible();
+});
+
+test('files that come to the frame of the UI count too', async () => {
+  engine.close();
+  const frame = document.createElement('iframe');
+  document.body.append(frame);
+  for (let i = 0; i < 8; i += 1) {
+    const image = frame.contentDocument!.createElement('img');
+    image.src = `/favicon.ico?${Math.random()}`;
+    frame.contentDocument!.body.append(image);
+    await wait(TIMES.stuckMs / 5);
+    expect(document.documentElement.dataset.loading).not.toBe('stuck');
+  }
+  await expect.element(classic()).toBeVisible();
 });
 
 test('nothing of it is left once the UI runs', async () => {

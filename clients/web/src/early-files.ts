@@ -9,6 +9,8 @@
  * the same HTTP cache, and WebKit downloads a preload still on its way twice.
  */
 export type EarlyFiles = {
+  /** Another one whenever one of the files is another. */
+  build: string;
   /** Their addresses; the lists below name them by their place in this one. */
   files: string[];
   /** The engine and the UI's code: the first screen waits for these. */
@@ -53,20 +55,22 @@ function keepLoaded(build: string, screens: string[]): void {
  * before that is there: they wait for it. Files that came on an earlier visit
  * are left to NSH, as asking for them only takes a slow device's time.
  *
- * Returns the answers NSH takes itself, by address, as its own first script
- * does: those of the engine and its parts. The rest it finds in the browser's
- * cache.
+ * Returns the answers NSH takes itself, by address, as from its own first
+ * script: those of the engine and its parts. The rest its frame finds in the
+ * browser's cache.
  */
 export function loadEarly(
-  { files, engine, every, screens: byScreen }: EarlyFiles,
+  { build, files, engine, every, screens: byScreen }: EarlyFiles,
   screens: string[],
   onBytes: () => void,
 ): { answers: Map<string, Promise<Response>>; pending: () => boolean } {
   const answers = new Map<string, Promise<Response>>();
+  const isWasm = (index: number) => files[index].endsWith('.wasm');
   let onTheirWay = 0;
   /** `true` once the whole file is there. */
-  const load = async (index: number, taken: boolean): Promise<boolean> => {
+  const load = async (index: number): Promise<boolean> => {
     const url = new URL(files[index], document.baseURI).href;
+    const taken = isWasm(index);
     onTheirWay += 1;
     try {
       // The small ones must not take the line from the engine.
@@ -86,8 +90,6 @@ export function loadEarly(
     }
   };
 
-  // The UI's code names all others by their content, so its name is the build.
-  const build = engine.map((index) => files[index]).join();
   const loaded = loadedScreens(build);
   const missing = screens.filter((name) => !loaded?.includes(name));
   const wanted = [
@@ -96,13 +98,10 @@ export function loadEarly(
       ...missing.flatMap((name) => byScreen[name] ?? []),
     ]),
   ];
-  const isPart = (index: number) => files[index].endsWith('.wasm');
-  const engineLoads = engine.map((index) => load(index, true));
-  const small = wanted
-    .filter((index) => !isPart(index))
-    .map((index) => load(index, false));
+  const engineLoads = engine.map(load);
+  const small = wanted.filter((index) => !isWasm(index)).map(load);
   void Promise.all(engineLoads).then(async (came) => {
-    const parts = wanted.filter(isPart).map((index) => load(index, true));
+    const parts = wanted.filter(isWasm).map(load);
     const all = [...came, ...(await Promise.all([...small, ...parts]))];
     if (missing.length && all.every(Boolean))
       keepLoaded(build, [...(loaded ?? []), ...missing]);

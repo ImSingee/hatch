@@ -7,6 +7,7 @@
  * `<out>/files/` is what it loads, from `/api/platform-ui/`
  * (`src/server/web-ui.ts`), each file named by its content.
  */
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -178,7 +179,7 @@ function earlyFiles(files: string, page: string): EarlyFiles {
         return place < 0 ? all.push(name) - 1 : place;
       });
   };
-  return {
+  const early = {
     engine: places(engine),
     every: places(every, engine),
     screens: Object.fromEntries(
@@ -195,6 +196,10 @@ function earlyFiles(files: string, page: string): EarlyFiles {
       }),
     ),
     files: all.map((name) => FILES_URL + name),
+  };
+  return {
+    build: createHash('sha256').update(all.join()).digest('hex').slice(0, 10),
+    ...early,
   };
 }
 
