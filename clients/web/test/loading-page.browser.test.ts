@@ -96,9 +96,18 @@ test('a file that fails offers the classic UI at once, with the error', async ()
 });
 
 test("a page whose own script fails offers it too: NSH's cannot say so", async () => {
-  const script = document.createElement('script');
-  document.body.append(script);
-  script.dispatchEvent(new Event('error'));
+  const fail = (src: string) => {
+    const script = document.createElement('script');
+    // Not run, only named.
+    script.type = 'text/plain';
+    script.src = src;
+    document.body.append(script);
+    script.dispatchEvent(new Event('error'));
+  };
+  fail('https://extension.example.test/x.js');
+  await wait(100);
+  await expect.element(classic()).not.toBeInTheDocument();
+  fail('/api/platform-ui/nsh-start.js');
   await expect.element(classic()).toBeVisible();
 });
 

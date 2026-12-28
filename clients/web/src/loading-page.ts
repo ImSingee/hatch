@@ -13,6 +13,7 @@ const STATUS = 'status';
  * checks that it still does. */
 const NOT_STARTED = /could not start/i;
 const LOADING = 'loading';
+const FILES = '/api/platform-ui/';
 
 export type LoadingState =
   /** The logo alone. */
@@ -124,6 +125,8 @@ export function watchLoading(
   }, times.tickMs);
   const onError = ({ target }: Event) => {
     if (!(target instanceof HTMLScriptElement) || status?.hidden) return;
+    // A browser's extensions add scripts of their own.
+    if (!target.src.startsWith(new URL(FILES, location.origin).href)) return;
     broken = target.src;
     show();
   };
