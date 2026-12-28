@@ -4,8 +4,10 @@ import { Text } from '../display/Text';
 import { AlertDialogHost } from '../feedback/Dialog';
 import { ToastRegion } from '../feedback/Toast';
 import builtInTheme from '../theme.json';
+import { If } from './control';
 import { look } from './env';
 import { followLanguage } from './language';
+import { toastsOnPage } from './overlay';
 import { platformTheme } from './platform';
 import { followTitle } from './shell';
 import { keepTheme, scopedTokens } from './theme-scope';
@@ -112,7 +114,9 @@ function Root(props: { app: Component }): JSX.Element {
   return (
     <View class="flex-1 bg-surface-window text-foreground font-sans">
       <App />
-      <ToastRegion />
+      <If when={toastsOnPage()}>
+        <ToastRegion />
+      </If>
       <AlertDialogHost />
     </View>
   );
@@ -222,7 +226,9 @@ function WidgetRoot(props: { id: string }): JSX.Element {
       >
         <Widget />
       </View>
-      <ToastRegion />
+      <If when={toastsOnPage()}>
+        <ToastRegion />
+      </If>
       <AlertDialogHost />
     </View>
   );
