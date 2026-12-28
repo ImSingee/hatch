@@ -5,9 +5,9 @@
 //! `nsh-updater` decides what may install: the manifest carries an Ed25519
 //! signature of the key compiled in, names a newer version, and gives the
 //! SHA-256 and size of each archive. So neither the server nor the network
-//! can offer anything the holder of that key did not sign. The app itself
-//! is signed ad hoc, which names nobody: macOS adds only that the new app is
-//! whole.
+//! can offer anything the holder of that key did not sign. Whose signature
+//! the app itself has is not looked at, so one signed ad hoc updates to a
+//! release's: macOS adds only that the new app is whole.
 
 use crate::instance::{client_builder, direct_client, http_client};
 use crate::origin::{instance_origin, is_loopback};

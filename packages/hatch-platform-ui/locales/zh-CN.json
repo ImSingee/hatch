@@ -120,6 +120,12 @@
       "recent": "最近的对话",
       "all": "全部对话",
       "none": "还没有对话"
+    },
+    "pages": {
+      "title": "小组件",
+      "page": "第 %{index} 个小组件，共 %{total} 个：来自 %{app} 的 %{name}",
+      "all": "全部小组件",
+      "one": "每次一个"
     }
   },
   "dashboards": {

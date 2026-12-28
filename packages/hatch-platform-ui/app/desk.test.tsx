@@ -76,6 +76,21 @@ const DASHBOARDS: Record<string, unknown> = {
   },
 };
 
+/** The second dashboard with two widgets of its own. */
+const SECOND = {
+  ...(DASHBOARDS.d2 as object),
+  widgets: [
+    widget('p4', 'sprouts', 'Sprouts', 'web'),
+    widget('p5', 'seeds', 'Seeds', 'web'),
+  ],
+  layouts: {
+    mobile: [
+      { id: 'p4', x: 0, y: 2, w: 4, h: 2 },
+      { id: 'p5', x: 0, y: 0, w: 4, h: 2 },
+    ],
+  },
+};
+
 const APPS = [
   {
     id: 'a1',
@@ -109,6 +124,8 @@ type Instance = {
   harvestRuntime?: string | null;
   /** The second dashboard's name. */
   secondName: string;
+  /** The second dashboard has two widgets of its own. */
+  secondWidgets: boolean;
   /** The counter widget's name, and its App's. */
   counterName: string;
   appName: string;
@@ -156,6 +173,7 @@ function instance(settings: Partial<Instance> = {}) {
     one: false,
     harvestNative: false,
     secondName: 'Greenhouse',
+    secondWidgets: false,
     counterName: 'Counter',
     appName: 'Garden desk',
     firstFails: false,
@@ -188,9 +206,9 @@ function instance(settings: Partial<Instance> = {}) {
           (id === 'd2' && state.secondFails)
         )
           return { status: 503, body: { code: 'unavailable' } };
-        const detail = DASHBOARDS[id] as
-          | { widgets: { id: string; runtime: string }[] }
-          | undefined;
+        const detail = (
+          id === 'd2' && state.secondWidgets ? SECOND : DASHBOARDS[id]
+        ) as { widgets: { id: string; runtime: string }[] } | undefined;
         return detail
           ? {
               detail: {
@@ -1162,4 +1180,58 @@ test("draws a native widget's card in its App's own theme, not a web one's", asy
   await app.waitFor('text:Counter');
   await app.waitUntil(() => ink('text:Counter') === '#F0E0D0');
   expect(ink('text:Harvest')).not.toBe('#F0E0D0');
+});
+
+test('shows a widget a page on a phone in a browser, and all when asked', async () => {
+  const { network } = instance({ secondWidgets: true });
+  const phone = { network, platform: 'web', width: 390, height: 844 } as const;
+  const app = await openDesk({ ...phone, host: host() });
+  const left = (name: string) => app.layout(`text:${name}`)!.x;
+  const onShow = (name: string) => left(name) >= 0 && left(name) < 390;
+  const page = (index: number, name: string) =>
+    `label:Widget ${index} of 2: ${name} from Garden desk`;
+  await app.waitFor(`${page(2, 'Harvest')} >> nth=0`);
+  expect([onShow('Counter'), onShow('Harvest')]).toEqual([true, false]);
+  // One row of dots: the title's menu has the dashboards.
+  expect(app.shows('label:Greenhouse')).toBe(false);
+  await app.press(`${page(2, 'Harvest')} >> nth=1`);
+  await app.waitUntil(() => onShow('Harvest') && !onShow('Counter'));
+  // The keyboard goes on into the next widget: its page is the one on show.
+  const current = (index: number, name: string) =>
+    app.accessibility(`${page(index, name)} >> nth=1`)?.selected;
+  await app.press(`${page(1, 'Counter')} >> nth=1`);
+  await app.waitUntil(() => onShow('Counter') && !onShow('Harvest'));
+  for (let step = 0; step < 20 && !current(2, 'Harvest'); step += 1)
+    await app.keyboard.press('tab');
+  expect(current(2, 'Harvest')).toBe(true);
+  await app.waitUntil(() => onShow('Harvest') && !onShow('Counter'));
+  // Widgets are not made again as the pages go by.
+  expect(widgetOpens(app)).toHaveLength(1);
+
+  // Another dashboard starts at its first widget, the one at the top.
+  await app.press('label:Garden >> nth=0');
+  await app.press('text:Greenhouse');
+  await app.waitFor('text:Seeds');
+  await app.waitFor(`${page(1, 'Seeds')} >> nth=0`);
+  await app.waitUntil(() => onShow('Seeds'));
+  expect(onShow('Sprouts')).toBe(false);
+
+  await app.press('label:All widgets');
+  await app.waitUntil(() => onShow('Sprouts') && onShow('Seeds'));
+  // This device keeps it.
+  const again = await openDesk({
+    ...phone,
+    host: host(),
+    storage: app.storage(),
+  });
+  await again.waitFor('label:One at a time');
+  // Its widgets started once, in the column.
+  expect(widgetOpens(again)).toHaveLength(1);
+  await again.press('label:One at a time');
+  await again.waitFor('label:All widgets');
+
+  // A native client's phone has them in one column.
+  const native = await openDesk({ ...phone, platform: 'ios', host: host() });
+  expect(native.shows('label:All widgets')).toBe(false);
+  expect(native.shows('label:Greenhouse')).toBe(true);
 });

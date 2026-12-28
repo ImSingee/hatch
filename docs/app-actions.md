@@ -9,8 +9,9 @@ contract between the platform, `@hatch/app/native` and the clients.
 The iOS client offers them on iOS 17.2 and later ([below](#the-ios-client)),
 the Android client on every version it runs on ([below](#the-android-client)).
 The macOS client does on macOS 14 and later, in a build signed with a developer
-certificate ([below](#the-macos-client)): **the builds people download are
-signed ad hoc and offer none**.
+certificate ([below](#the-macos-client)): a release is one
+([desktop-release.md](desktop-release.md)), **a build of master is signed ad
+hoc and offers none**.
 
 | Part                                                   | What it does                                                          |
 | ------------------------------------------------------ | --------------------------------------------------------------------- |
@@ -193,8 +194,9 @@ through one function, in JSON (`app/src/platform/macos_shortcuts.rs`).
 
 - **Only a signed build has them.** macOS starts no app without a team id for
   an intent, so `scripts/bundle-macos.sh` builds the Swift part in with
-  `--identity` alone. Any other build has none of it, and Shortcuts lists
-  nothing that would not run. Hatch has to be in an Applications folder.
+  `--identity` alone, and `--to-sign` for a release, which is signed later
+  ([desktop-release.md](desktop-release.md)). Any other build has none of it,
+  and Shortcuts lists nothing that would not run. Hatch has to be in an Applications folder.
 - **From macOS 14**, as the choice in Choice follows the action
   (`@IntentParameterDependency`). Hatch itself runs from 13.
 - **The application of one App** offers none; Hatch offers that App's.
