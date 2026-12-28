@@ -85,8 +85,9 @@ export function watchLoading(
   }: {
     pending: () => boolean;
     came: () => number;
-    /** Called when it is quiet: from then on `pending` knows of every file. */
-    askForRest: () => void;
+    /** Makes `pending` know of every file; `false` when it did. Not at once:
+     * WebKit loads a file twice that is asked for while it is on its way. */
+    askForRest: () => boolean;
   },
   times: LoadingTimes = TIMES,
 ): { arrived: () => void; stop: () => void } {
@@ -126,7 +127,7 @@ export function watchLoading(
     const now = came();
     quiet = now === known ? quiet + times.tickMs : 0;
     known = now;
-    if (quiet >= times.slowMs) askForRest();
+    if (quiet >= times.stalledMs && !pending() && askForRest()) quiet = 0;
     if (!status) {
       status = document.getElementById(STATUS);
       if (status)

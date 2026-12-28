@@ -180,7 +180,7 @@ named by its content or `nsh package` writes another page than expected.
   names from what `nsh package` wrote (`earlyFiles`), and fails when it finds a
   screen's file no more. Later visits ask only for the engine and for
   screens this browser has not had yet: local storage (`hatch.web.loaded`) keeps
-  which screens of this build have come. When nothing arrives for four seconds
+  which screens of this build have come. When nothing arrives for ten seconds
   they ask for all, as the browser may have dropped some.
 - Until the UI runs the page shows the logo, and after four seconds that it is
   still loading (`clients/web/src/loading-page.ts`). "Try again" and "Open the

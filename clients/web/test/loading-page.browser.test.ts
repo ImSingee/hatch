@@ -149,7 +149,7 @@ test('a later visit follows files the browser has dropped as well', async () => 
     TIMES,
   );
   engine.close();
-  await wait(TIMES.slowMs + 100);
+  await wait(TIMES.stalledMs + 100);
   // `engine` is now the answer of the file asked for last.
   await deliver(TIMES.stuckMs + 300);
   await expect.element(classic()).not.toBeInTheDocument();

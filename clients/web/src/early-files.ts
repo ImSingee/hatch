@@ -66,8 +66,9 @@ export function loadEarly(
 ): {
   answers: Map<string, Promise<Response>>;
   pending: () => boolean;
-  /** Asks for the files left to NSH too: the browser may have dropped them. */
-  askForRest: () => void;
+  /** Asks for the files left to NSH too, as the browser may have dropped
+   * them; `false` when there are none, or no more. */
+  askForRest: () => boolean;
 } {
   const answers = new Map<string, Promise<Response>>();
   const isWasm = (index: number) => files[index].endsWith('.wasm');
@@ -115,17 +116,18 @@ export function loadEarly(
     if (missing.length && all.every(Boolean))
       keepLoaded(build, [...(loaded ?? []), ...missing]);
   });
-  let rest = loaded
+  const rest = loaded
     ? new Set([...every, ...screens.flatMap((name) => byScreen[name] ?? [])])
     : new Set<number>();
   return {
     answers,
     pending: () => onTheirWay > 0,
     askForRest: () => {
-      const known = new Set(wanted);
+      const left = [...rest].filter((index) => !wanted.includes(index));
+      rest.clear();
       // NSH has asked for the parts itself by now, so none is kept for it.
-      for (const index of rest) if (!known.has(index)) void load(index, false);
-      rest = new Set();
+      for (const index of left) void load(index, false);
+      return left.length > 0;
     },
   };
 }
