@@ -558,7 +558,7 @@ test('keeps what was typed when the user presses Escape', async () => {
 
 test('is not left while it is being sent', async () => {
   const server = instance();
-  server.slow.CreateRoute = 400;
+  server.slow.CreateRoute = 2000;
   const app = await openSettings(server);
   await app.press('label:New route');
   await choose(app, 'label:Send it to', 'House');
@@ -573,7 +573,7 @@ test('is not left while it is being sent', async () => {
 
 test('keeps the parts of a form as they are while it is being sent', async () => {
   const server = instance();
-  server.slow.UpdateChannel = 400;
+  server.slow.UpdateChannel = 2000;
   const app = await openSettings(server);
   await act(app, 'CI', 'Edit channel');
   await app.press('label:Add kind');
