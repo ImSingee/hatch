@@ -86,8 +86,8 @@ subcommand selects it.
 - `hatch app data-table get <id> --table <name> --id <row-id> [--field <name>]
   --json` prints one row, or one field of it, whole. Read a shortened value
   this way before you change it; never write the shortened text back. A row or
-  field over 256 KiB, which only SQL can make, is refused: read it in parts
-  with `hatch app data-table sql` and `substr`.
+  field over 256 KiB is refused: read it in parts with
+  `hatch app data-table sql` and `substr`.
 
 - `hatch app data-table mutate <id> --file <path|-> --json` atomically applies
   up to 100 operations. One failed operation rolls back the batch:
@@ -121,7 +121,7 @@ subcommand selects it.
 
 - `hatch app data-table migrations <id> --json` lists the applied schema
   changes with their SQL, newest first, up to 50 a page and fewer when the SQL
-  is long. While the answer has a `nextCursor`, pass it as `--cursor` for the
+  is long. While `nextCursor` is not `null`, pass it as `--cursor` for the
   older ones.
 - `hatch app data-table sql <id> --file <query.sql|-> --json` is only for joins, aggregates, or complex repair that structured
   operations cannot express. It may use data-oriented SELECT, INSERT, UPDATE,

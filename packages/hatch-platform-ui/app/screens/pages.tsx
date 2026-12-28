@@ -36,7 +36,7 @@ export function createPages<T, P extends object = object>(
   cleanup(() => controller.abort());
   const loading = signal(false);
   const failed = signal<unknown>(null);
-  /** How many rows show. */
+  /** How many rows showed at most: a page has fewer when its values grow. */
   let wanted = 0;
   let reading = 0;
   const upTo = async (
@@ -58,7 +58,9 @@ export function createPages<T, P extends object = object>(
       try {
         const first = await page(null, stop);
         const { items, next } = first;
-        return await upTo(wanted, { first, items, next }, stop);
+        const rows = await upTo(wanted, { first, items, next }, stop);
+        wanted = Math.max(wanted, rows.items.length);
+        return rows;
       } finally {
         reading--;
       }
@@ -80,7 +82,7 @@ export function createPages<T, P extends object = object>(
           from,
           controller.signal,
         );
-        wanted = rows.items.length;
+        wanted = Math.max(wanted, rows.items.length);
         // What was read again meanwhile, or is being read, is newer.
         if (reading > 0 || untracked(read.value) !== from) await read.follow();
         else read.put(rows);
