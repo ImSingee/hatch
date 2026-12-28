@@ -96,13 +96,22 @@ export function QuickChat(props: Props) {
         </If>
       </Section>
       <If when={props.shown()}>
-        <RecentChats ctx={ctx} openChat={props.openChat} />
+        <RecentChats
+          ctx={ctx}
+          openChat={props.openChat}
+          problem={chat.problem}
+        />
       </If>
     </Stack>
   );
 }
 
-function RecentChats(props: Pick<Props, 'ctx' | 'openChat'>) {
+function RecentChats(
+  props: Pick<Props, 'ctx' | 'openChat'> & {
+    /** Why the message did not go. */
+    problem: () => unknown;
+  },
+) {
   const { ctx } = props;
   const read = createRead(
     ctx,
@@ -114,6 +123,10 @@ function RecentChats(props: Pick<Props, 'ctx' | 'openChat'>) {
     },
     { every: () => READ_MS },
   );
+  // The chat is there all the same, and may have the message after all.
+  effect(() => {
+    if (props.problem()) void untracked(read.follow);
+  });
   return (
     <ReadPart
       title={t('desk.quickChat.recent')}

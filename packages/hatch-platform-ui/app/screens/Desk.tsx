@@ -100,8 +100,9 @@ const OFF_SCREEN_STOP_MS = 1500;
 /** From this width on, the Desk has a column beside the widgets: a chat to
  * start and what ran today. It is the app's width, with the sections'
  * sidebar: the widgets keep the 960 their desktop layout needs
- * (`breakpointOf`). React waits for 1920, with a column for each. */
-const COLUMN_FROM = 1650;
+ * (`breakpointOf`), and some to spare. React waits for 1920, with a column
+ * for each. */
+const COLUMN_FROM = 1680;
 
 /** The greeting for the hour, as the Mobile home has it. */
 function greeting(hour: number): string {

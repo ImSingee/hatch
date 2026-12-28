@@ -137,6 +137,14 @@ const written = (app: App) =>
     .filter(({ history }) => history)
     .map(({ url, history }) => `${history} ${url.slice(ORIGIN.length)}`);
 
+/** Whether the browser asks before the page goes. */
+const asks = (app: App) =>
+  app.host
+    .posts()
+    .map(({ data }) => (data as { asks?: boolean }).asks)
+    .filter((asked) => asked !== undefined)
+    .at(-1) ?? false;
+
 const lost: StubResponse = { status: 503, body: { code: 'unavailable' } };
 
 test('starts a chat from the Desk, which goes on in the Agent', async () => {
@@ -185,7 +193,7 @@ test('says why a chat did not start, and sends to another once the user took it'
   await app.waitFor('text:Could not start a chat');
   expect(app.value('label:Message')).toBe('A log of my harvest');
   // The chat is there, with nothing in it: the user goes on in the Agent.
-  await app.clock?.runFor(15_000);
+  await app.waitFor('text:Untitled chat');
   await app.press('text:Untitled chat');
   await app.waitFor('text:Ask the Agent');
   await app.press('text:Desk');
@@ -200,6 +208,7 @@ test('keeps what is written while the window is too narrow, and asks nothing', a
   await app.setViewport(NARROW, 1000);
   await app.waitUntil(() => !app.shows('text:Recent chats'));
   expect(app.shows('label:Message')).toBe(false);
+  expect(asks(app)).toBe(true);
   const asked = lists.length;
   await app.clock?.runFor(60_000);
   // Neither when the user comes back to the Desk.
@@ -210,6 +219,8 @@ test('keeps what is written while the window is too narrow, and asks nothing', a
   await app.setViewport(WIDE, 1000);
   await app.waitFor('text:Harvest');
   expect(app.value('label:Message')).toBe('Half a thought');
+  await app.clear('label:Message');
+  expect(asks(app)).toBe(false);
 
   const small = await desk({ width: NARROW });
   await small.app.waitFor('label:Garden >> nth=0');
