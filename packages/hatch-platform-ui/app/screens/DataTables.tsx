@@ -343,6 +343,13 @@ function RowEditor(props: {
         untracked(() => {
           const current = now();
           if (!current) return <Skeleton lines={5} />;
+          if ('error' in current && isTooLarge(current.error))
+            return (
+              <EmptyState
+                title={t('dataTables.rowTooLong')}
+                description={t('dataTables.rowTooLongDescription')}
+              />
+            );
           if ('error' in current)
             return (
               <EmptyState
@@ -379,6 +386,10 @@ function RowEditor(props: {
     </Each>
   );
 }
+
+/** SQL can make a row longer than the instance answers with. */
+const isTooLarge = (error: unknown) =>
+  error instanceof UiError && error.code === 'too_large';
 
 /** The row a change was for is not there. */
 class RowGoneError extends Error {}
