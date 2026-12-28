@@ -68,6 +68,8 @@ function instance() {
     /** Methods whose answer is lost, with what was asked done; those of the
      * keys with their action: `QueryAppKv set`. */
     lost: [] as string[],
+    /** How long the answer takes, in milliseconds; named as in `lost`. */
+    slow: {} as Record<string, number>,
     /** Methods refused, with what the instance answers. */
     refused: {} as Record<string, StubResponse>,
     keys: [
@@ -105,7 +107,7 @@ function instance() {
         const entry = { key, value: secret ? null : value, secret };
         state.keys.splice(at < 0 ? state.keys.length : at, at < 0 ? 0 : 1, {
           ...entry,
-          updatedAt: AT,
+          updatedAt: `2026-12-07T11:00:00.${String(calls.length).padStart(3, '0')}Z`,
         });
         return {};
       }
@@ -209,7 +211,7 @@ function instance() {
       const done = { body: answer(method, body) as StubResponse['body'] };
       return state.lost.includes(name)
         ? { status: 502, body: '<html>Bad gateway</html>' }
-        : done;
+        : { ...done, delay: state.slow[name] };
     },
   };
   const sent = (method: string) =>
@@ -419,7 +421,7 @@ test('says why a key was not saved', async () => {
   await app.waitFor('text:This App has 1,000 keys, the most it can have.');
 });
 
-test('asks before it replaces a value the App changed meanwhile', async () => {
+test('asks before it replaces a value that was changed meanwhile', async () => {
   const server = instance();
   const app = await openPart(server, 'Keys and values', 'text:greeting');
   await app.press('text:greeting');
@@ -430,7 +432,7 @@ test('asks before it replaces a value the App changed meanwhile', async () => {
     updatedAt: '2026-12-07T10:00:00.000Z',
   };
   await app.press('label:Save');
-  await app.waitFor('text:The App changed this value');
+  await app.waitFor('text:This value was changed meanwhile');
   expect(server.keyChanges()).toEqual([]);
   await app.press('role:alertdialog >> label:Cancel');
   await app.waitUntil(() => !app.shows('role:alertdialog'));
@@ -441,6 +443,52 @@ test('asks before it replaces a value the App changed meanwhile', async () => {
   expect(server.keyChanges()).toEqual([
     { action: 'set', key: 'greeting', value: 'hello!', secret: false },
   ]);
+});
+
+test('can be neither left nor deleted while a key is being saved', async () => {
+  const server = instance();
+  server.state.slow['QueryAppKv set'] = 700;
+  const app = await openPart(server, 'Keys and values', 'text:greeting');
+  await app.press('text:greeting');
+  await app.type('label:Value', '!');
+  await app.press('label:Save');
+  await app.waitUntil(() => server.keyChanges().length === 1);
+  expect(app.enabled('label:Delete the key')).toBe(false);
+  expect(app.enabled('label:Cancel')).toBe(false);
+  await app.keyboard.press('Escape');
+  expect(app.shows('label:Value')).toBe(true);
+  await app.waitUntil(() => !app.shows('role:dialog'));
+  await app.waitFor('text:/hello!/');
+});
+
+test('takes a secret whose saving was not answered for its own', async () => {
+  const server = instance();
+  server.state.lost.push('QueryAppKv set');
+  const app = await openPart(server, 'Keys and values', 'text:greeting');
+  await app.press('text:token');
+  await app.waitFor('label:New value');
+  await app.type('label:New value', 's3cret');
+  await app.press('label:Save');
+  await app.waitFor('text:/did not answer|went wrong/');
+  await app.waitUntil(() => app.enabled('label:Save'));
+  server.state.lost.length = 0;
+  await app.press('label:Save');
+  await app.waitUntil(() => !app.shows('role:dialog'));
+  expect(server.keyChanges()).toHaveLength(2);
+  // The same for a new one.
+  server.state.lost.push('QueryAppKv set');
+  await app.press('label:Add a key');
+  await app.waitFor('label:Key');
+  await app.type('label:Key', 'pin');
+  await app.type('label:Value', '1234');
+  await app.press('label:Secret');
+  await app.press('label:Add');
+  await app.waitFor('text:/did not answer|went wrong/');
+  await app.waitUntil(() => app.enabled('label:Add'));
+  server.state.lost.length = 0;
+  await app.press('label:Add');
+  await app.waitUntil(() => !app.shows('role:dialog'));
+  expect(server.keyChanges()).toHaveLength(4);
 });
 
 test('shows a value as it is now, and writes none that is the same', async () => {
