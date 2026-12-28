@@ -132,7 +132,8 @@ cat > "$work/bin/codesign" << 'CODESIGN'
 [ "$1" = --display ] || exec /usr/bin/codesign "$@"
 /usr/bin/codesign "$@" 2>&1 | sed '/^Authority=/,$s/^TeamIdentifier=not set$/TeamIdentifier=TESTTEAM00/' >&2
 CODESIGN
-printf '#!/bin/bash\n' > "$work/bin/sleep"
+# Shorter, but not nothing: the system may need the moment to let go of a volume.
+printf '#!/bin/bash\nexec /bin/sleep 1\n' > "$work/bin/sleep"
 chmod +x "$work"/bin/*
 export PATH="$work/bin:$PATH"
 

@@ -20,8 +20,10 @@ no app without a team.
 ## How a Mac release is signed
 
 1. **What signs the Mac app** looks whether the five values below are there,
-   and ends the run with the names of those that are not. It learns nothing
-   else of the secrets.
+   and fails within a minute with the names of those that are not. It learns
+   nothing else of the secrets. The other jobs go on, so the app is built and
+   Windows gets its files, but the last job is skipped and no Mac app comes
+   out. Set what is missing and use "Re-run failed jobs".
 2. The **macOS** job tests and builds as ever, then packs the app with
    `package-macos.sh --to-sign`. It has no certificate and never names the
    environment. What it hands over is what gets signed, so every action in
@@ -47,8 +49,8 @@ no app without a team.
 If any of it fails, no Mac app is published, signed or not. When Apple took too
 long, use "Re-run failed jobs" within 7 days: it signs the same build again.
 
-`clients/desktop/scripts/test-release-macos.sh` runs the script in every pull
-request that touches the desktop app, with a certificate made for the run and
+`clients/desktop/scripts/test-release-macos.sh` runs the script in every run of
+"Desktop Host" but a release's, with a certificate made for the run and
 programs in the place of Apple's. The certificate, the key and Apple's service
 themselves are first used by a release.
 

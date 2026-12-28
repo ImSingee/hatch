@@ -190,13 +190,6 @@ jobs:
             ./target/debug/hatch-desktop
           fi
 
-      # What signs a release, with a certificate made for this run and nothing
-      # sent to Apple: the job that does it runs on a tag alone.
-      - name: Signing a release, tried (macOS)
-        if: runner.os == 'macOS'
-        timeout-minutes: 10
-        run: clients/desktop/scripts/test-release-macos.sh
-
       # Both apps start here, the x86_64 one under Rosetta: nothing else runs
       # what is uploaded. A release's are for the job below to sign.
       - name: Package the app (macOS)
@@ -348,8 +341,9 @@ jobs:
 
       # The part of the app that Shortcuts and Siri see, which only a release
       # has, so that a pull request sees it too: that it compiles, says what it
-      # offers, links into the library and starts. Last: what is wrong here, or
-      # with the Xcode of the runner, keeps no build of master from its upload.
+      # offers, links into the library and starts. After the uploads: what is
+      # wrong here, or with the Xcode of the runner, keeps no build of master
+      # from them.
       - name: Smoke run with the App actions (macOS)
         if: runner.os == 'macOS'
         working-directory: clients/desktop
@@ -367,6 +361,16 @@ jobs:
           codesign --force --sign - "$app/Contents/Frameworks/libhatch_desktop_shell.dylib"
           codesign --force --sign - "$app"
           "$app/Contents/MacOS/hatch-desktop"
+
+      # What signs a release, with a certificate made for this run and nothing
+      # sent to Apple but for timestamps: the job that does it runs on a tag
+      # alone. Not on a tag, where that job follows, and after the uploads: a
+      # bad moment of Apple's server or of the disk images keeps no build of
+      # master from them.
+      - name: Signing a release, tried (macOS)
+        if: runner.os == 'macOS' && !startsWith(github.ref, 'refs/tags/v')
+        timeout-minutes: 10
+        run: clients/desktop/scripts/test-release-macos.sh
 
   # Signs, notarizes and staples the Mac app of a release, and publishes that
   # and nothing else. Only this repository's scripts and the system's programs
