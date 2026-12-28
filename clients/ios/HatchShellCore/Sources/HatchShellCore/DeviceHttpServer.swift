@@ -7,6 +7,9 @@ import OSLog
 protocol DeviceHttpOutside: AnyObject {
     /// Whether the user has the App before them now.
     var isOnScreen: Bool { get }
+    /// Calls `then` once it is known what the App's grant is, if the app may
+    /// have missed that it ended: at once, or never when nobody says so.
+    func whenSure(_ then: @escaping () -> Void)
     /// A request that was let in; the App answers it with `respond`.
     func request(_ request: [String: Any])
     /// Nobody waits for the answer to request `id` any more. The App says
@@ -275,6 +278,10 @@ final class DeviceHttpServer {
     }
 
     // MARK: - Requests
+
+    /// Calls `then` once the server may take a request
+    /// (`DeviceHttpOutside.whenSure`).
+    func whenSure(_ then: @escaping () -> Void) { outside?.whenSure(then) }
 
     /// Hands the App a request that `listening` let in. `answered` gets its
     /// answer, or nil when it or its server is gone. Returns the request's
