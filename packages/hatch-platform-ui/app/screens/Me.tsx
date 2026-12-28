@@ -95,8 +95,17 @@ export function Me(props: {
       props.onOpening();
     });
   });
-  const { AboutHatch, Account, AgentRunner, Appearance, Backends, Builder } =
-    props.screens;
+  const {
+    AboutHatch,
+    Account,
+    AgentRunner,
+    AiProviders,
+    Appearance,
+    Backends,
+    Builder,
+    Tailscale,
+    Users,
+  } = props.screens;
   const settings = (page: SettingsPage) => {
     // Here, not in the page: its file may still be on its way, and a browser's
     // address changes with the step that leads to it.
@@ -121,6 +130,12 @@ export function Me(props: {
         return <Backends ctx={props.ctx} />;
       case 'builder':
         return <Builder ctx={props.ctx} />;
+      case 'providers':
+        return <AiProviders ctx={props.ctx} />;
+      case 'tailscale':
+        return <Tailscale ctx={props.ctx} />;
+      case 'users':
+        return <Users ctx={props.ctx} />;
     }
   };
   return (
@@ -368,15 +383,13 @@ function Overview(props: {
           <List>
             <ListItem
               icon={IconSparkles}
-              title={t('me.providers')}
-              value={onWeb()}
-              onPress={() => openWeb('/settings/providers')}
+              title={t('providers.title')}
+              onPress={() => props.openSettings('providers')}
             />
             <ListItem
               icon={IconUsers}
-              title={t('me.users')}
-              value={onWeb()}
-              onPress={() => openWeb('/settings/users')}
+              title={t('users.title')}
+              onPress={() => props.openSettings('users')}
             />
             <ListItem
               icon={IconSend}
@@ -387,9 +400,8 @@ function Overview(props: {
             />
             <ListItem
               icon={IconCloud}
-              title={t('me.tailscale')}
-              value={onWeb()}
-              onPress={() => openWeb('/settings/tailscale')}
+              title={t('tailscale.title')}
+              onPress={() => props.openSettings('tailscale')}
             />
           </List>
         </Section>

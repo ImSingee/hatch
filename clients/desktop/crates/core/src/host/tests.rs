@@ -33,6 +33,9 @@ struct Recorded {
     /// That of the engine in it, each time.
     contents: Vec<Ground>,
     opened: Vec<String>,
+    copied: Vec<String>,
+    /// Another program has the clipboard, so nothing gets there.
+    keeps_clipboard: bool,
     forgotten: Vec<String>,
     marked: Vec<PathBuf>,
     /// What happens while a downloaded file is on its way to the folder.
@@ -82,8 +85,10 @@ impl Shell for FakeShell {
         self.0.lock().unwrap().opened.push(url.to_owned());
         true
     }
-    fn copy(&self, _: &str) -> bool {
-        true
+    fn copy(&self, text: &str) -> bool {
+        let mut recorded = self.0.lock().unwrap();
+        recorded.copied.push(text.to_owned());
+        !recorded.keeps_clipboard
     }
     fn ask(&self, question: Question, answer: Agreed) {
         self.0.lock().unwrap().asked.push((question, Some(answer)));
@@ -1633,6 +1638,24 @@ fn url_open_takes_only_links_a_chat_may_open() {
         fx.shell.0.lock().unwrap().opened,
         ["https://example.com/a", "mailto:ada@example.com"]
     );
+}
+
+#[test]
+fn only_a_signed_in_engine_puts_text_on_the_clipboard() {
+    let fx = fixture_with(signed_in("https://a.example.com", "t1"));
+    let copy = |text: Value| fx.call(fx.engine(), CLIPBOARD_WRITE, json!({ "text": text }));
+    let edge = "é".repeat(MAX_COPIED / 2);
+    assert_eq!(copy(json!(edge)).unwrap(), json!({ "copied": true }));
+    for refused in [json!(format!("{edge}a")), json!(7), Value::Null] {
+        assert!(copy(refused).is_err());
+    }
+    fx.shell.0.lock().unwrap().keeps_clipboard = true;
+    assert_eq!(copy(json!("b")).unwrap(), json!({ "copied": false }));
+    assert_eq!(fx.shell.0.lock().unwrap().copied, [edge, "b".into()]);
+
+    let picker = fixture();
+    let asked = picker.call(picker.engine(), CLIPBOARD_WRITE, json!({ "text": "a" }));
+    assert!(asked.is_err());
 }
 
 #[test]

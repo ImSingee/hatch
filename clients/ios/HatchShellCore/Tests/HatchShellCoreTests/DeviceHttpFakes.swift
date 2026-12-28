@@ -151,6 +151,10 @@ final class Sender: @unchecked Sendable {
     }
 
     func hangUp() { connection.cancel() }
+    /// It has no more to say, and could still read.
+    func endSending() {
+        connection.send(content: nil, contentContext: .defaultStream, isComplete: true, completion: .contentProcessed { _ in })
+    }
 
     /// The next `count` bytes.
     func read(_ count: Int) async -> Data {

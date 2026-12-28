@@ -268,6 +268,22 @@ sealed class WidgetReport {
     data class Refreshed(val requestId: String, val ok: Boolean) : WidgetReport()
 }
 
+/** Whether an App may run on off screen for what others ask of it ([RunLedger.hold]). */
+interface AppHold {
+    /** There is room for one more, or it does already. */
+    fun may(): Boolean
+
+    /** It does from now on, or no longer. False when as many as may be do. */
+    fun hold(held: Boolean): Boolean
+
+    /** Nothing does. */
+    object Never : AppHold {
+        override fun may() = false
+
+        override fun hold(held: Boolean) = !held
+    }
+}
+
 /** What a running session tells the host, bound to its session; on the host's thread. */
 class AppSessionEvents(
     /**
@@ -282,6 +298,9 @@ class AppSessionEvents(
     val navigate: (slug: String, route: String) -> OpenAppResult = { _, _ -> OpenAppResult.Unavailable },
     /** Whether the user sees the App, or just opened it. */
     val inFront: () -> Boolean = { false },
+    /** The session, as the UI knows it. */
+    val session: String = "",
+    val hold: AppHold = AppHold.Never,
 )
 
 /** Starts the runners of App sessions. */
@@ -305,7 +324,7 @@ interface AppSurfaceSlot {
  * sessions' ends (`apps.closed`). The Desk's rules decide how many run
  * ([RunLedger]): at the limit the session shown least recently ends
  * (`evicted`), and one off screen ends (`closed`) once it waited the user's
- * background minutes. Desk widgets run as sessions of their own, one
+ * background minutes; neither happens to one that is held ([AppHold]). Desk widgets run as sessions of their own, one
  * per placement, counted apart: the UI runs them only while the Desk shows,
  * so they never evict an App, never wait out the background minutes and end
  * only when the UI closes them, past [WIDGET_LIMIT] or at sign-out. A
@@ -481,6 +500,8 @@ class AppSessions(
                     if (endedEarly) OpenAppResult.Unavailable else navigate(id, widget, slug, route)
                 },
                 inFront = { !endedEarly && inFront(id, widget) },
+                session = id,
+                hold = if (widget || appId == null) AppHold.Never else Hold(id, key),
             )
         val before = revocations
         val theme = appId?.let { themes?.current(it) }
@@ -524,6 +545,17 @@ class AppSessions(
         runner.visibilityChanged(false)
         refreshVisibility()
         return embedded(id)
+    }
+
+    private inner class Hold(private val id: String, private val key: String) : AppHold {
+        override fun may() = !stopped && ledger.mayHold(key)
+
+        override fun hold(held: Boolean): Boolean {
+            // One that ended holds nothing any more: another session may run the App.
+            if (stopped || byKey[key] != id) return !held
+            // Off screen, its background minutes begin as it is let go.
+            return ledger.hold(key, held, now()).also { refreshVisibility() }
+        }
     }
 
     private fun embedded(id: String): Map<String, Any?> = mapOf("sessionId" to id, "presentation" to "embedded")

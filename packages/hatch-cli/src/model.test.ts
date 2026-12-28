@@ -110,11 +110,16 @@ describe('model command arguments', () => {
       ],
       ['model', 'update', 'm1'],
       ['model', 'update', 'm1', '--description', 'x', '--clear-description'],
+      ['model', 'update', 'm1', '--name', 'x', '--clear-name'],
       ['model', 'update', 'm1', '--reset', 'temperature'],
       ['model', 'update', 'm1', '--reset', 'reasoning,reasoning'],
       ['model', 'update', 'm1', '--reset', 'reasoning', '--reset-all'],
       ['model', 'update', 'm1', '--reset', 'max-tokens', '--max-tokens', '5'],
       ['model', 'update', 'm1', '--reset-all', '--no-reasoning'],
+      ['model', 'update', 'm1', '--kind', 'video'],
+      ['model', 'update', 'm1', '--kind', 'image', '--max-tokens', '5'],
+      ['model', 'update', 'm1', '--kind', 'image', '--no-reasoning'],
+      ['model', 'update', 'm1', '--kind', 'image', '--reset-all'],
       [
         'model',
         'update',
@@ -193,6 +198,10 @@ describe('model command arguments', () => {
       contextWindow: 131072,
       reasoning: false,
     });
+    // The platform names it after what it is by then.
+    expect(
+      command('model', 'update', 'm1', '--model-id', 'gpt-b', '--clear-name'),
+    ).toEqual({ kind: 'update', id: 'm1', modelId: 'gpt-b', name: '' });
     // --reset takes CLI names and sends the proto field names.
     expect(
       command(
@@ -239,6 +248,25 @@ describe('model command arguments', () => {
       maxTokens: 8192,
       noCatalog: true,
       resetFields: ['reasoning'],
+    });
+    expect(
+      command(
+        'model',
+        'update',
+        'm1',
+        '--kind',
+        'image',
+        '--model-id',
+        'gpt-image-2',
+        '--description',
+        'Icons',
+      ),
+    ).toEqual({
+      kind: 'update',
+      id: 'm1',
+      modelKind: 'image',
+      modelId: 'gpt-image-2',
+      description: 'Icons',
     });
     expect(command('model', 'disable', 'm1')).toEqual({
       kind: 'update',

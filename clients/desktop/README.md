@@ -224,7 +224,7 @@ once the Keychain answered.
 The picker and device sign-in (client `hatch-desktop`), sign-out, the
 session check when the app comes to the front, the instance's theme
 (`hatch.theme.get`, `theme.changed`, and read again each time the app comes
-to the front), `language.changed`, `instances.choose` and `url.open`. Signed
+to the front), `language.changed`, `clipboard.write`, `instances.choose` and `url.open`. Signed
 in, it runs the instance's platform UI package (`docs/platform-ui-host.md`,
 "The instance's package"): it fetches the package and the instance's trust
 material in the background, checks it (signature, identity, host contract,

@@ -1,5 +1,5 @@
 /**
- * Instance administration RPCs (users, sign-up, Tailscale): the services
+ * Instance administration RPCs (users, sign-up, Tailscale, models): the services
  * behind the Web UI's settings, for every credential, never anonymous.
  */
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -186,6 +186,56 @@ describe('users', () => {
   );
 });
 
+describe('models', () => {
+  it('moves a model to another kind in the same change as its other fields', async () => {
+    const { data } = await call('ProviderService/CreateProvider', {
+      name: 'Example',
+      apiType: 'openai-responses',
+      baseUrl: 'https://models.example.test/v1',
+      apiKey: 'sk-example',
+      models: [{ modelId: 'draw-1' }, { modelId: 'talk-1' }],
+    });
+    const [draw, talk] = data.provider.models;
+    const update = (body: object) => call('ModelService/UpdateModel', body);
+
+    expect(
+      await update({ id: draw.id, kind: 'image', description: 'Icons' }),
+    ).toMatchObject({
+      status: 200,
+      data: { model: { id: draw.id, kind: 'image', description: 'Icons' } },
+    });
+    // What an image model has none of changes nothing at all.
+    expect(
+      await update({ id: talk.id, kind: 'image', maxTokens: 100 }),
+    ).toMatchObject({ status: 400 });
+    expect(
+      await update({ id: talk.id, kind: 'image', modelId: 'draw-1' }),
+    ).toMatchObject({
+      status: 409,
+      data: {
+        details: expect.arrayContaining([
+          expect.objectContaining({
+            debug: expect.objectContaining({ code: 'PROVIDER_MODEL_EXISTS' }),
+          }),
+        ]),
+      },
+    });
+    const models = await call('ModelService/ListModels', {
+      providerId: data.provider.id,
+      kind: 'chat',
+    });
+    expect(models.data.models).toMatchObject([{ id: talk.id }]);
+    // Without a name it is called what it is after the change.
+    await update({ id: talk.id, name: 'Talker' });
+    expect(
+      await update({ id: talk.id, modelId: 'talk-2', name: '' }),
+    ).toMatchObject({
+      status: 200,
+      data: { model: { modelId: 'talk-2', name: 'talk-2' } },
+    });
+  });
+});
+
 describe('Tailscale', () => {
   const KEY = 'tskey-auth-test-only';
   let dir: string;
@@ -259,6 +309,47 @@ console.log(JSON.stringify({ state: 'connected', origin: 'https://hatch.example.
       expect(JSON.stringify(answers)).not.toContain(KEY);
     },
   );
+
+  it.each([
+    [{ code: 'tailscale.status.authKeyRejected' }, 'auth-key-rejected'],
+    [
+      { https: { phase: 'certificate-delayed', retryAt: null } },
+      'certificate-delayed',
+    ],
+    [
+      { dns: { magicDnsEnabled: null, httpsCertificatesEnabled: null } },
+      'magic-dns-unknown',
+    ],
+    // One of another version of the program.
+    [{}, undefined],
+  ])('names the problem of %j', async (said, problem) => {
+    fixture.credential = CREDENTIALS.session;
+    const binary = path.join(dir, 'helper');
+    await writeFile(
+      binary,
+      `#!/usr/bin/env node
+process.stdin.on('end', () => process.exit()).resume();
+console.log(${JSON.stringify(
+        JSON.stringify({
+          state: 'error',
+          origin: '',
+          loginUrl: '',
+          message: 'No.',
+          ...said,
+        }),
+      )});
+`,
+      { mode: 0o700 },
+    );
+    await call('TailscaleService/ConnectTailscale');
+    await vi.waitFor(async () => {
+      const { status } = (await call('TailscaleService/GetTailscaleStatus'))
+        .data;
+      expect(status.state).toBe('error');
+      expect(status.message).toBe('No.');
+      expect(status.problem).toBe(problem);
+    });
+  });
 
   it('refuses bad settings without repeating them, and changes nothing', async () => {
     for (const body of [

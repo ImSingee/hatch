@@ -971,6 +971,7 @@ impl<S: Shell> Host<S> {
                 let language = data.get("language").and_then(Value::as_str);
                 self.state().store.set_language(language);
             }
+            (CLIPBOARD_WRITE, Role::SignedIn { .. }) => reply(self.copy(&data)),
             (SESSION_SIGN_OUT, Role::SignedIn { origin }) => {
                 self.sign_out(engine, origin.clone(), reply)
             }
@@ -1116,6 +1117,15 @@ impl<S: Shell> Host<S> {
             .filter(|url| OPENABLE_SCHEMES.contains(&url.scheme()))
             .ok_or("not a link this host opens")?;
         Ok(json!({ "opened": self.shell.open_url(url.as_str()) }))
+    }
+
+    fn copy(&self, data: &Value) -> Result<Value, String> {
+        let text = data
+            .get("text")
+            .and_then(Value::as_str)
+            .filter(|text| text.len() <= MAX_COPIED)
+            .ok_or("no text this host copies")?;
+        Ok(json!({ "copied": self.shell.copy(text) }))
     }
 
     // ---- sessions ----

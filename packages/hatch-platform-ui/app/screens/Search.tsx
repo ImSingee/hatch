@@ -8,6 +8,7 @@ import {
   IconApps,
   IconBell,
   IconBolt,
+  IconCloud,
   IconDashboard,
   IconHammer,
   IconInfoCircle,
@@ -16,7 +17,9 @@ import {
   IconPalette,
   IconRobot,
   IconSearch,
+  IconSparkles,
   IconUser,
+  IconUsers,
   IconButton,
 } from '@hatch/ui';
 import {
@@ -126,6 +129,9 @@ const SETTINGS: Record<
   appearance: { title: () => t('appearance.title'), icon: IconPalette },
   backends: { title: () => t('backends.title'), icon: IconBolt },
   builder: { title: () => t('builder.title'), icon: IconHammer },
+  providers: { title: () => t('providers.title'), icon: IconSparkles },
+  tailscale: { title: () => t('tailscale.title'), icon: IconCloud },
+  users: { title: () => t('users.title'), icon: IconUsers },
 };
 
 export function Search(props: {

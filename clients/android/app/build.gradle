@@ -153,6 +153,14 @@ android {
     }
 }
 
+// The Apps' HTTP servers: not in the app of an App that has none. `Servers`
+// offers them only with this service.
+if (!madeApp || madeApp.deviceHttp) {
+    androidComponents {
+        onVariants(selector().all()) { variant -> variant.sources.manifests.addStaticManifestFile('src/servers/AndroidManifest.xml') }
+    }
+}
+
 // Health data: not in the app of an App that does not use it, which would have
 // to say why it wants it. SystemHealth offers it only with these permissions.
 if (!madeApp || madeApp.health) {

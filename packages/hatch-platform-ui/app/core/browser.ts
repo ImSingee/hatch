@@ -60,8 +60,8 @@ export type Browser = {
    * has another build since. `false` when it cannot be asked, or does not
    * answer in a few seconds: the user waits for this. */
   isOutdated: () => Promise<boolean>;
-  /** Puts `text` on the clipboard; rejects when the browser does not let it.
-   * The apps' grant holds no clipboard, so there the text is only selectable. */
+  /** Puts `text` on the clipboard; rejects when the browser does not let
+   * it. */
   copy: (text: string) => Promise<void>;
 };
 

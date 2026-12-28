@@ -54,6 +54,9 @@ export function rowActionEntries(actions: readonly RowAction[]): MenuEntry[] {
 export function RowMenu(props: {
   entries: readonly MenuEntry[];
   disabled?: boolean;
+  /** What divides the rows, where a row draws it itself: with a menu around
+   * it a row is the first of its parent, and draws none. */
+  divider?: string;
   children: JSX.Element;
 }): JSX.Element {
   return (
@@ -61,7 +64,7 @@ export function RowMenu(props: {
       <ContextMenu
         disabled={props.disabled}
         offset={2}
-        class="self-stretch"
+        class={`self-stretch ${props.divider ?? ''}`}
         popupClass={`${POPUP} min-w-48`}
         popupStyle={menuSides()}
         popupStartingClass={POPUP_STARTING}

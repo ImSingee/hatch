@@ -1,5 +1,6 @@
 import { AboutHatch } from './AboutHatch';
 import { Account } from './Account';
+import { AiProviders } from './AiProviders';
 import { AnnouncementTexts } from './AnnouncementTexts';
 import { Agent } from './Agent';
 import { AgentRunner } from './AgentRunner';
@@ -16,12 +17,15 @@ import { NewChat } from './NewChat';
 import { Notifications } from './Notifications';
 import type { Screens } from './screens';
 import { Standalone, StandaloneSignIn } from './Standalone';
+import { Tailscale } from './Tailscale';
+import { Users } from './Users';
 
 export const allScreens: Screens = {
   AboutHatch,
   Account,
   Agent,
   AgentRunner,
+  AiProviders,
   AnnouncementTexts,
   Appearance,
   Apps,
@@ -37,4 +41,6 @@ export const allScreens: Screens = {
   Notifications,
   Standalone,
   StandaloneSignIn,
+  Tailscale,
+  Users,
 };

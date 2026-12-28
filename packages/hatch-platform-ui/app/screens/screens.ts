@@ -9,6 +9,7 @@ import type { Account } from './Account';
 import type { AnnouncementTexts } from './AnnouncementTexts';
 import type { Agent } from './Agent';
 import type { AgentRunner } from './AgentRunner';
+import type { AiProviders } from './AiProviders';
 import type { Appearance } from './Appearance';
 import type { Apps } from './Apps';
 import type { Backends } from './Backends';
@@ -21,15 +22,20 @@ import type { Me } from './Me';
 import type { NewChat } from './NewChat';
 import type { Notifications } from './Notifications';
 import type { Standalone, StandaloneSignIn } from './Standalone';
+import type { Tailscale } from './Tailscale';
+import type { Users } from './Users';
 
 /** The pages of the settings, which Me shows. */
 export type SettingsScreens = {
   AboutHatch: typeof AboutHatch;
   Account: typeof Account;
   AgentRunner: typeof AgentRunner;
+  AiProviders: typeof AiProviders;
   Appearance: typeof Appearance;
   Backends: typeof Backends;
   Builder: typeof Builder;
+  Tailscale: typeof Tailscale;
+  Users: typeof Users;
 };
 
 export type Screens = SettingsScreens & {

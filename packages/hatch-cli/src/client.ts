@@ -1392,6 +1392,7 @@ export function cliClient(transport: Transport) {
       }) => providerModel((await models.createModel(input)).model),
       update: async (input: {
         id: string;
+        kind?: string;
         modelId?: string;
         name?: string;
         description?: string;
@@ -2700,6 +2701,7 @@ function tailscaleView(value: TailscaleStatus | undefined) {
     loginUrl: status.loginUrl ?? null,
     origin: status.origin ?? null,
     message: status.message ?? null,
+    problem: status.problem ?? null,
     // null: not known.
     magicDnsEnabled: status.magicDnsEnabled ?? null,
     httpsCertificatesEnabled: status.httpsCertificatesEnabled ?? null,

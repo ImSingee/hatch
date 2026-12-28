@@ -257,15 +257,59 @@ final class AppDeviceTests: XCTestCase {
 
     /// The usual way of a file that is too large: the backend says so and
     /// takes no more of it.
+    /// The platform takes the rest then. The answer comes once the sockets are
+    /// full: URLSession says nothing of one until it can send again.
     func testABackendMayRefuseAnUploadBeforeItHasAllOfIt() async throws {
         server.answersEarly = true
-        server.answer = { _ in .init(status: 413, headers: ["content-type": "text/plain"], body: Data("why".utf8), dropsAfter: 3) }
+        server.answer = { _ in
+            .init(status: 413, headers: ["content-type": "text/plain"], body: Data("why".utf8), after: 0.3, drains: true)
+        }
         let id = try await hold("large", Data(count: 60_000_000))
         let answer = await upload("t", id)
         XCTAssertEqual(answer["status"] as? Int, 413, "\(answer)")
         XCTAssertEqual(answer["type"] as? String, "text/plain")
         XCTAssertEqual(answer["body"] as? String, "why")
         XCTAssertLessThan(try XCTUnwrap(server.requests.last).body.count, 60_000_000)
+    }
+
+    /// Whoever takes no more of it, such as a proxy in between. If it refused,
+    /// the App hears that.
+    func testAnUploadOfWhichNothingMovesEnds() async throws {
+        device.end()
+        device = AppDevice(
+            origin: origin, appId: "a1", token: "sample", directory: directory, shell: shell, standstill: 1)
+        server.answersEarly = true
+        let large = try await hold("large", Data(count: 60_000_000))
+        let why = Data("why".utf8)
+        let answers: [(MediaServer.Answer, Int?)] = [
+            (.init(status: 413, body: why, standsAfter: 3, after: 0.3), 413),
+            (.init(status: 413, body: why, dropsAfter: 3, after: 0.3), 413),
+            (.init(status: 200, body: why, standsAfter: 3, after: 0.3), nil),
+            (.init(status: 413, body: why, standsAfter: 3, after: 60), nil),
+        ]
+        for (answered, expected) in answers {
+            server.answer = { _ in answered }
+            let sends = Task { await upload("t", large) }
+            let limit = Task {
+                try await Task.sleep(nanoseconds: 15_000_000_000)
+                _ = await device.call(.cancel(transfer: "t"))
+            }
+            let answer = await sends.value
+            limit.cancel()
+            XCTAssertEqual(answer["status"] as? Int, expected, "\(answer)")
+            if expected == nil { XCTAssertEqual(code(answer), "unavailable") }
+            XCTAssertLessThan(try XCTUnwrap(shell.progress.last), 60_000_000)
+            XCTAssertEqual(shell.running, 0)
+        }
+
+        // One that is sent waits for its answer.
+        server.answersEarly = false
+        server.answer = { _ in .init(status: 200, body: Data("yes".utf8), after: 2) }
+        for content in [Data("a".utf8), Data()] {
+            let id = try await hold("small", content)
+            let late = await upload("t", id)
+            XCTAssertEqual(late["status"] as? Int, 200, "\(late)")
+        }
     }
 
     /// Nothing says how much more of it comes, or when.
