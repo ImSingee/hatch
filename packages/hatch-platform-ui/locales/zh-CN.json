@@ -21,7 +21,8 @@
     "refresh": "刷新",
     "refreshFailed": "刷新失败，当前显示的是之前的内容。",
     "copied": "已复制",
-    "copyFailed": "无法复制"
+    "copyFailed": "无法复制",
+    "loadMoreFailed": "无法加载更多"
   },
   "announcements": {
     "title": "公告",
@@ -476,7 +477,9 @@
     "providerUnreachable": "服务商没有响应，请检查基础 URL。",
     "providerListRefused": "服务商拒绝列出模型，请检查 API Key 和基础 URL。",
     "providerListUnusable": "服务商返回的不是模型列表，请检查基础 URL。",
-    "tailscaleUnavailable": "此实例没有 Tailscale 程序。"
+    "tailscaleUnavailable": "此实例没有 Tailscale 程序。",
+    "tooLarge": "内容超过了实例允许的大小。",
+    "tooMany": "实例暂时不再接受这类请求，请稍后再试。"
   },
   "apps": {
     "title": "App",
@@ -1108,7 +1111,9 @@
       "app": "这个 App 使用兼容性版本 %{version}，而当前的 Hatch 最低支持 %{minimum}。可以让 Agent 更新并重新部署。",
       "availableTitle": "这个 App 有更新",
       "available": "这个 App 使用兼容性版本 %{version}，最新为 %{latest}。它仍能运行，可以让 Agent 更新到最新并重新部署。"
-    }
+    },
+    "tasks": "任务",
+    "tasksDescription": "运行任务，查看运行结果"
   },
   "application": {
     "title": "在这台 Mac 上",
@@ -1881,5 +1886,146 @@
       "magicDnsDisabled": "请在 Tailscale DNS 设置中启用 MagicDNS。Hatch 检测到更改后会自动继续。",
       "httpsCertificatesDisabled": "请在 Tailscale DNS 设置中启用 HTTPS 证书。Hatch 检测到更改后会自动继续。"
     }
+  },
+  "tasks": {
+    "title": "任务",
+    "titleOf": "%{app} · 任务",
+    "runs": "运行记录",
+    "runsOf": "%{app} · 运行记录",
+    "run": "运行",
+    "runOf": "%{app} · 运行",
+    "loadFailed": "无法加载任务",
+    "runsFailed": "无法加载运行记录",
+    "runLoadFailed": "无法加载这次运行",
+    "editWithAgent": "用 Agent 编辑",
+    "concurrency": {
+      "one": "同一时间只运行一个，在独立的后端里运行。",
+      "other": "最多同时运行 %{count} 个，各自在独立的后端里运行。"
+    },
+    "schedules": "%{count} 个定时计划",
+    "activity": "%{running} 个运行中 · %{queued} 个排队中",
+    "lastRun": "上次运行：%{when}",
+    "neverRun": "从未运行",
+    "status": {
+      "queued": "排队中",
+      "running": "运行中",
+      "succeeded": "成功",
+      "failed": "失败",
+      "canceled": "已取消"
+    },
+    "trigger": {
+      "manual": "手动",
+      "cron": "定时",
+      "webhook": "Webhook",
+      "app": "App"
+    },
+    "error": {
+      "canceled": "已取消",
+      "failed": "运行失败",
+      "restarted": "平台已重启",
+      "interrupted": "平台重启，这次运行被中断。",
+      "timedOut": {
+        "one": "运行超过 1 分钟，已超时",
+        "other": "运行超过 %{count} 分钟，已超时"
+      }
+    },
+    "steps": {
+      "one": "1 个步骤",
+      "other": "%{count} 个步骤"
+    },
+    "recent": "最近运行",
+    "allRuns": "全部运行",
+    "allTasks": "全部任务",
+    "noRuns": "还没有任务运行过",
+    "noRunsOfTask": "这个任务还没有运行过",
+    "none": {
+      "archivedTitle": "这个 App 已归档",
+      "archived": "恢复后才能再次运行它的任务：从 App 详情进入管理页。",
+      "newerTitle": "请更新 Hatch",
+      "newer": "这个 App 是为更新版本的 Hatch 构建的，当前实例的版本较旧。请先更新实例，再运行它的任务。",
+      "olderTitle": "这个 App 需要更新",
+      "older": "它是为已不再支持的 Hatch 版本构建的。请让 Agent 更新并部署它。",
+      "notDeployedTitle": "尚未部署",
+      "notDeployed": "请让 Agent 部署这个 App，然后在这里运行它的任务。",
+      "noTasksTitle": "还没有任务",
+      "noTasks": "任务是 App 后端的一个方法，会保留每次运行的记录。可以让 Agent 添加一个。"
+    },
+    "notDeclared": "这个 App 没有任务“%{task}”",
+    "input": "输入",
+    "inputNote": "启动任务时传给它的内容。每次运行都会保留在运行记录里。",
+    "inputRejected": "任务没有接受这份输入",
+    "runQueued": "运行已排队",
+    "runFailed": "无法启动运行",
+    "runNow": "立即运行",
+    "form": {
+      "required": "不能为空。",
+      "invalidJson": "不是有效的 JSON。",
+      "noObject": "请填写一个 JSON 对象：{ … }。",
+      "asJson": "用 JSON 填写",
+      "raw": "输入（JSON）",
+      "rawDescription": "这个任务的输入没有对应的表单，请用 JSON 填写。",
+      "none": "这个任务不需要输入。",
+      "wrong": "%{field}：%{why}"
+    },
+    "changeTitle": "想让它换种方式工作？",
+    "changeDescription": "任务是 App 后端的一个方法。告诉 Agent 要改什么，它会更新并部署这个 App。",
+    "changeMethod": "这个任务是 App 后端的方法“%{method}”。告诉 Agent 要改什么，它会更新并部署这个 App。",
+    "triggers": "触发方式",
+    "manualNote": "在这个页面运行，或使用 hatch 命令。",
+    "noSchedules": "没有定时计划。可以让 Agent 添加一个。",
+    "nextRun": "下次运行：%{when}",
+    "notScheduled": "未排期",
+    "webhook": {
+      "off": "外部服务无法启动它。可以让 Agent 打开它的 Webhook。",
+      "note": "向这个地址 POST 一个 JSON 对象，或用带查询参数的 GET，内容就是一次运行的输入。请求需要带上 ?secret= 和 App 的 Webhook 密钥，或使用 API Key。"
+    },
+    "filter": "任务",
+    "anyTask": "全部任务",
+    "canceled": "已取消运行",
+    "alreadyEnded": "这次运行已经结束",
+    "cancelFailed": "无法取消运行",
+    "cancel": "取消运行",
+    "queue": {
+      "next": "下一个开始",
+      "one": "前面还有 1 个运行",
+      "other": "前面还有 %{count} 个运行"
+    },
+    "errorTitle": "错误",
+    "output": "输出",
+    "stepsTitle": "步骤",
+    "stepsWaiting": "正在等待第一个步骤…",
+    "stepsNone": "这次运行没有记录步骤。",
+    "attempt": "第 %{count} 次尝试",
+    "summary": "概要",
+    "task": "任务",
+    "triggerTitle": "触发方式",
+    "schedule": "定时计划",
+    "version": "版本",
+    "queuedAt": "排队时间",
+    "startedAt": "开始时间",
+    "duration": "耗时",
+    "log": "日志",
+    "runUnsure": "运行请求没有收到回应",
+    "runUnsureDescription": "任务可能已经开始运行。再次运行前，请先查看“最近运行”。",
+    "queueFull": "这个 App 等待中的运行太多了。请等一些运行结束后再试。",
+    "inputTooLarge": "输入内容太大。",
+    "showAll": "显示全部",
+    "copyAll": "复制全部",
+    "copied": "已复制",
+    "copyFailed": "无法复制"
+  },
+  "webhook": {
+    "copy": "复制地址",
+    "copied": "已复制地址",
+    "copyFailed": "无法复制地址",
+    "newSecret": "更换密钥",
+    "newSecretTitle": "更换 Webhook 密钥？",
+    "newSecretDescription": "%{app} 的所有 Webhook 共用一个密钥：App 自己的和各个任务的。仍使用旧密钥的调用会立即被拒绝。",
+    "newSecretFailed": "无法更换密钥",
+    "secretTitle": "带密钥的 Webhook 地址",
+    "secretDescription": "它只在此刻显示。拿到它的人都能调用这个 Webhook。",
+    "unsureTitle": "密钥可能已经更换",
+    "unsure": "没有收到回应。如果已经更换，%{app} 的旧地址就不能再用了：请再次更换密钥，以查看新的地址。",
+    "done": "完成"
   }
 }
