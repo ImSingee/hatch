@@ -169,7 +169,9 @@ Design commands for an agent that cannot see the screen or answer prompts:
   a secret once, deletes dependent records). `hatch help` must work offline.
 - Bounded and complete: lists support `--limit` and `--cursor` and print the
   next cursor; requests honor `--timeout` and cancellation. Secrets are
-  printed only by the create or rotate command that mints them.
+  printed only by the create or rotate command that mints them. The one
+  exception is an App's webhook secret, which `hatch app task webhook-secret`
+  prints at any time.
 
 Add durable tests for argument mapping and input rejection, and run each new
 command against a local instance before declaring the work complete.

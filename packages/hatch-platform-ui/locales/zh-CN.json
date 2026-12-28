@@ -1498,7 +1498,7 @@
     "notScheduled": "未排期",
     "webhook": {
       "off": "外部服务无法启动它。可以让 Agent 打开它的 Webhook。",
-      "note": "向这个地址 POST 一个 JSON 对象，或用带查询参数的 GET，内容就是一次运行的输入。请求需要带上 ?secret= 和 App 的 Webhook 密钥，或使用 API Key。"
+      "note": "在此 POST 一个 JSON 对象，或用 GET 携带查询参数，它就是运行的输入。地址中包含 App 的 Webhook 密钥，拿到地址的人都能启动运行。"
     },
     "filter": "任务",
     "anyTask": "全部任务",
@@ -1817,11 +1817,11 @@
     "newSecretTitle": "更换 Webhook 密钥？",
     "newSecretDescription": "%{app} 的所有 Webhook 共用一个密钥：App 自己的和各个任务的。仍使用旧密钥的调用会立即被拒绝。",
     "newSecretFailed": "无法更换密钥",
-    "secretTitle": "带密钥的 Webhook 地址",
-    "secretDescription": "它只在此刻显示。拿到它的人都能调用这个 Webhook。",
+    "newSecretMade": "已更换密钥",
+    "readFailed": "无法读取密钥。",
+    "noSecret": "此 App 没有正在使用的 Webhook 密钥。如果有 Webhook 需要，可通过“更换密钥”生成一个。",
     "unsureTitle": "密钥可能已经更换",
-    "unsure": "没有收到回应。如果已经更换，%{app} 的旧地址就不能再用了：请再次更换密钥，以查看新的地址。",
-    "done": "完成"
+    "unsure": "没有收到回应。%{app} 的地址会显示当前使用的密钥。"
   },
   "users": {
     "title": "用户",

@@ -79,9 +79,9 @@ pub trait Applications: Send + Sync + 'static {
 }
 
 /// Ends the session an application has with `origin`, in that application's
-/// own process: nobody else reads its Keychain items, or deletes them. As
-/// when the instance ended it, what the App saved stays for the next sign-in
-/// of the same user. An error where a token may be left in the credential
+/// own process: nobody else reads its Keychain items, and revoking the session
+/// takes its token. As when the instance ended it, what the App saved stays
+/// for the next sign-in of the same user. An error where a token may be left in the credential
 /// store; nothing changed when that is the session, which could not be read.
 /// `deadline` is for all the instance is asked.
 pub async fn end_session(

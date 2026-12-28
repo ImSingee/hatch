@@ -713,20 +713,23 @@ prompt.
 
 ## App tasks: CLI only, no Agent Tool
 
-`hatch app task list|run|runs|get-run|cancel|rotate-webhook-secret` calls
-`AppService/ListAppTasks`, `RunAppTask`, `ListAppTaskRuns`, `GetAppTaskRun`,
-`CancelAppTaskRun` and `RotateAppWebhookSecret`, which
-use the same `src/server/apps/tasks/service.ts` service as the App's Tasks
-pages and the Operations panel. Sessions, API keys and Run JWTs have the same
+`hatch app task list|run|runs|get-run|cancel|webhook-secret|rotate-webhook-secret`
+calls `AppService/ListAppTasks`, `RunAppTask`, `ListAppTaskRuns`,
+`GetAppTaskRun`, `CancelAppTaskRun`, `GetAppWebhookSecret` and
+`RotateAppWebhookSecret`, which use the same
+`src/server/apps/tasks/service.ts` service as the App's Tasks pages and the
+Operations panel. Sessions, API keys and Run JWTs have the same
 authority; a run started with a Run JWT records `agent` as its actor. No
 operation is bound to a device or browser. The CLI covers every Web UI read
 and action: task definitions with input schema, schedules and next run times,
 webhook paths, queue and concurrency figures, run history with task and status
 filters, the run inspector (steps, log, input, output, queue position), manual
 runs and cancel. `run --wait` additionally waits for the result. The App's
-shared webhook secret, which the Web UI shows on the task page, is printed only
-by `rotate-webhook-secret`, which mints a new one (it also replaces the App
-webhook's secret). No Agent Tool is added.
+shared webhook secret, which the Web UI shows on the task page and with the App
+webhook, is printed at any time by `webhook-secret`, and by
+`rotate-webhook-secret`, which mints a new one (it also replaces the App
+webhook's secret); no other command or RPC answer carries it. No Agent Tool is
+added.
 
 ## App AI settings: CLI only, no Agent Tool
 
@@ -765,9 +768,11 @@ clients read ([app-actions.md](app-actions.md)), with every field and paged.
 There is no Web UI for it. Actions change only with a deployment, so there is
 nothing to write; the capability is granted with `hatch app native grant`.
 Running an action is bound to the device: it runs the App's own frontend code
-in the client, which the platform has no copy of to run. So is adding one to an
-Android home screen, from the App's page in the client: the launcher asks its
-user. The backend method a
+in the client, which the platform has no copy of to run. What Shortcuts and
+Siri show is the same list: on the iPhone, and on a Mac only from a build signed
+with a developer certificate, which no published one is. Adding one to an
+Android home screen, from the App's page in the client, is bound to the device
+too: the launcher asks its user. The backend method a
 handler calls is reached with `hatch app invoke backend`. No Agent Tool is
 added.
 
