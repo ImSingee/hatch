@@ -152,7 +152,6 @@ export const SLUG_MAX_LENGTH = 64;
 export const isSlug = (value: string): boolean =>
   value.length <= SLUG_MAX_LENGTH && /^[a-z0-9][a-z0-9-]*$/.test(value);
 
-/** Everything by the App's id: its slug may change meanwhile. */
 /** Archiving and deleting end what runs of the App and delete its data and
  * files first: the answer may take minutes. */
 const LONG_CHANGE_MS = 5 * 60_000;
@@ -179,6 +178,7 @@ export async function settle(
   }
 }
 
+/** Everything by the App's id: its slug may change meanwhile. */
 export function manageRequests(instance: Pick<Instance, 'rpc' | 'image'>) {
   const call = (
     method: string,
