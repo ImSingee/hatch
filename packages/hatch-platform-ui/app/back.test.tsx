@@ -180,6 +180,17 @@ test("leads to the list from an App opened from an App's details", async () => {
   await shown(app, 2);
   await app.press('label:Back');
   await app.waitFor(LIST);
+  // A pin pressed over the details page.
+  await openAccount(app);
+  await link(app, '/app/shed');
+  await shown(app, 3);
+  await link(app, '/app/shed/manage');
+  await app.waitFor('text:Open');
+  await app.press('label:Pinned Apps');
+  await app.press('text:Tools');
+  await shown(app, 4);
+  await app.press('label:Back');
+  await app.waitFor(LIST);
 });
 
 test('leads past an App opened over another to where the first was opened', async () => {
@@ -248,14 +259,17 @@ test("leads back with Android's own Back, and names the page on an iPhone", asyn
   await android.waitFor(SETTINGS);
 
   const ios = await start({ platform: 'ios', width: 390, height: 844 });
-  await ios.press('label:Agent');
+  await openAccount(ios);
   await link(ios, '/app/garden');
   await shown(ios);
-  await ios.waitFor('text:Agent');
+  // The back button's own text, first on the page.
+  expect(ios.texts()[0]).toBe('Me');
   await ios.press('label:Back');
+  await ios.waitFor(SETTINGS);
   await ios.press('label:Apps');
   await ios.press('text:Garden');
   await shown(ios, 2);
+  expect(ios.texts()[0]).toBe('Apps');
   await ios.press('label:Back');
   await ios.waitFor(LIST);
 });

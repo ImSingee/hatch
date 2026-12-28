@@ -364,9 +364,15 @@ function Signed(props: {
   const openApp = (target: AppTarget) => {
     untracked(() => {
       if (page || startup?.waiting()) return;
-      if (section() !== 'apps') appFrom.set(section());
-      // Over another App, Back leads to where that one was opened.
-      else if (typeof shown() === 'string') appFrom.set(null);
+      if (section() !== 'apps') {
+        appFrom.set(section());
+        return;
+      }
+      // Over another App, or one still looked for, Back leads to where that
+      // one was opened; over the list or a page about an App, to the list.
+      const on = address.shown();
+      const app = typeof on === 'object' && on?.of.startsWith('app:');
+      if (on !== undefined && !app) appFrom.set(null);
     });
     startup?.end();
     pages.leave();
