@@ -84,6 +84,7 @@ import { errorText } from './context';
 import { createDesk } from './desk-state';
 import type { DeskState } from './desk-state';
 import type { PinsState } from './pins-state';
+import type { Screens } from './screens';
 import { Movable, MovableTiles } from './Movable';
 import { createPinDialog } from './pin-dialog';
 import { AttachedSurface } from './surface';
@@ -96,10 +97,11 @@ import type { WantedWidget } from './widgets-state';
  * a quick look elsewhere does not restart it (the Web's grace). */
 const OFF_SCREEN_STOP_MS = 1500;
 
-/** From this width on, the Desk shows what ran today beside the widgets. It
- * is the app's width, with the sections' sidebar: the widgets keep about 900.
- * (React waits for 1920.) */
-const TODAY_FROM = 1600;
+/** From this width on, the Desk has a column beside the widgets: a chat to
+ * start and what ran today. It is the app's width, with the sections'
+ * sidebar: the widgets keep the 960 their desktop layout needs
+ * (`breakpointOf`). React waits for 1920, with a column for each. */
+const COLUMN_FROM = 1650;
 
 /** The greeting for the hour, as the Mobile home has it. */
 function greeting(hour: number): string {
@@ -563,6 +565,12 @@ export function Desk(props: {
   openExecutions: () => void;
   /** Starts a chat with the Agent, with this in the message. */
   askAgent: (prompt?: string) => void;
+  /** The chat to start in the column of a wide Desk. */
+  QuickChat: Screens['QuickChat'];
+  /** Shows a chat in the Agent, or the list of all (`null`). */
+  openChat: (id: string | null) => void;
+  /** The chat the user opened or deleted last in the Agent. */
+  takenChat: () => string | null;
   /** Shows the list of all Apps. */
   browseApps: () => void;
   /** A dashboard to show, or the page of all of them (`list`), from a
@@ -642,6 +650,9 @@ export function Desk(props: {
             openTasks={props.openTasks}
             openExecutions={props.openExecutions}
             askAgent={props.askAgent}
+            QuickChat={props.QuickChat}
+            openChat={props.openChat}
+            takenChat={props.takenChat}
             browseApps={props.browseApps}
             details={(app) => nav.push({ name: 'app', ...app })}
             manage={() => nav.push({ name: 'dashboards' })}
@@ -696,6 +707,9 @@ function DeskHome(props: {
   openTasks: (app: string, page?: TasksPage) => void;
   openExecutions: () => void;
   askAgent: (prompt?: string) => void;
+  QuickChat: Screens['QuickChat'];
+  openChat: (id: string | null) => void;
+  takenChat: () => string | null;
   browseApps: () => void;
   details: (app: DetailsTarget) => void;
   /** Opens the page of all dashboards. */
@@ -889,6 +903,9 @@ function DeskHome(props: {
     }).format(desk.now());
 
   const pane = currentPane();
+  /** Room for the column beside the widgets, and whether there ever was. */
+  const room = memo(() => pane.width() >= COLUMN_FROM);
+  const hadRoom = memo((had?: boolean): boolean => had === true || room());
   const findButton = titleSearch();
   return (
     <Page
@@ -944,13 +961,22 @@ function DeskHome(props: {
       }
     >
       <View class="flex-row items-start gap-6 self-stretch">
-        <If when={pane.width() >= TODAY_FROM && !noApps()}>
-          <View class="w-90 shrink-0">
-            <TodayRuns
+        {/* Once there it stays, for what is written in it. */}
+        <If when={hadRoom()}>
+          <View class={room() ? 'w-90 shrink-0 gap-6' : 'hidden'}>
+            <props.QuickChat
               ctx={ctx}
-              openTasks={props.openTasks}
-              openExecutions={props.openExecutions}
+              shown={room}
+              openChat={props.openChat}
+              taken={props.takenChat}
             />
+            <If when={room() && !noApps()}>
+              <TodayRuns
+                ctx={ctx}
+                openTasks={props.openTasks}
+                openExecutions={props.openExecutions}
+              />
+            </If>
           </View>
         </If>
         <View class="min-w-0 flex-1 gap-6">

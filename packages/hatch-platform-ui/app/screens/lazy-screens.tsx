@@ -170,6 +170,7 @@ export const lazyScreens = {
     () => import('./Notifications').then((file) => file.Notifications),
     () => t('notifications.title'),
   ),
+  QuickChat: lazy(() => import('./QuickChat').then((file) => file.QuickChat)),
   Standalone: lazy(() =>
     import('./Standalone').then((file) => file.Standalone),
   ),
@@ -240,7 +241,7 @@ function firstOf(target: LinkTarget | null): Lazy<never>[] {
  * the rest of the page do not have to be there. Then the other sections, one
  * after the other, so that they open without a wait, and still do once the
  * instance has another build. Not the pages of the settings, of an App's
- * tasks and of all runs: few visits open one.
+ * tasks and of all runs, nor the chat on the Desk: few visits show one.
  */
 export async function loadScreens(target: LinkTarget | null): Promise<void> {
   const { Agent, Apps, BesideApp, Chat, Desk, Me, NewChat, Notifications } =
