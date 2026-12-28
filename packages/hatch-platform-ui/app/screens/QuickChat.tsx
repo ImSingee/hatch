@@ -80,7 +80,6 @@ export function QuickChat(props: Props) {
           }
         >
           <EmptyState
-            compact
             icon={IconSettings}
             title={t('newChat.noModelsTitle')}
             description={t('newChat.noModelsDescription')}

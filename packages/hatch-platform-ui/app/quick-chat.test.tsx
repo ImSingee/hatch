@@ -232,6 +232,9 @@ test('leads to the providers without a model, and follows one added', async () =
   const { app, state } = await desk({ models: [] });
   await app.waitFor('text:Connect an AI provider to start');
   expect(app.shows('label:Message')).toBe(false);
+  await app.press('label:Open Settings');
+  await app.waitFor('text:Add provider');
+  await app.press('text:Desk');
   state.models = [{ modelId: 'm1' }];
   await app.clock?.runFor(15_000);
   await app.waitFor('label:Message');
