@@ -7,12 +7,12 @@ called "the Tauri app" below: copies of it may still be installed.
 
 ## Layout
 
-| Path          | What it is                                                                                                                                                                                                                                                                                          |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `crates/core` | `hatch-desktop-core`, platform-neutral: instance origins, the instance list, device sign-in, the session check, and which engine runs with which calls (`host`).                                                                                                                                    |
-| `app`         | `hatch-desktop`, a library and the binary that runs it: the built-in platform UI, the engines' channels, and the AppKit and Win32 layers (`src/platform`).                                                                                                                                          |
-| `macos`       | How the macOS app starts: `shell` is `app` as the library `libhatch_desktop_shell.dylib`, `launcher` the small program that loads it (see "The application of one App"), `intents` the Swift part for Shortcuts and Siri (see "Shortcuts and Siri").                                                |
-| `scripts`     | `build-platform-ui.ts`, which compiles the built-in copy; `bundle-macos.sh`, `package-macos.sh` and `package-update-macos.sh`, which make the macOS app, its archives and its updates; `bundle-windows.ps1` and `installer-windows.ps1`, which make the Windows app, its archive and its installer. |
+| Path          | What it is                                                                                                                                                                                                                                                                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `crates/core` | `hatch-desktop-core`, platform-neutral: instance origins, the instance list, device sign-in, the session check, and which engine runs with which calls (`host`).                                                                                                                                                                                                               |
+| `app`         | `hatch-desktop`, a library and the binary that runs it: the built-in platform UI, the engines' channels, and the AppKit and Win32 layers (`src/platform`).                                                                                                                                                                                                                     |
+| `macos`       | How the macOS app starts: `shell` is `app` as the library `libhatch_desktop_shell.dylib`, `launcher` the small program that loads it (see "The application of one App"), `intents` the Swift part for Shortcuts and Siri (see "Shortcuts and Siri").                                                                                                                           |
+| `scripts`     | `build-platform-ui.ts`, which compiles the built-in copy; `bundle-macos.sh`, `package-macos.sh` and `package-update-macos.sh`, which make the macOS app, its archives and its updates; `sign-macos.sh` and `release-macos.sh`, which sign and notarize a release; `bundle-windows.ps1` and `installer-windows.ps1`, which make the Windows app, its archive and its installer. |
 
 ## Building
 
@@ -75,8 +75,9 @@ clients/desktop/scripts/bundle-macos.sh --profile dev --identity <SHA-1> --out <
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u <app>
   ```
 
-Without `--identity` the app is built with none of this. CI has no certificate:
-it builds the part into the smoke copy, to see that it links and starts.
+Without `--identity` the app is built with none of this. In CI only a release
+has a certificate; every other run builds the part into the smoke copy, to see
+that it links and starts.
 
 On Windows `clients\desktop\scripts\bundle-windows.ps1` (`-Profile dev`) lays
 the app out in a directory of its own: the program, `Hatch.png` (the icon of its
@@ -109,7 +110,7 @@ HATCH_DESKTOP_SMOKE=1 cargo run -p hatch-desktop
 ## Installing a build
 
 Each push to master uploads the app as artifacts of the "Desktop Host"
-workflow, kept 30 days, and so does a release, built from its tag:
+workflow, kept 30 days:
 `Hatch-<version>-macos-aarch64.tar.gz` (Apple silicon),
 `Hatch-<version>-macos-x86_64.tar.gz` (Intel), and for Windows
 `Hatch-<version>-windows-x86_64-setup.exe`, the installer, and
@@ -117,6 +118,13 @@ workflow, kept 30 days, and so does a release, built from its tag:
 `clients/desktop/scripts/package-macos.sh` and `bundle-windows.ps1 -Release`
 make the same archives. No developer certificate signs them, so macOS and
 Windows warn before the first start.
+
+A release, built from its tag, uploads the same for Windows. For macOS it
+uploads the app signed with a Developer ID certificate and notarized by Apple,
+which opens without a warning and offers the Apps' actions: as an archive and as
+the disk image people download, `Hatch-<version>-macos-<arch>.dmg`.
+[docs/desktop-release.md](../../docs/desktop-release.md) says how, and what the
+first of them means for an installed Hatch.
 
 They are told of the central server ("Announcements", "Updates") by the
 repository variables of the same names: `HATCH_CENTRAL_SERVER_URL`,
@@ -212,12 +220,12 @@ What it keeps:
   keeps the token before it. Deleting removes the head first, and only a
   removed head counts as deleted (`crates/core/src/chunks.rs`).
 
-Builds are signed ad hoc. macOS ties a Keychain item to the code signature
-of the build that wrote it, so a new build asks once to read the sessions
-an older one saved. Builds signed by one certificate (`--identity`) read each
-other's. An item is replaced rather than changed, as a changed one stays with
-the build that wrote it. The window shows first, and the first engine starts
-once the Keychain answered.
+macOS ties a Keychain item to the code signature of the build that wrote it.
+That of a build signed ad hoc is its own, so a new one asks once to read the
+sessions an older one saved. Builds signed by certificates of one team
+(`--identity`, and every release) read each other's. An item is replaced rather
+than changed, as a changed one stays with the build that wrote it. The window
+shows first, and the first engine starts once the Keychain answered.
 
 ## What it serves
 
@@ -423,7 +431,8 @@ Hatch makes one from the App's details in the platform UI
 
 - It writes the bundle from nothing: `Info.plist`, an icon file drawn from the
   App's icon or its monogram, and the bytes of the launcher Hatch itself runs.
-  Then it signs the whole bundle ad hoc with the system's `codesign`, which
+  Then it signs the whole bundle ad hoc, never with the hardened runtime,
+  which would refuse Hatch's library, with the system's `codesign`, which
   needs no developer tools, and moves it to `~/Applications` in one rename. No
   file is copied with its attributes, so a quarantined Hatch makes
   applications that are not.
@@ -530,23 +539,27 @@ after "Download and Install" and asks to be moved to the Applications folder.
 Before that yes it reads and writes nothing beside itself: macOS asks the user
 about some folders (Documents, Downloads, the desktop), and that question must
 not come out of the blue. Only a launch after a run that unpacked an update and
-did not install it looks there, in the background, to delete it. Every update is a new ad hoc signature,
-so macOS asks once more for the saved sessions.
+did not install it looks there, in the background, to delete it. After an
+update from or to a build signed ad hoc macOS asks once more for the saved
+sessions; between two releases it does not.
 
-To release, set the version (`pnpm release:set-version <version>`) and pack
-the app with the secret key; publish the directory it prints at
+To release, pack the archives that the release's run made
+([docs/desktop-release.md](../../docs/desktop-release.md#publishing-an-update))
+with the secret key; publish the directory it prints at
 `<server>/v1/updates/desktop/`, the manifest and its signature last:
 
 ```bash
 HATCH_CENTRAL_SERVER_URL=https://central.example.com \
 HATCH_UPDATE_PUBLIC_KEY="$(cat hatch-updates.pub)" \
   clients/desktop/scripts/package-update-macos.sh --key hatch-updates.secret \
+  --mac Hatch-1.1.0-macos-aarch64.tar.gz --mac Hatch-1.1.0-macos-x86_64.tar.gz \
   --previous Hatch-1.0.0-macos-aarch64.tar.gz --notes notes.txt
 ```
 
-The script makes an archive for each macOS architecture (on Apple silicon the
-Intel one needs `rustup target add x86_64-apple-darwin` and Rosetta) and lets
-each packed app check its address and key (`HATCH_DESKTOP_CHECK_UPDATES=1`,
+Without `--mac`, for acceptance, the script makes an archive for each macOS
+architecture itself, signed ad hoc (on Apple silicon the Intel one needs
+`rustup target add x86_64-apple-darwin` and Rosetta). Either way it lets each
+packed app check its address and key (`HATCH_DESKTOP_CHECK_UPDATES=1`,
 which opens no window): an app released with a mistyped one could never be
 updated. It checks the announcements' keys
 too, and says so when there are none. With `--rotate`, compare the new

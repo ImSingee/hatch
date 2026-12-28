@@ -136,7 +136,9 @@ fn announcements(file: std::path::PathBuf) -> Result<Option<Announcements>, Stri
 
 /// For `scripts/package-update-macos.sh` and `scripts/bundle-windows.ps1`: an
 /// app released with a mistyped address or key would never find an update
-/// again, not even the one that corrects it.
+/// again, not even the one that corrects it. On success it prints the address
+/// and the key, a line each, as they were given to the build: the first of
+/// those scripts compares them with the ones it publishes for.
 fn check_updates() -> ExitCode {
     match announcing_server() {
         Ok(Some(_)) => {}
@@ -148,7 +150,12 @@ fn check_updates() -> ExitCode {
     }
     // Nothing is written there: only a download would be.
     match updates(std::env::temp_dir()) {
-        Ok(Some(_)) => return ExitCode::SUCCESS,
+        Ok(Some(_)) => {
+            for given in [CENTRAL_SERVER, UPDATE_KEY] {
+                println!("{}", given.unwrap_or_default());
+            }
+            return ExitCode::SUCCESS;
+        }
         Ok(None) => eprintln!("this app has no updates"),
         Err(why) => eprintln!("this app would find no updates: {why}"),
     }
