@@ -140,6 +140,8 @@ export function hasMoved(value: string, origin: string): boolean {
   if (pagePlace(value, origin) !== 'page') return false;
   const words = segmentsOf(value, new URL(value)) ?? [];
   switch (words[0]?.toLowerCase()) {
+    case 'executions':
+      return words.length === 1;
     case 'settings':
       return (
         words.length === 1 ||

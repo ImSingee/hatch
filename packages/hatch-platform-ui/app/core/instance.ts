@@ -48,10 +48,11 @@ import type { AppBackend, BuilderOverview, RunnerStatus } from './status';
 import {
   readAppTasks,
   readStartedRun,
+  readAppRuns,
   readTaskRun,
   readTaskRuns,
 } from './tasks';
-import type { AppTasks, TaskRunDetail, TaskRunPage } from './tasks';
+import type { AppRunPage, AppTasks, TaskRunDetail, TaskRunPage } from './tasks';
 import { readAppDetail, readAppList } from './apps';
 import { envelope, readConnectStream } from './connect-stream';
 import {
@@ -633,6 +634,24 @@ export class Instance {
           id,
           limit: page.limit,
           ...(page.task ? { task: page.task } : {}),
+          ...(page.cursor ? { cursor: page.cursor } : {}),
+        },
+        signal,
+      ),
+    );
+  }
+
+  /** A page of the runs of every App. */
+  async allTaskRuns(
+    page: { limit: number; cursor?: string | null },
+    signal?: AbortSignal,
+  ): Promise<AppRunPage> {
+    return readAppRuns(
+      await this.rpc(
+        'AppService',
+        'ListTaskRuns',
+        {
+          limit: page.limit,
           ...(page.cursor ? { cursor: page.cursor } : {}),
         },
         signal,

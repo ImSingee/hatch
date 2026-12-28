@@ -218,6 +218,35 @@ test('says why an archived App or one without a page does not open', async () =>
   expect(calls(app, 'apps.open')).toEqual([]);
 });
 
+test('says that an App with only widgets shows on a dashboard', async () => {
+  const { app } = await apps([
+    appOf('a6', 'Weather', '2026-12-20T09:00:00.000Z', {
+      can: ['widgets', 'backend'],
+    }),
+  ]);
+  await app.press('text:Weather');
+  await app.waitFor('text:It shows as widgets, on a dashboard.');
+});
+
+test('says why an App whose open failed cannot be opened any more', async () => {
+  for (const [change, said] of [
+    [{ status: 'archived' }, 'is archived'],
+    [
+      { view: { currentVersion: 2, capabilities: ['backend'] } },
+      'has no screen',
+    ],
+  ] as const) {
+    const { app, state } = await apps([APPS[0]]);
+    const { name } = APPS[0];
+    await app.press(`text:${name}`);
+    await app.waitFor(`text:Could not open ${name}`);
+    state.apps = [{ ...APPS[0], ...change }];
+    await app.clock?.runFor(60_000);
+    await app.waitFor(`text:${name} ${said}`);
+    expect(app.shows('label:Try again')).toBe(false);
+  }
+});
+
 test("pins an App from its menu, and takes the Agent's chat to it", async () => {
   const { app, state } = await apps();
   await app.longPress('text:Beds');

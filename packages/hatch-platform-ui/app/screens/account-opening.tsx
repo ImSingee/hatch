@@ -40,7 +40,7 @@ function pageName(page: HomepagePage): string {
     case 'dashboards':
       return t('account.homepage.page.dashboards');
     case 'executions':
-      return t('account.homepage.page.executions');
+      return t('executions.title');
     case 'settings':
       return t('account.homepage.page.settings');
   }

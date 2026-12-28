@@ -47,7 +47,8 @@ function leaves(from: string, to: string, origin: string): boolean {
   const section = (target: typeof was) =>
     target?.kind === 'app' ||
     target?.kind === 'appDetails' ||
-    target?.kind === 'appTasks'
+    target?.kind === 'appTasks' ||
+    target?.kind === 'executions'
       ? 'apps'
       : target?.kind;
   if (section(was) !== section(is)) return true;
@@ -205,6 +206,10 @@ export function pageAddress(origin: string): PageAddress | null {
       // NSH pops a page for Back without a word about the address.
       cleanup(
         browser!.onHistoryStep(() => {
+          // The user asked for another page, which is still looked for: NSH
+          // took away those it takes the place of. If it was Back instead,
+          // NSH says next what that led to.
+          if (!led && untracked(shown) === undefined) return;
           leads(true);
           atOnce = inStep;
           inStep = false;

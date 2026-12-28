@@ -332,6 +332,9 @@ const rpcs = (app: App, method: string) =>
 const body = (app: App, method: string) =>
   JSON.parse(rpcs(app, method).at(-1)?.body ?? '{}') as unknown;
 
+/** The Desk's tile of the pin: the sidebar, which comes first, has it too. */
+const BEDS_TILE = 'label:Garden beds >> nth=1';
+
 async function openMe(options: OpenOptions): Promise<App> {
   const app = await open('./main.tsx', {
     platform: 'macos',
@@ -759,7 +762,7 @@ test("shows a pinned App's details from the Desk, and opens it", async () => {
     host: host(),
   });
   await app.waitFor('label:Garden beds');
-  await app.rightClick('label:Garden beds');
+  await app.rightClick(BEDS_TILE);
   await app.press('label:App details');
   await app.waitFor('text:Beds, sowing dates and what to water.');
   await app.waitFor('text:Pinned');
@@ -1298,13 +1301,13 @@ test('knows the Apps as a page left them: one renamed opens, one deleted goes', 
     app.host.send('hatch.host.link.open', { path });
   await link('/apps');
   await app.waitFor('text:Seed swap');
-  await link('/executions');
+  await link('/passkeys/add');
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   state.apps = APPS.filter((one) => one.id === 'a1');
   await app.press('label:Back');
   await app.waitUntil(() => !app.shows('text:Seed swap'));
   // The page's own Open App, at the address the App has now.
-  await link('/executions');
+  await link('/passkeys/add');
   await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
   state.apps = state.apps.map((one) => ({ ...one, slug: 'garden-beds' }));
   await link('/app/garden-beds');
@@ -1368,7 +1371,7 @@ test("shows a page of the web inside the app, back on the App's details after", 
     host: pagesHost({}, ['links']),
   });
   await app.waitFor('label:Garden beds');
-  await app.rightClick('label:Garden beds');
+  await app.rightClick(BEDS_TILE);
   await app.press('label:App details');
   await app.waitFor('text:a1');
   await app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
@@ -1488,7 +1491,7 @@ test('a link to a screen takes the place of the page, and one to a page shows it
     path: '/passkeys/add',
   });
   // Another page replaces it: one session at a time.
-  await app.host.send('hatch.host.link.open', { path: '/executions' });
+  await app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 3);
   expect(calls(app, 'apps.close').map((call) => call.data)).toEqual([
     { sessionId: 's1' },
@@ -1525,7 +1528,7 @@ test("does what the app's menu asks about the page on screen", async () => {
   await choose('back');
   await choose('zoomIn');
   expect(app.shows('label:Garden beds')).toBe(true);
-  await app.rightClick('label:Garden beds');
+  await app.rightClick(BEDS_TILE);
   await app.press('label:App details');
   await app.waitFor('text:a1');
   expect(await browser()).toBe('/app/garden-desk/manage');
@@ -1543,9 +1546,9 @@ test("does what the app's menu asks about the page on screen", async () => {
   await app.waitFor('text:Avery Example');
   expect(await browser()).toBe('/settings');
   // A page of the instance, over Me: the browser gets it, not the app.
-  await link('/executions');
+  await link('/passkeys/add');
   await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
-  expect(await browser()).toBe('/executions');
+  expect(await browser()).toBe('/passkeys/add');
   await choose('back');
   await app.waitFor('text:Avery Example');
   expect(calls(app, 'apps.close').at(-1)?.data).toEqual({ sessionId: 's2' });
@@ -1617,7 +1620,7 @@ test('goes back from the page that covers a screen, not from the screen', async 
   const closed = (count: number) =>
     app.waitUntil(() => calls(app, 'apps.close').length === count);
   await app.waitFor('label:Garden beds');
-  await app.rightClick('label:Garden beds');
+  await app.rightClick(BEDS_TILE);
   await app.press('label:App details');
   await app.waitFor('text:a1');
   await app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
@@ -1631,7 +1634,7 @@ test('goes back from the page that covers a screen, not from the screen', async 
   await app.press('label:Me');
   await app.press('text:Appearance');
   await app.waitFor('text:Accent');
-  await app.host.send('hatch.host.link.open', { path: '/executions' });
+  await app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
   // Nor does it hide the sidebar the page covers.
   await app.host.send('hatch.host.command', { command: 'toggleSidebar' });
@@ -1658,7 +1661,7 @@ test('gives an App a theme and an accent of its own, and takes them back', async
     host: host(),
   });
   await app.waitFor('label:Garden beds');
-  await app.rightClick('label:Garden beds');
+  await app.rightClick(BEDS_TILE);
   await app.press('label:App details');
   await app.press('text:Theme');
   await app.waitFor('text:Theme of Garden desk');

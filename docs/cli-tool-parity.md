@@ -763,9 +763,11 @@ clients read ([app-actions.md](app-actions.md)), with every field and paged.
 There is no Web UI for it. Actions change only with a deployment, so there is
 nothing to write; the capability is granted with `hatch app native grant`.
 Running an action is bound to the device: it runs the App's own frontend code
-in the client, which the platform has no copy of to run. So is adding one to an
-Android home screen, from the App's page in the client: the launcher asks its
-user. The backend method a
+in the client, which the platform has no copy of to run. What Shortcuts and
+Siri show is the same list: on the iPhone, and on a Mac only from a build signed
+with a developer certificate, which no published one is. Adding one to an
+Android home screen, from the App's page in the client, is bound to the device
+too: the launcher asks its user. The backend method a
 handler calls is reached with `hatch app invoke backend`. No Agent Tool is
 added.
 

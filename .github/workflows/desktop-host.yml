@@ -24,6 +24,7 @@ on:
       - 'packages/hatch-platform-ui/**'
       - 'packages/hatch-platform-api/deep-link-vectors.json'
       - 'packages/hatch-platform-api/fixtures/**'
+      - 'mobile/native/fixtures/app-actions/**'
       - 'mobile/native/fixtures/device/**'
       - 'mobile/native/fixtures/device-http/**'
       - 'mobile/native/fixtures/fullscreen/**'
@@ -294,3 +295,26 @@ jobs:
           clients/desktop/scripts/bundle-macos.sh --out "$RUNNER_TEMP/released"
           test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw \
             "$RUNNER_TEMP/released/Hatch.app/Contents/Info.plist")" = hatch
+
+      # The part of the app that Shortcuts and Siri see, which only a build
+      # signed with a certificate has: that it compiles, says what it offers,
+      # links into the library and starts. Last, as no published build has it:
+      # what is wrong here, or with the Xcode of the runner, keeps no app from
+      # its upload.
+      - name: Smoke run with the App actions (macOS)
+        if: runner.os == 'macOS'
+        working-directory: clients/desktop
+        env:
+          HATCH_DESKTOP_SMOKE: '1'
+          HATCH_DESKTOP_LOG: info
+          HATCH_INTENTS_LIB: ${{ runner.temp }}/intents/libHatchIntents.a
+        run: |
+          app="$RUNNER_TEMP/smoke/Hatch Next (smoke).app"
+          scripts/build-intents-macos.sh --id app.hatch.desktop.next.smoke \
+            --plist "$app/Contents/Info.plist" --arch aarch64 --out "$RUNNER_TEMP/intents"
+          cargo clippy --locked -p hatch-desktop-shell --features intents -- -D warnings
+          cargo build --locked -p hatch-desktop-shell --features intents
+          cp target/debug/libhatch_desktop_shell.dylib "$app/Contents/Frameworks/"
+          codesign --force --sign - "$app/Contents/Frameworks/libhatch_desktop_shell.dylib"
+          codesign --force --sign - "$app"
+          "$app/Contents/MacOS/hatch-desktop"

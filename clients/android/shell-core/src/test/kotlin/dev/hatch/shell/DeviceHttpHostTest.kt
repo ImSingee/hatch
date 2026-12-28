@@ -535,6 +535,98 @@ class DeviceHttpHostTest {
         assertNull(call("status")["reason"])
     }
 
+    /** Its sender connected before the device slept, and is no reason to stay awake until it asks for something. */
+    @Test
+    fun `a request on a connection from before the device slept waits for the grant`() {
+        allow()
+        val state = start(background = true)
+        val port = state["port"] as Int
+        val asks = "POST /${(state["link"] as String).substringAfter(":$port/")} HTTP/1.1\r\nHost: 192.168.1.7:$port\r\nContent-Length: 5\r\n\r\nwater"
+        fun requests() = events.filter { it.first == DeviceHttp.REQUEST_EVENT }.map { it.second["body"] }
+        thread.pass(1_000)
+
+        val sender = assertNotNull(sockets.connect(port))
+        thread.pass(4_000)
+        assertFalse(busy)
+        asleep += 3_600_000
+        slow = 2_000
+        sender.say(asks)
+        assertTrue(busy)
+        thread.pass(1_900)
+        assertEquals(emptyList(), requests())
+        thread.pass(200)
+        assertEquals(listOf<Any?>("water"), requests())
+        call("respond", answer + ("requestId" to events.last { it.first == DeviceHttp.REQUEST_EVENT }.second["requestId"]))
+        assertEquals(200, sender.answer?.status)
+
+        // Nobody says so in time.
+        val early = assertNotNull(sockets.connect(port))
+        thread.pass(4_000)
+        asleep += 3_600_000
+        hangs = true
+        early.say(asks)
+        thread.pass(14_900)
+        assertFalse(early.closed)
+        thread.pass(200)
+        assertTrue(early.closed)
+        assertNull(early.answer)
+        hangs = false
+        thread.pass(20_000)
+
+        // The grant ended meanwhile.
+        val late = assertNotNull(sockets.connect(port))
+        thread.pass(4_000)
+        asleep += 3_600_000
+        grants = Result.success(null)
+        late.say(asks)
+        thread.pass(3_000)
+        assertTrue(late.closed)
+        assertNull(late.answer)
+        assertEquals(1, requests().size)
+        assertEquals(emptyList(), host.served)
+    }
+
+    /** What it said as an App opened, or for the check of all consents, may have been asked for before as well. */
+    @Test
+    fun `only a look of its own says that a grant still stands`() {
+        allow()
+        val state = start(background = true)
+        val port = state["port"] as Int
+        thread.pass(1_000)
+        asleep += 3_600_000
+        hangs = true
+        thread.now { host.described(avery, app(emptyList())) }
+        val sender = assertNotNull(sockets.connect(port))
+        sender.say("GET /${(state["link"] as String).substringAfter(":$port/")} HTTP/1.1\r\nHost: 192.168.1.7:$port\r\n\r\n")
+        thread.now { host.described(avery, app(emptyList())) }
+        thread.pass(1_000)
+        assertEquals(emptyList(), events.filter { it.first == DeviceHttp.REQUEST_EVENT })
+    }
+
+    /** Though it was for a `start`, and no look was under way. */
+    @Test
+    fun `a start that waited while the device slept confirms no server`() {
+        allow()
+        start(background = true)
+        grants = Result.failure(IOException("offline"))
+        thread.pass(200_000)
+        assertEquals("unconfirmed", call("status")["reason"])
+        reads = 0
+        while (reads == 0) thread.pass(1_000)
+        grants = Result.success(emptyList())
+        slow = 1_000
+        val started = begin("start", mapOf("access" to "link", "background" to true))
+        assertEquals(2, reads)
+        hangs = true
+        asleep += 3_600_000
+        thread.pass(1_000)
+        assertEquals("unconfirmed", started.end()["reason"])
+        assertEquals(3, reads)
+        hangs = false
+        thread.pass(65_000)
+        assertNull(call("status")["reason"])
+    }
+
     /** Only time in which the grant was asked for says that nobody knows it. */
     @Test
     fun `an old failure keeps no server waiting`() {

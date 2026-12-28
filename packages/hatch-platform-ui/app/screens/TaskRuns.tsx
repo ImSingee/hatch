@@ -1,49 +1,27 @@
 /** Every run of an App's tasks, newest first, or those of one task. */
-import { View, cleanup, signal, untracked } from 'nsh';
+import { View, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
-import {
-  EmptyState,
-  IconAlertTriangle,
-  IconHistory,
-  If,
-  List,
-  Page,
-  Select,
-} from '@hatch/ui';
-import { isActiveRun } from '../core/tasks';
-import { errorText } from './context';
-import { createPaged } from './paged';
-import { whileShown } from './read';
-import { RetryNote } from './RetryNote';
+import { Page, Select } from '@hatch/ui';
+import { RunPages, createRunPages } from './run-pages';
 import {
   RunRow,
   appIdOf,
-  readAgainIn,
   readTasksOf,
   showsTasksAt,
   titleIn,
 } from './task-parts';
 import type { TaskPageProps } from './task-parts';
 
-/** Runs per page. */
-const PAGE = 50;
-
 export function TaskRuns(props: TaskPageProps & { task?: string }) {
   const { ctx } = props;
   const task = signal<string | null>(props.task ?? null);
   const appId = appIdOf(ctx, props.app);
-  const runs = createPaged(
-    async (page, stop) =>
-      ctx.instance.taskRuns(
-        await appId(stop),
-        { task: untracked(task) ?? undefined, ...page },
-        stop,
-      ),
-    PAGE,
-  );
-  cleanup(runs.dispose);
-  whileShown(ctx, runs.reload, () =>
-    readAgainIn(runs.items().some(isActiveRun)),
+  const runs = createRunPages(ctx, async (page, stop) =>
+    ctx.instance.taskRuns(
+      await appId(stop),
+      { task: untracked(task) ?? undefined, ...page },
+      stop,
+    ),
   );
   /** What the App is called, and its tasks for the filter. */
   const of = readTasksOf(ctx, props.app, false);
@@ -72,7 +50,6 @@ export function TaskRuns(props: TaskPageProps & { task?: string }) {
     task.set(chosen);
     runs.restart();
   };
-  const nothing = () => !runs.loading() && runs.items().length === 0;
   return (
     <Page
       title={app() ? t('tasks.runsOf', { app: app()!.name }) : t('tasks.runs')}
@@ -91,66 +68,24 @@ export function TaskRuns(props: TaskPageProps & { task?: string }) {
           clearable
         />
       </View>
-      <If when={runs.items().length > 0 ? runs.failed() : null}>
-        {(error) => (
-          <RetryNote
-            title={t('tasks.runsFailed')}
-            description={errorText(error())}
-            onRetry={() => void runs.reload()}
+      <RunPages
+        runs={runs}
+        empty={{
+          title: task() === null ? t('tasks.noRuns') : t('tasks.noRunsOfTask'),
+          action: {
+            label: t('tasks.allTasks'),
+            onPress: () => props.open({ name: 'tasks' }),
+          },
+        }}
+      >
+        {(run) => (
+          <RunRow
+            run={run()}
+            title={titleIn(of.value(), run().task)}
+            onPress={() => props.open({ name: 'run', runId: run().id })}
           />
         )}
-      </If>
-      <If
-        when={!nothing()}
-        else={
-          runs.failed() ? (
-            <EmptyState
-              icon={IconAlertTriangle}
-              title={t('tasks.runsFailed')}
-              description={errorText(runs.failed())}
-              action={{
-                label: t('app.retry'),
-                onPress: () => void runs.reload(),
-              }}
-            />
-          ) : (
-            <EmptyState
-              icon={IconHistory}
-              title={
-                task() === null ? t('tasks.noRuns') : t('tasks.noRunsOfTask')
-              }
-              action={{
-                label: t('tasks.allTasks'),
-                onPress: () => props.open({ name: 'tasks' }),
-              }}
-            />
-          )
-        }
-      >
-        <List
-          items={runs.items()}
-          getKey={(run) => run.id}
-          loading={runs.loading()}
-          loadingMore={runs.loadingMore()}
-          onEndReached={runs.reachedEnd}
-          renderItem={(run) => (
-            <RunRow
-              run={run()}
-              title={titleIn(of.value(), run().task)}
-              onPress={() => props.open({ name: 'run', runId: run().id })}
-            />
-          )}
-        />
-        <If when={runs.moreFailed()}>
-          {(error) => (
-            <RetryNote
-              title={t('app.loadMoreFailed')}
-              description={errorText(error())}
-              onRetry={() => void runs.loadMore()}
-            />
-          )}
-        </If>
-      </If>
+      </RunPages>
     </Page>
   );
 }

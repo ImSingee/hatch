@@ -1,9 +1,18 @@
 #!/usr/bin/env bash
-# Builds hatch-desktop and lays it out as a macOS app, signed ad hoc: its code
-# is a library in Contents/Frameworks (macos/shell), which a small launcher
+# Builds hatch-desktop and lays it out as a macOS app: its code is a library
+# in Contents/Frameworks (macos/shell), which a small launcher
 # (macos/launcher) loads, as the applications made of one App do.
 #
-#   clients/desktop/scripts/bundle-macos.sh [--release] [--profile <name>] [--out <dir>]
+#   clients/desktop/scripts/bundle-macos.sh [--release] [--profile <name>]
+#     [--identity <SHA-1>] [--out <dir>]
+#
+# Signed ad hoc, or with --identity by the certificate of the login keychain
+# that has this SHA-1 (`security find-identity -v -p codesigning`), with the
+# hardened runtime and a timestamp of Apple's. Only an app signed so offers the
+# Apps' actions to Shortcuts and Siri (docs/app-actions.md): the system does
+# not start an app without a team for them. It needs Xcode. A signed copy that
+# is no longer needed is to be removed with `lsregister -u`, or Shortcuts goes
+# on listing its actions.
 #
 # Without --profile: the released identity, `app.hatch.desktop` named "Hatch".
 # Development and acceptance copies take a profile: the bundle id becomes
@@ -20,11 +29,22 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 build=debug
 app_profile=
 profiled=false
+identity=
 out="$here/target/bundle"
 while [ $# -gt 0 ]; do
   case "$1" in
     --release) build=release ;;
     --profile) profiled=true; app_profile="${2-}"; shift ;;
+    --identity)
+      # No name, which several may have, and not `-`: an app without a team
+      # would list actions that never run.
+      identity="$(tr a-f A-F <<< "${2-}")"
+      if ! [[ "$identity" =~ ^[0-9A-F]{40}$ ]]; then
+        echo "--identity takes the SHA-1 of a certificate" >&2
+        exit 2
+      fi
+      shift
+      ;;
     --out) out="${2-}"; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -47,36 +67,14 @@ if [ "$profiled" = true ]; then
   scheme=hatch-next-dev
 fi
 
-cargo_args=(build --locked -p hatch-launcher -p hatch-desktop-shell --manifest-path "$here/Cargo.toml"
-  --message-format=json-render-diagnostics)
-[ "$build" = release ] && cargo_args+=(--release)
-# The files Cargo reports, wherever CARGO_TARGET_DIR or CARGO_BUILD_TARGET
-# put them.
-built="$(cargo "${cargo_args[@]}" | python3 -I -c '
-import json, sys
-files = {}
-for line in sys.stdin:
-    message = json.loads(line)
-    if message.get("reason") == "compiler-artifact":
-        for name in message["filenames"]:
-            if name.endswith("/hatch-launcher") or name.endswith("/libhatch_desktop_shell.dylib"):
-                files[name.rsplit("/", 1)[1]] = name
-print(files.get("hatch-launcher", ""))
-print(files.get("libhatch_desktop_shell.dylib", ""))
-')"
-launcher="$(sed -n 1p <<< "$built")"
-library="$(sed -n 2p <<< "$built")"
-if [ ! -x "$launcher" ] || [ ! -f "$library" ]; then
-  echo "cargo reported no launcher or no library" >&2
-  exit 1
-fi
-
 version="$(sed -nE 's/^version = "([^"]+)"$/\1/p' "$here/Cargo.toml" | head -n 1)"
-app="$out/$name.app"
-rm -rf "$app"
+# Beside its place, which it takes once it is whole and signed: a build that
+# fails leaves the app before it there.
+mkdir -p "$out"
+making="$(mktemp -d "$out/.bundle-making.XXXXXX")"
+trap 'rm -rf "$making"' EXIT
+app="$making/$name.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources"
-cp "$launcher" "$app/Contents/MacOS/hatch-desktop"
-cp "$library" "$app/Contents/Frameworks/libhatch_desktop_shell.dylib"
 cp "$here/app/icons/Hatch.icns" "$app/Contents/Resources/Hatch.icns"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -109,7 +107,54 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-# Inside out: the app's signature seals the library's.
-codesign --force --sign - --timestamp=none "$app/Contents/Frameworks/libhatch_desktop_shell.dylib"
-codesign --force --sign - --timestamp=none "$app"
-echo "$app"
+
+cargo_args=(build --locked -p hatch-launcher -p hatch-desktop-shell --manifest-path "$here/Cargo.toml"
+  --message-format=json-render-diagnostics)
+[ "$build" = release ] && cargo_args+=(--release)
+if [ -n "$identity" ]; then
+  triple="${CARGO_BUILD_TARGET:-$(rustc -vV | sed -n 's/^host: //p')}"
+  intents="$making/intents"
+  mkdir "$intents"
+  "$here/scripts/build-intents-macos.sh" --id "$id" --plist "$app/Contents/Info.plist" \
+    --arch "${triple%%-*}" --out "$intents" >&2
+  cp -R "$intents/Resources/." "$app/Contents/Resources/"
+  export HATCH_INTENTS_LIB="$intents/libHatchIntents.a"
+  cargo_args+=(--features hatch-desktop-shell/intents)
+fi
+# The files Cargo reports, wherever CARGO_TARGET_DIR or CARGO_BUILD_TARGET
+# put them.
+built="$(cargo "${cargo_args[@]}" | python3 -I -c '
+import json, sys
+files = {}
+for line in sys.stdin:
+    message = json.loads(line)
+    if message.get("reason") == "compiler-artifact":
+        for name in message["filenames"]:
+            if name.endswith("/hatch-launcher") or name.endswith("/libhatch_desktop_shell.dylib"):
+                files[name.rsplit("/", 1)[1]] = name
+print(files.get("hatch-launcher", ""))
+print(files.get("libhatch_desktop_shell.dylib", ""))
+')"
+launcher="$(sed -n 1p <<< "$built")"
+library="$(sed -n 2p <<< "$built")"
+if [ ! -x "$launcher" ] || [ ! -f "$library" ]; then
+  echo "cargo reported no launcher or no library" >&2
+  exit 1
+fi
+
+cp "$launcher" "$app/Contents/MacOS/hatch-desktop"
+cp "$library" "$app/Contents/Frameworks/libhatch_desktop_shell.dylib"
+
+# Inside out: the app's signature seals the library's. No entitlements: the
+# Apps' engine and the web pages run without any.
+sign=(codesign --force)
+if [ -n "$identity" ]; then
+  sign+=(--sign "$identity" --timestamp --options runtime)
+else
+  sign+=(--sign - --timestamp=none)
+fi
+"${sign[@]}" "$app/Contents/Frameworks/libhatch_desktop_shell.dylib"
+"${sign[@]}" "$app"
+rm -rf "$out/$name.app"
+mv "$app" "$out/"
+echo "$out/$name.app"

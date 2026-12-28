@@ -9,13 +9,13 @@ import { Button, Dialog, Stack, Text, TextField, Toast } from '@hatch/ui';
 import { pinRoute } from '../core/desk';
 import type { PinnedApp } from '../core/desk';
 import { errorText } from './context';
-import type { DeskState } from './desk-state';
+import type { PinsState } from './pins-state';
 
 /** The longest name the public API takes, and the longest page it keeps. */
 const MAX_LABEL = 500;
 const MAX_ROUTE = 512;
 
-export function createPinDialog(desk: DeskState): {
+export function createPinDialog(state: PinsState): {
   edit: (pin: PinnedApp) => void;
   /** The dialog itself: place it once on the page. */
   dialog: () => JSX.Element;
@@ -28,7 +28,7 @@ export function createPinDialog(desk: DeskState): {
   /** Removed elsewhere meanwhile. */
   const gone = () => {
     const pin = editing();
-    const pins = desk.pins();
+    const pins = state.pins();
     return (
       pin !== null &&
       pins !== null &&
@@ -49,7 +49,7 @@ export function createPinDialog(desk: DeskState): {
     };
     saving.set(true);
     try {
-      if (Object.keys(values).length > 0) await desk.updatePin(pin.id, values);
+      if (Object.keys(values).length > 0) await state.updatePin(pin.id, values);
       // Closed meanwhile, another one may be open: that one stays.
       if (untracked(editing) === pin) editing.set(null);
     } catch (error) {

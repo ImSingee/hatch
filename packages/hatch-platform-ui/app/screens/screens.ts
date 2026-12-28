@@ -20,6 +20,7 @@ import type { Builder } from './Builder';
 import type { Chat } from './Chat';
 import type { Desk } from './Desk';
 import type { ChooseInstance, Instances } from './Instances';
+import type { Executions } from './Executions';
 import type { Me } from './Me';
 import type { NewChat } from './NewChat';
 import type { Notifications } from './Notifications';
@@ -51,6 +52,7 @@ export type Screens = SettingsScreens & {
   Chat: typeof Chat;
   ChooseInstance: typeof ChooseInstance;
   Desk: typeof Desk;
+  Executions: typeof Executions;
   Instances: typeof Instances;
   Me: typeof Me;
   NewChat: typeof NewChat;
