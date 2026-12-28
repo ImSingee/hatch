@@ -4420,6 +4420,8 @@ export const NotificationService: GenService<{
     output: typeof ListApnsCredentialsResponseSchema;
   };
   /**
+   * APNS_KEY_INVALID (400) when the private key is not an APNs .p8 key.
+   *
    * @generated from rpc hatch.platform.v1.NotificationService.CreateApnsCredential
    */
   createApnsCredential: {
@@ -4429,6 +4431,7 @@ export const NotificationService: GenService<{
   };
   /**
    * A new key in place of the old one; devices keep their registration.
+   * APNS_KEY_INVALID as above.
    *
    * @generated from rpc hatch.platform.v1.NotificationService.ReplaceApnsCredential
    */
@@ -4464,6 +4467,9 @@ export const NotificationService: GenService<{
     output: typeof CreateWebhookResponseSchema;
   };
   /**
+   * NOTIFICATION_DEVICE_PUSH_OFF (409) on enabling a device whose user turned
+   * push off in its app: only that app turns it on again.
+   *
    * @generated from rpc hatch.platform.v1.NotificationService.UpdateDestination
    */
   updateDestination: {
@@ -4617,6 +4623,8 @@ export const NotificationService: GenService<{
     output: typeof ListResponseRoutesResponseSchema;
   };
   /**
+   * NOTIFICATION_AGENT_NO_MODEL (409) for the Agent without any AI model.
+   *
    * @generated from rpc hatch.platform.v1.NotificationService.CreateResponseRoute
    */
   createResponseRoute: {
@@ -4625,6 +4633,8 @@ export const NotificationService: GenService<{
     output: typeof CreateResponseRouteResponseSchema;
   };
   /**
+   * NOTIFICATION_AGENT_NO_MODEL (409) as above, when it changes the target.
+   *
    * @generated from rpc hatch.platform.v1.NotificationService.UpdateResponseRoute
    */
   updateResponseRoute: {

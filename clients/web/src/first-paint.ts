@@ -56,7 +56,9 @@ export const readFirstPaint = (): FirstPaint | null =>
 
 /** Through the page's style object, which its policy allows; a `style`
  * element or attribute it would refuse. */
-export function drawFirstPaint(paint: FirstPaint): void {
+export function drawFirstPaint(value: FirstPaint): void {
+  const paint = parse(value);
+  if (!paint) return;
   const { style } = document.documentElement;
   style.colorScheme = paint.appearance;
   style.setProperty('--hatch-ground', paint.background);

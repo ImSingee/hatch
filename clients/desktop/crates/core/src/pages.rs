@@ -6,6 +6,7 @@
 //! must agree on.
 
 use crate::apps::web::{decode_once, normalize_path};
+use crate::links;
 use url::Url;
 
 /// Added to the user agent of a page's view, and of no App's: the web draws
@@ -66,12 +67,12 @@ pub fn place(value: &str, origin: &str) -> Place {
         ["api", "app", _, "download"] | ["api", "agent", "attachments", _] => Place::Download,
         ["api" | "cli" | "mobile", ..] => Place::Refused,
         ["login"] => Place::SignIn,
-        ["dashboard" | "dashboards"] => screen("dashboard".into()),
-        ["dashboard", _] if is_name(&segments[1], 256) => {
+        [first @ ("dashboard" | "dashboards")] => screen((*first).into()),
+        ["dashboard", _] if links::is_name(&segments[1], 256) => {
             screen(format!("dashboard/{}", segments[1]))
         }
         ["apps" | "app"] => screen("apps".into()),
-        ["app", _, rest @ ..] if is_name(&segments[1], 191) => match rest {
+        ["app", _, rest @ ..] if links::is_name(&segments[1], 191) => match rest {
             [] | ["embed"] => {
                 let route = match url.fragment() {
                     Some(route) if !route.is_empty() => format!("#{route}"),
@@ -79,28 +80,78 @@ pub fn place(value: &str, origin: &str) -> Place {
                 };
                 screen(format!("app/{}{route}", segments[1]))
             }
-            ["manage" | "tasks", ..] => Place::Page,
+            ["manage" | "tasks", ..] => management(&url, &segments),
             _ => Place::Refused,
         },
-        // A new chat with words or an App in it: only the web's page takes
-        // them from its address.
-        ["agent"] => {
-            let mut names = url.query_pairs().map(|(name, _)| name);
-            match names.any(|name| name == "prompt" || name == "appId") {
-                true => Place::Page,
-                false => screen("agent".into()),
-            }
+        // Words no link can carry, as too many: the web's page takes them
+        // whole.
+        ["agent"] => screen_or_page(format!("hatch:agent{}", new_chat(&url))),
+        ["agent", _] if links::is_name(&segments[1], 256) => {
+            screen(format!("agent/{}", segments[1]))
         }
-        ["agent", _] if is_name(&segments[1], 256) => screen(format!("agent/{}", segments[1])),
-        ["notifications"] | ["notifications", "log"] => screen("notifications".into()),
-        ["notifications", "log", _] if is_name(&segments[2], 256) => {
+        ["notifications"] => screen("notifications".into()),
+        ["notifications", "log"] => screen("notifications/log".into()),
+        ["notifications", "log", _] if links::is_name(&segments[2], 256) => {
             screen(format!("notifications/log/{}", segments[2]))
         }
         [
             "login" | "dashboard" | "dashboards" | "apps" | "app" | "agent" | "notifications",
             ..,
         ] => Place::Refused,
-        _ => Place::Page,
+        _ => management(&url, &segments),
+    }
+}
+
+/// A page of the settings, of an App's management or of runs: the screen the
+/// platform UI has for it, else the web's page. The link keeps the part of
+/// the App's page and the task whose runs show, and nothing else: one that
+/// is too long for a link shows on the web's page.
+fn management(url: &Url, segments: &[String]) -> Place {
+    let segments: Vec<&str> = segments.iter().map(String::as_str).collect();
+    let Some(path) = links::management_path(&segments) else {
+        return Place::Page;
+    };
+    // By count: a task or a run may be called `manage`.
+    let count = segments.len();
+    let rest = match url.fragment() {
+        Some(part) if count == 3 && path.ends_with("/manage") && !part.is_empty() => {
+            format!("#{part}")
+        }
+        _ if count == 4 && path.ends_with("/tasks/runs") => kept(url, &["task"]),
+        _ => String::new(),
+    };
+    screen_or_page(format!("hatch:{path}{rest}"))
+}
+
+/// The screen `link` opens, or the web's page where that is no link.
+fn screen_or_page(link: String) -> Place {
+    match links::parse(&link) {
+        Some(_) => Place::Screen(link),
+        None => Place::Page,
+    }
+}
+
+/// What the address asks a new chat to start with, as the link's query:
+/// words and an App.
+fn new_chat(url: &Url) -> String {
+    kept(url, &["prompt", "appId"])
+}
+
+/// The pairs of the query with one of `names`, as a link's query. A link
+/// names another instance there (`instance`): nothing else goes along.
+fn kept(url: &Url, names: &[&str]) -> String {
+    let pairs: Vec<&str> = url
+        .query()
+        .unwrap_or_default()
+        .split('&')
+        .filter(|pair| {
+            url::form_urlencoded::parse(pair.as_bytes())
+                .any(|(name, _)| names.contains(&name.as_ref()))
+        })
+        .collect();
+    match pairs.is_empty() {
+        true => String::new(),
+        false => format!("?{}", pairs.join("&")),
     }
 }
 
@@ -177,13 +228,6 @@ fn segments(path: &str) -> Vec<String> {
         .collect()
 }
 
-fn is_name(value: &str, longest: usize) -> bool {
-    (1..=longest).contains(&value.len())
-        && value
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -221,6 +265,12 @@ mod tests {
                 other => panic!("a place this host does not know: {other}"),
             };
             assert_eq!(place(address, origin), expected, "{address}");
+            // The app opens the link, with all it asks for.
+            if let Place::Screen(link) = expected {
+                let path = links::parse(&link).unwrap().path;
+                assert!(links::has_screen(&path), "{link}");
+                assert_eq!(path, link.replacen("hatch:", "/", 1));
+            }
         }
         for case in paths {
             let path = case["path"].as_str().unwrap();

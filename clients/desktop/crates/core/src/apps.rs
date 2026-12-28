@@ -4,9 +4,14 @@
 //! session manager ([`sessions::AppSessions`]) decides which sessions run;
 //! the platform layer shows them.
 
+pub mod addresses;
+pub mod app_actions;
 pub mod bridge;
 pub mod catalog;
+pub mod consent;
 pub mod data;
+pub mod device;
+pub mod device_http;
 pub mod fullscreen;
 pub mod ledger;
 pub mod packages;
@@ -113,6 +118,19 @@ pub struct OpenRequest {
 }
 
 impl OpenRequest {
+    /// Of App `app_id` itself, at its home.
+    pub fn app(app_id: &str) -> Self {
+        Self {
+            app_id: app_id.to_owned(),
+            slug: None,
+            name: None,
+            runtime: None,
+            surface: "app".to_owned(),
+            route: String::new(),
+            widget: None,
+        }
+    }
+
     /// `None` for a request the UI could not have sent.
     pub fn read(input: &Value) -> Option<Self> {
         let app_id = input
@@ -169,6 +187,8 @@ pub struct OpenFailure {
     /// The call was refused the session (`unauthenticated`), which the
     /// contract's codes do not say: the host asks whether it ended.
     pub session_refused: bool,
+    /// It was the way to the instance that failed, not the instance.
+    pub unreachable: bool,
 }
 
 impl std::fmt::Display for OpenFailure {
@@ -196,6 +216,7 @@ impl OpenFailure {
             code,
             message: message.into(),
             session_refused: false,
+            unreachable: false,
         }
     }
 
@@ -217,7 +238,7 @@ impl OpenFailure {
     /// The instance's `GetApp` failed.
     pub fn describing(error: RpcError) -> Self {
         match error.code.as_str() {
-            "not_found" | "permission_denied" | "invalid_argument" => {
+            "not_found" | "permission_denied" | "invalid_argument" if error.from_instance => {
                 Self::new(Self::NOT_FOUND, error.message)
             }
             _ => error.into(),
@@ -258,19 +279,25 @@ impl From<RpcError> for OpenFailure {
     fn from(error: RpcError) -> Self {
         Self {
             session_refused: error.code == "unauthenticated",
+            unreachable: !error.from_instance,
             ..Self::new(Self::PACKAGE_UNAVAILABLE, error.to_string())
         }
     }
 }
 
-/// The instance gave no usable package.
+/// No usable package came. What the instance itself says of one is an
+/// [`RpcError`].
 impl From<PackageError> for OpenFailure {
     fn from(why: PackageError) -> Self {
+        let unreachable = matches!(why, PackageError::Transient(_));
         let code = match why {
             PackageError::TooLarge(_) => Self::INCOMPATIBLE_PACKAGE,
             _ => Self::PACKAGE_UNAVAILABLE,
         };
-        Self::new(code, why.to_string())
+        Self {
+            unreachable,
+            ..Self::new(code, why.to_string())
+        }
     }
 }
 

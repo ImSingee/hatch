@@ -60,34 +60,49 @@ public enum InstancePages {
         case "login":
             return count == 1 ? .signIn : .refused
         case "dashboard", "dashboards":
-            if count == 1 { return .screen("hatch:dashboard") }
-            guard first == "dashboard", count == 2, isName(segments[1], 256) else { return .refused }
+            if count == 1 { return .screen("hatch:\(first)") }
+            guard first == "dashboard", count == 2, HatchLinks.isName(segments[1], 256) else { return .refused }
             return .screen("hatch:dashboard/\(segments[1])")
         case "apps":
             return count == 1 ? .screen("hatch:apps") : .refused
         case "app":
             if count == 1 { return .screen("hatch:apps") }
-            guard isName(segments[1], 191) else { return .refused }
+            guard HatchLinks.isName(segments[1], 191) else { return .refused }
             if count == 2 || (count == 3 && word(2) == "embed") {
                 return .screen("hatch:app/\(segments[1])" + (address.fragment.isEmpty ? "" : "#\(address.fragment)"))
             }
-            return word(2) == "manage" || word(2) == "tasks" ? .page : .refused
+            guard word(2) == "manage" || word(2) == "tasks" else { return .refused }
+            return management(address)
         case "agent":
-            // A new chat with words or an App in it: only the web's page
-            // takes them from its address.
             if count == 1 {
-                return address.queryNames.contains("prompt") || address.queryNames.contains("appId")
-                    ? .page : .screen("hatch:agent")
+                let link = "hatch:agent\(address.newChat)"
+                // Words no link can carry, as too many: the web's page
+                // takes them whole.
+                return HatchLinks.parse(link) == nil ? .page : .screen(link)
             }
-            guard count == 2, isName(segments[1], 256) else { return .refused }
+            guard count == 2, HatchLinks.isName(segments[1], 256) else { return .refused }
             return .screen("hatch:agent/\(segments[1])")
         case "notifications":
-            if count == 1 || (count == 2 && word(1) == "log") { return .screen("hatch:notifications") }
-            guard count == 3, word(1) == "log", isName(segments[2], 256) else { return .refused }
+            if count == 1 { return .screen("hatch:notifications") }
+            if count == 2 && word(1) == "log" { return .screen("hatch:notifications/log") }
+            guard count == 3, word(1) == "log", HatchLinks.isName(segments[2], 256) else { return .refused }
             return .screen("hatch:notifications/log/\(segments[2])")
         default:
-            return .page
+            return management(address)
         }
+    }
+
+    /// A page of the settings, of an App's management or of runs: the screen
+    /// the platform UI has for it, else the web's page. The link keeps the
+    /// part of the App's page and the task whose runs show, and nothing else:
+    /// one that is too long for a link shows on the web's page.
+    private static func management(_ address: Address) -> Place {
+        guard let segments = address.segments, let path = HatchLinks.managementPath(segments) else { return .page }
+        var link = "hatch:\(path)"
+        // By count: a task or a run may be called `manage`.
+        if segments.count == 3, path.hasSuffix("/manage"), !address.fragment.isEmpty { link += "#\(address.fragment)" }
+        if segments.count == 4, path.hasSuffix("/tasks/runs") { link += address.kept(["task"]) }
+        return HatchLinks.parse(link) == nil ? .page : .screen(link)
     }
 
     /// Whether `value` is an App's own document: what its web player loads
@@ -121,22 +136,29 @@ public enum InstancePages {
         WebSurface.normalizePath(path).split(separator: "/").map { WebSurface.decodeOnce(String($0)) }
     }
 
-    private static func isName(_ value: String, _ longest: Int) -> Bool {
-        (1...longest).contains(value.utf8.count)
-            && value.utf8.allSatisfy {
-                (0x30...0x39).contains($0) || (0x41...0x5a).contains($0) || (0x61...0x7a).contains($0) || $0 == 0x5f
-                    || $0 == 0x2d
-            }
-    }
-
     /// An address on the instance, as written: Foundation's parser refuses
     /// or rewrites some that a web view reads.
     private struct Address {
         let path: String
         /// The path's segments; nil when it hides its structure.
         let segments: [String]?
-        let queryNames: Set<String>
+        let query: String
         let fragment: String
+
+        /// What the address asks a new chat to start with, as the link's
+        /// query: words and an App.
+        var newChat: String { kept(["prompt", "appId"]) }
+
+        /// The pairs of the query with one of `names`, as a link's query. A
+        /// link names another instance there (`instance`): nothing else goes
+        /// along.
+        func kept(_ names: Set<String>) -> String {
+            let pairs = query.split(separator: "&").filter { pair in
+                let name = String(pair.prefix { $0 != "=" })
+                return names.contains(name.removingPercentEncoding ?? name)
+            }
+            return pairs.isEmpty ? "" : "?" + pairs.joined(separator: "&")
+        }
 
         init?(_ value: String, origin: String) {
             guard let schemeEnd = value.range(of: "://"),
@@ -157,11 +179,7 @@ public enum InstancePages {
                 rest = rest[..<mark]
             }
             self.fragment = fragment
-            queryNames = Set(
-                query.split(separator: "&").map { pair in
-                    let name = String(pair.prefix { $0 != "=" })
-                    return name.removingPercentEncoding ?? name
-                })
+            self.query = String(query)
             path = String(rest)
             let hides = path.range(of: InstancePages.hidden, options: .regularExpression) != nil
             segments = hides ? nil : InstancePages.segments(path)

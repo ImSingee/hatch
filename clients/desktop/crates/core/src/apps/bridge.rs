@@ -13,13 +13,21 @@
 //! reach the App with its message only.
 
 use serde_json::{Map, Value, json};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::watch;
 
-use super::catalog::{self, NativeGrants};
+use super::catalog::{self, Acts, NativeGrants};
+use super::device::{
+    self, DEVICE_CALLS, DEVICE_FEATURES, Device, DeviceCall, Pick, Picked, Share, Unpicked, Wanted,
+};
+use super::device_http::check::Access;
+use super::device_http::{DeviceAnswer, Wish};
 use super::fullscreen::Entered;
+use crate::downloads::{Download, Stop};
+use crate::media;
 
 /// How long one `hatch.data.events` call waits before answering "none".
 pub const DATA_EVENTS_WAIT: Duration = Duration::from_secs(25);
@@ -69,8 +77,13 @@ pub struct AppScope {
     pub native_grants: NativeGrants,
     /// Whether the session runs one of the App's Desk widgets.
     pub widget: bool,
+    /// Whether the session is the App's own, with a window: it has files,
+    /// links and the clipboard.
+    pub device: bool,
+    /// Whether it can also have the user share something.
+    pub shares: bool,
     /// The native capabilities the host implements.
-    pub offered: &'static [&'static str],
+    pub offered: Vec<&'static str>,
 }
 
 /// An answer that never reached the network.
@@ -81,7 +94,7 @@ pub struct Refusal {
 }
 
 impl Refusal {
-    fn new(code: &'static str, message: impl Into<String>) -> Self {
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),
@@ -133,12 +146,47 @@ pub enum Planned {
     Navigate { slug: String, route: String },
     /// What a widget posted.
     Report(WidgetReport),
-    /// The App finished an action of its menu bar item.
-    ActionDone { request_id: String, ok: bool },
+    /// The App finished an action, and its whole answer.
+    ActionDone {
+        acts: &'static Acts,
+        request_id: String,
+        answer: Value,
+    },
     /// The App enters full screen, or leaves it.
     Fullscreen(bool),
+    /// The App plays sound or video, or asks what it plays
+    /// ([`media::CALLS`]).
+    Media { name: &'static str, args: Value },
+    /// Files, links, the clipboard and sharing.
+    Device(DeviceCall),
+    /// The App's server on this device.
+    Server(ServerCall),
     /// A request to the instance.
     Instance(InstanceRequest),
+}
+
+/// What an App asks of its server on this device.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ServerCall {
+    Start(Wish),
+    Stop,
+    Status,
+    RenewLink,
+    /// The answer to a request, or why that cannot be sent.
+    Respond {
+        request_id: String,
+        answer: Result<DeviceAnswer, String>,
+    },
+}
+
+/// The access an App with `grants` may give its server at most.
+pub fn server_access(grants: &NativeGrants) -> Option<Access> {
+    let params = grants.params(catalog::DEVICE_HTTP)?;
+    let open = params.get("access").is_some_and(|values| {
+        let mut values = values.iter().map(String::as_str);
+        values.any(|value| Access::read(value) == Some(Access::Open))
+    });
+    Some(if open { Access::Open } else { Access::Link })
 }
 
 fn is_identifier(value: &str) -> bool {
@@ -185,12 +233,14 @@ impl AppScope {
             deployment_id: deployment_id.to_owned(),
             native_grants,
             widget: false,
-            offered: &[],
+            device: false,
+            shares: false,
+            offered: Vec::new(),
         })
     }
 
     /// The scope on a host that implements the capabilities `offered`.
-    pub fn offering(self, offered: &'static [&'static str]) -> Self {
+    pub fn offering(self, offered: Vec<&'static str>) -> Self {
         Self { offered, ..self }
     }
 
@@ -198,6 +248,16 @@ impl AppScope {
     pub fn for_widget(self) -> Self {
         Self {
             widget: true,
+            ..self
+        }
+    }
+
+    /// The scope of the App itself, in a window, on a system that has a
+    /// share sheet or not.
+    pub fn for_app(self, shares: bool) -> Self {
+        Self {
+            device: true,
+            shares,
             ..self
         }
     }
@@ -299,19 +359,29 @@ impl AppScope {
             }
             "hatch.native.supports" => Ok(Planned::Answer(catalog::supports(
                 &self.native_grants,
-                self.offered,
+                &self.offered,
+                match (self.device, self.shares) {
+                    (false, _) => &[],
+                    (true, true) => &DEVICE_FEATURES,
+                    (true, false) => &DEVICE_FEATURES[..3],
+                },
             ))),
-            catalog::ACTION_DONE if self.answers_actions() => {
+            _ if self.device && DEVICE_CALLS.contains(&name) => {
+                device::plan(name, input).map(Planned::Device)
+            }
+            _ if let Some(acts) = self.answers().find(|acts| acts.done == name) => {
                 let request_id = input
                     .get("requestId")
                     .and_then(Value::as_str)
                     .filter(|id| (1..=MAX_REQUEST_ID).contains(&id.len()));
-                match (request_id, input.get("ok").and_then(Value::as_bool)) {
-                    (Some(request_id), Some(ok)) => Ok(Planned::ActionDone {
+                let says = !acts.strict || input.get("ok").is_some_and(Value::is_boolean);
+                match request_id.filter(|_| says) {
+                    Some(request_id) => Ok(Planned::ActionDone {
+                        acts,
                         request_id: request_id.to_owned(),
-                        ok,
+                        answer: args.clone(),
                     }),
-                    _ => Err(Refusal::new(
+                    None => Err(Refusal::new(
                         "invalid_argument",
                         format!("{name} needs {{ requestId, ok }}."),
                     )),
@@ -320,7 +390,19 @@ impl AppScope {
             catalog::FULLSCREEN_ENTER | catalog::FULLSCREEN_EXIT if self.fills_screen() => {
                 Ok(Planned::Fullscreen(name == catalog::FULLSCREEN_ENTER))
             }
-            _ if name.starts_with(NATIVE_PREFIX) => Err(self.native(name)),
+            _ if catalog::SERVER_CALLS.contains(&name) && self.has_server() => {
+                self.server(name, input)
+            }
+            _ if name.starts_with(NATIVE_PREFIX) => {
+                let media = media::CALLS.into_iter().find(|call| *call == name);
+                match media.filter(|_| self.plays_media()) {
+                    Some(name) => Ok(Planned::Media {
+                        name,
+                        args: args.clone(),
+                    }),
+                    None => Err(self.native(name)),
+                }
+            }
             _ => Err(Refusal::new(
                 "unimplemented",
                 format!("{name} is not a host function."),
@@ -328,14 +410,53 @@ impl AppScope {
         }
     }
 
-    /// Whether the App may answer actions of its menu bar item.
-    pub fn answers_actions(&self) -> bool {
-        !self.widget && self.has(catalog::MENU_BAR)
+    /// The kinds of action the App may answer.
+    pub fn answers(&self) -> impl Iterator<Item = &'static Acts> {
+        let all = catalog::ACTS.into_iter();
+        all.filter(|acts| !self.widget && self.has(acts.capability))
     }
 
     /// Whether the App may be full screen here.
     pub fn fills_screen(&self) -> bool {
         self.has(catalog::FULLSCREEN)
+    }
+
+    /// Whether the App may play sound and video here.
+    pub fn plays_media(&self) -> bool {
+        self.has(media::CAPABILITY)
+    }
+
+    /// Whether the App may have a server on this device.
+    pub fn has_server(&self) -> bool {
+        self.has(catalog::DEVICE_HTTP)
+    }
+
+    fn server(&self, name: &str, input: &Map<String, Value>) -> Result<Planned, Refusal> {
+        let invalid = |why: String| Refusal::new("invalid_argument", why);
+        Ok(Planned::Server(match name {
+            catalog::SERVER_START => {
+                let wish = Wish::read(input).map_err(invalid)?;
+                if Some(wish.access) > server_access(&self.native_grants) {
+                    return Err(Refusal::new(
+                        "permission_denied",
+                        "This App may not open its server to everyone: it declares device-http \
+                         without access: ['open'], or was not granted it.",
+                    ));
+                }
+                ServerCall::Start(wish)
+            }
+            catalog::SERVER_STOP => ServerCall::Stop,
+            catalog::SERVER_STATUS => ServerCall::Status,
+            catalog::SERVER_RENEW_LINK => ServerCall::RenewLink,
+            _ => ServerCall::Respond {
+                request_id: input
+                    .get("requestId")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| invalid(format!("{name} needs {{ requestId }}.")))?
+                    .to_owned(),
+                answer: DeviceAnswer::read(input),
+            },
+        }))
     }
 
     /// Whether the App holds `capability` and the host implements it.
@@ -571,31 +692,74 @@ pub trait BridgeShell: Send + Sync {
     fn navigate(&self, slug: &str, route: &str) -> Navigated;
     /// What the session's widget says of itself.
     fn report(&self, report: WidgetReport);
-    /// The App finished the action `request_id` of its menu bar item;
-    /// `false` when nobody waits for that one.
-    fn action_done(&self, request_id: &str, ok: bool) -> bool;
+    /// The App finished the action `request_id` with `answer`; `false` when
+    /// nobody waits for that one.
+    fn action_done(&self, acts: &'static Acts, request_id: &str, answer: Value) -> bool;
     /// The App asked to enter full screen, or to leave it.
     fn fullscreen(&self, enter: bool, reply: Box<dyn FnOnce(Entered) + Send>);
+    /// Call `name` of [`media::CALLS`].
+    fn media(&self, name: &'static str, args: Value, reply: Box<dyn FnOnce(Value) + Send>);
+    /// Whether the user sees the App now.
+    fn on_screen(&self) -> bool;
+    /// Sends the App an event.
+    fn send(&self, event: &str, data: Value);
+    /// Has the user pick files.
+    fn pick(&self, pick: Pick, reply: Box<dyn FnOnce(Picked) + Send>);
+    /// Opens `url` outside; `false` when nothing takes it.
+    fn open_link(&self, url: &str) -> bool;
+    /// Puts `text` on the clipboard; whether it is there.
+    fn copy(&self, text: &str) -> bool;
+    /// Has the user share something, and says whether a sheet shows; what
+    /// they do with it, nobody hears. None shows once it is not `wanted`,
+    /// which the platform layer asks last of all.
+    fn share(
+        &self,
+        share: Share,
+        wanted: Wanted,
+        reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>,
+    );
+    /// A new directory for a file to share; `None` when nobody is signed in.
+    fn begin_share(&self) -> Option<PathBuf>;
+    /// As [`crate::host::Host::begin_download`].
+    fn begin_save(&self, stop: Stop) -> Option<Download>;
+    /// As [`crate::host::Host::end_download`], but `heard` hears how it
+    /// ended, and not the user.
+    fn end_save(
+        &self,
+        download: Download,
+        name: Option<String>,
+        ended: Result<(), String>,
+        heard: Box<dyn FnOnce(Result<(), String>) + Send>,
+    );
+    /// Stops the save `id` on its way to the folder, unless it is there.
+    fn stop_save(&self, id: u64);
+    /// What the App asks of its server; the reply is an envelope.
+    fn server(&self, call: ServerCall, reply: Box<dyn FnOnce(Value) + Send>);
 }
 
 /// One native session's bridge: its calls, scoped to its App, on the
 /// signed-in instance with the signed-in session.
 pub struct Bridge {
-    scope: AppScope,
-    origin: String,
-    token: String,
-    http: reqwest::Client,
-    runtime: tokio::runtime::Handle,
+    pub(super) scope: AppScope,
+    pub(super) origin: String,
+    pub(super) token: String,
+    pub(super) http: reqwest::Client,
+    pub(super) runtime: tokio::runtime::Handle,
     /// Holds the session weakly: a bridge outlives nothing.
-    shell: Arc<dyn BridgeShell>,
+    pub(super) shell: Arc<dyn BridgeShell>,
     /// Closed when the session ends.
-    session: watch::Receiver<()>,
+    pub(super) session: watch::Receiver<()>,
+    pub(super) device: Device,
     /// Its widget has reported [`WidgetReport::Started`].
     started: AtomicBool,
 }
 
-fn session_over() -> Value {
-    Refusal::new("unavailable", "The App's session ended.").envelope()
+pub(super) fn session_ended() -> Refusal {
+    Refusal::new("unavailable", "The App's session ended.")
+}
+
+pub(super) fn session_over() -> Value {
+    session_ended().envelope()
 }
 
 impl Bridge {
@@ -616,6 +780,7 @@ impl Bridge {
             runtime,
             shell,
             session,
+            device: Device::default(),
             started: AtomicBool::new(false),
         })
     }
@@ -626,9 +791,9 @@ impl Bridge {
             Err(refusal) => reply(refusal.envelope()),
             Ok(Planned::Answer(answer)) => reply(answer),
             Ok(Planned::Theme) => {
-                // `@hatch/ui` reads the theme before it draws anything, on
-                // every surface: a widget's first read says its module ran
-                // (NSH has no hook for that).
+                // `@hatch/ui` asks for the theme as it starts, on every
+                // surface, also with the one it was started with: a widget's
+                // first read says its module ran (NSH has no hook for that).
                 if self.scope.widget && !self.started.swap(true, Ordering::SeqCst) {
                     self.shell.report(WidgetReport::Started);
                 }
@@ -654,8 +819,12 @@ impl Bridge {
                 self.shell.report(report);
                 reply(json!({}));
             }
-            Ok(Planned::ActionDone { request_id, ok }) => {
-                reply(if self.shell.action_done(&request_id, ok) {
+            Ok(Planned::ActionDone {
+                acts,
+                request_id,
+                answer,
+            }) => {
+                reply(if self.shell.action_done(acts, &request_id, answer) {
                     json!({ "ok": true })
                 } else {
                     let message = format!("No action {request_id} waits for an answer.");
@@ -671,6 +840,9 @@ impl Bridge {
                     });
                 }),
             ),
+            Ok(Planned::Media { name, args }) => self.shell.media(name, args, reply),
+            Ok(Planned::Device(call)) => self.device_call(call, reply),
+            Ok(Planned::Server(call)) => self.shell.server(call, reply),
             Ok(Planned::Instance(request)) => {
                 let bridge = self.clone();
                 self.runtime.spawn(async move {
@@ -873,7 +1045,7 @@ mod tests {
             scope().plan("hatch.native.supports", &Value::Null),
             Ok(Planned::Answer(json!({
                 "ok": true, "capabilities": [], "offered": [], "granted": ["widget"],
-                "catalogVersion": 1,
+                "catalogVersion": 1, "device": [],
             })))
         );
     }
@@ -932,10 +1104,39 @@ mod tests {
                 Navigated::Ended
             }
             fn report(&self, _: WidgetReport) {}
-            fn action_done(&self, _: &str, _: bool) -> bool {
+            fn action_done(&self, _: &'static Acts, _: &str, _: Value) -> bool {
                 false
             }
             fn fullscreen(&self, _: bool, _: Box<dyn FnOnce(Entered) + Send>) {}
+            fn media(&self, _: &'static str, _: Value, _: Box<dyn FnOnce(Value) + Send>) {}
+            fn on_screen(&self) -> bool {
+                true
+            }
+            fn send(&self, _: &str, _: Value) {}
+            fn pick(&self, _: Pick, _: Box<dyn FnOnce(Picked) + Send>) {}
+            fn open_link(&self, _: &str) -> bool {
+                false
+            }
+            fn copy(&self, _: &str) -> bool {
+                false
+            }
+            fn share(&self, _: Share, _: Wanted, _: Box<dyn FnOnce(Result<(), Unpicked>) + Send>) {}
+            fn begin_share(&self) -> Option<PathBuf> {
+                None
+            }
+            fn begin_save(&self, _: Stop) -> Option<Download> {
+                None
+            }
+            fn end_save(
+                &self,
+                _: Download,
+                _: Option<String>,
+                _: Result<(), String>,
+                _: Box<dyn FnOnce(Result<(), String>) + Send>,
+            ) {
+            }
+            fn stop_save(&self, _: u64) {}
+            fn server(&self, _: ServerCall, _: Box<dyn FnOnce(Value) + Send>) {}
         }
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let stub = StubInstance::start();

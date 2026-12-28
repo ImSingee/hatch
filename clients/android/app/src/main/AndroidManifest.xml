@@ -20,6 +20,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
+    <!-- The Apps' sound and video (docs/media.md). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
 
     <!-- Sessions stay on this device: no backup, no transfer to another.
          Back comes as a callback from Android 13 on, as `ShellRoot` orders
@@ -64,6 +66,17 @@
             android:label="@string/notices_title"
             android:theme="@style/Theme.Hatch.Notices" />
 
+        <!-- What a user shares from an App: only the app they pick may read it. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.shared"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_files" />
+        </provider>
+
         <!-- The Apps' home-screen widgets (docs/glance.md, "Android"). -->
         <receiver
             android:name=".HatchWidgetReceiver"
@@ -92,6 +105,22 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.NoDisplay" />
 
+        <!-- An App's action, chosen in the launcher (docs/app-actions.md): the system starts it for this app's shortcuts, no other app can. -->
+        <activity
+            android:name=".ActionActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Hatch.Action" />
+
+        <!-- The shortcuts of the icon of an app made for one App: the system starts it for them. -->
+        <activity
+            android:name=".ShortcutActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
         <receiver
             android:name=".GlanceNotificationReceiver"
             android:exported="false" />
@@ -114,6 +143,13 @@
             android:name=".AlarmService"
             android:exported="false"
             android:foregroundServiceType="systemExempted" />
+
+        <!-- While an App's sound or video plays. The system's controls reach
+             its session, not this: no other app may start it. -->
+        <service
+            android:name=".MediaService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <activity
             android:name=".AlarmActivity"

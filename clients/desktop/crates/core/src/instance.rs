@@ -14,8 +14,10 @@ use std::path::Path;
 use std::time::Duration;
 use url::Url;
 
+use crate::apps::OpenFailure;
 use crate::apps::packages::DownloadFailure;
 use crate::downloads;
+use crate::ground::Ground;
 use crate::origin::is_loopback;
 use crate::store::Session;
 use crate::trust::RuntimeTrust;
@@ -256,6 +258,37 @@ impl FileError {
             why: why.to_owned(),
             refused: false,
         }
+    }
+}
+
+/// A theme as the instance's `/api/theme/native` answers it: `theme`, which
+/// NSH draws, with its `appearance` and a `key` that names it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NativeTheme(Value);
+
+impl NativeTheme {
+    /// `None` for an answer without a theme.
+    pub fn of(answer: Value) -> Option<Self> {
+        answer["theme"]["cssVars"]["light"]
+            .is_object()
+            .then_some(Self(answer))
+    }
+
+    pub fn answer(&self) -> &Value {
+        &self.0
+    }
+
+    /// What the host sends as `hatch.theme`.
+    pub fn theme(&self) -> &Value {
+        &self.0["theme"]
+    }
+
+    pub fn ground(&self) -> Ground {
+        Ground::of_answer(&self.0)
+    }
+
+    pub fn card(&self) -> Ground {
+        Ground::of_card(&self.0)
     }
 }
 
@@ -570,7 +603,10 @@ impl Instances {
             let error = serde_json::from_slice(&body).unwrap_or(Value::Null);
             return Err(package_error(&error, status));
         }
-        read_connect_stream(&body).map_err(|error| package_error(&error, status))
+        read_connect_stream(&body).map_err(|error| match error {
+            StreamError::Said(error) => package_error(&error, status),
+            StreamError::Broken(why) => PackageError::Transient(why.into()),
+        })
     }
 
     /// The instance's trust material (`AppService.GetAppRuntimeTrust`).
@@ -610,12 +646,21 @@ impl Instances {
         }
     }
 
-    /// The user's theme as NSH draws it, which the host sends as
-    /// `hatch.theme`: the `theme` of the instance's `/api/theme/native`.
-    pub async fn native_theme(&self, origin: &str, token: &str) -> Result<Value, StatusError> {
+    /// The user's theme as NSH draws it, or the one of the App `app_id` for
+    /// them: the instance's `/api/theme/native`.
+    pub async fn native_theme(
+        &self,
+        origin: &str,
+        token: &str,
+        app_id: Option<&str>,
+    ) -> Result<NativeTheme, StatusError> {
+        let query = app_id.map_or_else(String::new, |id| {
+            let id: String = url::form_urlencoded::byte_serialize(id.as_bytes()).collect();
+            format!("?app={id}")
+        });
         let response = self
             .client(origin)
-            .get(format!("{origin}/api/theme/native"))
+            .get(format!("{origin}/api/theme/native{query}"))
             .bearer_auth(token)
             .send()
             .await
@@ -627,10 +672,7 @@ impl Instances {
         if !(200..300).contains(&status) {
             return Err(StatusError::Unavailable);
         }
-        match small_json(response).await.get_mut("theme").map(Value::take) {
-            Some(theme) if theme["cssVars"]["light"].is_object() => Ok(theme),
-            _ => Err(StatusError::Unavailable),
-        }
+        NativeTheme::of(small_json(response).await).ok_or(StatusError::Unavailable)
     }
 
     /// Writes the instance's file at `url` to `to`, a new file, with
@@ -720,24 +762,44 @@ impl Instances {
         Err(RpcError::of(&small_json(response).await, status))
     }
 
-    /// The icon the instance serves at `path` (`GetApp`'s `iconPath`), at its
-    /// largest.
+    /// Calls `method` like [`Self::unary`]: the HTTP status and what came as
+    /// JSON (`Null` for anything else), for a caller that tells the
+    /// instance's own refusal from a proxy's. `None` without an answer.
+    pub async fn answer(
+        &self,
+        origin: &str,
+        token: &str,
+        method: &str,
+        body: &Value,
+    ) -> Option<(u16, Value)> {
+        let request = self.connect(origin, method, Some(token));
+        let response = request.body(body.to_string()).send().await.ok()?;
+        let status = response.status().as_u16();
+        let body = body_up_to(response, MAX_ANSWER).await.unwrap_or_default();
+        Some((status, serde_json::from_slice(&body).unwrap_or(Value::Null)))
+    }
+
+    /// The icon the instance serves at `path` (`GetApp`'s `iconPath`), `size`
+    /// pixels wide: 256 is its largest.
     pub async fn app_icon(
         &self,
         origin: &str,
         token: &str,
         path: &str,
+        size: u32,
     ) -> Result<Vec<u8>, RpcError> {
         let unusable = |why: &str| RpcError {
             code: "invalid_argument".into(),
             message: why.into(),
+            from_instance: false,
+            public_code: None,
         };
         if !path.starts_with("/api/app/") {
             return Err(unusable("it is not the instance's"));
         }
         let response = self
             .client(origin)
-            .get(format!("{origin}{path}&size=256"))
+            .get(format!("{origin}{path}&size={size}"))
             .bearer_auth(token)
             .send()
             .await
@@ -748,6 +810,8 @@ impl Instances {
             return Err(RpcError {
                 code: "not_found".into(),
                 message: "HTTP 404".into(),
+                from_instance: false,
+                public_code: None,
             });
         }
         if !(200..300).contains(&status) {
@@ -809,7 +873,10 @@ impl Instances {
                 return Err(PackageError::TooLarge(None).into());
             }
         }
-        let messages = read_connect_stream(&body).map_err(|error| RpcError::of(&error, status))?;
+        let messages = read_connect_stream(&body).map_err(|error| match error {
+            StreamError::Said(error) => OpenFailure::from(RpcError::of(&error, status)),
+            StreamError::Broken(why) => PackageError::Transient(why.into()).into(),
+        })?;
         let mut parts = messages.into_iter();
         let info = parts
             .next()
@@ -837,9 +904,18 @@ pub fn connect_envelope(message: &Value) -> Vec<u8> {
     framed
 }
 
+/// Why a Connect stream gave no messages.
+#[derive(Debug)]
+pub enum StreamError {
+    /// The error in its end: the instance's own word.
+    Said(Value),
+    /// It is no whole Connect stream.
+    Broken(&'static str),
+}
+
 /// The messages of a Connect JSON server stream. The end-of-stream frame
 /// (flag 2) ends it; one with an error is that error.
-pub fn read_connect_stream(bytes: &[u8]) -> Result<Vec<Value>, Value> {
+pub fn read_connect_stream(bytes: &[u8]) -> Result<Vec<Value>, StreamError> {
     let mut messages = Vec::new();
     let mut at = 0;
     while at + 5 <= bytes.len() {
@@ -849,14 +925,14 @@ pub fn read_connect_stream(bytes: &[u8]) -> Result<Vec<Value>, Value> {
                 as usize;
         let start = at + 5;
         let Some(end) = start.checked_add(length).filter(|end| *end <= bytes.len()) else {
-            return Err(json!({ "code": "invalid_argument", "message": "truncated stream" }));
+            return Err(StreamError::Broken("truncated stream"));
         };
         let value: Value = serde_json::from_slice(&bytes[start..end])
-            .map_err(|_| json!({ "code": "invalid_argument", "message": "unreadable message" }))?;
+            .map_err(|_| StreamError::Broken("unreadable message"))?;
         at = end;
         if flags & 0x02 != 0 {
             if let Some(error) = value.get("error").filter(|e| !e.is_null()) {
-                return Err(error.clone());
+                return Err(StreamError::Said(error.clone()));
             }
             return Ok(messages);
         }
@@ -903,6 +979,11 @@ impl std::fmt::Display for PackageError {
 pub struct RpcError {
     pub code: String,
     pub message: String,
+    /// The instance itself said so. Not in the answer of a proxy in front of
+    /// it, whose HTTP status is no word on what was asked.
+    pub from_instance: bool,
+    /// The platform's own code (`APP_ARCHIVED`), where it gave one.
+    pub public_code: Option<String>,
 }
 
 impl RpcError {
@@ -911,6 +992,8 @@ impl RpcError {
         Self {
             code: "unavailable".into(),
             message: message.into(),
+            from_instance: false,
+            public_code: None,
         }
     }
 
@@ -918,9 +1001,8 @@ impl RpcError {
     /// stream's end), or the code of the HTTP status.
     fn of(error: &Value, status: u16) -> Self {
         let error = error.get("error").unwrap_or(error);
-        let code = error
-            .get("code")
-            .and_then(Value::as_str)
+        let said = error.get("code").and_then(Value::as_str);
+        let code = said
             .map(str::to_owned)
             // A 404 without a code is not the instance's word that the
             // thing asked for is gone.
@@ -933,7 +1015,15 @@ impl RpcError {
             .and_then(Value::as_str)
             .map(str::to_owned)
             .unwrap_or_else(|| format!("HTTP {status}"));
-        Self { code, message }
+        let details = error.get("details").and_then(Value::as_array);
+        let mut details = details.into_iter().flatten();
+        let public_code = details.find_map(|it| it.pointer("/debug/code")?.as_str());
+        Self {
+            code,
+            message,
+            from_instance: said.is_some(),
+            public_code: public_code.map(str::to_owned),
+        }
     }
 }
 
@@ -1426,14 +1516,15 @@ mod tests {
         let mut failed = vec![2];
         failed.extend_from_slice(&(error.len() as u32).to_be_bytes());
         failed.extend_from_slice(&error);
-        assert_eq!(
-            read_connect_stream(&failed).unwrap_err()["code"],
-            "unimplemented"
-        );
+        let Err(StreamError::Said(said)) = read_connect_stream(&failed) else {
+            panic!("the instance's own error");
+        };
+        assert_eq!(said["code"], "unimplemented");
 
         let mut truncated = connect_envelope(&json!({}));
         truncated.truncate(6);
-        assert!(read_connect_stream(&truncated).is_err());
+        let cut = read_connect_stream(&truncated);
+        assert!(matches!(cut, Err(StreamError::Broken(_))));
     }
 
     #[test]

@@ -1,20 +1,23 @@
 import { Scroll, Text, View } from 'nsh';
-import type { JSX, ScrollRef } from 'nsh';
+import type { JSX, ScrollEvent, ScrollRef } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { Each, If } from '../core/control';
 import { byLook } from '../core/env';
 import { FOCUS_RING_INSET } from '../core/styles';
 import { Spinner } from '../display/Spinner';
 import {
+  IconAlertCircle,
   IconAlertTriangle,
   IconCheck,
   IconChevronDown,
   IconChevronRight,
   IconMinus,
+  IconPlayerStop,
   IconSparkles,
 } from '../icons/icons.gen';
 import { Icon } from '../icons/Icon';
-import { KeepPlaceContext } from './Thread';
+// Not from `Thread`: it draws Markdown, which a page with a step may do without.
+import { KeepPlaceContext } from './keep-place';
 
 /** How a step went, or that it is the Agent thinking. */
 export type StepMark = 'running' | 'done' | 'failed' | 'canceled' | 'thinking';
@@ -150,15 +153,109 @@ export function StepRow(props: StepRowProps): JSX.Element {
   );
 }
 
-/** The end of a scroll view, once it is mounted. */
-function endHandle() {
+export type WorkLineProps = {
+  /** What happened and how long it took: "Worked for 1m 12s". */
+  text: string;
+  /** The same for screen readers, without a time that counts on. */
+  name: string;
+  /** What it does now, or how many steps it took. */
+  detail?: string;
+  mark: Exclude<StepMark, 'thinking'> | 'incomplete';
+  /** Whether the work shows under it; `null`: there is none to show. */
+  open: boolean | null;
+  onToggle: () => void;
+};
+
+const WORK_MARK = {
+  done: null,
+  failed: IconAlertTriangle,
+  canceled: IconPlayerStop,
+  incomplete: IconAlertCircle,
+};
+
+/** The line over the Agent's work on a reply, which it opens and folds
+ * away: quieter than the answer, which the work is not. */
+export function WorkLine(props: WorkLineProps): JSX.Element {
+  const keepPlace = KeepPlaceContext();
+  const mark = () => (props.mark === 'running' ? null : WORK_MARK[props.mark]);
+  const line = () => (
+    <>
+      <If when={props.mark === 'running'}>
+        <View class="size-4 items-center justify-center">
+          <View class="size-2 rounded-full bg-primary animate-pulse motion-reduce:animate-none" />
+        </View>
+      </If>
+      <If when={mark()}>
+        {(icon) => (
+          <Icon
+            icon={icon()}
+            size="sm"
+            tone={props.mark === 'failed' ? 'danger' : 'muted'}
+          />
+        )}
+      </If>
+      <Text
+        class={`shrink-0 tabular-nums ${STEP.text} ${STEP.label} text-muted-foreground`}
+      >
+        {props.text}
+      </Text>
+      <If when={props.detail}>
+        {(detail) => (
+          <Text
+            class={`min-w-0 shrink truncate ${STEP.text} text-muted-foreground`}
+          >
+            {`· ${detail()}`}
+          </Text>
+        )}
+      </If>
+    </>
+  );
+  return (
+    <If
+      when={props.open !== null}
+      else={
+        <View class={`flex-row items-center self-start ${STEP.row}`}>
+          {line()}
+        </View>
+      }
+    >
+      <BaseButton
+        onPress={() => keepPlace(props.onToggle)}
+        expanded={props.open === true}
+        accessibilityLabel={[props.name, props.detail]
+          .filter(Boolean)
+          .join(', ')}
+        class={`max-w-full flex-row items-center self-start ${STEP.row} ${STEP.press} ${FOCUS_RING_INSET}`}
+      >
+        {line()}
+        <Icon
+          icon={props.open ? IconChevronDown : IconChevronRight}
+          size="sm"
+          tone="muted"
+        />
+      </BaseButton>
+    </If>
+  );
+}
+
+/** Keeps the end of a growing scroll view in view, while the user has not
+ * scrolled up from it to read. `onChange`: they left it, or came back. */
+function endHandle(onChange: (atEnd: boolean) => void) {
   let view: ScrollRef | null = null;
+  let atEnd = true;
   return {
     bind(ref: ScrollRef) {
       view = ref;
     },
-    show(height: number) {
-      view?.scrollTo({ y: height, animated: false });
+    scrolled({ offset, size, contentSize }: ScrollEvent) {
+      // A line or so above it still counts.
+      const now = offset.y + size.height >= contentSize.height - 24;
+      if (now === atEnd) return;
+      atEnd = now;
+      onChange(now);
+    },
+    grown(height: number) {
+      if (atEnd) view?.scrollTo({ y: height, animated: false });
     },
   };
 }
@@ -168,29 +265,35 @@ function endHandle() {
 function StepBox(props: {
   label: string;
   follow?: boolean;
+  onEnd?: (atEnd: boolean) => void;
   children?: JSX.Element;
 }): JSX.Element {
-  const end = endHandle();
+  const end = endHandle((atEnd) => props.onEnd?.(atEnd));
   return (
     <View class="gap-1 self-stretch">
       <Text class={`${STEP.text} ${STEP.label} text-muted-foreground`}>
         {props.label}
       </Text>
-      <Scroll
-        ref={(node) => end.bind(node)}
-        class="max-h-64 grow-0 self-stretch rounded-(--radius-sm) border border-hairline bg-card"
-        keyboardShouldPersistTaps="handled"
-      >
-        <View
-          selectable
-          class="self-stretch py-2"
-          onLayout={({ bounds }) => {
-            if (props.follow) end.show(bounds.size.height);
-          }}
+      {/* The outline is not the scroll view's own: it would scroll away with
+          the text. */}
+      <View class="self-stretch overflow-hidden rounded-(--radius-sm) border border-hairline bg-card">
+        <Scroll
+          ref={(node) => end.bind(node)}
+          class="max-h-64 grow-0 self-stretch"
+          keyboardShouldPersistTaps="handled"
+          onScroll={end.scrolled}
         >
-          {props.children}
-        </View>
-      </Scroll>
+          <View
+            selectable
+            class="self-stretch py-2"
+            onLayout={({ bounds }) => {
+              if (props.follow) end.grown(bounds.size.height);
+            }}
+          >
+            {props.children}
+          </View>
+        </Scroll>
+      </View>
     </View>
   );
 }
@@ -209,7 +312,28 @@ export type StepTextProps = {
   end?: string;
   /** The text is still growing: its end stays in view. */
   follow?: boolean;
+  /** The user scrolled away from the end, or back to it. */
+  onEnd?: (atEnd: boolean) => void;
 };
+
+/** The most characters one view of a long text has. */
+const PIECE = 8000;
+
+/** A long text in pieces that end where a line does: one view of a million
+ * characters takes long to lay out, and again with every change. A text
+ * with no line end in reach stays whole there. */
+function piecesOf(text: string): string[] {
+  const pieces: string[] = [];
+  let from = 0;
+  while (text.length - from > PIECE) {
+    const end = text.indexOf('\n', from + PIECE);
+    if (end < 0) break;
+    pieces.push(text.slice(from, end));
+    from = end + 1;
+  }
+  pieces.push(text.slice(from));
+  return pieces;
+}
 
 /** A labelled text of an open step. */
 export function StepText(props: StepTextProps): JSX.Element {
@@ -218,8 +342,10 @@ export function StepText(props: StepTextProps): JSX.Element {
       props.muted ? 'text-muted-foreground' : 'text-foreground'
     }`;
   return (
-    <StepBox label={props.label} follow={props.follow}>
-      <Text class={style()}>{props.text}</Text>
+    <StepBox label={props.label} follow={props.follow} onEnd={props.onEnd}>
+      <Each of={piecesOf(props.text)}>
+        {(piece) => <Text class={style()}>{piece()}</Text>}
+      </Each>
       <If when={props.gap}>
         {(gap) => (
           <>

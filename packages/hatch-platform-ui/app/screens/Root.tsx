@@ -5,15 +5,20 @@
 import { t } from 'nsh/i18n';
 import {
   AppShell,
+  Button,
   Each,
   EmptyState,
   IconAlertTriangle,
   IconApps,
   IconBell,
+  IconButton,
   IconDashboard,
+  IconInfoCircle,
   IconLogin,
   IconMessages,
+  IconPin,
   IconUser,
+  IconX,
   If,
   Page,
   Skeleton,
@@ -22,7 +27,7 @@ import {
   setLabels,
   signal,
 } from '@hatch/ui';
-import type { LibraryLabels } from '@hatch/ui';
+import type { AppShortcuts, LibraryLabels } from '@hatch/ui';
 import {
   View,
   cleanup,
@@ -37,6 +42,8 @@ import {
 import {
   OverPage,
   PaneLayout,
+  currentPane,
+  defineTheme,
   goBack,
   showLanguage,
   toggleSidebar,
@@ -46,35 +53,45 @@ import type { PaneFold } from '@hatch/ui/surfaces';
 import { sessionOf } from '../core/app-sessions';
 import { linkNotOpened } from '../core/errors';
 import { LANGUAGES } from '../core/account';
-import type { Language } from '../core/account';
-import type { AppTarget } from '../core/apps';
+import type { Language, MessageMode } from '../core/account';
+import { appPath } from '../core/apps';
+import type { AppSummary, AppTarget } from '../core/apps';
+import { pinTarget } from '../core/desk';
+import type { DeskChange } from '../core/desk';
 import { Instance } from '../core/instance';
-import { linkTarget } from '../core/links';
+import { linkTarget, managePath, tasksPath } from '../core/links';
+import type { AppPartPlace, SettingsPage, TasksPage } from '../core/links';
+import { pagePlace, screenPath, staysHere } from '../core/pages';
 import type { HostApi } from '../host/api';
+import { browser } from '../host/browser';
 import { HostContractError } from '../host/contract';
 import type { HostAnnouncement, HostFold, HostSession } from '../host/contract';
 import { BelowAnnouncements } from './Announcements';
 import { createAddress } from './address';
-import { Agent } from './Agent';
+import { createAppThemes } from './app-themes-state';
+import { pageAddress } from './page-address';
 import type { ChatRequest } from './Agent';
-import { Apps, appActions } from './Apps';
-import type { AppActions, BesideControl } from './Apps';
+import { appActions } from './app-actions';
+import type { AppActions, BesideControl } from './app-actions';
 import { createApps } from './apps-state';
 import type { AppsState } from './apps-state';
-import { BesideApp, BesideLayout, besideSplit, surfaceFold } from './Beside';
-import { Desk } from './Desk';
-import { ChooseInstance, Instances } from './Instances';
+import { BesideLayout, besideSplit, surfaceFold } from './Beside';
 import { createLanguage } from './language-state';
-import { Me } from './Me';
+import { createLeaving } from './leaving';
 import { errorText, isCancelled } from './context';
 import type { Ctx } from './context';
-import { Notifications } from './Notifications';
-import { Standalone, StandaloneSignIn } from './Standalone';
 import { createNotifications } from './notifications-state';
 import { createPages } from './pages-state';
+import type { NewChatSeed } from './new-chat-state';
+import { createPins } from './pins-state';
+import { createRead } from './read';
+import { createStart } from './start';
+import { ShownOnce } from './once';
+import type { Screens } from './screens';
 import { WebPage } from './WebPage';
 import { createMentionApps } from './mentions-state';
-import { createModels, pickedModelKey } from './models-state';
+import { Search, SearchButton, SearchContext, createSearch } from './Search';
+import { browserPick, createModels, devicePick } from './models-state';
 
 type State =
   | { kind: 'connecting' }
@@ -87,12 +104,18 @@ const REPORT_AGAIN_MS = 10_000;
 
 /** `report`, once for the requests that fail together with one token. A
  * token refused again later is reported again: the host may have kept the
- * session, because the refusal was not the instance's. */
-function reportTogether(report: (token: string) => void) {
-  let reported: { token: string; at: number } | null = null;
-  return (token: string) => {
+ * session, because the refusal was not the instance's. Without a token
+ * nothing tells one session from the next, so every refusal is reported:
+ * the page host asks the instance once at a time. */
+function reportTogether(report: (token: string | null) => void) {
+  let reported: { token: string | null; at: number } | null = null;
+  return (token: string | null) => {
     const now = Date.now();
-    if (reported?.token === token && now - reported.at < REPORT_AGAIN_MS)
+    if (
+      token !== null &&
+      reported?.token === token &&
+      now - reported.at < REPORT_AGAIN_MS
+    )
       return;
     reported = { token, at: now };
     report(token);
@@ -121,6 +144,42 @@ function lazily<T>(make: () => T): { get: () => T; made: () => T | null } {
     made: () => value,
   };
 }
+/** While it is not known yet what shows. */
+function Opening() {
+  return (
+    <Page title={t('app.connecting')} hideTitle>
+      <Stack gap="md">
+        <Skeleton />
+        <Skeleton />
+        <Skeleton />
+      </Stack>
+    </Page>
+  );
+}
+
+/** How often the UI asks whether an Agent Runner is connected, as the Web. */
+const RUNNER_READ_MS = 30_000;
+
+/** By the sections, while the Agent cannot run. */
+function RunnerWarning(props: { onPress: () => void }) {
+  const pane = currentPane();
+  return pane.width() < 640 ? (
+    <IconButton
+      icon={IconAlertTriangle}
+      label={t('runner.offlineLink')}
+      onPress={props.onPress}
+    />
+  ) : (
+    <Button
+      kind="danger-tint"
+      size="sm"
+      icon={IconAlertTriangle}
+      label={t('runner.offlineShort')}
+      onPress={props.onPress}
+    />
+  );
+}
+
 /** The sections' own pages on the web. */
 const SECTION_PATHS: Record<string, string> = {
   desk: '/dashboard',
@@ -130,15 +189,20 @@ const SECTION_PATHS: Record<string, string> = {
   me: '/settings',
 };
 
+function counter() {
+  let last = 0;
+  return { next: () => (last += 1) };
+}
+
 /** The screens for one user on one instance: built again when the host
  * signs in as someone else or to another instance. A new token for the
  * same user (`token()`) keeps them. */
 function Signed(props: {
   host: HostApi;
   session: NonNullable<HostSession>;
-  token: () => string;
+  token: () => string | null;
   /** The host's `session.expired`, once per token. */
-  expired: (token: string) => void;
+  expired: (token: string | null) => void;
   /** The window's width, and the fold across it. */
   width: () => number;
   fold: () => PaneFold | null;
@@ -149,12 +213,15 @@ function Signed(props: {
   showIn: (language: Language | null) => void;
   /** The language shown already, when the host kept one. */
   kept: Language | null | undefined;
+  screens: Screens;
 }) {
   const { host, session } = props;
+  const { Agent, Apps, BesideApp, Desk, Me, Notifications } = props.screens;
   const instance = new Instance({
     origin: session.origin,
     token: props.token,
     onUnauthenticated: props.expired,
+    wholeUploads: browser !== null,
   });
   // Signed out, or another user or instance: what is still in flight here
   // ends, and nothing more is sent.
@@ -163,62 +230,118 @@ function Signed(props: {
   const pages = createPages(host, instance);
   cleanup(pages.dispose);
   const address = createAddress();
+  /** The page's own address, in a browser. */
+  const page = pageAddress(session.origin);
+  /** Opens a web address: in an app, one this UI has a page for shows that,
+   * and a page of the settings in a browser too. An App's address opens
+   * outside: a screen that can run Apps asks for the App itself. */
+  const openUrl = (url: string): Promise<void> => {
+    if (
+      staysHere(url, session.origin) ||
+      (!page && pagePlace(url, session.origin) === 'screen')
+    ) {
+      const path = screenPath(url);
+      const kind = linkTarget(path, session.origin)?.kind;
+      if (kind && kind !== 'app' && kind !== 'url') {
+        openLink(path);
+        return Promise.resolve();
+      }
+    }
+    return pages.openUrl(url);
+  };
+  const messageMode = signal<MessageMode | null>(null);
+  instance.onMessageMode = (mode) => messageMode.set(mode);
   const ctx: Ctx = {
     host,
     instance,
     user: session.user,
-    openUrl: pages.openUrl,
+    openUrl,
+    openHere: (path) => goTo(path),
+    appChanged(app, gone = false) {
+      const made = apps.made();
+      if (gone) void made?.actions.close(app);
+      void made?.state.refresh();
+    },
     onPageLeft: pages.onLeft,
     showsAt: address.showsAt,
+    holdsUnsaved: createLeaving(browser).holds,
     token: props.token,
     models: createModels(
       instance,
-      pickedModelKey(session.origin, session.user.id),
+      browser
+        ? browserPick(browser)
+        : devicePick(session.origin, session.user.id),
     ),
+    messageMode,
     mentionApps: createMentionApps(instance),
+    appThemes: createAppThemes({ host, instance, defineTheme }),
   };
   cleanup(ctx.mentionApps.dispose);
+  cleanup(ctx.appThemes.dispose);
+  void ctx.appThemes.refresh();
   // Answers record where they were given.
   const notifications = createNotifications(
     ctx,
-    platform.desktop ? 'desktop' : 'mobile',
+    page ? 'web' : platform.desktop ? 'desktop' : 'mobile',
     () => void apps.made()?.state.refresh(),
   );
   // The user's language on every client; the device's until it is read.
   const language = createLanguage(ctx, props.showIn, props.kept);
   void language.load();
   cleanup(language.dispose);
-  // Settings on the web changes the first two, an App's Manage the Apps.
+  // Settings on the web changes the first four, an App's Manage the Apps
+  // and their themes.
   cleanup(
     pages.onLeft(() => {
       host.themeChanged?.();
+      void ctx.appThemes.refresh();
       void language.load();
+      void ctx.models.load().catch(() => undefined);
       void apps.made()?.state.refresh();
     }),
   );
   void notifications.reload();
   void notifications.refreshRead();
+  /** What the events say of the Desk's lists, for the Desk once it is made. */
+  const deskListeners = new Set<(what: DeskChange) => void>();
+  const onDeskChanged = (listener: (what: DeskChange) => void) => {
+    deskListeners.add(listener);
+    return () => void deskListeners.delete(listener);
+  };
   cleanup(
     notifications.follow({
       // Picked on another device, or on a page over the sections: the host
-      // draws what lies around it. The desktop host follows it by itself.
-      onThemeChanged: platform.desktop
-        ? undefined
-        : () => host.themeChanged?.(),
+      // draws what lies around it. The desktop app follows it by itself.
+      onThemeChanged: () => {
+        ctx.appThemes.changed();
+        if (!platform.desktop || page) host.themeChanged?.();
+      },
+      onDeskChanged: (what) => {
+        for (const listener of deskListeners) listener(what);
+      },
     }),
   );
   cleanup(notifications.dispose);
-  // The Desk first, as on the Web and in the Mobile app.
+  /** The pinned Apps, for the sidebar and the Desk. */
+  const pins = createPins(instance);
+  cleanup(pins.dispose);
+  cleanup(onDeskChanged(pins.changed));
+  // The Desk, unless the page's address or the user's homepage (`startup`)
+  // names something else.
   const section = signal('desk');
   /** Orders every App request and link: a screen that takes two at once
    * (Apps, made after both) knows which came last. */
-  const asks = { last: 0 };
+  const asks = counter();
   /** The App another screen asked to open, for the Apps screen. */
   const request = signal<(AppTarget & { at: number }) | null>(null);
+  /** Apps does not look for it yet: it may not be made. */
+  const requested = signal(false);
   const openApp = (target: AppTarget) => {
+    startup?.end();
     pages.leave();
     // A new `at` each time, so the same App asked for again opens again.
-    request.set({ ...target, at: ++asks.last });
+    request.set({ ...target, at: asks.next() });
+    requested.set(true);
     section.set('apps');
   };
   // An App or a widget asked to open an App (`hatch.nav.open`).
@@ -228,11 +351,15 @@ function Signed(props: {
     ) ?? (() => undefined);
   cleanup(unlisten);
   /** The notification of a push the user opened, until the section shows
-   * it; `null`: the section's own page, from a link. */
-  const pushOpened = signal<{ notificationId: string | null } | null>(null);
+   * it; `null`: the section's own page, or its delivery log, from a link. */
+  const pushOpened = signal<{
+    notificationId: string | null;
+    log?: true;
+  } | null>(null);
   if (host.push)
     cleanup(
       host.push.onOpened((event) => {
+        startup?.end();
         pages.leave();
         pushOpened.set(event);
         section.set('notifications');
@@ -242,67 +369,196 @@ function Signed(props: {
    * take it; `at` tells one request from the next. A `null` id asks for the
    * section's own page, with nothing pushed over it. */
   const chatOpening = signal<ChatRequest | null>(null);
+  /** The chat the user opened or deleted last in the Agent. */
+  const chatTaken = signal<string | null>(null);
   const dashboardOpening = signal<{
     dashboardId: string | null;
+    /** The page of all dashboards. */
+    list: boolean;
     at: number;
   } | null>(null);
-  const appDetails = signal<{ appId: string | null; at: number } | null>(null);
-  if (host.links)
-    cleanup(
-      host.links.onOpen((event) => {
-        const target = linkTarget(event.path, session.origin);
-        const at = ++asks.last;
-        // A web page gives way to the screen, or the page, a link names.
-        if (target) pages.leave();
-        switch (target?.kind) {
-          case undefined:
-            console.warn('platform-ui: a link names no page this UI opens');
-            return;
-          case 'desk':
-            dashboardOpening.set({
-              dashboardId: target.dashboardId ?? null,
-              at,
-            });
-            section.set('desk');
-            return;
-          case 'apps':
-            appDetails.set({ appId: null, at });
-            section.set('apps');
-            return;
-          case 'app':
-            openApp({ appId: null, slug: target.slug, route: target.route });
-            return;
-          case 'appDetails':
-            appDetails.set({ appId: target.slug, at });
-            section.set('apps');
-            return;
-          case 'agent':
-            chatOpening.set({ chatId: target.chatId ?? null, at });
-            section.set('agent');
-            return;
-          case 'notifications':
-            pushOpened.set({ notificationId: target.notificationId ?? null });
-            section.set('notifications');
-            return;
-          case 'me':
-            section.set('me');
-            return;
-          case 'url':
-            pages.openUrl(target.url).catch((error: unknown) => {
-              console.warn(
-                `platform-ui: a link did not open: ${String(error)}`,
-              );
-            });
-            return;
-        }
-      }),
-    );
+  const appDetails = signal<{
+    appId: string | null;
+    /** The page of a part of them, over them. */
+    place?: AppPartPlace;
+    /** A page about its tasks, not its details. */
+    tasks?: TasksPage;
+    /** The runs of all Apps. */
+    executions?: true;
+    at: number;
+  } | null>(null);
+  const settingsOpening = signal<{ page: SettingsPage | null } | null>(null);
+  /** Shows what `path` names. An App without a route in it shows where it is,
+   * unless `home` is meant. */
+  const openLink = (path: string, home = false) => {
+    const target = linkTarget(path, session.origin);
+    const at = asks.next();
+    // A web page gives way to the screen, or the page, a link names.
+    if (target) {
+      startup?.end();
+      pages.leave();
+    }
+    switch (target?.kind) {
+      case undefined:
+        console.warn('platform-ui: a link names no page this UI opens');
+        return;
+      case 'desk':
+        dashboardOpening.set({
+          dashboardId: target.dashboardId ?? null,
+          list: target.list === true,
+          at,
+        });
+        section.set('desk');
+        return;
+      case 'apps':
+        appDetails.set({ appId: null, at });
+        section.set('apps');
+        return;
+      case 'app':
+        openApp({ appId: null, slug: target.slug, route: target.route, home });
+        return;
+      case 'appDetails':
+        appDetails.set({ appId: target.slug, place: target.place, at });
+        section.set('apps');
+        return;
+      case 'appTasks':
+        appDetails.set({ appId: target.slug, tasks: target.page, at });
+        section.set('apps');
+        return;
+      case 'executions':
+        appDetails.set({ appId: null, executions: true, at });
+        section.set('apps');
+        return;
+      case 'agent':
+        chatOpening.set({
+          chatId: target.chatId ?? null,
+          ...(target.prompt !== undefined || target.appId !== undefined
+            ? { create: { prompt: target.prompt, appId: target.appId } }
+            : {}),
+          at,
+        });
+        section.set('agent');
+        return;
+      case 'notifications':
+        pushOpened.set({
+          notificationId: target.notificationId ?? null,
+          log: target.log,
+        });
+        section.set('notifications');
+        return;
+      case 'me':
+        settingsOpening.set({ page: target.page ?? null });
+        section.set('me');
+        return;
+      case 'url':
+        pages.openUrl(target.url).catch((error: unknown) => {
+          console.warn(`platform-ui: a link did not open: ${String(error)}`);
+        });
+        return;
+    }
+  };
+  /** Shows a page of the instance the user picked; Me as it was left. */
+  const goTo = (path: string) => {
+    if (path !== SECTION_PATHS.me) return openLink(path);
+    startup?.end();
+    pages.leave();
+    section.set('me');
+  };
+  /** Starts a chat with the Agent, with `seed` in the message. */
+  const newChat = (seed: NewChatSeed) => {
+    chatOpening.set({ chatId: null, create: seed, at: asks.next() });
+    section.set('agent');
+  };
+  const runner = createRead(ctx, (stop) => instance.runnerStatus(stop), {
+    every: () => RUNNER_READ_MS,
+  });
+  const runnerOffline = () => runner.value()?.state === 'offline';
+  const openRunner = () => openLink('/settings/agent-runner');
+  /** As the Web does: an App without a page to open is managed. */
+  const openFound = (app: AppSummary) => {
+    if (app.live && app.hasPage)
+      openApp({ appId: app.id, slug: app.slug, route: '' });
+    else openLink(managePath(app.slug));
+  };
+  /** An app starts at the user's homepage; a page at its address. */
+  const startup = page
+    ? null
+    : createStart(instance, (path) => {
+        // A page only the web has shows here or not at all: an app that
+        // starts does not open the browser.
+        const kind = linkTarget(path, session.origin)?.kind;
+        if (kind !== 'url' || host.apps?.openPage) openLink(path);
+      });
+  if (host.links) cleanup(host.links.onOpen((event) => openLink(event.path)));
+  /** What the section on screen is still asked to show. What another one is
+   * asked for does not count: its file may be long in coming, and the user is
+   * elsewhere. */
+  const awaited = () => {
+    switch (section()) {
+      case 'desk':
+        return dashboardOpening() !== null;
+      case 'agent':
+        return chatOpening() !== null;
+      case 'apps':
+        return requested() || appDetails() !== null;
+      case 'notifications':
+        return pushOpened() !== null;
+      default:
+        return settingsOpening() !== null;
+    }
+  };
+  /** The path of the section or of the page in it on screen; `undefined`
+   * while something is still asked to show. */
+  const shown = () => {
+    if (awaited()) return undefined;
+    const path = address.shown();
+    return path === null ? SECTION_PATHS[section()] : path;
+  };
+  /** The page of the App the Apps look for; `null` when they look for none. */
+  const sought = () => {
+    const app = request();
+    return app &&
+      section() === 'apps' &&
+      (requested() || address.shown() === undefined)
+      ? appPath(app.slug, app.route)
+      : null;
+  };
+  const search = createSearch(ctx);
   /** The web page of what is on screen. */
   const here = () =>
-    untracked(pages.page) === null
-      ? session.origin +
-        (address.current() ?? SECTION_PATHS[untracked(section)])
-      : pages.address();
+    untracked(() => {
+      if (pages.page() !== null) return pages.address();
+      const now = shown() ?? sought() ?? SECTION_PATHS[section()];
+      return session.origin + (typeof now === 'string' ? now : now.path);
+    });
+  if (page) {
+    const show = (path: string, within = false) => {
+      // A step to Me leads to where Me was, also in a page of its own that
+      // left no entry when another section showed. And a page of the settings
+      // that is the React UI's when the page loads: an entry this page made
+      // for it is Me.
+      if (
+        path === '/settings' ||
+        (path.startsWith('/settings/') &&
+          linkTarget(path, session.origin)?.kind === 'url')
+      )
+        section.set('me');
+      // A step within the App that shows leads to where it was: home too.
+      else openLink(path, within);
+    };
+    // Before the sections are made: only the one the address names starts.
+    show(page.first);
+    page.follow(shown, show);
+  }
+  /** The section the shell starts on, once that is known. */
+  const first = computed(() =>
+    startup?.waiting() ? undefined : untracked(section),
+  );
+  // The Desk reads the pins itself, with all it shows.
+  effect(() => {
+    if (!startup?.waiting() && section() !== 'desk')
+      untracked(() => void pins.start());
+  });
   if (host.commands)
     cleanup(
       host.commands.onCommand(({ command }) => {
@@ -329,7 +585,7 @@ function Signed(props: {
   const besideId = signal<string | null>(null);
   const apps = lazily((): { state: AppsState; actions: AppActions } => {
     const state = createApps(ctx);
-    const actions = appActions(ctx, state);
+    const actions = appActions(ctx, state, goTo);
     return {
       state,
       actions: {
@@ -338,10 +594,10 @@ function Signed(props: {
         // (One the host ended stays, saying why, as in Apps.) One the host
         // could not close runs as before, and comes back beside unless
         // another App went there meanwhile.
-        close: (app) => {
+        close: (app, byUser) => {
           const wasBeside = untracked(besideId) === app.id;
           if (wasBeside) besideId.set(null);
-          return actions.close(app).then((closed) => {
+          return actions.close(app, byUser).then((closed) => {
             if (!closed && wasBeside && untracked(besideId) === null)
               besideId.set(app.id);
             return closed;
@@ -364,6 +620,7 @@ function Signed(props: {
     },
     clear: () => besideId.set(null),
     room: () => besideSplit(props.width(), props.fold()) !== null,
+    shown: () => split() !== null,
   };
   const besideApp = () => {
     const id = besideId();
@@ -391,6 +648,50 @@ function Signed(props: {
     if (external || gone) untracked(() => besideId.set(null));
   });
   const unread = () => notifications.unread();
+  /** The pinned Apps in the sidebar, to open from every page. Their order and
+   * names are changed on the Desk. */
+  const shortcuts = (): AppShortcuts => {
+    const list = pins.pins() ?? [];
+    const icons = pins.icons();
+    return {
+      title: t('desk.pins.title'),
+      icon: IconPin,
+      items: list.map((pin) => {
+        const app = pins.apps().find((entry) => entry.id === pin.appId);
+        const open = () => openApp(pinTarget(pin, list));
+        return {
+          id: pin.id,
+          label: pin.label,
+          icon: {
+            name: app?.name ?? pin.label,
+            src: (app?.iconPath && icons[app.iconPath]) || undefined,
+            colorKey: pin.appId,
+          },
+          onPress: open,
+          menu: [
+            { label: t('desk.pins.open'), icon: IconApps, onSelect: open },
+            {
+              label: t('desk.pins.details'),
+              icon: IconInfoCircle,
+              onSelect: () =>
+                openLink(`/app/${encodeURIComponent(pin.appSlug)}/manage`),
+            },
+            'separator',
+            {
+              label: t('desk.pins.unpin'),
+              icon: IconX,
+              destructive: true,
+              onSelect: () => {
+                pins.unpin(pin.id).catch((error: unknown) => {
+                  Toast.error(t('desk.pins.unpinFailed'), errorText(error));
+                });
+              },
+            },
+          ],
+        };
+      }),
+    };
+  };
   /** Apps shows an App itself, as it does while another section is open. */
   const appShown = signal(false);
   // A tab bar on phones, a sidebar on wide panes, as each platform has it;
@@ -404,12 +705,14 @@ function Signed(props: {
         <BesideApp
           app={besideApp}
           actions={appsOf().actions}
+          themes={ctx.appThemes}
           hide={beside.clear}
         />
       )}
     >
       <BelowAnnouncements
         announcements={props.announcements}
+        Texts={props.screens.AnnouncementTexts}
         openUrl={props.openUrl}
         languages={props.languages}
         appShown={() => section() === 'apps' && appShown()}
@@ -420,97 +723,154 @@ function Signed(props: {
           onBack={pages.leave}
           page={() => <WebPage apps={host.apps} state={pages} />}
         >
-          <AppShell
-            title={t('app.name')}
-            value={section()}
-            onChange={(id) => section.set(id)}
-            sections={[
-              {
-                id: 'desk',
-                label: t('desk.title'),
-                icon: IconDashboard,
-                content: () => (
-                  <Desk
-                    ctx={ctx}
-                    openApp={openApp}
-                    opening={dashboardOpening}
-                    onOpening={() => dashboardOpening.set(null)}
-                  />
-                ),
-              },
-              {
-                id: 'agent',
-                label: t('agent.title'),
-                icon: IconMessages,
-                content: () => (
-                  <Agent
-                    ctx={ctx}
-                    openApp={openApp}
-                    opening={chatOpening}
-                    onOpening={() => chatOpening.set(null)}
-                  />
-                ),
-              },
-              {
-                id: 'apps',
-                label: t('apps.title'),
-                icon: IconApps,
-                content: () => (
-                  <Apps
-                    ctx={ctx}
-                    apps={appsOf}
-                    beside={beside}
-                    onAppShown={(shown) => appShown.set(shown)}
-                    request={request}
-                    details={appDetails}
-                    onDetails={() => appDetails.set(null)}
-                    newApp={() => {
-                      chatOpening.set({
-                        chatId: null,
-                        create: true,
-                        at: ++asks.last,
-                      });
-                      section.set('agent');
-                    }}
-                  />
-                ),
-              },
-              {
-                id: 'notifications',
-                label: t('notifications.title'),
-                icon: IconBell,
-                // The count every device shares; more than 99 shows as 99+.
-                badge:
-                  unread() > 99
-                    ? '99+'
-                    : unread() > 0
-                      ? String(unread())
-                      : undefined,
-                content: () => (
-                  <Notifications
-                    ctx={ctx}
-                    state={notifications}
-                    openApp={openApp}
-                    opening={pushOpened}
-                    onOpening={() => pushOpened.set(null)}
-                  />
-                ),
-              },
-              {
-                id: 'me',
-                label: t('me.title'),
-                icon: IconUser,
-                content: () => <Me ctx={ctx} language={language} />,
-              },
-            ]}
-          />
+          <SearchContext.Provider value={search}>
+            <If when={startup?.waiting() ?? false}>
+              <Opening />
+            </If>
+            <If when={!startup?.waiting()}>
+              <AppShell
+                title={t('app.name')}
+                value={section()}
+                defaultValue={first()}
+                onChange={(id) => section.set(id)}
+                actions={
+                  <>
+                    <SearchButton search={search} />
+                    <If when={runnerOffline()}>
+                      <RunnerWarning onPress={openRunner} />
+                    </If>
+                  </>
+                }
+                shortcuts={shortcuts()}
+                sections={[
+                  {
+                    id: 'desk',
+                    label: t('desk.title'),
+                    icon: IconDashboard,
+                    content: () => (
+                      <Desk
+                        ctx={ctx}
+                        AppMarkdown={props.screens.AppMarkdown}
+                        AppPart={props.screens.AppPart}
+                        pins={pins}
+                        openApp={openApp}
+                        askAgent={(prompt) => newChat({ prompt })}
+                        QuickChat={props.screens.QuickChat}
+                        openChat={(id) =>
+                          openLink(
+                            id === null
+                              ? SECTION_PATHS.agent
+                              : `/agent/${encodeURIComponent(id)}`,
+                          )
+                        }
+                        takenChat={chatTaken}
+                        browseApps={() => openLink(SECTION_PATHS.apps)}
+                        openTasks={(app, page = { name: 'tasks' }) =>
+                          openLink(tasksPath(app, page))
+                        }
+                        openExecutions={() => openLink('/executions')}
+                        opening={dashboardOpening}
+                        onOpening={() => dashboardOpening.set(null)}
+                        onChanged={onDeskChanged}
+                      />
+                    ),
+                  },
+                  {
+                    id: 'agent',
+                    label: t('agent.title'),
+                    icon: IconMessages,
+                    content: () => (
+                      <Agent
+                        ctx={ctx}
+                        Chat={props.screens.Chat}
+                        NewChat={props.screens.NewChat}
+                        openApp={openApp}
+                        runnerOffline={runnerOffline}
+                        openRunner={openRunner}
+                        opening={chatOpening}
+                        onOpening={() => chatOpening.set(null)}
+                        onTaken={(id) => chatTaken.set(id)}
+                      />
+                    ),
+                  },
+                  {
+                    id: 'apps',
+                    label: t('apps.title'),
+                    icon: IconApps,
+                    content: () => (
+                      <Apps
+                        ctx={ctx}
+                        AppMarkdown={props.screens.AppMarkdown}
+                        AppPart={props.screens.AppPart}
+                        apps={appsOf}
+                        beside={beside}
+                        Tasks={props.screens.Tasks}
+                        Executions={props.screens.Executions}
+                        onAppShown={(shown) => appShown.set(shown)}
+                        request={request}
+                        onRequest={() => requested.set(false)}
+                        details={appDetails}
+                        onDetails={() => appDetails.set(null)}
+                        askAgent={(appId) => newChat({ appId })}
+                        onChanged={onDeskChanged}
+                      />
+                    ),
+                  },
+                  {
+                    id: 'notifications',
+                    label: t('notifications.title'),
+                    icon: IconBell,
+                    // The count every device shares; more than 99 shows as 99+.
+                    badge:
+                      unread() > 99
+                        ? '99+'
+                        : unread() > 0
+                          ? String(unread())
+                          : undefined,
+                    content: () => (
+                      <Notifications
+                        ctx={ctx}
+                        Settings={props.screens.DeliverySettings}
+                        state={notifications}
+                        openApp={openApp}
+                        opening={pushOpened}
+                        onOpening={() => pushOpened.set(null)}
+                      />
+                    ),
+                  },
+                  {
+                    id: 'me',
+                    label: t('me.title'),
+                    icon: IconUser,
+                    content: () => (
+                      <Me
+                        ctx={ctx}
+                        language={language}
+                        screens={props.screens}
+                        opening={settingsOpening}
+                        onOpening={() => settingsOpening.set(null)}
+                        openLink={openLink}
+                      />
+                    ),
+                  },
+                ]}
+              />
+            </If>
+          </SearchContext.Provider>
         </OverPage>
       </BelowAnnouncements>
+      <ShownOnce ctx={ctx} />
+      <Search ctx={ctx} search={search} goTo={goTo} openApp={openFound} />
     </BesideLayout>
   );
 }
 
-export function Root(props: { connect: () => Promise<HostApi> }) {
+export function Root(props: {
+  connect: () => Promise<HostApi>;
+  screens: Screens;
+}) {
+  const { ChooseInstance, Instances, Standalone, StandaloneSignIn } =
+    props.screens;
   // The library's own words (a page's Back, a sheet's Cancel) in the
   // user's language: every one, so a word the library adds cannot stay in
   // English.
@@ -533,6 +893,8 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
         nextMonth: t('common.nextMonth'),
         time: t('common.time'),
         fieldTime: t('common.fieldTime'),
+        showValue: t('common.showValue'),
+        hideValue: t('common.hideValue'),
         choose: t('common.choose'),
         pickDate: t('common.pickDate'),
         empty: t('common.empty'),
@@ -725,6 +1087,7 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
                 languages={languages}
                 showIn={showIn}
                 kept={keptLanguage(host)}
+                screens={props.screens}
                 token={token}
                 expired={expired}
               />
@@ -737,17 +1100,12 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
         <PaneLayout width={width} fold={fold} corner>
           <BelowAnnouncements
             announcements={announcements}
+            Texts={props.screens.AnnouncementTexts}
             openUrl={openUrl}
             languages={languages}
           >
             <If when={state().kind === 'connecting'}>
-              <Page title={t('app.connecting')} hideTitle>
-                <Stack gap="md">
-                  <Skeleton />
-                  <Skeleton />
-                  <Skeleton />
-                </Stack>
-              </Page>
+              <Opening />
             </If>
             {/* Signed out: the instance picker where the host started this
           engine for it, else the way to it, else a note. Built once
@@ -797,9 +1155,19 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
                   description={
                     state().kind === 'incompatible'
                       ? t('app.incompatibleDescription')
-                      : t('app.hostErrorDescription')
+                      : browser
+                        ? t('app.hostErrorPageDescription')
+                        : t('app.hostErrorDescription')
                   }
                   action={{ label: t('app.retry'), onPress: connect }}
+                  secondaryAction={
+                    browser
+                      ? {
+                          label: t('app.openClassic'),
+                          onPress: browser.openClassic,
+                        }
+                      : undefined
+                  }
                 />
               </Page>
             </If>

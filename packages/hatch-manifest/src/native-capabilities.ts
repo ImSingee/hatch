@@ -33,24 +33,64 @@ export type NativeCapabilityDefinition = {
    * it sensitive (`media` capturing the camera or microphone).
    */
   sensitive: boolean | { param: string };
+  /** Declaring it without any param value asks for nothing: an error. */
+  needsParam?: boolean;
+  /**
+   * Without any of its param values the capability is a lesser access, not an
+   * empty one. A grant of values stays in effect without them when a
+   * deployment declares none of them any more; that of another capability
+   * lapses.
+   */
+  lessWithoutValues?: true;
 };
 
-/** Health data types (`health` `types`), catalog version 1. */
+/**
+ * Health data types an App may read (`health` `read`). Each is one kind of
+ * record with one unit, the same on every device (`docs/health.md`).
+ */
 export const HEALTH_DATA_TYPES = [
   'steps',
   'distance',
+  'cycling-distance',
+  'floors',
   'active-energy',
+  'resting-energy',
+  'exercise-minutes',
+  'wheelchair-pushes',
+  'workouts',
   'heart-rate',
   'resting-heart-rate',
+  'walking-heart-rate',
+  'heart-rate-variability',
   'blood-oxygen',
   'respiratory-rate',
+  'vo2-max',
+  'blood-pressure',
+  'blood-glucose',
+  'body-temperature',
   'sleep',
   'mindfulness',
-  'workouts',
   'weight',
   'height',
   'body-fat',
+  'lean-body-mass',
+  'water',
+  'energy-eaten',
+  'caffeine',
+  'menstruation',
 ] as const;
+
+/** Those only the device itself computes: an App never writes them. */
+const READ_ONLY_HEALTH_DATA_TYPES: readonly string[] = [
+  'exercise-minutes',
+  'walking-heart-rate',
+  'heart-rate-variability',
+];
+
+/** Health data types an App may write (`health` `write`). */
+export const WRITABLE_HEALTH_DATA_TYPES = HEALTH_DATA_TYPES.filter(
+  (type) => !READ_ONLY_HEALTH_DATA_TYPES.includes(type),
+);
 
 export const NATIVE_CAPABILITIES = {
   /** Work the device runs while the App is not open. */
@@ -68,14 +108,25 @@ export const NATIVE_CAPABILITIES = {
   fullscreen: { params: {}, sensitive: false },
   /** Home-screen and desktop widgets. */
   widget: { params: {}, sensitive: false },
-  /** HTTP requests other devices on the network make to this device. */
-  'device-http': { params: {}, sensitive: true },
+  /**
+   * HTTP requests other devices on the network make to this device: from
+   * those that have the server's link, or with `access: open` from anyone.
+   */
+  'device-http': {
+    params: { access: ['open'] },
+    sensitive: true,
+    lessWithoutValues: true,
+  },
   /** Actions in Siri, Shortcuts and behind the client's icon (`app.actions`). */
   actions: { params: {}, sensitive: false },
   /** Alarms that ring even when the device is silenced. */
   alarm: { params: {}, sensitive: true },
-  /** Health data, of the declared `types`. */
-  health: { params: { types: HEALTH_DATA_TYPES }, sensitive: true },
+  /** Health data: the types it reads, and those it writes. Neither implies the other. */
+  health: {
+    params: { read: HEALTH_DATA_TYPES, write: WRITABLE_HEALTH_DATA_TYPES },
+    sensitive: true,
+    needsParam: true,
+  },
 } as const satisfies Record<string, NativeCapabilityDefinition>;
 
 export type NativeCapabilityId = keyof typeof NATIVE_CAPABILITIES;
@@ -150,6 +201,14 @@ export function normalizeNativeCapabilityParams(
     }
     const distinct = [...new Set(values)].sort();
     if (distinct.length > 0) out[name] = distinct;
+  }
+  if (
+    definition.needsParam &&
+    errors.length === 0 &&
+    Object.keys(out).length === 0
+  ) {
+    const names = Object.keys(definition.params);
+    errors.push(`${id} needs at least one value of: ${names.join(', ')}`);
   }
   return errors.length > 0 ? { ok: false, errors } : { ok: true, params: out };
 }

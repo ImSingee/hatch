@@ -2,6 +2,8 @@ package dev.hatch.shell
 
 import dev.hatch.app.core.AppDescription
 import dev.hatch.app.core.AppScope
+import dev.hatch.app.core.AppRequest
+import dev.hatch.app.core.AppRequestOutcome
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.OpenAppResult
 import dev.hatch.app.core.PlatformException
@@ -195,8 +197,15 @@ interface AppSessionRunner {
     /** Ends it for good; the session's view goes with it. */
     fun stop()
 
-    /** The host's NSH theme, as `hatch.theme` sends it. */
-    fun theme(theme: Any)
+    /**
+     * What the user's close ends that [stop] leaves, such as the App's sound.
+     * It may be called after [stop] and keeps no engine.
+     */
+    val userCloses: () -> Unit
+        get() = {}
+
+    /** The App's theme changed (`hatch.theme`). */
+    fun theme(theme: NativeTheme)
 
     /** Whether the user can see it, or the app went to the background. */
     fun visibilityChanged(visible: Boolean)
@@ -205,9 +214,9 @@ interface AppSessionRunner {
     val isOnScreen: Boolean
 
     /**
-     * Its page waits for the files of the system's picker, an app of its own
-     * that sends this one to the background: the session counts as shown
-     * until the user is done there.
+     * The App waits for the system's picker, an app of its own that sends
+     * this one to the background: the session counts as shown until the user
+     * is done there.
      */
     val isPicking: Boolean
         get() = false
@@ -220,17 +229,24 @@ interface AppSessionRunner {
 
     /** Runs a background task in the App's engine, as it is open. */
     suspend fun backgroundTask(request: BackgroundTaskRequest): BackgroundTaskResult = BackgroundTaskResult.SKIPPED
+
+    /** Whether the App, as it is open, can run and answer requests for [capability] (a tap's `widget` or `live-activity`, `actions`). */
+    fun takesRequests(capability: String): Boolean = false
+
+    /** Runs [request] in the App's engine, as it is open; cancelled, nothing waits for its answer any more. */
+    suspend fun request(request: AppRequest): AppRequestOutcome = AppRequestOutcome.Failed("unavailable", "This App runs no actions.")
 }
 
-/** Where a background task of an App runs, for only one engine of an App may. */
-sealed class TaskEngine {
-    /** The App is not open. */
-    data object Own : TaskEngine()
+/** What runs an App now, for a background task, a glance tap or an action: only one engine of an App may. */
+sealed class AppEngine {
+    /** The App is not open: the work needs an engine of its own. */
+    data object None : AppEngine()
 
     /** The App opens now. */
-    data object Busy : TaskEngine()
+    data object Starting : AppEngine()
 
-    data class Open(val runner: AppSessionRunner) : TaskEngine()
+    /** The App is open, on screen or off: it does the work itself. */
+    data class Open(val runner: AppSessionRunner) : AppEngine()
 }
 
 /**
@@ -252,6 +268,22 @@ sealed class WidgetReport {
     data class Refreshed(val requestId: String, val ok: Boolean) : WidgetReport()
 }
 
+/** Whether an App may run on off screen for what others ask of it ([RunLedger.hold]). */
+interface AppHold {
+    /** There is room for one more, or it does already. */
+    fun may(): Boolean
+
+    /** It does from now on, or no longer. False when as many as may be do. */
+    fun hold(held: Boolean): Boolean
+
+    /** Nothing does. */
+    object Never : AppHold {
+        override fun may() = false
+
+        override fun hold(held: Boolean) = !held
+    }
+}
+
 /** What a running session tells the host, bound to its session; on the host's thread. */
 class AppSessionEvents(
     /**
@@ -264,6 +296,11 @@ class AppSessionEvents(
     val widget: (WidgetReport) -> Unit = {},
     /** The App asked to open an App (`hatch.nav.open`): `apps.navigate`. */
     val navigate: (slug: String, route: String) -> OpenAppResult = { _, _ -> OpenAppResult.Unavailable },
+    /** Whether the user sees the App, or just opened it. */
+    val inFront: () -> Boolean = { false },
+    /** The session, as the UI knows it. */
+    val session: String = "",
+    val hold: AppHold = AppHold.Never,
 )
 
 /** Starts the runners of App sessions. */
@@ -287,7 +324,7 @@ interface AppSurfaceSlot {
  * sessions' ends (`apps.closed`). The Desk's rules decide how many run
  * ([RunLedger]): at the limit the session shown least recently ends
  * (`evicted`), and one off screen ends (`closed`) once it waited the user's
- * background minutes. Desk widgets run as sessions of their own, one
+ * background minutes; neither happens to one that is held ([AppHold]). Desk widgets run as sessions of their own, one
  * per placement, counted apart: the UI runs them only while the Desk shows,
  * so they never evict an App, never wait out the background minutes and end
  * only when the UI closes them, past [WIDGET_LIMIT] or at sign-out. A
@@ -307,6 +344,10 @@ class AppSessions(
     private val send: (String, Map<String, Any?>) -> Unit,
     /** The clock of the background time, in milliseconds; it keeps counting while the device sleeps. */
     private val now: () -> Long,
+    /** No App ends for its time off screen (the app made for one App). */
+    private val stays: Boolean = false,
+    /** Whether an App that opens another (its slug, the route) leaves this app for it: then the UI hears nothing. */
+    private val leaves: (String, String) -> Boolean = { _, _ -> false },
 ) {
     object Reason {
         const val CLOSED = "closed"
@@ -315,7 +356,14 @@ class AppSessions(
         const val SIGNED_OUT = "signed_out"
     }
 
-    private class Session(val id: String, val key: String, val runner: AppSessionRunner, val widget: Boolean) {
+    private class Session(
+        val id: String,
+        val key: String,
+        val runner: AppSessionRunner,
+        val widget: Boolean,
+        /** The App it runs; null for a page. */
+        val appId: String?,
+    ) {
         /** The user saw it, now or before. */
         var wasShown = false
     }
@@ -332,6 +380,12 @@ class AppSessions(
 
     /** The ids of sessions still starting: what an App or a widget says may come before its open answers. */
     private val starting = mutableSetOf<String>()
+
+    /** An App closed other than by the user: its last session, and what the user's close still ends. */
+    private class Restarting(val sessionId: String, val userCloses: () -> Unit)
+
+    /** By key, until the App runs again. */
+    private val restarting = mutableMapOf<String, Restarting>()
     private val slots = mutableMapOf<String, WeakReference<AppSurfaceSlot>>()
 
     /** `apps.attach` calls whose surface has no `viewId` yet. */
@@ -348,11 +402,8 @@ class AppSessions(
     private var revocations = 0
     private var refuses: suspend (RunningPackage) -> Boolean = { false }
 
-    /** The NSH theme every session gets. */
-    /** Read by native Apps' bridges off the main thread too (`hatch.theme.get`). */
-    @Volatile
-    var theme: Any? = null
-        private set
+    /** The themes its Apps start with ([PlatformEngineHost.themes]). */
+    var themes: EngineThemes? = null
 
     val sessionIds: Set<String>
         get() = sessions.keys.toSet()
@@ -388,7 +439,7 @@ class AppSessions(
                         .async {
                             starting += id
                             try {
-                                start(id, key, request.route, request.widget != null) { launcher.launch(request, it) }
+                                start(id, key, request.route, request.appId, request.widget != null) { launcher.launch(request, it) }
                             } finally {
                                 // Once it runs (counted as a session) or failed, in one turn.
                                 starting -= id
@@ -410,7 +461,7 @@ class AppSessions(
         if (stopped) return answer(AppOpenFailure.signedOut("Signed out."))
         val id = UUID.randomUUID().toString().lowercase()
         val key = "page\n$id"
-        val started = scope.async { start(id, key, route = "", widget = false) { launcher.launchPage(path, it) } }
+        val started = scope.async { start(id, key, route = "", appId = null, widget = false) { launcher.launchPage(path, it) } }
         opening[key] = started
         return answered(key, started)
     }
@@ -431,6 +482,7 @@ class AppSessions(
         id: String,
         key: String,
         route: String,
+        appId: String?,
         widget: Boolean,
         launch: suspend (AppSessionEvents) -> AppSessionRunner,
     ): Map<String, Any?> {
@@ -447,8 +499,12 @@ class AppSessions(
                 navigate = { slug, route ->
                     if (endedEarly) OpenAppResult.Unavailable else navigate(id, widget, slug, route)
                 },
+                inFront = { !endedEarly && inFront(id, widget) },
+                session = id,
+                hold = if (widget || appId == null) AppHold.Never else Hold(id, key),
             )
         val before = revocations
+        val theme = appId?.let { themes?.current(it) }
         val runner =
             try {
                 launch(events)
@@ -476,17 +532,30 @@ class AppSessions(
             runner.stop()
             return answer(AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "The App ended while it opened."))
         }
-        sessions[id] = Session(id, key, runner, widget)
+        sessions[id] = Session(id, key, runner, widget, appId)
         byKey[key] = id
+        restarting.remove(key)
         if (!widget) {
             for (victim in ledger.start(key, route, now())) {
                 byKey[victim]?.let { end(it, Reason.EVICTED) }
             }
         }
-        theme?.let(runner::theme)
+        // One read while it started: it may have been given the one before.
+        appId?.let { themes?.current(it) }?.takeIf { it != theme }?.let(runner::theme)
         runner.visibilityChanged(false)
         refreshVisibility()
         return embedded(id)
+    }
+
+    private inner class Hold(private val id: String, private val key: String) : AppHold {
+        override fun may() = !stopped && ledger.mayHold(key)
+
+        override fun hold(held: Boolean): Boolean {
+            // One that ended holds nothing any more: another session may run the App.
+            if (stopped || byKey[key] != id) return !held
+            // Off screen, its background minutes begin as it is let go.
+            return ledger.hold(key, held, now()).also { refreshVisibility() }
+        }
     }
 
     private fun embedded(id: String): Map<String, Any?> = mapOf("sessionId" to id, "presentation" to "embedded")
@@ -506,18 +575,43 @@ class AppSessions(
         return answer.await()
     }
 
-    /** Where a background task of the App would run now. One whose background minutes passed is not open any more. */
-    fun taskEngine(appId: String): TaskEngine {
+    /** What runs the App now. One whose background minutes passed is not open any more. */
+    fun engine(appId: String): AppEngine {
         refreshVisibility()
         val key = "$appId\napp"
         return when {
-            key in opening -> TaskEngine.Busy
-            else -> byKey[key]?.let(sessions::get)?.let { TaskEngine.Open(it.runner) } ?: TaskEngine.Own
+            key in opening -> AppEngine.Starting
+            else -> byKey[key]?.let(sessions::get)?.let { AppEngine.Open(it.runner) } ?: AppEngine.None
         }
     }
 
-    /** `apps.close`: ends the session; one that ended changes nothing. The UI asked, so no `apps.closed` goes back. */
-    fun close(sessionId: String) {
+    /** Returns once the App that starts now runs or failed to. */
+    suspend fun started(appId: String) {
+        val key = "$appId\napp"
+        val start = opening[key] ?: return
+        start.join()
+        // As the open's own caller does, whichever of the two comes first.
+        if (opening[key] === start) opening.remove(key)
+    }
+
+    /**
+     * `apps.close`: ends the session; one that ended changes nothing. The UI
+     * asked, so no `apps.closed` goes back. [byUser]: the user closed the App;
+     * the UI also closes one to start it again, and the user may still close
+     * that one before it does.
+     */
+    fun close(sessionId: String, byUser: Boolean = false) {
+        val session = sessions[sessionId]
+        if (session == null) {
+            val (key, left) = restarting.entries.find { it.value.sessionId == sessionId } ?: return
+            if (byUser) {
+                restarting.remove(key)
+                left.userCloses()
+            }
+            return
+        }
+        val userCloses = session.runner.userCloses
+        if (byUser) userCloses() else if (!session.widget) restarting[session.key] = Restarting(sessionId, userCloses)
         end(sessionId, null)
     }
 
@@ -546,19 +640,26 @@ class AppSessions(
         }
     }
 
-    /**
-     * The App asked to open another. One the user does not see would pull
-     * them out of what they do, so it is refused; one that was not shown yet
-     * may, as when it moves on at once: they just opened it. A widget has no
-     * such start.
-     */
+    /** The App asked to open another. One the user does not see would pull them out of what they do, so it is refused. */
     private fun navigate(sessionId: String, widget: Boolean, slug: String, route: String): OpenAppResult {
-        // What shows may have changed inside the UI, which says nothing.
-        refreshVisibility()
-        if (stopped || (sessionId !in sessions && sessionId !in starting)) return OpenAppResult.Unavailable
-        if (sessionId !in visible && (widget || sessions[sessionId]?.wasShown == true)) return OpenAppResult.NotInFront
+        // To ask may end a session that is past its background minutes.
+        if (!inFront(sessionId, widget)) return if (runs(sessionId)) OpenAppResult.NotInFront else OpenAppResult.Unavailable
+        if (leaves(slug, route)) return OpenAppResult.Opened
         send(HostEvent.AppsNavigate.wire, mapOf("sessionId" to sessionId, "slug" to slug, "route" to route))
         return OpenAppResult.Opened
+    }
+
+    private fun runs(sessionId: String) = !stopped && (sessionId in sessions || sessionId in starting)
+
+    /**
+     * Whether the user sees the session. One that was not shown yet counts,
+     * as when an App moves on at once: they just opened it. A widget has no
+     * such start.
+     */
+    private fun inFront(sessionId: String, widget: Boolean): Boolean {
+        // What shows may have changed inside the UI, which says nothing.
+        refreshVisibility()
+        return runs(sessionId) && (sessionId in visible || !(widget || sessions[sessionId]?.wasShown == true))
     }
 
     // Surfaces
@@ -641,6 +742,7 @@ class AppSessions(
         timer = null
         for (started in opening.values) started.cancel()
         opening.clear()
+        restarting.clear()
         for (id in sessions.keys.toList()) end(id, reason)
         for (waiters in waiting.values) for (waiter in waiters) waiter.answer.complete(false)
         waiting.clear()
@@ -656,11 +758,15 @@ class AppSessions(
         }
     }
 
-    // Theme, visibility and background time
+    // Themes, visibility and background time
 
-    fun setTheme(theme: Any) {
-        this.theme = theme
-        for (session in sessions.values) session.runner.theme(theme)
+    /** The Apps that are drawn in a theme now. */
+    val nativeApps: Set<String>
+        get() = sessions.values.filter { it.runner.runningPackage != null }.mapNotNullTo(mutableSetOf()) { it.appId }
+
+    /** The theme of an App changed: its page and its widgets hear of it. */
+    fun themeChanged(appId: String, theme: NativeTheme) {
+        for (session in sessions.values) if (session.appId == appId) session.runner.theme(theme)
     }
 
     /** The app went to the background (false) or came back (true). */
@@ -710,7 +816,7 @@ class AppSessions(
         ledger.setVisible(shown.mapNotNull { id -> sessions[id]?.takeUnless { it.widget }?.key }.toSet(), at)
         if (!returning) endOverdue(at)
         if (stopped) return
-        val nextDue = ledger.stopWaiting(at).second
+        val nextDue = if (stays) null else ledger.stopWaiting(at).second
         timer?.cancel()
         timer = null
         if (sessions.isEmpty()) return
@@ -724,6 +830,7 @@ class AppSessions(
 
     /** Ends every overdue session before the caller reads what is on screen: none is shown on its way out. */
     private fun endOverdue(at: Long) {
+        if (stays) return
         for (key in ledger.stopWaiting(at).first) {
             byKey[key]?.let { stopping(it, Reason.CLOSED) }
         }

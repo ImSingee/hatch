@@ -10,9 +10,14 @@ import type {
   AppsNavigateEvent,
   AppsOpenRequest,
   AppsOpenResponse,
+  AppsRouteEvent,
+  ChatText,
+  ActionsPinRequest,
   ConsentsWithdrawRequest,
   HelloResponse,
+  HostAppAction,
   HostConsent,
+  HostServer,
   HostSession,
   InstancesAddResponse,
   InstancesListResponse,
@@ -82,12 +87,15 @@ export interface HostApps {
   /** Shows the session in the `HatchAppSurface` view `viewId`; `null`
    * where the host shows every session itself (no `apps.attach`). */
   attach: ((sessionId: string, viewId: string) => Promise<boolean>) | null;
-  /** Ends the session. */
-  close(sessionId: string): Promise<void>;
+  /** Ends the session; `byUser` when the user closes the App. */
+  close(sessionId: string, byUser?: boolean): Promise<void>;
   /** An App session ended. */
   onClosed(listener: (event: AppsClosedEvent) => void): () => void;
   /** An App session asked to open an App (1.2; a host may never send it). */
   onNavigate(listener: (event: AppsNavigateEvent) => void): () => void;
+  /** An App session is at another route, and `open` takes one that runs to
+   * the route it names; `null` where the host does neither (`apps.route`). */
+  onRoute: ((listener: (event: AppsRouteEvent) => void) => () => void) | null;
   /** The view a session attaches to (`apps.attach`): the host's
    * `HatchAppSurface` component, or the dev harness's stand-in. */
   Surface: (props: { viewId: string; onLayout: () => void }) => JSX.Element;
@@ -95,6 +103,8 @@ export interface HostApps {
 
 /** Desk widgets the host runs as App sessions (capability `widgets`). */
 export interface HostWidgets {
+  /** Also those of the `web` runtime (capability `widgets.web`). */
+  readonly web: boolean;
   /** The card now spans `units`. */
   units(sessionId: string, units: WidgetUnits): void;
   /** Asks the widget to refresh; `refreshed` answers `requestId`. */
@@ -124,6 +134,23 @@ export interface HostConsents {
   /** Takes it back, with what the App kept on the device by it; whether the
    * App no longer has it. */
   withdraw(consent: ConsentsWithdrawRequest): Promise<boolean>;
+}
+
+/** The Apps' actions on the home screen (capability `actions`). */
+export interface HostActions {
+  /** What the App offers now, in its own order. */
+  list(appId: string): Promise<HostAppAction[]>;
+  /** Asks the launcher to put it on the home screen; whether that now asks
+   * the user. */
+  pin(action: ActionsPinRequest): Promise<boolean>;
+}
+
+/** The servers Apps have on this device (capability `servers`). */
+export interface HostServers {
+  /** The App sessions that have one now. */
+  running(): readonly HostServer[];
+  /** Ends one; the App may start it again. */
+  stop(sessionId: string): Promise<void>;
 }
 
 /** `hatch:` links (capability `links`). */
@@ -240,6 +267,11 @@ export interface HostApi {
   /** The Apps' items in the menu bar; `null` where the host shows none (no
    * `menuBar`). */
   readonly menuBar: HostMenuBar | null;
+  /** Takes what an open chat says, and shows nothing (`ChatText` in
+   * `contract.ts`); `null` where the host needs none (no `chat.text`). */
+  readonly ChatText:
+    | ((props: ChatText & { onReveal: (key: string) => void }) => JSX.Element)
+    | null;
   /** The display's folds; `null` where the host reports none (no
    * `window`): the UI then lays out as on a display that does not fold. */
   readonly window: HostWindow | null;
@@ -251,9 +283,13 @@ export interface HostApi {
    * not; `null` where the host offers no sign-out here (no
    * `session.signOut`). */
   readonly signOut: (() => Promise<SessionSignOutResponse>) | null;
-  /** Tells the host the user's theme changed on the instance;
+  /** Tells the host the user's theme changed on the instance, or an App's;
    * `null` where the host applies no theme of the user's (no `theme`). */
   readonly themeChanged: (() => void) | null;
+  /** Tells the host which App's own theme the UI draws up to the window's
+   * edges (`null`: none, the user's theme); `null` where the host draws every
+   * App in the user's (no `appThemes`). */
+  readonly themeShown: ((appId: string | null) => void) | null;
   /** Tells the host of notifications the instance no longer has, whose
    * pushes it takes off the screen; `null` without
    * `notifications.deleted`. */
@@ -266,9 +302,18 @@ export interface HostApi {
   /** Shows the host's open source notices; whether they opened.
    * `null` without `licenses`. */
   readonly showLicenses: (() => Promise<boolean>) | null;
+  /** Puts `text` on the clipboard, and rejects when it did not get there.
+   * Only a press may. `null` in an app without `clipboard.write`, where the
+   * user can only select the text. */
+  readonly copy: ((text: string) => Promise<void>) | null;
   /** What the device's user allowed the Apps here; `null` without
    * `consents`. */
   readonly consents: HostConsents | null;
+  /** The Apps' actions on the home screen; `null` without `actions`. */
+  readonly actions: HostActions | null;
+  /** The Apps' servers on this device; `null` where they can have none (no
+   * `servers`). */
+  readonly servers: HostServers | null;
   /** The instance picker; `null` in any engine the host did not
    * start for it (no `instances`). */
   readonly instances: HostInstances | null;

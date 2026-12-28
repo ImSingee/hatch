@@ -22,7 +22,9 @@ service DashboardService {
   rpc RemoveDashboardWidget(RemoveDashboardWidgetRequest) returns (RemoveDashboardWidgetResponse);
   // Saves the widgets and every breakpoint's layout as one change, the way a
   // layout editor does. DASHBOARD_CHANGED (409) when the dashboard is no
-  // longer at the expected revision; nothing is saved then.
+  // longer at the expected revision, DASHBOARD_WIDGET_UNAVAILABLE (409) when
+  // it is but no App offers some of the widgets any more (a
+  // DashboardWidgetsUnavailable detail names them); nothing is saved then.
   rpc SaveDashboardLayout(SaveDashboardLayoutRequest) returns (SaveDashboardLayoutResponse);
 }
 
@@ -59,6 +61,9 @@ message DashboardWidget {
   // How the widget runs: "web" (a script in a frame) or "native" (the App's
   // native package, started on the widget's surface).
   string runtime = 9;
+  // The keyboard chords its App handles itself (`keyboard.reserve` of its
+  // manifest), such as "mod+k".
+  repeated string reserved_shortcuts = 10;
 }
 
 // Where one placement sits at one breakpoint, in grid units.
@@ -103,6 +108,8 @@ message AvailableWidget {
   repeated WidgetSize supported_sizes = 7;
   // How the widget runs: "web" or "native" (see DashboardWidget.runtime).
   string runtime = 8;
+  // As DashboardWidget.reserved_shortcuts.
+  repeated string reserved_shortcuts = 9;
 }
 
 message ListDashboardsRequest {
@@ -332,4 +339,10 @@ message SaveDashboardLayoutRequest {
 message SaveDashboardLayoutResponse {
   // The whole dashboard as saved, as GetDashboard returns it.
   DashboardDetail detail = 1;
+}
+
+// Attached to a DASHBOARD_WIDGET_UNAVAILABLE error, beside its PublicError.
+message DashboardWidgetsUnavailable {
+  // The widgets to leave out, by the ids the request gave them.
+  repeated string widget_ids = 1;
 }

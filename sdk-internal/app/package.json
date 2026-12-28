@@ -63,9 +63,21 @@
       "types": "./dist/native-alarm.d.ts",
       "default": "./dist/native-alarm.js"
     },
+    "./native/health": {
+      "types": "./dist/native-health.d.ts",
+      "default": "./dist/native-health.js"
+    },
+    "./native/media": {
+      "types": "./dist/native-media.d.ts",
+      "default": "./dist/native-media.js"
+    },
     "./native/fullscreen": {
       "types": "./dist/native-fullscreen.d.ts",
       "default": "./dist/native-fullscreen.js"
+    },
+    "./native/http-server": {
+      "types": "./dist/native-http-server.d.ts",
+      "default": "./dist/native-http-server.js"
     },
     "./widget": {
       "types": "./dist/widget.d.ts",

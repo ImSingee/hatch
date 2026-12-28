@@ -40,6 +40,18 @@ export type AppSummary = {
   /** Whether the App has a page: with no `runtime` in `GetApp`'s answer,
    * the instance is too old to say how it runs. */
   hasPage: boolean;
+  /** The keyboard chords the live deployment keeps for itself; absent in
+   * `ListApps`' entries. */
+  reserved?: readonly string[];
+  /** What the live App without a page has instead; left out for one with a
+   * page, and while the instance does not say. */
+  pageless?: 'tasks' | 'widgets' | 'backend';
+  /** The live deployment has tasks to run. */
+  hasTasks?: true;
+  /** The live deployment cannot run on this version of the platform: it was
+   * built for an `older` one or a `newer` one. Absent in `ListApps`'
+   * entries. */
+  unsupported?: 'older' | 'newer';
 };
 
 /** An App another screen asks the Apps screen to open: a pin, a widget's
@@ -47,9 +59,17 @@ export type AppSummary = {
 export type AppTarget = {
   appId: string | null;
   slug: string;
-  /** The App's route; `''` for its home. */
+  /** The App's route; `''` for its home, or where it is when it runs. */
   route: string;
+  /** Its home is meant, also when it runs. */
+  home?: boolean;
+  /** An App that runs shows where it is: `route` is only where it starts. */
+  resume?: boolean;
 };
+
+/** The App's page on the instance, at `route` in it. */
+export const appPath = (slug: string, route: string) =>
+  `/app/${encodeURIComponent(slug)}${route ? `#${route}` : ''}`;
 
 /** The App a target names among those listed; `null` when none is. */
 export function targetApp(
@@ -73,6 +93,14 @@ function string(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
+/** The chords an App or a widget keeps for itself, as the instance lists
+ * them. */
+export function readReserved(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((chord) => typeof chord === 'string')
+    : [];
+}
+
 function readApp(value: unknown): AppSummary | null {
   if (!record(value)) return null;
   const id = string(value.id);
@@ -80,7 +108,15 @@ function readApp(value: unknown): AppSummary | null {
   if (!id || !ID.test(id) || !slug || !ID.test(slug)) return null;
   const view = record(value.view) ? value.view : {};
   const frontend = record(view.frontend) ? view.frontend : {};
+  const reserved = readReserved(
+    record(view.manifest) && record(view.manifest.keyboard)
+      ? view.manifest.keyboard.reserve
+      : undefined,
+  );
   const iconPath = string(value.iconPath);
+  const can: unknown[] = Array.isArray(view.capabilities)
+    ? view.capabilities
+    : [];
   return {
     id,
     slug,
@@ -97,9 +133,27 @@ function readApp(value: unknown): AppSummary | null {
       frontend.runtime === 'native' || frontend.runtime === 'web'
         ? frontend.runtime
         : null,
-    hasPage:
-      Array.isArray(view.capabilities) &&
-      view.capabilities.includes('frontend'),
+    hasPage: can.includes('frontend'),
+    ...(can.length > 0 && !can.includes('frontend')
+      ? {
+          pageless: can.includes('tasks')
+            ? 'tasks'
+            : can.includes('widgets')
+              ? 'widgets'
+              : 'backend',
+        }
+      : {}),
+    ...(can.includes('tasks') ? { hasTasks: true } : {}),
+    ...(record(view.compatibility) && view.compatibility.isSupported === false
+      ? {
+          unsupported:
+            Number(view.compatibility.version) >
+            Number(view.compatibility.latestVersion)
+              ? 'newer'
+              : 'older',
+        }
+      : {}),
+    ...(reserved.length > 0 ? { reserved } : {}),
   };
 }
 
@@ -126,30 +180,51 @@ export function readAppDetail(value: unknown): AppSummary {
 
 const NO_IDS: ReadonlySet<string> = new Set();
 
-/** The Apps the screen lists, as the Mobile app does: archived Apps left
- * out, by name; those whose name has `query` in it, when there is one. An
- * App whose session runs or opens (`held`) stays even when it was archived
- * or left the list (deleted elsewhere; `gone` keeps its last summary), so
- * the user can still see and close it. */
+/** Whether there is a screen of the App to open. */
+export const canOpen = (app: AppSummary): boolean =>
+  app.live && app.status !== 'archived' && app.pageless === undefined;
+
+export type AppOrder = 'name' | 'recent';
+
+/** The Apps a list shows: archived Apps left out, or last with `archived`;
+ * by name, or those changed last first; those with `query` in their name,
+ * address or description, when there is one. An App whose session runs or
+ * opens (`held`) stays even when it was archived or left the list (deleted
+ * elsewhere; `gone` keeps its last summary), so the user can still see and
+ * close it. */
 export function shownApps(
   apps: readonly AppSummary[],
-  query: string,
-  locale?: string,
-  held: ReadonlySet<string> = NO_IDS,
-  gone: readonly AppSummary[] = [],
+  options: {
+    query?: string;
+    locale?: string;
+    held?: ReadonlySet<string>;
+    gone?: readonly AppSummary[];
+    order?: AppOrder;
+    archived?: boolean;
+  } = {},
 ): AppSummary[] {
-  const needle = query.trim().toLocaleLowerCase(locale);
+  const { locale, held = NO_IDS, gone = [], order, archived } = options;
+  const lower = (text: string) => text.toLocaleLowerCase(locale);
+  const needle = lower((options.query ?? '').trim());
   const listed = new Set(apps.map((app) => app.id));
+  const last = (app: AppSummary) => Number(app.status === 'archived');
+  const changed = (app: AppSummary) => Date.parse(app.updatedAt) || 0;
   return [...apps, ...gone.filter((app) => !listed.has(app.id))]
     .filter(
       (app) =>
         (held.has(app.id) ||
-          (listed.has(app.id) && app.status !== 'archived')) &&
-        (!needle || app.name.toLocaleLowerCase(locale).includes(needle)),
+          (listed.has(app.id) && (archived || app.status !== 'archived'))) &&
+        (!needle ||
+          [app.name, app.slug, app.description].some((text) =>
+            lower(text).includes(needle),
+          )),
     )
     .sort(
       (a, b) =>
-        a.name.localeCompare(b.name, locale) || a.id.localeCompare(b.id),
+        (archived ? last(a) - last(b) : 0) ||
+        (order === 'recent' ? changed(b) - changed(a) : 0) ||
+        a.name.localeCompare(b.name, locale) ||
+        a.id.localeCompare(b.id),
     );
 }
 
@@ -183,6 +258,7 @@ export function openRequest(
     runtime: app.runtime,
     surface: 'app',
     route,
+    ...(app.reserved ? { reserved: app.reserved } : {}),
   };
 }
 

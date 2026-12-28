@@ -9,7 +9,12 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import { TailscalePanel, TailscaleSettings } from './tailscale-panel';
 import { configureTailscale, getTailscaleStatus } from '~server/tailscale';
-import type { TailscaleConfigureInput, TailscaleStatus } from '~/tailscale';
+import { i18n } from '~i18n';
+import {
+  tailscaleStatusCodeSchema,
+  type TailscaleConfigureInput,
+  type TailscaleStatus,
+} from '~/tailscale';
 
 type Configure = (config: TailscaleConfigureInput) => Promise<TailscaleStatus>;
 
@@ -527,6 +532,31 @@ test('helpers without typed diagnostics keep the settings button only for DNS or
   await screen.rerender(view({ ...legacy, message: unrelated }, configure));
   await expect.element(screen.getByText(unrelated)).toBeVisible();
   await expect.element(dnsSettingsButton(screen)).not.toBeInTheDocument();
+});
+
+test('every coded problem has its own translation, and an unknown one never shows English in Chinese', async () => {
+  const configure = vi.fn<Configure>();
+  const message = 'English sentence from the server.';
+  const failed: TailscaleStatus = { ...starting, state: 'error', message };
+  const screen = await render(view(failed, configure));
+  await expect.element(screen.getByText(message)).toBeVisible();
+  try {
+    await i18n.changeLanguage('zh-CN');
+    const alert = screen.getByRole('alert', { name: '无法连接到 Tailscale' });
+    const generic = alert.getByText('Tailscale 报告此连接出现问题。');
+    await expect.element(generic).toBeVisible();
+    await expect.element(screen.getByText(message)).not.toBeInTheDocument();
+    const texts = new Set<string>();
+    for (const code of tailscaleStatusCodeSchema.options) {
+      await screen.rerender(view({ ...failed, code }, configure));
+      await expect.element(alert).toBeVisible();
+      await expect.element(generic).not.toBeInTheDocument();
+      texts.add(alert.element().textContent);
+    }
+    expect(texts.size).toBe(tailscaleStatusCodeSchema.options.length);
+  } finally {
+    await i18n.changeLanguage('en');
+  }
 });
 
 test('typed HTTPS phases move from a calm preparation note through delay, rate-limit, and listener warnings to the ready address', async () => {

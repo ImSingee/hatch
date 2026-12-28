@@ -29,6 +29,7 @@ import type {
   WidgetUnits,
   WindowChangedEvent,
 } from '../host/contract';
+import { browser } from '../host/browser';
 import { pickFiles, pickPhotos } from '../host/picker';
 import type { DevEngine, Harness } from './harness';
 import { REVOKE_DEADLINE_MS } from './harness';
@@ -122,7 +123,7 @@ type StandIn = {
 
 export function mockHost(harness: Harness, engine: DevEngine): HostApi {
   const listeners = new Set<(session: HostSession) => void>();
-  let session: HostSession =
+  let session: ReturnType<Harness['session']> =
     engine.kind === 'signed' ? harness.session(engine.origin) : null;
   const picker = engine.kind === 'picker';
   /** The harness runs no App engine: it shows an App on the instance's own
@@ -209,6 +210,7 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
   harness.onStop(() => closeEverySession());
 
   const widgets: HostWidgets = {
+    web: false,
     units(sessionId, units) {
       update(sessionId, { units });
     },
@@ -271,9 +273,11 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
             'push',
             'session.signOut',
             'theme',
+            'appThemes',
             'language',
             'licenses',
             'consents',
+            'actions',
             'instances.choose',
             'links',
             'window',
@@ -344,7 +348,10 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
     commands: null,
     standalone: null,
     menuBar: null,
+    servers: null,
     covered: () => false,
+    // Nor needs a chat's text, as no native host does.
+    ChatText: null,
     links: picker
       ? null
       : {
@@ -434,6 +441,7 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
       onNavigate() {
         return () => undefined;
       },
+      onRoute: null,
       Surface,
     },
     widgets,
@@ -478,6 +486,9 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
     themeChanged() {
       void followTheme();
     },
+    themeShown(appId) {
+      console.info(`platform-ui dev: the bars take ${appId ?? 'no App'}'s`);
+    },
     notificationsDeleted(ids) {
       console.info(`platform-ui dev: notifications deleted: ${ids.join(', ')}`);
     },
@@ -490,6 +501,7 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
       console.info('platform-ui dev: the host shows its open source notices');
       return true;
     },
+    copy: browser?.copy ?? null,
     consents: picker
       ? null
       : {
@@ -500,6 +512,22 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
             consents = consents.filter(
               (entry) =>
                 entry.appId !== appId || entry.capability !== capability,
+            );
+            return true;
+          },
+        },
+    actions: picker
+      ? null
+      : {
+          async list() {
+            return [
+              { name: 'log-water', title: 'Log water' },
+              { name: 'next-watering', title: 'When do I water next?' },
+            ];
+          },
+          async pin({ appId, name }) {
+            console.info(
+              `platform-ui dev: ${appId}'s ${name} on the home screen`,
             );
             return true;
           },

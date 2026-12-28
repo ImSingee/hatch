@@ -17,12 +17,22 @@ const BEDS: Bed[] = [
 
 function App() {
   const beds = signal(BEDS);
+  const query = signal('');
   return (
     <ListDetailPage
       title="Beds"
       items={beds()}
       getKey={(bed) => bed.id}
-      renderItem={(bed) => ({ title: bed.name })}
+      group={(bed) => `Group ${bed.soil}`}
+      search={{
+        value: query(),
+        onChange: query.set,
+        matches: (bed) => bed.name.includes(query()),
+      }}
+      renderItem={(bed) => ({
+        title: bed.name,
+        control: <TextField label={`Count in ${bed.name}`} labelHidden />,
+      })}
       detailTitle={(bed) => bed.name}
       renderDetail={(bed) => (
         <Stack>
@@ -31,12 +41,24 @@ function App() {
         </Stack>
       )}
       actions={
-        <Button
-          label="Water all"
-          onPress={() =>
-            beds.set(beds().map((bed) => ({ ...bed, soil: 'wet' })))
-          }
-        />
+        <Stack direction="row">
+          <Button
+            label="Water all"
+            onPress={() =>
+              beds.set(beds().map((bed) => ({ ...bed, soil: 'wet' })))
+            }
+          />
+          <Button
+            label="Water the first"
+            onPress={() =>
+              beds.set(
+                beds().map((bed, index) =>
+                  index === 0 ? { ...bed, soil: 'wet' } : bed,
+                ),
+              )
+            }
+          />
+        </Stack>
       }
     />
   );

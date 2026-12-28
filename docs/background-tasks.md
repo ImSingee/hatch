@@ -10,20 +10,21 @@ Work that belongs on the server is an App task, which runs on time and keeps
 a history (`skills/building-apps/references/tasks.md`). A device task has
 neither: the system decides when it runs, and whether.
 
-| Part                                           | What it does                                                            |
-| ---------------------------------------------- | ----------------------------------------------------------------------- |
-| `backgroundTasks`, `backgroundTaskStatus`      | The App's side, in `sdk-internal/app/src/native.ts`                     |
-| `clients/phone-core/fixtures/background-tasks` | The rule for when tasks run, as cases every shell's core is tested with |
-| `BackgroundTasks.swift` (`HatchAppCore`)       | That rule in Swift, the records and what `set` accepts                  |
-| `BackgroundTaskCenter` (`HatchShellCore`)      | The iOS client: keeps the lists, runs what is due, clears               |
-| `App/Sources/BackgroundRefresh.swift`          | `BGAppRefreshTask` behind it                                            |
-| `BackgroundTasks.kt` (`hatch-app-core`)        | The same rule, records and `set` in Kotlin                              |
-| `BackgroundTaskHost` (`shell-core`)            | The Android client: keeps the lists, runs what is due, clears           |
-| `BackgroundApps.kt` (`clients/android`)        | WorkManager behind it, and where a run gets its engine                  |
+| Part                                      | What it does                                                            |
+| ----------------------------------------- | ----------------------------------------------------------------------- |
+| `backgroundTasks`, `backgroundTaskStatus` | The App's side, in `sdk-internal/app/src/native.ts`                     |
+| `mobile/native/fixtures/background-tasks` | The rule for when tasks run, as cases every shell's core is tested with |
+| `BackgroundTasks.swift` (`HatchAppCore`)  | That rule in Swift, the records and what `set` accepts                  |
+| `BackgroundTaskCenter` (`HatchShellCore`) | The iOS client: keeps the lists, runs what is due, clears               |
+| `App/Sources/BackgroundRefresh.swift`     | `BGAppRefreshTask` behind it                                            |
+| `BackgroundTasks.kt` (`hatch-app-core`)   | The same rule, records and `set` in Kotlin                              |
+| `BackgroundTaskHost` (`shell-core`)       | The Android client: keeps the lists, runs what is due, clears           |
+| `BackgroundApps.kt` (`clients/android`)   | WorkManager behind it, and where a run gets its engine                  |
 
 The iOS client offers it, also as the app of one App
-([standalone-ios.md](standalone-ios.md)), and so does the Android client. The
-desktop app and the web player do not yet.
+([standalone-ios.md](standalone-ios.md)), and so does the Android client
+([standalone-android.md](standalone-android.md)). The desktop app and the web
+player do not yet.
 
 **On iOS it is built, not proven.** iOS never starts a background refresh on
 a Simulator, so that iOS wakes the app at all, how often, on a locked device
@@ -86,14 +87,14 @@ App that reads a list, waits for the network and writes the list back in two
 engines at once loses an entry or sends one twice. So a task never starts
 beside an open App or one that is opening. An App the user opens, or whose
 glance button they tap, waits until its task's engine is stopped, and none of
-its other tasks starts in the same window. Glance taps follow the same rule on
-iOS, with two exceptions ([glance.md](glance.md#taps)). Two engines can still
-meet in those, so an App keeps one `Storage` entry per item instead of a list.
+its other tasks starts in the same window. Glance taps follow the same rule,
+with two exceptions ([glance.md](glance.md#taps)). Two engines can still meet
+in those, so an App keeps one `Storage` entry per item instead of a list.
 
 ## When tasks run
 
 The rule is the same on every shell, and pure:
-`clients/phone-core/fixtures/background-tasks/schedule.json` holds its cases.
+`mobile/native/fixtures/background-tasks/schedule.json` holds its cases.
 
 - A task is due an interval after its last run began, or after it was
   registered. `set` keeps the times of a name that stays.
@@ -142,7 +143,8 @@ What a run came to:
 
 Lists are kept per instance and account beside what Apps save, on the device
 only: signing out deletes both, and tasks of an account that is not signed in
-do not run. A run uses the account's session and
+do not run. They are in no backup of the device: a new phone starts with none,
+until the Apps set theirs there. A run uses the account's session and
 reaches what the App reaches when it is open. A 401 in a run ends no
 session: nobody is there to sign in again, and a captive portal answers so
 too. In an open App that holds for each call made while the run is under way,
@@ -156,14 +158,15 @@ do most of this work while they are locked.
 
 ## The iOS client
 
-iOS gives an app one pending `BGAppRefreshTask`
-(`<bundle id>.background-tasks` in `Info.plist`, with the `fetch` background
-mode) and up to 30 s for it. The client asks for one whenever it goes to the
-background and at the start and end of each, no sooner than the first task is
-due, and for none without tasks. iOS uses up the request when it starts the
-task, so if the lists cannot be read then, the client asks again for 15
-minutes later. When iOS takes the time back, the run is saved as skipped
-before the client calls the work complete.
+iOS gives an app one pending `BGAppRefreshTask` (`<bundle
+id>.background-tasks` in `Info.plist`, with the `fetch` background mode) and
+up to 30 s for it. The client asks for one whenever it goes to the background
+and at the start and end of each, no sooner than the first task is due.
+Without tasks it asks for none, unless there are [alarms](alarms.md#ios): then
+for one to ask the instances whether their Apps may still have them. iOS uses
+up the request when it starts the task, so if the lists cannot be read then,
+the client asks again for 15 minutes later. When iOS takes the time back, the
+run is saved as skipped before the client calls the work complete.
 
 A Simulator never starts one. A Debug build launched there with
 `HATCH_RUN_BACKGROUND_TASKS=1` runs what is due whenever it goes to the

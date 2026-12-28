@@ -21,14 +21,14 @@ Expo app on a Simulator or device.
 | `HatchShellCore/`        | The host logic without UIKit or NSH: saved instances, the native sign-in, which calls each engine may make, the grant it runs under, each instance's package and trust store, App sessions and the `web` App's page rules. `swift test` runs it. |
 | `App/`                   | The app target: scenes, the engine that runs the platform UI, the App engines and web views, the Keychain, open source notices.                                                                                                                  |
 | `Widgets/`               | The widget extension: Home and Lock Screen widgets and Live Activities of `native` Apps (`docs/glance.md`, "The iOS client"). SwiftUI only.                                                                                                      |
-| `NotificationService/`   | The Notification Service Extension that decrypts pushes.                                                                                                                                                                                         |
+| `NotificationService/`   | The Notification Service Extension that decrypts pushes, shared with the Mobile app (its config plugin copies this file).                                                                                                                        |
 | `project.yml`            | The Xcode project, generated with xcodegen (`Hatch.xcodeproj` is not committed).                                                                                                                                                                 |
 | `scripts/build.sh`       | Fetches the NSH SDK, builds the built-in platform UI, generates the project and builds for the Simulator.                                                                                                                                        |
 | `scripts/prepare-app.ts` | Makes `prepare` build an app of its own for one App instead, from the folder `hatch app standalone` wrote (`docs/standalone-ios.md`).                                                                                                            |
 | `.eas/`, `eas.json`, …   | The TestFlight build on EAS (`docs/mobile-release.md`): its workflow, the Expo project it belongs to (`app.json`) and where it is submitted.                                                                                                     |
 
-What it shares with the Android client (`HatchAppCore`, `HatchGlance`, the
-NSH SDK in `HatchAppRuntime`) is in [`clients/phone-core`](../phone-core).
+The App runtime it embeds (`HatchAppCore`, `HatchAppRuntime`) still lives
+in `mobile/native/ios` and is referenced from there.
 
 ## Building
 
@@ -40,7 +40,7 @@ clients/ios/scripts/build.sh prepare
 ```
 
 writes the built-in platform UI into `build/PlatformUI` (built with the
-NSH release the app links, `clients/phone-core/nsh-sdk.json`, so its bytecode
+NSH release the app links, `mobile/native/nsh-sdk.json`, so its bytecode
 matches the engine) and generates `Hatch.xcodeproj`. Open it in Xcode, or
 run `clients/ios/scripts/build.sh` to build for the Simulator
 (`HATCH_IOS_SIMULATOR` names one). Run `prepare` again after changing the
@@ -148,9 +148,9 @@ the background minutes off screen, on sign-out and when the engine stops.
   the instance's pages, as in the Mobile app), other sites open in the
   browser, and the sign-in page ends the session. Its dialogs show only
   while it is on screen.
-- A page of the instance (Settings, an App's management) runs in a view of
-  the same kind, signed in the same way, and may move between the pages
-  the platform UI has no screen for (`InstancePages`;
+- A page of the instance that only the web has runs in a view of the same
+  kind, signed in the same way, and may move between the pages the platform
+  UI has no screen for (`InstancePages`;
   `docs/platform-ui-host.md`, "Pages of the instance"). The photo picker's
   camera is why `Info.plist` names camera and microphone uses; the page
   itself gets neither.
@@ -175,6 +175,12 @@ the background minutes off screen, on sign-out and when the engine stops.
   `HatchHost`, not a scene, owns the instances and sessions. An open App runs
   its taps itself (`GlanceTaps`), any other gets an engine with no window
   (`HeadlessApps`).
+- **Actions in Siri and Shortcuts** (`docs/app-actions.md`, "The iOS client").
+  `AppActionIntents` has the intents and Siri's phrases, `AppActionCenter` the
+  lists they offer and the runs, which take their turn among the taps
+  (`GlanceTaps`). `Localization/*/AppShortcuts.strings` holds the phrases, whose
+  keys are the ones in the source. After a new build the Shortcuts app shows
+  changed intents only once it was closed and opened again.
 - **Background tasks.** A `native` App that holds `background-task` runs its
   due tasks when iOS gives the app a background refresh
   (`docs/background-tasks.md`): `BackgroundTaskCenter` picks them, an open App
@@ -182,6 +188,33 @@ the background minutes off screen, on sign-out and when the engine stops.
   iOS starts no refresh on a Simulator; a Debug build launched there with
   `HATCH_RUN_BACKGROUND_TASKS=1` runs what is due whenever it goes to the
   background. Not yet seen on an iPhone.
+- **Sound and video.** A `native` App that holds `media` has the app play its
+  queue (`docs/media.md`): `HatchHost` owns the one player (`AppMedia`), so
+  what plays outlives the App's engine, and ends with the session, the grant
+  or when the user closes the App. Not yet seen on an iPhone: a Simulator
+  plays on in the background even without the `audio` mode, so it cannot
+  show that the mode works.
+- **Consent of the device's user.** `ConsentQuestions` asks before an App
+  uses a sensitive capability (`docs/app-native-runtime.md`, "Device
+  consent"), and `NativeStanding` ends what the instance or the user takes
+  back. `HatchHost.sensitive` names the capabilities the app offers that need
+  one: `device-http`, `health` where the device has health data, and `alarm` on
+  iOS 26 and later.
+- **Files, links, the clipboard and sharing** (`docs/app-native-runtime.md`).
+  Every native App has them, without a capability. `AppDevice` answers the
+  calls and moves the files; `NativeDevice` shows the system's pickers and
+  share sheet; what is saved goes through `Downloads`.
+- **Health data** (`docs/health.md`, "iOS"). `HealthCalls` answers an App that
+  has a window; `SystemHealth` is HealthKit. The App ID needs HealthKit. The
+  app of one App has its entitlement only where that App declares `health`
+  (`HATCH_HEALTH` in `project.yml`).
+- **An App's HTTP server** (`docs/device-http.md`, "On iOS"). `DeviceHttpHost`
+  says which App may have one and `DeviceHttpServer` listens, with
+  Network.framework. `CLLHTTP` holds the released C files of llhttp, which
+  reads the requests; its README says where they came from and how to check
+  an upgrade. Not yet seen on an iPhone.
+- **Alarms** (`docs/alarms.md`, "iOS"). `AlarmHost` keeps what the Apps set
+  and says when it ends; `SystemAlarms` hands it to AlarmKit, which rings.
 - **Push.** Push uses APNs and the Mobile app's encrypted payloads: the
   app keeps this device's push record (its key id and key) in its own
   Keychain items and the keys the extension decrypts with in the shared

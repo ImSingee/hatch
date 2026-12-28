@@ -67,7 +67,8 @@ class BackgroundTaskTest {
             HeadlessEngine { ContextCompat.getMainExecutor(app).execute { engine?.destroy() } }
         }
         val task = BackgroundTaskRequest("01kxwz1tcme5j71fbqz3jq63mk", "outbox", System.currentTimeMillis() + 25_000, 25_000)
-        assertEquals(HeadlessOutcome.Answered(true), runBlocking { HeadlessRuns(launcher).await(task.headless(), task.limitMillis) })
+        val outcome = runBlocking { HeadlessRuns(launcher).await(task.headless(), task.limitMillis) }
+        assertTrue((outcome as? HeadlessOutcome.Answered)?.ok == true, "$outcome")
     }
 
     /** Answers every request with 401, the first one only when told to. */
@@ -108,9 +109,10 @@ class BackgroundTaskTest {
                         NativeConsentStore(File(app.cacheDir, "task-probe")),
                         { emptyMap() },
                         { open -> BackgroundTaskCalls(shell.tasks.host, shell.scope, account, "test", open) },
+                        shell.media,
                     )
                 val calls = NativeAppRunner.Shell({ null }, { ended += instance.asked.get() }, { null }, { _, _ -> OpenAppResult.Unavailable }, {}, {}, device)
-                val started = NativeAppRunner(activity, pkg, RunningPackage(task.appId, pkg.build.toInt(), "test"), described, "", null, account.origin, "test", instance, File(app.cacheDir, "task-probe"), app.cacheDir, calls)
+                val started = NativeAppRunner(activity, pkg, RunningPackage(task.appId, pkg.build.toInt(), "test"), described, "", null, account.origin, "test", instance, File(app.cacheDir, "task-probe"), app.cacheDir, calls, shell.downloads, { _, _ -> false })
                 runner = started
                 (started.view as NshView).handle("hatch.nav.setTitle") { _, reply -> reply.resolve(mapOf("ok" to true)).also { ready.countDown() } }
                 activity.setContentView(FrameLayout(activity).apply { addView(started.view) })

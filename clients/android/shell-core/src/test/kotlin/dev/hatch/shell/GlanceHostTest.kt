@@ -68,11 +68,19 @@ class GlanceHostTest {
 
         override suspend fun activities(appId: String) = answer("activities", appId) { activities[appId].orEmpty() }
 
-        override suspend fun theme(): GlanceSurface? = answer("theme", null) { null }
+        override suspend fun theme(): GlanceSurface? = answer("theme", null) { theme }
+
+        var theme: GlanceSurface? = null
+        val appThemes = mutableMapOf<String, GlanceSurface?>()
+
+        override suspend fun themedApps(): Set<String> = answer("themed", null) { appThemes.keys.toSet() }
+
+        override suspend fun theme(appId: String): GlanceSurface? = answer("theme", appId) { appThemes[appId] }
     }
 
     private class System : GlanceSystem {
         val up = mutableMapOf<String, GlanceNotification>()
+        val surfaces = mutableMapOf<String, GlanceSurface?>()
         val alerts = mutableListOf<String>()
         var placed = emptySet<Int>()
         var changed = emptySet<Int>()
@@ -86,6 +94,7 @@ class GlanceHostTest {
 
         override fun show(origin: String, notification: GlanceNotification, surface: GlanceSurface?, alert: Boolean) {
             up[notification.activity.id] = notification
+            surfaces[notification.activity.id] = surface
             if (alert) alerts += notification.activity.id
         }
 
@@ -106,6 +115,9 @@ class GlanceHostTest {
     private val refused = mutableListOf<String>()
     private var time = 1_800_000_000_000L
 
+    /** The one App this app is made for; null in Hatch. */
+    private var only: String? = null
+
     private fun TestScope.host(vararg origins: String = arrayOf(ORIGIN), io: CoroutineContext = coroutineContext[ContinuationInterceptor]!!) =
         GlanceHost(
             GlanceFiles(directory),
@@ -116,6 +128,7 @@ class GlanceHostTest {
             { _, token -> refused += token },
             now = { time },
             io = io,
+            own = { _, app -> only.let { it == null || it == app } },
         )
 
     private fun document(text: String) = mapOf("v" to 1, "layouts" to mapOf("small" to mapOf("type" to "text", "text" to text)))
@@ -136,6 +149,49 @@ class GlanceHostTest {
         instance.app("water", "widget", "live-activity")
         instance.widgets["water"] = listOf(GlanceWidget("today", document("5 of 8")))
         instance.activities["water"] = listOf(activity("01A"))
+    }
+
+    /** An App with a theme of its own is drawn in it, its Live Activity too; one that does not read keeps the last. */
+    @Test
+    fun `a glance is drawn in the theme of its App`() = runTest {
+        fun surface(card: String) = GlanceSurface(dark = false, card, emptyMap())
+        widgetApp()
+        instance.app("notes", "live-activity")
+        instance.activities["notes"] = listOf(activity("01B"))
+        instance.theme = surface("#FFFFFF")
+        instance.appThemes += mapOf("water" to surface("#101418"), "unseen" to surface("#222222"))
+        val host = host()
+        host.placeFirst()
+        fun card() = assertIs<GlanceWidgetView.Shown>(host.views.value[7]).surface?.card
+        assertEquals("#101418", card())
+        assertEquals(mapOf("01A" to "#101418", "01B" to "#FFFFFF"), system.surfaces.mapValues { it.value?.card })
+        assertTrue("theme unseen" !in instance.asked)
+
+        instance.appThemes["water"] = surface("#FDF6E3")
+        instance.failures["theme water"] = IOException("The network is down.")
+        assertEquals(GlanceSync.Incomplete, host.sync(ORIGIN))
+        assertEquals("#101418", card())
+        instance.failures.clear()
+        host.sync(ORIGIN)
+        assertEquals("#FDF6E3", card())
+        assertEquals("#FDF6E3", system.surfaces["01A"]?.card)
+        // Another process reads the same from its file.
+        val next = host()
+        next.loaded()
+        assertEquals("#FDF6E3", assertIs<GlanceWidgetView.Shown>(next.views.value[7]).surface?.card)
+
+        // One that cannot be read once keeps the theme of the activity that stays up.
+        instance.appThemes["notes"] = surface("#22242C")
+        host.sync(ORIGIN)
+        assertEquals("#22242C", system.surfaces["01B"]?.card)
+        instance.failures["grants notes"] = PlatformException("internal", message = "broken")
+        assertEquals(GlanceSync.Incomplete, host.sync(ORIGIN))
+        assertEquals("#22242C", system.surfaces["01B"]?.card)
+        instance.failures.clear()
+
+        instance.appThemes.clear()
+        host.sync(ORIGIN)
+        assertEquals("#FFFFFF", card())
     }
 
     /** Everything the instance's file holds, as text: what an App sent must not be in it once it was cleared. */
@@ -167,6 +223,29 @@ class GlanceHostTest {
         time += 2000
         host.sync(ORIGIN)
         assertEquals(emptySet(), system.up.keys)
+    }
+
+    @Test
+    fun `the app made for one App shows nothing of the App an earlier build was for, also offline`() = runTest {
+        widgetApp()
+        host().placeFirst()
+        assertEquals(setOf("01A"), system.up.keys)
+        system.placed = setOf(7)
+        system.changed = emptySet()
+
+        only = "todo"
+        instance.failure = IOException("offline")
+        val host = host()
+        host.loaded()
+        assertEquals(emptyMap(), host.views.value)
+        // Drawn again: the launcher still has what it showed.
+        assertEquals(setOf(7), system.changed)
+        assertEquals(emptySet(), system.up.keys)
+        assertNull(host.account(ORIGIN, "01A"))
+        assertNull(host.tapped(7, GlanceActionRequest("water", "add", GlanceActionSource.of("widget", "today")!!), GlanceHost.owner(ORIGIN, "u1")))
+        assertEquals(false, system.needed)
+        runCurrent()
+        assertFalse("5 of 8" in kept())
     }
 
     @Test

@@ -11,8 +11,14 @@ use crate::test_server::{Gate, Reply as Answer, StubInstance};
 use std::sync::mpsc;
 
 mod announcements;
+mod app_actions;
+mod app_sessions;
 mod fullscreen;
+mod media;
 mod menu_bar;
+mod quiet;
+mod serving;
+mod themes;
 mod updates;
 
 /// What says whether a session lives.
@@ -24,7 +30,12 @@ struct Recorded {
     sent: Vec<(EngineId, String, Value)>,
     /// The window's ground, each time it was named.
     grounds: Vec<Ground>,
+    /// That of the engine in it, each time.
+    contents: Vec<Ground>,
     opened: Vec<String>,
+    copied: Vec<String>,
+    /// Another program has the clipboard, so nothing gets there.
+    keeps_clipboard: bool,
     forgotten: Vec<String>,
     marked: Vec<PathBuf>,
     /// What happens while a downloaded file is on its way to the folder.
@@ -35,11 +46,20 @@ struct Recorded {
     /// The menu bar's items, each time they changed.
     bars: Vec<Vec<MenuBarItem>>,
     quit: bool,
+    /// Whether the host was in use, each time it changed.
+    uses: Vec<bool>,
+    /// How often a quiet host said that nobody uses it.
+    unused: usize,
+    /// How often Shortcuts was to ask again.
+    shortcuts_changed: usize,
     /// The links an application of one App gave to Hatch.
     handed: Vec<String>,
     came_forward: bool,
     /// Dialogs the host asked for, with the answers they wait for.
     asked: Vec<(Question, Option<Agreed>)>,
+    /// And those whether an App may do something.
+    consents: Vec<(ConsentQuestion, Answered)>,
+    languages: Vec<String>,
 }
 
 #[derive(Clone, Default)]
@@ -56,15 +76,28 @@ impl Shell for FakeShell {
             .sent
             .push((engine, name.to_owned(), data));
     }
-    fn show_ground(&self, ground: Ground) {
-        self.0.lock().unwrap().grounds.push(ground);
+    fn show_ground(&self, window: Ground, content: Ground) {
+        let mut recorded = self.0.lock().unwrap();
+        recorded.grounds.push(window);
+        recorded.contents.push(content);
     }
     fn open_url(&self, url: &str) -> bool {
         self.0.lock().unwrap().opened.push(url.to_owned());
         true
     }
+    fn copy(&self, text: &str) -> bool {
+        let mut recorded = self.0.lock().unwrap();
+        recorded.copied.push(text.to_owned());
+        !recorded.keeps_clipboard
+    }
     fn ask(&self, question: Question, answer: Agreed) {
         self.0.lock().unwrap().asked.push((question, Some(answer)));
+    }
+    fn languages(&self) -> Vec<String> {
+        self.0.lock().unwrap().languages.clone()
+    }
+    fn ask_consent(&self, _: u64, question: ConsentQuestion, answer: Answered) {
+        self.0.lock().unwrap().consents.push((question, answer));
     }
     fn forget_instance(&self, storage: &str) {
         self.0.lock().unwrap().forgotten.push(storage.to_owned());
@@ -100,6 +133,15 @@ impl Shell for FakeShell {
         self.0.lock().unwrap().came_forward = true;
     }
 
+    fn in_use(&self, used: bool) {
+        self.0.lock().unwrap().uses.push(used);
+    }
+    fn unused(&self) {
+        self.0.lock().unwrap().unused += 1;
+    }
+    fn shortcuts_changed(&self) {
+        self.0.lock().unwrap().shortcuts_changed += 1;
+    }
     fn quit(&self) {
         self.0.lock().unwrap().quit = true;
     }
@@ -209,7 +251,7 @@ fn fixture() -> Fixture {
 fn theme(primary: &str) -> Value {
     json!({
         "appearance": "light",
-        "key": "k1",
+        "key": primary,
         "theme": { "cssVars": { "light": { "primary": primary } } },
     })
 }
@@ -1479,9 +1521,10 @@ fn themes_reach_the_engine_in_the_order_they_were_asked_for() {
     let engine = fx.engine();
     let host = fx.host.clone();
     let origin = stub.origin();
-    let first = fx
-        .runtime
-        .spawn(async move { host.read_theme(&origin, Some((engine, Tell::Always))).await });
+    let first = fx.runtime.spawn(async move {
+        host.read_theme(&origin, None, Some((engine, Tell::Always)))
+            .await
+    });
     gate.wait_reached();
     // A second change is read while the first is still under way, and
     // answers first.
@@ -1494,7 +1537,7 @@ fn themes_reach_the_engine_in_the_order_they_were_asked_for() {
     // The first read has ended, was neither sent nor kept, and answers with
     // the theme kept since.
     let late = fx.runtime.block_on(first).unwrap().unwrap();
-    assert_eq!(late["cssVars"]["light"]["primary"], "#000002");
+    assert_eq!(late.theme()["cssVars"]["light"]["primary"], "#000002");
     let sent: Vec<_> = fx
         .shell
         .sent(THEME_EVENT)
@@ -1521,7 +1564,7 @@ fn a_theme_read_with_a_session_that_ended_is_dropped() {
     let host = fx.host.clone();
     let read_origin = origin.clone();
     let read = fx.runtime.spawn(async move {
-        host.read_theme(&read_origin, Some((engine, Tell::Always)))
+        host.read_theme(&read_origin, None, Some((engine, Tell::Always)))
             .await
     });
     gate.wait_reached();
@@ -1534,7 +1577,7 @@ fn a_theme_read_with_a_session_that_ended_is_dropped() {
     gate.open();
     assert_eq!(fx.runtime.block_on(read).unwrap(), None);
     assert!(fx.shell.sent(THEME_EVENT).is_empty());
-    assert!(fx.host.state().theme.is_none());
+    assert!(fx.host.state().themes.is_empty());
     // Nor does the title bar: only the engine's start named a ground.
     assert_eq!(fx.shell.0.lock().unwrap().grounds, [Ground::default()]);
 }
@@ -1595,6 +1638,24 @@ fn url_open_takes_only_links_a_chat_may_open() {
         fx.shell.0.lock().unwrap().opened,
         ["https://example.com/a", "mailto:ada@example.com"]
     );
+}
+
+#[test]
+fn only_a_signed_in_engine_puts_text_on_the_clipboard() {
+    let fx = fixture_with(signed_in("https://a.example.com", "t1"));
+    let copy = |text: Value| fx.call(fx.engine(), CLIPBOARD_WRITE, json!({ "text": text }));
+    let edge = "é".repeat(MAX_COPIED / 2);
+    assert_eq!(copy(json!(edge)).unwrap(), json!({ "copied": true }));
+    for refused in [json!(format!("{edge}a")), json!(7), Value::Null] {
+        assert!(copy(refused).is_err());
+    }
+    fx.shell.0.lock().unwrap().keeps_clipboard = true;
+    assert_eq!(copy(json!("b")).unwrap(), json!({ "copied": false }));
+    assert_eq!(fx.shell.0.lock().unwrap().copied, [edge, "b".into()]);
+
+    let picker = fixture();
+    let asked = picker.call(picker.engine(), CLIPBOARD_WRITE, json!({ "text": "a" }));
+    assert!(asked.is_err());
 }
 
 #[test]
@@ -1687,7 +1748,7 @@ fn a_theme_read_for_a_replaced_engine_reaches_the_one_in_its_place() {
     fx.call(engine, THEME_GET, Value::Null).unwrap();
     stub.route("GET /api/theme/native", Answer::json(200, theme("#000002")));
     let to = Some((replaced, Tell::IfChanged));
-    fx.runtime.block_on(fx.host.read_theme(&origin, to));
+    fx.runtime.block_on(fx.host.read_theme(&origin, None, to));
     let sent = fx.shell.sent(THEME_EVENT);
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].0, engine);
@@ -1945,32 +2006,43 @@ mod packages {
 mod apps {
     use super::*;
     use crate::apps::bridge::Bridge;
-    use crate::apps::sessions::{NativeStart, Started, WebStart};
+    use crate::apps::device_http::net::{Place, Places};
+    use crate::apps::sessions::{Leaves, NativeStart, Started, WebStart};
     use crate::apps::{Runtime, data as app_data};
     use crate::ui_packages::tests::packages;
     use std::collections::HashMap;
+    use std::net::Ipv4Addr;
 
     /// Runs every App at once, and records what the host asks of it.
     #[derive(Default)]
     pub(super) struct FakeRunner {
         started: Mutex<Vec<String>>,
-        stopped: Mutex<Vec<String>>,
+        pub(super) stopped: Mutex<Vec<String>>,
         /// Windows without the WebView2 runtime.
         no_web: std::sync::atomic::AtomicBool,
         /// Holds `settle` (stops still finishing) when set.
-        hold: std::sync::atomic::AtomicBool,
-        held: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+        pub(super) hold: std::sync::atomic::AtomicBool,
+        pub(super) held: Mutex<Option<Box<dyn FnOnce() + Send>>>,
         /// What each session was sent: its id, the event, the data.
         pub(super) sent: Mutex<Vec<(String, String, Value)>>,
         /// Each native session's bridge: what its engine calls.
         pub(super) bridges: Mutex<HashMap<String, Arc<Bridge>>>,
         /// What each native session was started with.
         pub(super) params: Mutex<HashMap<String, serde_json::Map<String, Value>>>,
+        /// The ground each native session was started on, and got since.
+        pub(super) grounds: Mutex<Vec<(String, Ground)>>,
         /// Which App was to leave full screen.
         pub(super) left: Mutex<Vec<String>>,
+        /// Whether Apps may have a server: on 127.0.0.1.
+        pub(super) serves: std::sync::atomic::AtomicBool,
     }
 
     impl Runner for FakeRunner {
+        fn networks(&self) -> Option<Places> {
+            let here = Place::new(Ipv4Addr::LOCALHOST, Ipv4Addr::BROADCAST);
+            let serves = self.serves.load(std::sync::atomic::Ordering::SeqCst);
+            serves.then(|| -> Places { Box::new(move || vec![here]) })
+        }
         fn runtimes(&self) -> &[Runtime] {
             let web = !self.no_web.load(std::sync::atomic::Ordering::SeqCst);
             &[Runtime::Native, Runtime::Web][..if web { 2 } else { 1 }]
@@ -1980,6 +2052,8 @@ mod apps {
             bridges.insert(start.session.clone(), start.bridge);
             let mut params = self.params.lock().unwrap();
             params.insert(start.session.clone(), start.params);
+            let mut grounds = self.grounds.lock().unwrap();
+            grounds.push((start.session.clone(), start.ground));
             self.started.lock().unwrap().push(start.session);
             started(Ok(()));
         }
@@ -1992,6 +2066,10 @@ mod apps {
         }
         fn attach(&self, _: &str, _: &str, reply: Box<dyn FnOnce(bool) + Send>) {
             reply(true);
+        }
+        fn set_ground(&self, session: &str, ground: Ground) {
+            let mut grounds = self.grounds.lock().unwrap();
+            grounds.push((session.to_owned(), ground));
         }
         fn send(&self, session: &str, name: &str, data: Value) {
             let sent = (session.to_owned(), name.to_owned(), data);
@@ -2106,7 +2184,7 @@ mod apps {
         saved: InstanceStore,
         root: &std::path::Path,
     ) -> (Fixture, Arc<FakeRunner>) {
-        launch_with(app, saved, root, |_| {})
+        launch_with(app, saved, root, |_, _| {})
     }
 
     /// The same once `prepare` gave the host what it runs with.
@@ -2114,7 +2192,19 @@ mod apps {
         app: Option<StandaloneApp>,
         saved: InstanceStore,
         root: &std::path::Path,
-        prepare: impl FnOnce(&Host<FakeShell>),
+        prepare: impl FnOnce(&Arc<Host<FakeShell>>, &FakeRunner),
+    ) -> (Fixture, Arc<FakeRunner>) {
+        let made = make(app, saved, root, prepare);
+        made.0.host.launch();
+        made
+    }
+
+    /// [`launch_with`], short of the launch.
+    pub(super) fn make(
+        app: Option<StandaloneApp>,
+        saved: InstanceStore,
+        root: &std::path::Path,
+        prepare: impl FnOnce(&Arc<Host<FakeShell>>, &FakeRunner),
     ) -> (Fixture, Arc<FakeRunner>) {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -2146,8 +2236,7 @@ mod apps {
             data: root.join("apps/data"),
             packages: root.join("apps/packages"),
         });
-        prepare(&host);
-        host.launch();
+        prepare(&host, &runner);
         let fixture = Fixture {
             host,
             shell,
@@ -2201,7 +2290,7 @@ mod apps {
         // Without web views the UI opens pages in the browser at once.
         let no_web = &w.runner.no_web;
         no_web.store(true, std::sync::atomic::Ordering::SeqCst);
-        let hello = f.host.hello(&Role::SignedIn { origin: A.into() });
+        let hello = f.host.hello(&Role::SignedIn { origin: A.into() }, None);
         let caps = hello["capabilities"].as_array().unwrap();
         assert!(caps.contains(&json!("apps.open")) && caps.contains(&json!("widgets")));
         assert!(!caps.contains(&json!("pages")));
@@ -2257,7 +2346,7 @@ mod apps {
                 .to_owned();
             f.host.apps_visible(&HashSet::from([session]));
             f.host.apps_visible(&HashSet::new());
-            let sessions = f.host.state().apps.clone().expect("the App's sessions").1;
+            let sessions = f.host.state().accounts.shown().expect("the App's sessions");
             assert_eq!(sessions.next_end().is_some(), ends);
         }
     }
@@ -2304,7 +2393,7 @@ mod apps {
                 slug: made.into(),
                 name: "Notes".into(),
             };
-            let (f, _) = launch_with(Some(app), saved, dir.path(), |host| {
+            let (f, _) = launch_with(Some(app), saved, dir.path(), |host, _| {
                 host.keep_to_the_app(dir.path().join("app.json"));
             });
             f.hello();
@@ -2345,9 +2434,9 @@ mod apps {
         let engine = f.engine();
         let open = |data: Value| f.call(engine, APPS_OPEN, data).unwrap();
         let page = |path: Value| open(json!({ "surface": "page", "path": path }));
-        let first = page(json!("/settings"));
+        let first = page(json!("/passkeys/add"));
         assert_eq!(first["presentation"], "embedded");
-        let second = page(json!("/settings"));
+        let second = page(json!("/passkeys/add"));
         assert_ne!(first["sessionId"], second["sessionId"]);
         // What the host reads on its own may still come in.
         let handoffs = || {
@@ -2358,6 +2447,8 @@ mod apps {
         for refused in [
             json!("/app/notes/embed/"),
             json!("/api/rpc/x"),
+            json!("/settings/users"),
+            json!("/app/notes/manage"),
             json!("//evil.example/settings"),
             Value::Null,
         ] {
@@ -2367,7 +2458,7 @@ mod apps {
         assert_eq!(handoffs(), 2);
         // The browser opens the page the user went to in it.
         f.hello();
-        let at = format!("{}/settings/users", w.stub.origin());
+        let at = format!("{}/passkeys/more", w.stub.origin());
         f.host.page_at(second["sessionId"].as_str().unwrap(), &at);
         // Until the UI shows it, what is on screen is the UI's to say.
         f.host.menu(MenuCommand::OpenInBrowser);
@@ -2509,6 +2600,7 @@ mod apps {
         f.host.serve_downloads(Folders {
             downloads: root.path().join("Downloads"),
             staging: root.path().join("staging"),
+            shared: root.path().join("shared"),
         });
         let begin = || f.host.begin_download(&w.origin, Box::new(|| {}));
         assert!(begin().is_some());
@@ -2662,10 +2754,9 @@ mod apps {
         save(&saved);
         f.host
             .state()
-            .apps
-            .as_ref()
+            .accounts
+            .shown()
             .unwrap()
-            .1
             .set_settle_deadline(Duration::from_millis(200));
         w.runner
             .hold
@@ -2821,7 +2912,7 @@ mod apps {
         {
             let mut state = f.host.state();
             state.sign_out_deadline = Duration::from_millis(1000);
-            let sessions = &state.apps.as_ref().unwrap().1;
+            let sessions = state.accounts.shown().unwrap();
             sessions.set_settle_deadline(Duration::from_millis(500));
         }
         w.runner
@@ -2848,6 +2939,9 @@ mod apps {
         let engine = f.engine();
         let opened = open(f, engine);
         let session = opened["sessionId"].as_str().expect("the App opens");
+        let given = theme("#778899");
+        w.stub
+            .route("GET /api/theme/native", Answer::json(200, given));
         f.call(engine, THEME_CHANGED, Value::Null).unwrap();
         f.wait_until("the App hears of the theme", |_| {
             w.runner
@@ -2858,7 +2952,7 @@ mod apps {
                 .any(|(to, name, sent)| {
                     to == session
                         && name == THEME_EVENT
-                        && sent["theme"]["cssVars"]["light"]["primary"] == "#445566"
+                        && sent["theme"]["cssVars"]["light"]["primary"] == "#778899"
                 })
         });
     }
@@ -3162,14 +3256,16 @@ impl Fixture {
 #[test]
 fn a_link_reaches_the_shown_instance_once_its_engine_listens() {
     let fixture = fixture_with(two_instances);
-    let hello = fixture.host.hello(&Role::SignedIn { origin: A.into() });
+    let hello = fixture
+        .host
+        .hello(&Role::SignedIn { origin: A.into() }, None);
     assert!(
         hello["capabilities"]
             .as_array()
             .unwrap()
             .contains(&json!("links"))
     );
-    let picker = fixture.host.hello(&Role::Picker);
+    let picker = fixture.host.hello(&Role::Picker, None);
     assert!(
         !picker["capabilities"]
             .as_array()
@@ -3347,12 +3443,12 @@ fn the_menu_shows_the_sections_of_the_instance_shown() {
 #[test]
 fn the_menu_asks_the_ui_about_the_page_on_screen() {
     let f = fixture_with(signed_in(A, "t1"));
-    let hello = f.host.hello(&Role::SignedIn { origin: A.into() });
+    let hello = f.host.hello(&Role::SignedIn { origin: A.into() }, None);
     let lists = |hello: &Value| {
         let listed = hello["capabilities"].as_array().unwrap();
         listed.contains(&json!("commands"))
     };
-    assert!(lists(&hello) && !lists(&f.host.hello(&Role::Picker)));
+    assert!(lists(&hello) && !lists(&f.host.hello(&Role::Picker, None)));
     let ours = [
         MenuCommand::Back,
         MenuCommand::OpenInBrowser,
@@ -3436,6 +3532,7 @@ fn with_downloads(stub: &StubInstance) -> (Fixture, tempfile::TempDir) {
     fixture.host.serve_downloads(Folders {
         downloads: root.path().join("Downloads"),
         staging: root.path().join("staging"),
+        shared: root.path().join("shared"),
     });
     assert!(!left.exists(), "a stopped run's download stays");
     fixture.host.launch();
@@ -3590,6 +3687,27 @@ fn failures_wait_for_the_window_and_are_told_together() {
 }
 
 #[test]
+fn a_stopped_save_leaves_nothing_and_its_app_hears_so() {
+    let stub = StubInstance::start();
+    let (f, root) = with_downloads(&stub);
+    let begin = || f.host.begin_download(&stub.origin(), Box::new(|| {}));
+    let (first, second) = (begin().unwrap(), begin().unwrap());
+    std::fs::write(&first.staged, "first").unwrap();
+    std::fs::write(&second.staged, "second").unwrap();
+    f.host.stop_download(first.id);
+    let end = |download| {
+        let (tx, heard) = mpsc::channel();
+        let hears = Box::new(move |placed| tx.send(placed).unwrap());
+        let name = Some("a.txt".into());
+        f.host.end_download_for(download, name, Ok(()), Some(hears));
+        heard.recv_timeout(Duration::from_secs(20)).unwrap()
+    };
+    assert!(end(first).is_err());
+    assert_eq!(end(second), Ok(()));
+    assert_eq!(files_in(&root, "Downloads"), ["a.txt"]);
+}
+
+#[test]
 fn signing_out_stops_the_downloads() {
     let stub = StubInstance::start();
     stub.route("POST /api/auth/sign-out", Answer::json(200, json!({})));
@@ -3717,6 +3835,23 @@ mod standalone {
             (
                 "hatch://app/todo?instance=b.example.com",
                 "hatch://app/todo?instance=https%3A%2F%2Fb.example.com",
+            ),
+            // Where an address in this App's own page may lead.
+            (
+                "hatch:settings",
+                "hatch://settings?instance=https%3A%2F%2Fa.example.com",
+            ),
+            (
+                "hatch:executions",
+                "hatch://executions?instance=https%3A%2F%2Fa.example.com",
+            ),
+            (
+                "hatch:app/other/manage#data/rows",
+                "hatch://app/other/manage?instance=https%3A%2F%2Fa.example.com#data/rows",
+            ),
+            (
+                "hatch:app/todo/tasks/runs?task=sync",
+                "hatch://app/todo/tasks/runs?task=sync&instance=https%3A%2F%2Fa.example.com",
             ),
         ] {
             f.host.open_link(link);
@@ -4408,7 +4543,7 @@ mod notifications {
                 .grounds
                 .last()
                 .copied();
-            assert_eq!(ground, Some(Ground { color }));
+            assert_eq!(ground.map(|ground| ground.color), Some(color));
         };
         timeline
             .fixture
@@ -4589,6 +4724,10 @@ mod notifications {
             press(Some("https://a.example.com/app/garden?bed=2#top")),
             (true, Some("/app/garden?bed=2#top".into()))
         );
+        assert_eq!(
+            press(Some("https://a.example.com/settings/users")),
+            (true, Some("/settings/users".into()))
+        );
         // Nothing but a page, a mail or a call leaves the app.
         for refused in [
             "file:///Applications/Calculator.app",
@@ -4598,7 +4737,10 @@ mod notifications {
             assert_eq!(press(Some(refused)), itself, "{refused}");
         }
         assert!(fixture.shell.0.lock().unwrap().opened.is_empty());
-        for outside in ["https://example.com/a", "https://a.example.com/settings"] {
+        for outside in [
+            "https://example.com/a",
+            "https://a.example.com/passkeys/add",
+        ] {
             assert_eq!(press(Some(outside)), (false, None));
             assert_eq!(
                 fixture

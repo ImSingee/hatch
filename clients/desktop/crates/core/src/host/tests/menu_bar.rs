@@ -3,8 +3,7 @@
 use super::apps::{FakeRunner, launch_with};
 use super::*;
 use crate::applications::Applications;
-use crate::apps::catalog::ACTION_DONE;
-use crate::apps::sessions::ACTION_EVENT;
+use crate::apps::catalog::{ACTION_DONE, ACTION_EVENT};
 use crate::menu_bar::{Claims, ItemTag, LoginItem, LoginItems, Press, Row};
 use crate::test_server::Feed;
 use std::collections::BTreeSet;
@@ -139,7 +138,7 @@ impl Bars {
         let (others, login) = (Arc::new(Others::default()), Arc::new(Login::default()));
         let (f, runner) = {
             let alone = app.is_some();
-            launch_with(app, saved, dir.path(), |host| {
+            launch_with(app, saved, dir.path(), |host, _| {
                 let _ = others.shell.set(host.shell.clone());
                 host.serve_applications(others.clone());
                 host.serve_menu_bar(MenuBar {

@@ -5,8 +5,12 @@
 use crate::builtin;
 use crate::paths::Paths;
 use crate::platform;
+#[cfg(target_os = "macos")]
+use hatch_desktop_core::apps::consent::Answered;
 use hatch_desktop_core::contract::{HELLO, INSTANCES_LIST};
 use hatch_desktop_core::ground::Ground;
+#[cfg(target_os = "macos")]
+use hatch_desktop_core::host::ConsentQuestion;
 use hatch_desktop_core::host::{Agreed, EngineId, EngineStart, Host, Question, Shell};
 use hatch_desktop_core::menu_bar::MenuBarItem;
 use hatch_desktop_core::notices::{Notice, Withdraw};
@@ -169,12 +173,16 @@ impl Shell for DesktopShell {
         }
     }
 
-    fn show_ground(&self, ground: Ground) {
-        platform::on_main(Box::new(move || platform::show_ground(ground)));
+    fn show_ground(&self, window: Ground, content: Ground) {
+        platform::on_main(Box::new(move || platform::show_ground(window, content)));
     }
 
     fn open_url(&self, url: &str) -> bool {
         platform::open_url(url)
+    }
+
+    fn copy(&self, text: &str) -> bool {
+        platform::copy(text)
     }
 
     fn open_in_hatch(&self, link: &str) -> bool {
@@ -187,6 +195,21 @@ impl Shell for DesktopShell {
 
     fn ask(&self, question: Question, answer: Agreed) {
         platform::ask(question, answer);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn ask_consent(&self, id: u64, question: ConsentQuestion, answer: Answered) {
+        platform::ask_consent(id, question, answer);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn languages(&self) -> Vec<String> {
+        platform::languages()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn unask_consent(&self, id: u64) {
+        platform::unask_consent(id);
     }
 
     fn forget_instance(&self, storage: &str) {
@@ -212,6 +235,23 @@ impl Shell for DesktopShell {
     fn show_menu_bar(&self, items: Vec<MenuBarItem>) {
         if let Some(host) = self.host.get().and_then(Weak::upgrade) {
             platform::show_menu_bar(host, items);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn in_use(&self, used: bool) {
+        platform::in_use(used);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn shortcuts_changed(&self) {
+        platform::shortcuts_changed();
+    }
+
+    #[cfg(target_os = "macos")]
+    fn unused(&self) {
+        if let Some(host) = self.host.get().and_then(Weak::upgrade) {
+            platform::unused(host);
         }
     }
 

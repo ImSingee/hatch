@@ -11,9 +11,10 @@ extension StandaloneApp {
     /// What this app implements, out of what Hatch does: nothing that shows
     /// another App, a page of the instance or another instance, and the
     /// commands of its quick actions. Its UI follows no notifications, so it
-    /// could name none that were deleted.
+    /// could name none that were deleted. It has no list of Apps to show
+    /// their servers in: this App's is on the screen.
     static func capabilities(of implemented: Set<HostContract.Capability>) -> Set<HostContract.Capability> {
-        implemented.subtracting([.instancesChoose, .pages, .widgets, .notificationsDeleted]).union([.commands])
+        implemented.subtracting([.instancesChoose, .pages, .widgets, .notificationsDeleted, .appThemes, .servers]).union([.commands])
     }
 
     var json: [String: Any] { ["origin": origin, "id": id, "slug": slug, "name": name] }
@@ -108,6 +109,12 @@ extension HatchLinks {
             segments.count == 2 || (segments.count == 3 && segments[2] == "embed")
         else { return nil }
         return segments[1]
+    }
+
+    /// The page of the App `slug`. `id` is for the app made for one App, as
+    /// in `GlanceLink`: it takes the page whatever slug it knows.
+    public static func appPage(_ slug: String, id: String? = nil) -> String {
+        "/app/\(slug)" + (id.map { "?appId=\($0)" } ?? "")
     }
 
     /// The App id the query of `path` names.

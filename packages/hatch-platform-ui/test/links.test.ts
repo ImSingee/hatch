@@ -174,7 +174,8 @@ describe('a page a hatch: link opens (link.open)', () => {
   it('opens the pages the UI has, as the Mobile app reads their paths', () => {
     const cases: [string, unknown][] = [
       ['/', { kind: 'desk' }],
-      ['/dashboards', { kind: 'desk' }],
+      ['/dashboard', { kind: 'desk' }],
+      ['/dashboards', { kind: 'desk', list: true }],
       ['/dashboard/d1', { kind: 'desk', dashboardId: 'd1' }],
       // The phone's dashboard canvas.
       ['/mobile/dashboard/d1', { kind: 'desk', dashboardId: 'd1' }],
@@ -188,11 +189,37 @@ describe('a page a hatch: link opens (link.open)', () => {
         { kind: 'app', slug: 'seeds', route: '/x', appId: 'a1' },
       ],
       ['/app/seeds/manage', { kind: 'appDetails', slug: 'seeds' }],
+      [
+        '/app/seeds/manage#schedules',
+        { kind: 'appDetails', slug: 'seeds', place: { part: 'schedules' } },
+      ],
+      [
+        '/app/seeds/manage#api/v1.Beds%2FAdd',
+        {
+          kind: 'appDetails',
+          slug: 'seeds',
+          place: { part: 'api', item: 'v1.Beds/Add' },
+        },
+      ],
+      [
+        '/app/seeds/manage#schedules/daily',
+        { kind: 'appDetails', slug: 'seeds', place: { part: 'schedules' } },
+      ],
+      // An anchor of the web's page that has no page of its own here.
+      ['/app/seeds/manage#overview', { kind: 'appDetails', slug: 'seeds' }],
       ['/agent', { kind: 'agent' }],
+      [
+        '/agent?prompt=Water+the%20beds&appId=a1&x=1',
+        { kind: 'agent', prompt: 'Water the beds', appId: 'a1' },
+      ],
       ['/agent/c1', { kind: 'agent', chatId: 'c1' }],
       ['/more', { kind: 'me' }],
+      ['/settings', { kind: 'me' }],
+      ['/settings/backends', { kind: 'me', page: 'backends' }],
+      ['/settings/providers', { kind: 'me', page: 'providers' }],
+      ['/settings/Agent-Runner', { kind: 'me', page: 'agent-runner' }],
       ['/notifications', { kind: 'notifications' }],
-      ['/notifications/log', { kind: 'notifications' }],
+      ['/notifications/log', { kind: 'notifications', log: true }],
       [
         '/notifications/log/n1',
         { kind: 'notifications', notificationId: 'n1' },
@@ -302,7 +329,10 @@ describe('a page a hatch: link opens (link.open)', () => {
       expect({
         input,
         screen: target !== null && target.kind !== 'url',
-      }).toEqual({ input, screen: link.screen });
+      }).toEqual({
+        input,
+        screen: link.screen,
+      });
     }
   });
 

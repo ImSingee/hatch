@@ -63,8 +63,10 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         self.host = host
         super.init(nibName: nil, bundle: nil)
         carryOverExpoInstances()
-        // What a run that stopped was downloading goes.
+        // What a run that stopped was downloading goes, and what its Apps held.
         _ = downloads
+        try? FileManager.default.removeItem(at: NativeDevice.picked)
+        try? FileManager.default.removeItem(at: NativeDevice.shared)
         host.shell = self
         announcements = makeAnnouncements()
         network.pathUpdateHandler = { [weak self] path in
@@ -142,6 +144,11 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         schedule?.recheck()
     }
 
+    /// Asks the user what an App may do on this device.
+    private lazy var questions = ConsentQuestions(
+        presenter: { [weak self] in self.flatMap { $0.view.window == nil ? nil : $0.topmost } },
+        instances: { [host] in host.instances.origins.count }, appName: host.standalone?.iconName ?? "Hatch")
+
     /// What starts the App sessions of `origin`'s engine, with the session
     /// it starts with.
     private func launcher(for role: HostContract.Role) -> AppLauncher? {
@@ -149,18 +156,29 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         return AppLauncher(
             apps: apps, transport: transport,
             unauthorized: { [host] in host.refused(origin, token: apps.token) },
+            isSignedIn: { [instances] in instances.session(for: origin)?.token == apps.token },
             openLink: { [weak self] url in self?.openURL(url) ?? false }, downloads: downloads,
-            offered: { [host] in host.glance.offered },
+            offered: { [host] in host.offered },
             glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks,
-            taps: host.taps)
+            media: host.media, taps: host.taps,
+            questions: questions, consents: host.consents(apps.account), alarms: host.alarms, health: host.health,
+            servers: { [weak self, host] in
+                // The UI that shows the App said `hello` long before.
+                self?.engine?.host.offersServers == true ? host.servers : nil
+            },
+            described: { [host] in await host.standing.learned(apps.account, $0) },
+            opened: { [host] in host.actions?.opened($0, on: origin) })
     }
+
+    /// The questions of `origin`'s Apps go unanswered.
+    func endQuestions(_ origin: String) { questions.end(origin) }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(red: 0xED / 255, green: 0xEB / 255, blue: 0xE6 / 255, alpha: 1)
+        view.backgroundColor = UIColor(ground)
         folds.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(folds, at: 0)
         NSLayoutConstraint.activate([
@@ -211,13 +229,17 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         }
     }
 
-    /// The status bar lies on the platform UI's background, under an App or
-    /// a page too: its text goes by the theme, not by the device's
-    /// appearance. Light until an engine read a dark theme.
-    private var isDark = false {
-        didSet { if isDark != oldValue { setNeedsStatusBarAppearanceUpdate() } }
+    /// What the status bar lies on: the platform UI's background, or that of
+    /// the App that has the whole screen. Its text goes by that theme, not by
+    /// the device's appearance. The built-in one until an engine read one.
+    private var ground = ThemeGround.builtIn {
+        didSet {
+            guard ground != oldValue else { return }
+            viewIfLoaded?.backgroundColor = UIColor(ground)
+            setNeedsStatusBarAppearanceUpdate()
+        }
     }
-    override var preferredStatusBarStyle: UIStatusBarStyle { isDark ? .lightContent : .darkContent }
+    override var preferredStatusBarStyle: UIStatusBarStyle { ground.isDark ? .lightContent : .darkContent }
     override var prefersStatusBarHidden: Bool { NshAppView.prefersStatusBarHidden }
 
     // MARK: - Engines
@@ -244,8 +266,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         schedule = nil
         engine?.stop()
         engine = nil
-        // The next engine is light until it read a dark theme.
-        isDark = false
+        ground = .builtIn
         foldReports.engineStopped()
         announcements?.engineStopped()
     }
@@ -263,7 +284,8 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     private func run(_ role: HostContract.Role, _ choice: PlatformUiChoice) {
         let next = PlatformEngine(
             role: role, instances: instances, client: host.client, services: self, directories: directories,
-            launcher: launcher(for: role), announcements: announcements != nil, standalone: host.standalone?.links)
+            launcher: launcher(for: role), announcements: announcements != nil, consents: !HatchHost.sensitive.isEmpty,
+            standalone: host.standalone?.links)
         next.view.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(next.view, aboveSubview: folds)
         NSLayoutConstraint.activate([
@@ -356,7 +378,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         schedule?.now()
         guard let engine else { return }
         let host = engine.host!
-        host.refreshTheme()
+        host.refreshThemes()
         Task { await host.checkSession() }
         Task { await self.pushMayHaveChanged(engine) }
     }
@@ -454,7 +476,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     }
 
     /// The instance as the picker names it: host and port.
-    private static func name(_ origin: String) -> String {
+    static func name(_ origin: String) -> String {
         origin.components(separatedBy: "://").last ?? origin
     }
 
@@ -551,6 +573,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     /// ended or was replaced.
     func sessionEnding(_ origin: String, token: String? = nil) {
         downloads.stopAll(from: origin)
+        NativeDevice.dropShared(origin)
         if let token { closingSessions.insert(token) }
         pushRevisions[origin, default: 0] += 1
         forgetSession(origin)
@@ -603,7 +626,23 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         return true
     }
 
-    func appsSignedOut(_ origin: String) { host.appsSignedOut(origin) }
+    func copy(_ text: String) { UIPasteboard.general.string = text }
+
+    func appsSignedOut(_ origin: String) async { await host.appsSignedOut(origin) }
+
+    func consents(_ account: DeviceAccount) throws -> [NativeConsentEntry] { try host.standing.consents(account) }
+
+    func withdraw(_ account: DeviceAccount, appId: String, capability: String) async -> Bool {
+        await host.standing.withdraw(account, appId: appId, capability: capability)
+    }
+
+    func stopServer(_ account: DeviceAccount, session: String) { host.servers.stop(account, session: session) }
+
+    /// Other devices can reach other Apps of `account` now.
+    func serversChanged(_ account: DeviceAccount) {
+        guard let engine, case .signedIn(account.origin) = engine.role else { return }
+        engine.host.serversChanged(host.servers.sessions(account))
+    }
 
     var language: String? { HostText.language }
 
@@ -611,9 +650,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         HostText.language = language
     }
 
-    func themeRead(isDark: Bool) {
-        self.isDark = isDark
-    }
+    func groundRead(_ ground: ThemeGround) { self.ground = ground }
 
     private var topmost: UIViewController {
         var top: UIViewController = self

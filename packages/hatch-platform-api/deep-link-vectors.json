@@ -353,6 +353,42 @@
       "link": null
     },
     {
+      "input": "hatch://expo-development-client/?url=x",
+      "link": null
+    },
+    {
+      "input": "hatch://expo-development-client",
+      "link": null
+    },
+    {
+      "input": "hatch://expo-development-clientx",
+      "link": {
+        "instance": null,
+        "path": "/expo-development-clientx",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch:expo-development-client",
+      "link": {
+        "instance": null,
+        "path": "/expo-development-client",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch:///expo-development-client",
+      "link": {
+        "instance": null,
+        "path": "/expo-development-client",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch://Expo-Development-Client#x",
+      "link": null
+    },
+    {
       "input": "https://hatch.example/app/sales",
       "link": null
     },
@@ -486,7 +522,7 @@
       "link": {
         "instance": null,
         "path": "/settings",
-        "screen": false
+        "screen": true
       }
     },
     {
@@ -630,6 +666,134 @@
       "link": {
         "instance": "https://other.example",
         "path": "/settings",
+        "screen": true
+      }
+    },
+    {
+      "input": "hatch:settings/ACCOUNT",
+      "link": {
+        "instance": null,
+        "path": "/settings/ACCOUNT",
+        "screen": true
+      }
+    },
+    {
+      "input": "hatch:Settings",
+      "link": {
+        "instance": null,
+        "path": "/Settings",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch:settings/unknown",
+      "link": {
+        "instance": null,
+        "path": "/settings/unknown",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch:settings/users/x",
+      "link": {
+        "instance": null,
+        "path": "/settings/users/x",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch:executions",
+      "link": {
+        "instance": null,
+        "path": "/executions",
+        "screen": true
+      }
+    },
+    {
+      "input": "hatch:executions/x",
+      "link": {
+        "instance": null,
+        "path": "/executions/x",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch:app/sales/manage#api",
+      "link": {
+        "instance": null,
+        "path": "/app/sales/manage#api",
+        "screen": true
+      }
+    },
+    {
+      "input": "hatch:app/sales/manage/x",
+      "link": {
+        "instance": null,
+        "path": "/app/sales/manage/x",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch:app/sales/Manage",
+      "link": {
+        "instance": null,
+        "path": "/app/sales/Manage",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch:app/sales/tasks",
+      "link": {
+        "instance": null,
+        "path": "/app/sales/tasks",
+        "screen": true
+      }
+    },
+    {
+      "input": "hatch:app/sales/tasks/sync",
+      "link": {
+        "instance": null,
+        "path": "/app/sales/tasks/sync",
+        "screen": true
+      }
+    },
+    {
+      "input": "hatch:app/sales/tasks/runs?task=sync",
+      "link": {
+        "instance": null,
+        "path": "/app/sales/tasks/runs?task=sync",
+        "screen": true
+      }
+    },
+    {
+      "input": "hatch:app/sales/tasks/runs/r1",
+      "link": {
+        "instance": null,
+        "path": "/app/sales/tasks/runs/r1",
+        "screen": true
+      }
+    },
+    {
+      "input": "hatch:app/sales/tasks/RUNS/r1",
+      "link": {
+        "instance": null,
+        "path": "/app/sales/tasks/RUNS/r1",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch:app/sales/tasks/sync/r1",
+      "link": {
+        "instance": null,
+        "path": "/app/sales/tasks/sync/r1",
+        "screen": false
+      }
+    },
+    {
+      "input": "hatch:app/sales/tasks/a.b",
+      "link": {
+        "instance": null,
+        "path": "/app/sales/tasks/a.b",
         "screen": false
       }
     }

@@ -11,9 +11,9 @@ packages:
   HatchShellCore:
     path: HatchShellCore
   HatchAppRuntime:
-    path: ../phone-core/ios/HatchAppRuntime
+    path: ../../mobile/native/ios/HatchAppRuntime
   HatchGlance:
-    path: ../phone-core/ios/HatchGlance
+    path: ../../mobile/native/ios/HatchGlance
 settings:
   base:
     # A release sets the version (scripts/release-version.ts), and EAS the
@@ -74,6 +74,9 @@ targets:
         INFOPLIST_FILE: App/Info.plist
         INFOPLIST_PREPROCESS: YES
         CODE_SIGN_ENTITLEMENTS: App/Hatch.entitlements
+        # NO in the app of one App that does not use health data: it has no
+        # HealthKit entitlement (scripts/prepare-app.ts).
+        HATCH_HEALTH: YES
       configs:
         # Release keeps the Expo app's identifier, URL scheme, extension and
         # shared Keychain group: APNs credentials are issued for this topic,
@@ -94,7 +97,8 @@ targets:
           # refuses http in Release, and Release has no exception.
           INFOPLIST_PREPROCESSOR_DEFINITIONS: HATCH_LOCAL_NETWORKING=1
   # Decrypts Hatch's end-to-end encrypted pushes with the key the app
-  # shares through the Keychain group.
+  # shares through the Keychain group. Its source is the Expo app's
+  # extension too (mobile/plugins/with-notification-service-extension.cjs).
   NotificationService:
     type: app-extension
     platform: iOS

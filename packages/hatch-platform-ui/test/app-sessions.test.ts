@@ -6,11 +6,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  adopted,
   NO_APP_SESSIONS,
   NO_UNMATCHED_ENDS,
   closeApp,
   elsewhere,
   hostEnded,
+  movedTo,
   needsOpen,
   openFailed,
   opened,
@@ -72,6 +74,17 @@ describe('App sessions', () => {
     expect(elsewhere(other, 'a1', '/beds/3')).toBe(true);
   });
 
+  it('follows an App to where its host says it is', () => {
+    let state = opening(NO_APP_SESSIONS, 'a1', 1, 'beds/3');
+    state = opened(state, 'a1', 1, embedded('s1')).state;
+    state = movedTo(state, 's1', 'beds/a%20b');
+    expect(elsewhere(state, 'a1', 'beds/3')).toBe(true);
+    // A link's route, before an address encoded it.
+    expect(elsewhere(state, 'a1', 'beds/a b')).toBe(false);
+    // A session that no longer runs moves nothing.
+    expect(movedTo(state, 's0', 'beds/4')).toBe(state);
+  });
+
   it('closes the session of an answer that came after the user closed the App', () => {
     let state = opening(NO_APP_SESSIONS, 'a1', 1);
     const closed = closeApp(state, 'a1');
@@ -82,6 +95,14 @@ describe('App sessions', () => {
     expect(late.state).toBe(state);
     expect(late.orphan).toBe('s1');
     expect(sessionOf(late.state, 'a1')).toBeNull();
+  });
+
+  it('keeps the session of a late answer that an App holds by now', () => {
+    const { state: closed } = closeApp(opening(NO_APP_SESSIONS, 'a1', 1), 'a1');
+    const state = adopted(closed, new Set(), 'a1', 's1');
+    const late = opened(state, 'a1', 1, embedded('s1'));
+    expect(late).toEqual({ state, orphan: null });
+    expect(adopted(closed, new Set(['s1']), 'a1', 's1')).toBe(closed);
   });
 
   it('keeps the newer open when an older one answers', () => {
@@ -114,6 +135,15 @@ describe('App sessions', () => {
       kind: 'failed',
       code: 'too_many',
       message: 'At most 12 Apps.',
+      route: '',
+    });
+  });
+
+  it('knows where an App that did not open was to open', () => {
+    const state = opening(NO_APP_SESSIONS, 'a1', 1, 'beds/3');
+    expect(sessionOf(openFailed(state, 'a1', 1, ''), 'a1')).toMatchObject({
+      kind: 'failed',
+      route: 'beds/3',
     });
   });
 
@@ -292,14 +322,14 @@ describe('Apps the screen lists and opens', () => {
 
   it('lists live and undeployed Apps by name, without archived ones', () => {
     expect(list.map((app) => app.id)).toEqual(['a2', 'a1', 'a3', 'a5']);
-    expect(shownApps(list, '', 'en').map((app) => app.id)).toEqual([
+    expect(shownApps(list, { locale: 'en' }).map((app) => app.id)).toEqual([
       'a1',
       'a5',
       'a2',
     ]);
-    expect(shownApps(list, ' SEED ', 'en').map((app) => app.id)).toEqual([
-      'a2',
-    ]);
+    expect(
+      shownApps(list, { query: ' SEED ', locale: 'en' }).map((app) => app.id),
+    ).toEqual(['a2']);
     // An icon elsewhere than the instance's icon route is not read.
     expect(list.find((app) => app.id === 'a5')?.iconPath).toBeNull();
     expect(readAppList({})).toEqual([]);
@@ -312,17 +342,14 @@ describe('Apps the screen lists and opens', () => {
     const rest = list.filter((app) => app.id !== 'a2');
     const gone = goneApps(rest, list, [], held);
     expect(gone).toEqual([seedSwap]);
-    expect(shownApps(rest, '', 'en', held, gone).map((app) => app.id)).toEqual([
-      'a1',
-      'a5',
-      'a3',
-      'a2',
-    ]);
+    expect(
+      shownApps(rest, { locale: 'en', held, gone }).map((app) => app.id),
+    ).toEqual(['a1', 'a5', 'a3', 'a2']);
     // Read again, it is still gone and still runs; once closed it leaves.
     expect(goneApps(rest, rest, gone, held)).toEqual([seedSwap]);
     expect(goneApps(rest, rest, gone, new Set(['a3']))).toEqual([]);
     expect(
-      shownApps(rest, '', 'en', new Set(), gone).map((app) => app.id),
+      shownApps(rest, { locale: 'en', gone }).map((app) => app.id),
     ).toEqual(['a1', 'a5']);
     // Listed again, the list's own entry is the one shown.
     expect(goneApps(list, rest, gone, held)).toEqual([]);

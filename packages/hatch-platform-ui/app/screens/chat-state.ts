@@ -5,46 +5,45 @@
  * works), the tray's messages and replaying a failed turn.
  */
 import { batch, cleanup, computed, effect, signal, untracked } from 'nsh';
+import type { Signal } from 'nsh';
 import {
   REFUSED_RETRY_MS,
   UiError,
   UnauthenticatedError,
 } from '../core/errors';
 import type { AskDraft, ComposerMention } from '@hatch/ui';
-import type {
-  EnvEntry,
-  MessageImage,
-  NewMessage,
-  PendingResult,
-  RunCreated,
-} from '../core/instance';
+import type { EnvEntry, PendingResult, RunCreated } from '../core/instance';
+import { otherMode } from '../core/account';
 import type { MessageMode } from '../core/account';
-import type { AppMention, MessageText } from '../core/mentions';
+import type { MessageText } from '../core/mentions';
 import type {
   ModelSelection,
   PendingMessage,
   PendingMessages,
 } from '../core/types';
+import { keepSameRows } from '../core/same-rows';
 import { initialStreamState, reduceStreamEvent } from '../core/stream';
 import type { StreamState } from '../core/stream';
 import { newestAnswers } from '../core/promises';
 import {
-  askKey,
-  envKey,
   liveItems,
   replySaved,
+  runTiming,
   storedItems,
   userMessageIndex,
 } from '../core/transcript';
 import type { ChatItem } from '../core/transcript';
+import type { WorkChoices } from '../core/work';
 import { withoutRefusedLevel } from '../core/types';
 import type { AskAnswer, SessionDetail } from '../core/types';
-import { PHOTO_TYPES } from '../core/attachment-limits';
-import type { HandedFile, LocalFile } from '../host/api';
-import { base64Of } from '../core/bytes';
+import type { LocalFile } from '../host/api';
 import type { Ctx } from './context';
-import { chatErrorText, isCancelled, randomId } from './context';
+import { chatErrorText, isCancelled } from './context';
+import { createSender } from './message-send';
+import type { SentDraft } from './message-send';
 import { sameModel } from './models-state';
+import { createUploads } from './uploads-state';
+import type { Upload } from './uploads-state';
 
 /** What the user typed for one environment request, in memory only: never
  * stored, logged or sent anywhere but the request's run. `private` keeps
@@ -56,82 +55,6 @@ export type EnvDraft = {
   values: Record<string, string>;
   private: Record<string, boolean>;
 };
-
-/** A file of the next message. */
-export type Upload = {
-  id: string;
-  name: string;
-  size: number;
-  image: boolean;
-  /** 0–1 while it uploads or is read; 1 once ready. */
-  progress: number;
-  /** A file: the instance's id once stored. */
-  storedId: string | null;
-  /** A photo: the image the message carries, once read. */
-  inline: MessageImage | null;
-  /**
-   * `too_large`: over the 25 MB a file may have; `limit`: past the six
-   * photos or six files of a message; `photo`: a photo the model cannot
-   * take (its type, or past the photos' size budget); `folder`,
-   * `remote` and `unreadable`: pasted or dropped, and a folder, on a
-   * network share, or not to be read; `upload`: the upload or the read failed.
-   */
-  failed:
-    | 'too_large'
-    | 'limit'
-    /** The message's photos together. */
-    | 'full'
-    | 'photo'
-    | 'folder'
-    | 'remote'
-    | 'unreadable'
-    | 'upload'
-    | null;
-};
-
-/** What a message carries, as the instance's run API limits it: six
- * photos and files together. */
-const MAX_ATTACHMENTS = 6;
-const MAX_PHOTO_CHARS = 8_000_000;
-/** The photos of one message together, inside the 25 MB request. */
-const MAX_PHOTOS_CHARS = 24_000_000;
-
-/** Whether an upload goes with the next message. */
-export function ready(upload: Upload): boolean {
-  return !upload.failed && (upload.storedId !== null || upload.inline !== null);
-}
-
-/** All of a stream's bytes, reporting how many came. */
-async function readAll(
-  stream: ReadableStream<Uint8Array>,
-  signal: AbortSignal,
-  onRead: (read: number) => void,
-): Promise<Uint8Array> {
-  const reader = stream.getReader();
-  const cancel = () => void reader.cancel().catch(() => undefined);
-  signal.addEventListener('abort', cancel, { once: true });
-  try {
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (signal.aborted) throw new UiError('cancelled', 'Cancelled.');
-      if (done) break;
-      chunks.push(value);
-      total += value.byteLength;
-      onRead(total);
-    }
-    const bytes = new Uint8Array(total);
-    let offset = 0;
-    for (const chunk of chunks) {
-      bytes.set(chunk, offset);
-      offset += chunk.byteLength;
-    }
-    return bytes;
-  } finally {
-    signal.removeEventListener('abort', cancel);
-  }
-}
 
 /** Re-reads of a chat after its run ended, until the reply is saved. */
 const SETTLE_DELAYS_MS = [0, 1000, 2000, 4000, 8000];
@@ -171,62 +94,19 @@ export function createDraft() {
      * under: a changed draft uploads them again, since one upload belongs to
      * one message. */
     sentWith: new Map<string, string>(),
-    /** The draft last sent and its id: every send of an unchanged draft
-     * carries the same id, so the instance takes it once; a changed draft is
-     * a new message with a new id. `model` is null once the instance stopped
-     * offering it: the next send looks up the current default, under the
-     * same id. `mentions` name the Apps as they were at the first send: an
-     * App renamed since does not make it another message. */
-    sent: null as {
-      key: string;
-      mentions: AppMention[];
-      clientMessageId: string;
-      model: ModelSelection | null;
-    } | null,
+    /** The message last sent, until it is known to have arrived. */
+    sent: null as SentDraft | null,
   };
 }
 
 export type ChatDraft = ReturnType<typeof createDraft>;
 
-/**
- * `changed` names the chat's latest change as the list last read it (its
- * time and activity): a change made elsewhere, while no run of this chat
- * is followed, reads the chat again.
- */
 /** A failure the chat shows above its composer. */
 export type ChatProblem = { title: string; detail: string | null };
 
-export function createChat(
-  ctx: Ctx,
-  sessionId: string,
-  onChange: () => void,
-  changed: () => string | null = () => null,
-  unsent: ChatDraft = createDraft(),
-) {
-  const { text, mentions, uploads, picked, askDrafts, sources, sentWith } =
-    unsent;
-  const detail = signal<SessionDetail | null>(null);
-  const loadError = signal<unknown>(null);
-  /** The run followed live and what its stream showed. */
-  const live = signal<{ runId: string; state: StreamState } | null>(null);
-  const reconnecting = signal(false);
-  /** Answers this device sent, by question. */
-  const answers = signal<Record<string, AskAnswer[]>>({});
-  const answering = signal(false);
-  const sending = signal(false);
-  /** The steps the user opened, by key. */
-  const openSteps = signal<ReadonlySet<string>>(new Set());
-  /** A change to the tray is out: one at a time. */
-  const trayBusy = signal(false);
-  /** The environment values typed, by request: see `EnvDraft`. */
-  const envDrafts = signal<Record<string, EnvDraft>>({});
-  /** The environment request whose values are being sent. */
-  const envSending = signal<string | null>(null);
-  /**
-   * The chat's latest failure, shown above the composer (as Mobile shows
-   * it) rather than as a toast, which would sit on the composer and its
-   * Send button. Kept as a function so it is translated as it shows.
-   */
+/** The latest failure. Kept as a function so it is translated as it
+ * shows. */
+export function createProblem() {
   const problem = signal<(() => ChatProblem) | null>(null);
   /** Shows a failure: `title` names what failed (else the error is the
    * whole message) and `why` says why, as an error or a sentence. */
@@ -239,11 +119,77 @@ export function createChat(
         : { title: reason(), detail: null },
     );
   }
+  return { problem, report };
+}
+
+/**
+ * `changed` names the chat's latest change as the list last read it (its
+ * time and activity): a change made elsewhere, while no run of this chat
+ * is followed, reads the chat again.
+ */
+
+function toggleIn(keys: Signal<ReadonlySet<string>>, key: string): void {
+  const next = new Set(untracked(keys));
+  if (!next.delete(key)) next.add(key);
+  keys.set(next);
+}
+
+type LiveRun = {
+  runId: string;
+  state: StreamState;
+  since: number;
+  endedAt: number | null;
+};
+
+export function createChat(
+  ctx: Ctx,
+  sessionId: string,
+  onChange: () => void,
+  changed: () => string | null = () => null,
+  unsent: ChatDraft = createDraft(),
+) {
+  const { text, mentions, uploads, picked, askDrafts } = unsent;
+  const files = createUploads(ctx, unsent, () => sessionId);
+  const sender = createSender(ctx, unsent, files, {
+    alive: () => alive,
+    model: async () => (await nextModel()).model,
+    modelRefused,
+    levelRefused,
+  });
+  const detail = signal<SessionDetail | null>(null);
+  const loadError = signal<unknown>(null);
+  /** The run followed live and what its stream showed; when this chat began
+   * to follow it and saw it end, on the instance's clock. */
+  const live = signal<LiveRun | null>(null);
+  const reconnecting = signal(false);
+  /** Answers this device sent, by question. */
+  const answers = signal<Record<string, AskAnswer[]>>({});
+  const answering = signal(false);
+  const sending = signal(false);
+  /** The steps the user opened, by key. */
+  const openSteps = signal<ReadonlySet<string>>(new Set());
+  /** The replies' work the user opened and closed (`WorkItem.choice`). */
+  const workChoices = signal<WorkChoices>({});
+  /** The long messages of the user's own that are open, by `choice`. */
+  const openMessages = signal<ReadonlySet<string>>(new Set());
+  /** A change to the tray is out: one at a time. */
+  const trayBusy = signal(false);
+  /** The environment values typed, by request: see `EnvDraft`. */
+  const envDrafts = signal<Record<string, EnvDraft>>({});
+  /** The environment request whose values are being sent. */
+  const envSending = signal<string | null>(null);
+  /**
+   * The chat's latest failure, shown above the composer (as Mobile shows
+   * it) rather than as a toast, which would sit on the composer and its
+   * Send button.
+   */
+  const { problem, report } = createProblem();
   const retrying = signal(false);
   const stoppingRetry = signal(false);
   /** The instance's clock minus this device's, from the chat's last read:
    * the automatic retry's time is the instance's. */
   const clockOffset = signal(0);
+  const instanceNow = () => Date.now() + untracked(clockOffset);
   let alive = true;
   let following: string | null = null;
   /** The run whose requests take typed values: the one followed, until
@@ -254,10 +200,6 @@ export function createChat(
   /** The model the instance last refused for this chat: while the chat
    * still names it, replies take the default instead. */
   const refusedModel = signal<string | null>(null);
-  const uploadControllers = new Map<string, AbortController>();
-  /** Pasted and dropped files not looked at yet: what they are decides
-   * whether they take a place in the message. */
-  const looking = new Set<string>();
   const lifetime = new AbortController();
   /** Changes to the tray made here: a read that began before one shows
    * the tray that change answered with, not its own older one. */
@@ -272,7 +214,6 @@ export function createChat(
     alive = false;
     lifetime.abort();
     controller?.abort();
-    for (const upload of uploadControllers.values()) upload.abort();
     clearTimeout(deliveryTimer);
     clearTimeout(autoRetryTimer);
     // The typed secrets go with the chat.
@@ -290,7 +231,7 @@ export function createChat(
       for (const waiter of tokenWaiters) waiter();
     });
   });
-  function tokenReplaced(refused: string, signal: AbortSignal) {
+  function tokenReplaced(refused: string | null, signal: AbortSignal) {
     return new Promise<boolean>((resolve) => {
       let late = false;
       const check = () => {
@@ -372,7 +313,8 @@ export function createChat(
     )
       return;
     live.set({
-      runId: current.runId,
+      ...current,
+      endedAt: current.endedAt ?? instanceNow(),
       state: {
         ...current.state,
         terminal:
@@ -492,7 +434,14 @@ export function createChat(
     const own = new AbortController();
     controller = own;
     let state = initialStreamState();
-    live.set({ runId, state });
+    const since = instanceNow();
+    let endedAt: number | null = null;
+    const show = () => {
+      if (following !== runId) return;
+      if (state.terminal) endedAt ??= instanceNow();
+      live.set({ runId, state, since, endedAt });
+    };
+    show();
     /** The last event shown before the stream started over from the run's
      * start: the chat reconnects until the replay is back there. */
     let replayTo = 0;
@@ -519,7 +468,7 @@ export function createChat(
               const taken = packet.event.requestId;
               forgetEnvDrafts((_draft, requestId) => requestId === taken);
             }
-            if (following === runId) live.set({ runId, state });
+            show();
           },
         });
         reconnecting.set(false);
@@ -534,7 +483,13 @@ export function createChat(
           const now = await reload();
           if (!alive || own.signal.aborted) return;
           if (now && now.activeRun?.id !== runId) break;
-          live.set({ runId, state: { ...state, terminal: null, error: null } });
+          endedAt = null;
+          live.set({
+            runId,
+            state: { ...state, terminal: null, error: null },
+            since,
+            endedAt,
+          });
           // Shown up to the event before the error.
           replayTo = Math.max(replayTo, state.lastSeq - 1);
           state = initialStreamState();
@@ -659,54 +614,74 @@ export function createChat(
       : retry;
   });
 
+  let shownRows: ChatItem[] = [];
   /** The rows the thread shows. */
   const items = computed<ChatItem[]>(() => {
     const current = detail();
     if (!current) return [];
-    const shown = live();
-    // The run followed live tells how it ended itself.
+    const active = current.activeRun;
+    // A run that works shows so before its stream is open.
+    const shown =
+      live() ??
+      (active && {
+        runId: active.id,
+        state: initialStreamState(),
+        since: Date.parse(active.startedAt),
+        endedAt: null,
+      });
+    const choices = workChoices();
     const rows = storedItems(
       current.messages,
       current.runs,
       shown?.runId ?? null,
+      choices,
     );
-    const answered = new Set(Object.keys(answers()));
-    const active = current.activeRun;
-    if (active?.answeredAskId) answered.add(active.answeredAskId);
     if (shown) {
-      // A run that ended without taking a steered message hands it back
-      // to the tray: it shows there, not in the run's reply as well.
-      const back =
-        active?.id === shown.runId
-          ? new Set<string>()
-          : new Set(current.pending.messages.map((message) => message.id));
-      const state = back.size
-        ? {
-            ...shown.state,
-            blocks: shown.state.blocks.filter(
-              (block) => block.kind !== 'steer' || !back.has(block.id),
-            ),
-          }
-        : shown.state;
-      rows.push(...liveItems(shown.runId, state, answered));
+      const answered = new Set(Object.keys(answers()));
+      if (active?.answeredAskId) answered.add(active.answeredAskId);
+      let { state } = shown;
+      if (active?.id === shown.runId) {
+        // Before the replay reaches them, the open question and environment
+        // request come from the chat.
+        if (state.lastSeq === 0)
+          state = {
+            ...state,
+            pendingAsk: active.pendingAsk,
+            pendingEnv: active.pendingEnvRequest,
+          };
+      } else if (current.pending.messages.length) {
+        // A run that ended without taking a steered message hands it back
+        // to the tray: it shows there, not in the run's reply as well.
+        const back = new Set(
+          current.pending.messages.map((message) => message.id),
+        );
+        state = {
+          ...state,
+          blocks: state.blocks.filter(
+            (block) => block.kind !== 'steer' || !back.has(block.id),
+          ),
+        };
+      }
+      const known = runTiming(
+        current.runs.find((run) => run.id === shown.runId),
+      );
+      rows.push(
+        ...liveItems(
+          shown.runId,
+          state,
+          answered,
+          {
+            startedAt:
+              known?.startedAt ??
+              (active?.id === shown.runId
+                ? Date.parse(active.startedAt)
+                : shown.since),
+            endedAt: state.terminal ? (known?.endedAt ?? shown.endedAt) : null,
+          },
+          choices,
+        ),
+      );
     }
-    // Before the replay reaches them, the open question and environment
-    // request come from the chat.
-    if ((!shown || shown.state.lastSeq === 0) && active?.pendingAsk)
-      rows.push({
-        kind: 'ask',
-        key: askKey(active.id, active.pendingAsk.askId),
-        askId: active.pendingAsk.askId,
-        questions: active.pendingAsk.questions,
-        answered: answered.has(active.pendingAsk.askId),
-      });
-    if ((!shown || shown.state.lastSeq === 0) && active?.pendingEnvRequest)
-      rows.push({
-        kind: 'env',
-        key: envKey(active.id, active.pendingEnvRequest.requestId),
-        runId: active.id,
-        ...active.pendingEnvRequest,
-      });
     const retry = retryable();
     if (retry) rows.push({ kind: 'retry', key: `retry/${retry.runId}`, retry });
     for (const appId of current.appIds)
@@ -718,7 +693,8 @@ export function createChat(
         notice: 'reconnecting',
         detail: null,
       });
-    return rows;
+    shownRows = keepSameRows(shownRows, rows);
+    return shownRows;
   });
 
   /** The tray as it shows: a message the live reply already took in
@@ -829,222 +805,6 @@ export function createChat(
     if (runId) await ctx.instance.cancelRun(runId);
   }
 
-  function setUpload(id: string, change: Partial<Upload>) {
-    uploads.set(
-      untracked(uploads).map((upload) =>
-        upload.id === id ? { ...upload, ...change } : upload,
-      ),
-    );
-  }
-
-  /** Stores a file under `attachmentId`: its stored id, or `null` when
-   * it failed or was removed. */
-  async function store(
-    id: string,
-    attachmentId: string,
-    file: LocalFile,
-  ): Promise<string | null> {
-    const stream = file.stream;
-    if (!stream || !alive) return null;
-    const upload = new AbortController();
-    uploadControllers.set(id, upload);
-    setUpload(id, { progress: 0, storedId: null });
-    try {
-      const stored = await ctx.instance.uploadAttachment(
-        sessionId,
-        attachmentId,
-        { name: file.name, type: file.type, size: file.size, stream },
-        (sent) =>
-          setUpload(id, { progress: Math.min(0.99, sent / (file.size || 1)) }),
-        upload.signal,
-      );
-      setUpload(id, { progress: 1, storedId: stored.id });
-      return stored.id;
-    } catch (error) {
-      if (!isCancelled(error)) setUpload(id, { failed: 'upload' });
-      return null;
-    } finally {
-      uploadControllers.delete(id);
-    }
-  }
-
-  /** Reads a photo into the image the message carries. */
-  async function read(id: string, file: LocalFile) {
-    const reading = new AbortController();
-    uploadControllers.set(id, reading);
-    try {
-      const prepared = await file.prepare?.(reading.signal);
-      if (reading.signal.aborted) return;
-      if (typeof prepared === 'string') {
-        setUpload(id, { failed: prepared });
-        return;
-      }
-      const { size, type } = prepared ?? file;
-      const stream = prepared ? prepared.stream() : file.stream?.();
-      if (!stream) return;
-      setUpload(id, { size });
-      // Known before its bytes are held as text.
-      if (Math.ceil(size / 3) * 4 > MAX_PHOTO_CHARS) {
-        setUpload(id, { failed: 'photo' });
-        return;
-      }
-      const bytes = await readAll(stream, reading.signal, (count) =>
-        setUpload(id, { progress: Math.min(0.99, count / (size || 1)) }),
-      );
-      const data = base64Of(bytes);
-      const others = untracked(uploads).reduce(
-        (total, upload) =>
-          upload.id !== id && !upload.failed && upload.inline
-            ? total + upload.inline.data.length
-            : total,
-        0,
-      );
-      if (data.length > MAX_PHOTO_CHARS) setUpload(id, { failed: 'photo' });
-      else if (others + data.length > MAX_PHOTOS_CHARS)
-        setUpload(id, { failed: 'full' });
-      else
-        setUpload(id, {
-          progress: 1,
-          inline: { data, mimeType: type || file.type },
-        });
-    } catch (error) {
-      if (!isCancelled(error) && !reading.signal.aborted)
-        setUpload(id, { failed: 'upload' });
-    } finally {
-      uploadControllers.delete(id);
-    }
-  }
-
-  /** Shows a file of the next message, which it holds back until it is
-   * ready. */
-  function add(file: { name: string; image: boolean }): string {
-    const id = randomId();
-    uploads.set([
-      ...untracked(uploads),
-      {
-        id,
-        name: file.name,
-        size: 0,
-        image: file.image,
-        progress: 0,
-        storedId: null,
-        inline: null,
-        failed: null,
-      },
-    ]);
-    return id;
-  }
-
-  /** Takes `file` into the message, or says why not: photos are read into
-   * it, files uploaded. */
-  function admit(id: string, file: LocalFile) {
-    const others = untracked(uploads).filter(
-      (upload) => upload.id !== id && !upload.failed && !looking.has(upload.id),
-    ).length;
-    const failed: Upload['failed'] =
-      file.problem ??
-      (!file.stream && !file.prepare
-        ? 'too_large'
-        : others >= MAX_ATTACHMENTS
-          ? 'limit'
-          : file.photo && !PHOTO_TYPES.has(file.type)
-            ? 'photo'
-            : null);
-    sources.set(id, file);
-    setUpload(id, {
-      image: file.image,
-      // Of a photo still to be scaled, once it is.
-      size: file.prepare ? 0 : file.size,
-      failed,
-    });
-    if (failed) return;
-    if (file.photo) void read(id, file);
-    else void store(id, id, file);
-  }
-
-  // Files the user left the chat with before they were ready start again;
-  // one there is nothing of to read again (pasted, not looked at yet) goes.
-  for (const upload of untracked(uploads)) {
-    if (upload.failed || ready(upload)) continue;
-    const file = sources.get(upload.id);
-    if (file) admit(upload.id, file);
-    else removeUpload(upload.id);
-  }
-
-  /** Adds picked files. */
-  function attach(files: LocalFile[]) {
-    // The chat was closed while the picker showed.
-    if (!alive) return;
-    for (const file of files) admit(add(file), file);
-  }
-
-  /** Adds what a picker gives. A phone's picker closes at once and scales
-   * the photos before it gives them, so `name` stands for them from the
-   * start: a message sent meanwhile waits for them. Removed meanwhile, it
-   * takes them along. */
-  async function attachPicked(
-    name: string,
-    image: boolean,
-    picking: Promise<LocalFile[]>,
-  ) {
-    const id = add({ name, image });
-    looking.add(id);
-    let files: LocalFile[] = [];
-    try {
-      files = await picking;
-    } finally {
-      batch(() => {
-        const wanted = looking.has(id);
-        removeUpload(id);
-        if (wanted) attach(files);
-      });
-    }
-  }
-
-  /** Adds pasted or dropped files. They show at once, so that a message sent
-   * right away waits for them. */
-  async function attachHanded(files: HandedFile[]) {
-    const added = files.map((file) => {
-      const id = add(file);
-      looking.add(id);
-      return { id, found: file.look() };
-    });
-    for (const { id, found } of added) {
-      const file = await found;
-      // Gone from it: removed meanwhile.
-      if (looking.delete(id) && alive) admit(id, file);
-    }
-  }
-
-  function removeUpload(id: string) {
-    uploadControllers.get(id)?.abort();
-    looking.delete(id);
-    sources.delete(id);
-    sentWith.delete(id);
-    uploads.set(untracked(uploads).filter((upload) => upload.id !== id));
-  }
-
-  /** The stored ids of a message's files. A file an ambiguous send of
-   * another message carried is uploaded again: that message may hold it. */
-  async function attachmentIdsFor(
-    files: Upload[],
-    clientMessageId: string,
-  ): Promise<string[]> {
-    const ids = await Promise.all(
-      files.map(async (upload) => {
-        const earlier = sentWith.get(upload.id);
-        const file = sources.get(upload.id);
-        if (!earlier || earlier === clientMessageId || !file)
-          return upload.storedId;
-        sentWith.delete(upload.id);
-        return store(upload.id, randomId(), file);
-      }),
-    );
-    if (ids.some((id) => id === null))
-      throw new UiError('invalid', 'An attachment could not be stored.');
-    return ids as string[];
-  }
-
   /** The tray after a change made here, and the run it started. */
   function applyPending(result: PendingResult) {
     trayWrites += 1;
@@ -1060,110 +820,48 @@ export function createChat(
    * Sends a message. `false` keeps the draft (the Composer's contract):
    * the message did not go, or may have and the chat is read first.
    * While a run works it waits in the chat's tray and is delivered in the
-   * user's queue or steer mode, as on the Web and Mobile.
+   * user's queue or steer mode, as on the Web and Mobile; `other`: in the
+   * one of the two the user did not choose.
    */
   async function send(
     message: string,
     mentioned: readonly ComposerMention[] = [],
+    other = false,
   ): Promise<boolean> {
     if (sending()) return false;
     sending.set(true);
     try {
-      const included = untracked(uploads).filter(ready);
-      const key = JSON.stringify([
-        message,
-        mentioned.map(({ id, start }) => [id, start]),
-        included.map((upload) => upload.id),
-      ]);
-      // A new draft replies with the model picked here, else the chat's
-      // own, as the Web and Mobile do: naming another would move the chat
-      // to it. A chat without one, or whose model the instance refused,
-      // takes the instance's current default. An unchanged draft goes
-      // again with its own, so it is the same message.
-      if (unsent.sent?.key !== key)
-        unsent.sent = {
-          key,
-          mentions: ctx.mentionApps.withSlugs(mentioned),
-          clientMessageId: randomId(),
-          model: null,
-        };
-      const draft = unsent.sent;
-      if (!draft.model) draft.model = (await nextModel()).model;
-      const { clientMessageId, model } = draft;
-      const files = included.filter((upload) => upload.storedId !== null);
-      const next: NewMessage = {
-        ...model,
-        text: message,
-        mentions: draft.mentions,
-        attachmentIds: await attachmentIdsFor(files, clientMessageId),
-        images: included.flatMap((upload) =>
-          upload.inline ? [upload.inline] : [],
-        ),
-        clientMessageId,
-      };
       // While a run works, or a retry is starting one, the message joins
       // the tray (as on the Web); an idle chat takes it at once. Every
       // send of the draft goes the same way.
-      const queue = untracked(busy);
-      // A model or level the instance no longer offers: the next send takes
-      // another. It keeps the id and the files, since an earlier copy of
-      // this send may still be on its way in; the instance leaves the
-      // model and its level out of what makes two sends the same message, so
-      // it takes the message once either way.
-      const start = (): Promise<RunCreated | PendingResult | null> =>
-        (queue
-          ? ctx.instance.enqueueMessage(sessionId, next)
-          : ctx.instance.createRun(sessionId, next)
-        ).catch((error: unknown) => {
-          if (
-            error instanceof UiError &&
-            (error.code === 'model_unavailable' ||
-              error.code === 'level_unavailable') &&
-            unsent.sent === draft
-          ) {
-            if (error.code === 'model_unavailable') modelRefused(model);
-            else levelRefused(model);
-            draft.model = null;
-          }
-          throw error;
-        });
+      let queue: boolean | null = null;
+      let mode: MessageMode | undefined;
       let result: RunCreated | PendingResult | null;
       try {
-        result = await start();
+        result = await sender.deliver<RunCreated | PendingResult | null>(
+          message,
+          mentioned,
+          async (next) => {
+            queue ??= untracked(busy);
+            if (!queue) return ctx.instance.createRun(sessionId, next);
+            // Read now: it may have been changed elsewhere.
+            if (other) mode ??= otherMode(await ctx.instance.messageMode());
+            return ctx.instance.enqueueMessage(sessionId, next, mode);
+          },
+        );
       } catch (error) {
-        if (error instanceof UiError && error.code === 'conflict' && alive)
+        if (alive && error instanceof UiError) {
           // A run started elsewhere meanwhile: the chat follows it, and
           // the next send of the draft joins its tray.
-          await open();
-        if (!(error instanceof UiError && error.code === 'ambiguous_run'))
-          throw error;
-        if (!alive) throw error;
-        // The files may belong to a message under this id now: until that
-        // is settled, a changed draft uploads them again.
-        for (const upload of files) sentWith.set(upload.id, clientMessageId);
-        // The same message under the same id: the instance answers with
-        // the first send's outcome if it arrived, so this never sends it
-        // twice, and tells whether it did.
-        try {
-          result = await start();
-        } catch (again) {
-          if (again instanceof UiError && again.code === 'ambiguous_run') {
-            const now = alive ? await reload() : null;
+          if (error.code === 'conflict') await open();
+          if (error.code === 'ambiguous_run') {
+            const now = await reload();
             if (now?.activeRun) void follow(now.activeRun.id);
           }
-          throw again;
         }
+        throw error;
       }
-      if (unsent.sent === draft) unsent.sent = null;
       problem.set(null);
-      // Only what went with the message: a file picked while it was being
-      // sent stays for the next one.
-      const sent = new Set(included.map((upload) => upload.id));
-      for (const id of sent) {
-        sources.delete(id);
-        sentWith.delete(id);
-      }
-      uploads.set(untracked(uploads).filter((upload) => !sent.has(upload.id)));
       if (!alive) {
         // Its composer, which empties itself, is gone.
         if (untracked(text).trim() === message.trim()) {
@@ -1381,17 +1079,18 @@ export function createChat(
     mentions,
     askDrafts,
     openSteps,
-    toggleStep: (key: string) => {
-      const next = new Set(untracked(openSteps));
-      if (!next.delete(key)) next.add(key);
-      openSteps.set(next);
-    },
+    toggleStep: (key: string) => toggleIn(openSteps, key),
+    openMessages,
+    toggleMessage: (key: string) => toggleIn(openMessages, key),
+    /** Opens a reply's work, or folds it away. */
+    openWork: (choice: string, open: boolean) =>
+      workChoices.set({ ...untracked(workChoices), [choice]: open }),
     reload: open,
     answer,
     stop,
-    attachPicked,
-    attachHanded,
-    removeUpload,
+    attachPicked: files.attachPicked,
+    attachHanded: files.attachHanded,
+    removeUpload: files.removeUpload,
     send,
     model,
     pick,

@@ -62,28 +62,35 @@ describe('the account on the instance', () => {
     });
   });
 
-  it('reads no picture for a user without one, and refuses one that is no image', async () => {
-    const { client } = instance(
-      () => new Response('Not found', { status: 404 }),
+  it('asks for a picture only when the user has one, and takes only an image', async () => {
+    const AVATAR = '/api/users/u1/avatar?v=01abc';
+    const having = (path: string | undefined, picture?: Response) =>
+      instance((asked) =>
+        asked.startsWith('/api/rpc/')
+          ? json({ avatar: { path } })
+          : (picture ?? new Response('', { status: 404 })),
+      );
+    const none = having(undefined);
+    await expect(none.client.avatar()).resolves.toBeNull();
+    expect(none.sent).toHaveLength(1);
+    const elsewhere = having('https://evil.example.test/a.png');
+    await expect(elsewhere.client.avatar()).resolves.toBeNull();
+    expect(elsewhere.sent).toHaveLength(1);
+    const svg = having(
+      AVATAR,
+      new Response('<svg/>', { headers: { 'content-type': 'image/svg+xml' } }),
     );
-    await expect(client.userAvatar('u1')).resolves.toBeNull();
-    const svg = instance(
-      () =>
-        new Response('<svg/>', {
-          headers: { 'content-type': 'image/svg+xml' },
-        }),
+    await expect(svg.client.avatar()).resolves.toBeNull();
+    const png = having(
+      AVATAR,
+      new Response(new Uint8Array([137, 80, 78, 71]), {
+        headers: { 'content-type': 'image/png' },
+      }),
     );
-    await expect(svg.client.userAvatar('u1')).resolves.toBeNull();
-    const png = instance(
-      () =>
-        new Response(new Uint8Array([137, 80, 78, 71]), {
-          headers: { 'content-type': 'image/png' },
-        }),
-    );
-    await expect(png.client.userAvatar('u1')).resolves.toBe(
+    await expect(png.client.avatar()).resolves.toBe(
       'data:image/png;base64,iVBORw==',
     );
-    expect(png.sent[0].path).toBe('/api/users/u1/avatar?size=128');
+    expect(png.sent[1].path).toBe(`${AVATAR}&size=128`);
   });
 
   it('reads a language the UI does not offer as none picked', async () => {
@@ -124,9 +131,11 @@ describe('the account on the instance', () => {
         appearance: 'light',
         primary: '#3355ff',
         valid: true,
+        document: null,
       },
       accent: 'teal',
       accents: [{ name: 'teal', color: '#0d9488' }],
+      accentOverridesPrimary: false,
     });
     expect(sent.map((request) => request.body)).toEqual([
       { clearAccent: true },

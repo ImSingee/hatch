@@ -1,4 +1,12 @@
-import { List as BaseList, Text, View, effect, signal, untracked } from 'nsh';
+import {
+  List as BaseList,
+  Text,
+  View,
+  computed,
+  effect,
+  signal,
+  untracked,
+} from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { Each, If } from '../core/control';
@@ -16,6 +24,7 @@ import type { BadgeProps } from './Display';
 import { RowMenu, SwipeRow, rowActionEntries } from './RowActions';
 import type { RowAction, SwipeState } from './RowActions';
 import { Spinner } from './Spinner';
+import { HeadingText } from './Text';
 
 export type { RowAction };
 
@@ -29,6 +38,10 @@ export type ListProps<T> = {
   renderItem?: (item: () => T) => JSX.Element;
   /** Keeps rows by an id of each item; default the item itself. */
   getKey?: (item: T) => string;
+  /** The heading an item goes under, such as its day. Items that follow one
+   * another with the same heading are a group, on a sheet of its own: sort
+   * them so. `''` shows none. Needs `items` and `renderItem`; give it from the start. */
+  group?: (item: T) => string;
   /** Rows as children, when there is no `items`. */
   children?: JSX.Element;
   /** The line shown when `items` is empty; the library's `empty` label
@@ -93,6 +106,38 @@ const FRAME = byLook({
   },
 });
 
+/** The sheet of a grouped list, a row at a time, as each row is made in a
+ * cell of its own: `sheet` around every row, `first` and `last` for the ends
+ * of a group. On iOS rows draw the separator under them, which goes off the
+ * last. */
+const GROUPED = byLook({
+  web: {
+    sheet: 'overflow-hidden border-x border-t border-hairline bg-card',
+    first: 'rounded-t-(--radius-lg)',
+    last: 'rounded-b-(--radius-lg) border-b',
+    lastRow: '',
+  },
+  ios: {
+    sheet: 'overflow-hidden bg-card',
+    first: 'rounded-t-(--radius-md)',
+    last: 'rounded-b-(--radius-md)',
+    lastRow: '-mb-px',
+  },
+  android: { sheet: '', first: '', last: '', lastRow: '' },
+  macos: {
+    sheet: 'overflow-hidden border-x border-t border-hairline bg-card',
+    first: 'rounded-t-(--radius-md)',
+    last: 'rounded-b-(--radius-md) border-b',
+    lastRow: '',
+  },
+  windows: {
+    sheet: 'overflow-hidden border-x border-t border-hairline bg-card',
+    first: 'rounded-t-(--radius-sm)',
+    last: 'rounded-b-(--radius-sm) border-b',
+    lastRow: '',
+  },
+});
+
 /** A hairline between paged rows on the looks whose rows do not draw
  * their own (each row is made in a cell of its own there, so a row cannot
  * tell it is the first). */
@@ -134,6 +179,7 @@ function PagedRows<T>(props: ListProps<T>): JSX.Element {
     () => props.loadingMore === true,
     () => props.onEndReached?.(),
   );
+  const separated = untracked(() => props.group) === undefined;
   return (
     <>
       <BaseList
@@ -142,7 +188,7 @@ function PagedRows<T>(props: ListProps<T>): JSX.Element {
         keyExtractor={(item, index) => props.getKey?.(item) ?? String(index)}
         onLoadMore={more}
         separator={
-          PAGED_SEPARATOR ? (
+          PAGED_SEPARATOR && separated ? (
             <View class="h-px self-stretch bg-hairline" />
           ) : undefined
         }
@@ -160,6 +206,59 @@ function PagedRows<T>(props: ListProps<T>): JSX.Element {
       </If>
     </>
   );
+}
+
+/** Where an item lies in its group. */
+type Place = {
+  heading: string;
+  first: boolean;
+  last: boolean;
+  /** The list's first group: no space goes over its heading. */
+  top: boolean;
+};
+
+/** `renderItem` for a grouped list: a row on its part of the group's sheet,
+ * the first one under the heading. A row stays as the groups around it
+ * change. */
+function groupedRows<T>(props: ListProps<T>): (item: () => T) => JSX.Element {
+  const keyOf = (item: T): unknown => props.getKey?.(item) ?? item;
+  const places = computed(() => {
+    const items = props.items ?? [];
+    const headings = items.map((item) => props.group?.(item) ?? '');
+    return new Map<unknown, Place>(
+      items.map((item, index) => [
+        keyOf(item),
+        {
+          heading: headings[index],
+          first: headings[index] !== headings[index - 1],
+          last: headings[index] !== headings[index + 1],
+          top: index === 0,
+        },
+      ]),
+    );
+  });
+  return (item) => {
+    const place = () => places().get(keyOf(item()));
+    return (
+      <View class="self-stretch">
+        <If when={place()?.first === true && place()?.heading !== ''}>
+          <HeadingText
+            level={2}
+            class={`${FRAME.title} pb-2 ${place()?.top ? '' : 'pt-4'}`}
+          >
+            {place()?.heading}
+          </HeadingText>
+        </If>
+        <View
+          class={`self-stretch ${GROUPED.sheet} ${place()?.first ? GROUPED.first : ''} ${place()?.last ? GROUPED.last : ''}`}
+        >
+          <View class={`self-stretch ${place()?.last ? GROUPED.lastRow : ''}`}>
+            {untracked(() => props.renderItem?.(item))}
+          </View>
+        </View>
+      </View>
+    );
+  };
 }
 
 /**
@@ -189,6 +288,9 @@ export function loadFirstPage(props: {
 /** Rows of related items on one sheet, divided by hairlines. */
 export function List<T>(props: ListProps<T>): JSX.Element {
   loadFirstPage(props);
+  const grouped = untracked(() => props.group) !== undefined;
+  const renderItem = grouped ? groupedRows(props) : null;
+  const row = (item: () => T) => (renderItem ?? props.renderItem)?.(item);
   // While the first page loads, the spinner shows in place of the empty
   // line.
   const empty = () =>
@@ -214,11 +316,11 @@ export function List<T>(props: ListProps<T>): JSX.Element {
                 when={props.onEndReached !== undefined}
                 else={
                   <Each of={props.items} key={props.getKey}>
-                    {(item) => props.renderItem?.(item)}
+                    {row}
                   </Each>
                 }
               >
-                <PagedRows {...props} />
+                <PagedRows {...props} renderItem={row} />
               </If>
             </If>
           }
@@ -241,13 +343,18 @@ export function List<T>(props: ListProps<T>): JSX.Element {
       <View
         role={props.title ? 'list' : UNNAMED_LIST}
         accessibilityLabel={props.title}
-        class={FRAME.sheet}
+        // The line for no items and the placeholders have the list's own.
+        class={
+          grouped && !empty() && props.loading !== true
+            ? 'self-stretch'
+            : FRAME.sheet
+        }
       >
         {/* The rows are made here, inside the surface they sit on: on iOS
             the list's own card, so their controls take the opposite fill. */}
         {look === 'ios' ? (
           <SurfaceContext.Provider value="card">
-            <View class={FRAME.rows}>{rows()}</View>
+            <View class={grouped ? 'self-stretch' : FRAME.rows}>{rows()}</View>
           </SurfaceContext.Provider>
         ) : (
           rows()
@@ -261,6 +368,9 @@ export type ListItemProps = {
   title: string;
   /** One meta line under the title. */
   description?: string;
+  /** The description goes on to further lines, up to six, instead of being
+   * cut to one: for a row whose description says what nothing else shows. */
+  wrap?: boolean;
   /** A 34-point tile with this icon at the start. */
   icon?: IconData;
   /** An avatar at the start: a person's (a circle), or a thing's such as an
@@ -282,6 +392,8 @@ export type ListItemProps = {
   control?: JSX.Element;
   /** Makes the row open something; it gets a chevron. */
   onPress?: () => void;
+  /** `false`: a press picks the row or acts at once, so it gets none. */
+  chevron?: boolean;
   /** The current item of a navigation list. */
   selected?: boolean;
   disabled?: boolean;
@@ -308,9 +420,15 @@ function rowMenu(props: ListItemProps): readonly MenuEntry[] {
   return props.menu ?? rowActionEntries(props.swipeActions ?? []);
 }
 
-/** The name a row's button reads: its title, status and description. */
+/** The name a row's button reads: all the row says. */
 function rowLabel(props: ListItemProps): string {
-  return [props.title, props.status?.label, props.description]
+  return [
+    props.title,
+    props.status?.label,
+    props.badge?.label,
+    props.description,
+    props.value,
+  ]
     .filter((part) => part)
     .join(', ');
 }
@@ -356,7 +474,11 @@ export function ListItem(props: ListItemProps): JSX.Element {
       ),
     );
     return (
-      <RowMenu entries={rowMenu(props)} disabled={props.disabled}>
+      <RowMenu
+        entries={rowMenu(props)}
+        disabled={props.disabled}
+        divider={mobileLook ? undefined : DESK_DIVIDER}
+      >
         {item}
       </RowMenu>
     );
@@ -373,6 +495,9 @@ export function ListItem(props: ListItemProps): JSX.Element {
     row(null)
   );
 }
+
+/** The line over each row but the first, on the web and the desktops. */
+const DESK_DIVIDER = 'border-t border-hairline first:border-t-0';
 
 /** `ListItem` on the web and the desktops. */
 function DeskListItem(props: ListItemProps): JSX.Element {
@@ -417,7 +542,7 @@ function DeskListItem(props: ListItemProps): JSX.Element {
           </TitleLine>
           {props.description ? (
             <Text
-              class={`${style.description} text-muted-foreground ${lineLimit()}`}
+              class={`${style.description} text-muted-foreground ${props.wrap ? 'line-clamp-6' : lineLimit()}`}
             >
               {props.description}
             </Text>
@@ -433,7 +558,7 @@ function DeskListItem(props: ListItemProps): JSX.Element {
         ) : null}
       </View>
       {props.badge ? <Badge {...props.badge} /> : null}
-      {props.onPress ? (
+      {props.onPress && props.chevron !== false ? (
         <Glyph icon={IconChevronRight} size="md" color="muted-foreground" />
       ) : null}
     </>
@@ -441,7 +566,7 @@ function DeskListItem(props: ListItemProps): JSX.Element {
   const rowClass = () => `${style.row} ${props.selected ? style.selected : ''}`;
   return (
     <View
-      class="group flex-row items-center border-t border-hairline first:border-t-0 focus-within:bg-surface-hover"
+      class={`group flex-row items-center ${DESK_DIVIDER} focus-within:bg-surface-hover`}
       classList={{ 'opacity-50': props.disabled === true }}
     >
       {props.selected && !style.selectedTint ? (
@@ -470,7 +595,7 @@ function DeskListItem(props: ListItemProps): JSX.Element {
           buttons, and lose the focused one, when the App passes a new list. */}
       <If when={(props.actions?.length ?? 0) > 0}>
         <View class="flex-row gap-0.5 pr-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:opacity-100">
-          <Each of={props.actions}>
+          <Each of={props.actions} key="index">
             {(action) => (
               <IconButton
                 icon={action().icon ?? IconChevronRight}
@@ -610,7 +735,7 @@ function PlatformListItem(
       {props.control ? <View>{props.control}</View> : null}
       <If when={(props.actions?.length ?? 0) > 0}>
         <View class="flex-row gap-0.5">
-          <Each of={props.actions}>
+          <Each of={props.actions} key="index">
             {(action) => (
               <IconButton
                 icon={action().icon ?? IconChevronRight}
@@ -670,7 +795,9 @@ function PlatformListItem(
               </Text>
             </TitleLine>
             {props.description ? (
-              <Text class={`${style.description} ${lineLimit()}`}>
+              <Text
+                class={`${style.description} ${props.wrap ? 'line-clamp-6' : lineLimit()}`}
+              >
                 {props.description}
               </Text>
             ) : null}
@@ -685,7 +812,7 @@ function PlatformListItem(
           ) : null}
         </View>
         {props.badge ? <Badge {...props.badge} /> : null}
-        {props.onPress && style.chevron ? (
+        {props.onPress && props.chevron !== false && style.chevron ? (
           <Glyph icon={IconChevronRight} size="md" color="muted-foreground" />
         ) : null}
         {props.onPress ? null : trailing}

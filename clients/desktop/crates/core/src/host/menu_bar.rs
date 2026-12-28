@@ -526,7 +526,7 @@ impl Bar {
 
 /// The App `slug` of `origin` at `route`; at its home where no link can
 /// carry the route.
-fn app_link(origin: &str, slug: &str, route: &str) -> Link {
+pub(super) fn app_link(origin: &str, slug: &str, route: &str) -> Link {
     let home = format!("/app/{slug}");
     let path = match route {
         "" => home.clone(),

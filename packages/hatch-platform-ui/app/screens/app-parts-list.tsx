@@ -1,0 +1,180 @@
+/** What else an App has, on its page: a row each, which opens its page. */
+import { t } from 'nsh/i18n';
+import {
+  Each,
+  IconApps,
+  IconBell,
+  IconChecklist,
+  IconCode,
+  IconClock,
+  IconDeviceMobile,
+  IconFileText,
+  IconKey,
+  IconLink,
+  IconRocket,
+  IconSparkles,
+  List,
+  ListItem,
+  Section,
+} from '@hatch/ui';
+import type { IconData } from '@hatch/ui';
+import type { AppManage } from '../core/app-manage';
+import { appPartRequests } from '../core/app-parts';
+import type { AppPart } from '../core/links';
+import type { ManagedApp } from './managed-app';
+import { numberText } from './provider-parts';
+import { createRead } from './read';
+
+type PartRow = {
+  id: string;
+  icon: IconData;
+  title: string;
+  value?: string;
+  description?: string;
+  disabled?: boolean;
+  onPress: () => void;
+};
+
+export function AppPartsList(props: {
+  managed: ManagedApp;
+  app: () => AppManage;
+  onOpen: (part: AppPart) => void;
+  onTasks: () => void;
+}) {
+  const { ctx } = props.managed;
+  const { app } = props;
+  // Not of the App's own answer: what was granted stays when the live
+  // version declares it no longer.
+  const grants = createRead(
+    ctx,
+    appPartRequests(ctx.instance, app().id).capabilities,
+  );
+  props.managed.also(() => void grants.follow());
+  const rows = (): PartRow[] => {
+    const { hasTasks, parts, status } = app();
+    const part = (
+      id: AppPart,
+      icon: IconData,
+      title: string,
+      value?: string,
+    ): PartRow => ({ id, icon, title, value, onPress: () => props.onOpen(id) });
+    const count = (many: number) => numberText(many);
+    const capabilities = grants.value();
+    const native =
+      capabilities === null ? parts.native : capabilities.length > 0;
+    const archived = status === 'archived';
+    const declared = capabilities?.filter((one) => one.declared) ?? [];
+    return [
+      part(
+        'deployments',
+        IconRocket,
+        t('appDeployments.title'),
+        count(app().releases.length),
+      ),
+      // An App that is not deployed has no jobs, but its runs are kept.
+      parts.jobs
+        ? part(
+            'schedules',
+            IconClock,
+            t('appJobs.title'),
+            parts.jobs.length > 0 ? count(parts.jobs.length) : undefined,
+          )
+        : null,
+      hasTasks
+        ? {
+            id: 'tasks',
+            icon: IconChecklist,
+            title: t('appDetails.tasks'),
+            description: t('appDetails.tasksDescription'),
+            value: parts.tasks === null ? undefined : count(parts.tasks),
+            onPress: props.onTasks,
+          }
+        : null,
+      parts.webhook ? part('webhook', IconLink, t('appWebhook.title')) : null,
+      parts.keys === null
+        ? null
+        : {
+            ...part('kv', IconKey, t('appKeys.title'), count(parts.keys)),
+            // The instance answers for none of an archived App's.
+            ...(archived
+              ? { disabled: true, description: t('appKeys.archived') }
+              : {}),
+          },
+      parts.aiRoles
+        ? part(
+            'ai',
+            IconSparkles,
+            t('appAi.title'),
+            count(parts.aiRoles.length),
+          )
+        : null,
+      parts.notifications
+        ? part(
+            'notifications',
+            IconBell,
+            t('appNotifications.title'),
+            count(parts.notifications.kinds.length),
+          )
+        : null,
+      native
+        ? part(
+            'native-capabilities',
+            IconDeviceMobile,
+            t('capabilities.title'),
+            declared.length > 0
+              ? t('capabilities.summary', {
+                  granted: count(
+                    declared.filter(({ state }) => state === 'granted').length,
+                  ),
+                  all: count(declared.length),
+                })
+              : undefined,
+          )
+        : null,
+      parts.access
+        ? part(
+            'app-access',
+            IconApps,
+            t('appReach.title'),
+            count(
+              new Set(
+                [...parts.access.outgoing, ...parts.access.incoming].map(
+                  ({ id }) => id,
+                ),
+              ).size,
+            ),
+          )
+        : null,
+      parts.api
+        ? {
+            ...part('api', IconCode, t('appApi.title')),
+            // Nobody can call it either.
+            ...(archived
+              ? { disabled: true, description: t('appApi.archived') }
+              : {}),
+          }
+        : null,
+      parts.docs && !archived
+        ? part('docs', IconFileText, t('appDocs.title'), count(parts.docs))
+        : null,
+    ].filter((row): row is PartRow => row !== null);
+  };
+  return (
+    <Section title={t('appDetails.manage')}>
+      <List>
+        <Each of={rows()} key={(row) => row.id}>
+          {(row) => (
+            <ListItem
+              icon={row().icon}
+              title={row().title}
+              value={row().value}
+              description={row().description}
+              disabled={row().disabled}
+              onPress={() => row().onPress()}
+            />
+          )}
+        </Each>
+      </List>
+    </Section>
+  );
+}

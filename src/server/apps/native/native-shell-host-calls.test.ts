@@ -11,10 +11,19 @@ import {
   NATIVE_CAPABILITY_CATALOG_VERSION,
   NATIVE_CAPABILITY_IDS,
 } from '../../../../packages/hatch-manifest/src/native-capabilities';
-import { NATIVE_WIDGET_HOST_CALLS } from '../../../app-native-config';
-import { NATIVE_HOST_CALLS } from './nsh-config';
+import {
+  NATIVE_CAPABILITY_NSH_PERMISSIONS,
+  NATIVE_WIDGET_HOST_CALLS,
+  composeNativeNshJson,
+} from '../../../app-native-config';
+import {
+  NATIVE_DEVICE_CALLS,
+  NATIVE_HOST_CALLS,
+  nativeNshBase,
+  nativePackageCapabilities,
+} from './nsh-config';
 
-const native = new URL('../../../../clients/phone-core/', import.meta.url);
+const native = new URL('../../../../mobile/native/', import.meta.url);
 const desktop = new URL(
   '../../../../clients/desktop/crates/core/src/apps/',
   import.meta.url,
@@ -97,6 +106,23 @@ describe('phone runtime host calls', () => {
     ).toEqual([...NATIVE_HOST_CALLS]);
   });
 
+  it("grants an App's own session exactly the platform's device calls", () => {
+    expect(
+      namesIn(
+        'ios/HatchAppCore/Sources/HatchAppCore/HostCalls.swift',
+        'static let deviceNames: [String] = [',
+        ']',
+      ),
+    ).toEqual([...NATIVE_DEVICE_CALLS]);
+    expect(
+      namesIn(
+        'android/core/src/main/kotlin/dev/hatch/app/core/HostBridge.kt',
+        'val deviceNames: List<String> = listOf(',
+        ')',
+      ),
+    ).toEqual([...NATIVE_DEVICE_CALLS]);
+  });
+
   it('iOS grants widget engines exactly the platform widget calls', () => {
     expect(
       namesIn(
@@ -123,6 +149,14 @@ describe('desktop host calls', () => {
 
   it('grants Apps and widget engines exactly the platform lists', () => {
     expect(
+      namesIn(
+        'device.rs',
+        'pub const DEVICE_CALLS: [&str; 9] = [',
+        '];',
+        desktop,
+      ),
+    ).toEqual([...NATIVE_DEVICE_CALLS]);
+    expect(
       namesIn(catalog, 'pub const HOST_CALLS: [&str; 9] = [', '];', desktop),
     ).toEqual([...NATIVE_HOST_CALLS]);
     expect(
@@ -133,6 +167,57 @@ describe('desktop host calls', () => {
         desktop,
       ),
     ).toEqual([...NATIVE_WIDGET_HOST_CALLS]);
+  });
+});
+
+describe('what NSH itself guards for a native capability', () => {
+  const permissions = Object.entries(NATIVE_CAPABILITY_NSH_PERMISSIONS);
+
+  it('is declared by the package of an App with the capability only', () => {
+    for (const [id, audio] of [
+      ['media', true],
+      ['widget', undefined],
+    ] as const) {
+      const native = [{ id }];
+      const written = JSON.parse(
+        composeNativeNshJson(
+          { id: 'a', name: 'A', entry: 'app/App.tsx', native },
+          nativeNshBase(),
+        ),
+      ) as { capabilities: Record<string, unknown> };
+      const derived = nativePackageCapabilities({
+        app: { runtime: 'native', native },
+      });
+      expect([written.capabilities.audio, derived.audio]).toEqual([
+        audio,
+        audio,
+      ]);
+    }
+  });
+
+  it('is granted by every shell as the package declares it', () => {
+    expect(
+      pairsIn(
+        'ios/HatchAppCore/Sources/HatchAppCore/HostCalls.swift',
+        'static let nshPermissions: [String: String] = [',
+        ']',
+      ),
+    ).toEqual(permissions);
+    expect(
+      pairsIn(
+        'android/core/src/main/kotlin/dev/hatch/app/core/HostBridge.kt',
+        'val nshPermissions: Map<String, String> = mapOf(',
+        ')\n',
+      ),
+    ).toEqual(permissions);
+    expect(
+      pairsIn(
+        'catalog.rs',
+        `const NSH_PERMISSIONS: [(&str, &str); ${permissions.length}] = [`,
+        '];',
+        desktop,
+      ),
+    ).toEqual(permissions);
   });
 });
 

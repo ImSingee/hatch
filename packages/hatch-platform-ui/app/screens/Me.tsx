@@ -1,26 +1,30 @@
 /**
  * The Me section, as the Mobile app's settings and the Web's account menu
  * show it: who is signed in and where, the user's language, how messages
- * reach a working Agent, their theme, this device's notifications, this
- * app, and signing out (through the host, `hatch.host.session.signOut`
- * 1.4). The account itself (name, picture, password, sign-in methods, API
- * keys) is managed on the web.
+ * reach a working Agent, their theme, this device's notifications, the
+ * instance's settings, this app, and signing out (through the host,
+ * `hatch.host.session.signOut` 1.4). It is the web's Settings: a page of
+ * those this UI does not have yet opens on the web.
  */
-import { View, cleanup, untracked } from 'nsh';
+import { cleanup, effect, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Avatar,
   Dialog,
-  Icon,
   IconBell,
-  IconCheck,
-  IconExternalLink,
+  IconBolt,
+  IconCloud,
+  IconHammer,
+  IconInfoCircle,
   IconMessage,
   IconPalette,
   IconRepeat,
+  IconRobot,
   IconServer,
-  IconSettings,
   IconShield,
+  IconSparkles,
+  IconUser,
+  IconUsers,
   If,
   List,
   ListItem,
@@ -29,23 +33,20 @@ import {
   RadioGroup,
   Row,
   Section,
-  Skeleton,
   Stack,
   Text,
   Toast,
   createNavStack,
   signal,
 } from '@hatch/ui';
-import type { JSX } from 'nsh';
+import type { SettingsPage } from '../core/links';
 import { oneAtATime } from '../core/promises';
-import type {
-  AccountUser,
-  MessageMode,
-  ThemeChoice,
-  ThemeSettings,
-} from '../core/account';
+import type { MessageMode } from '../core/account';
 import type { HostConsents } from '../host/api';
+import { createAccount } from './account-state';
+import type { AccountState } from './account-state';
 import type { Ctx } from './context';
+import { titleSearch } from './Search';
 import { errorText, isCancelled } from './context';
 import type { LanguageState } from './language-state';
 import { MenuBarSettings } from './MenuBarSettings';
@@ -55,119 +56,93 @@ import {
   ThisApp,
   languagePicker,
 } from './me-parts';
-import { NotificationSettings } from './NotificationSettings';
-import { RetryNote } from './notification-parts';
+import { RetryNote } from './RetryNote';
 import { Permissions } from './Permissions';
+import type { SettingsScreens } from './screens';
+import { createThemeState } from './theme-state';
+import type { ThemeState } from './theme-state';
 
 type Route =
   | { name: 'me' }
-  | { name: 'notifications' }
   | { name: 'menuBar' }
-  | { name: 'appearance' }
-  | { name: 'permissions' };
+  | { name: 'permissions' }
+  | { name: 'settings'; page: SettingsPage };
 
-/** An accent the instance offers, by the name it stores. */
-function accentName(name: string): string {
-  switch (name) {
-    case 'indigo':
-      return t('me.appearance.accentIndigo');
-    case 'teal':
-      return t('me.appearance.accentTeal');
-    case 'clay':
-      return t('me.appearance.accentClay');
-    case 'violet':
-      return t('me.appearance.accentViolet');
-    default:
-      return name;
-  }
-}
-
-/** The user's theme, shared by the overview and the appearance page. Its
- * reads and saves belong to the section, not to a page: one the user left
- * still lands, so the overview and the host follow a save made just
- * before going back. A read that began before a save answers with the
- * theme as it was, so it is dropped. */
-type ThemeStore = {
-  value: () => ThemeSettings | null;
-  failed: () => unknown;
-  saving: () => boolean;
-  /** Reads the theme, unless a read is under way. */
-  read: () => void;
-  /** Reads it once more after a read under way: it may have changed since. */
-  readAgain: () => void;
-  /** Saves a change and has the host draw it; throws when the instance
-   * refused it. */
-  save: (change: { theme: string } | { accent: string }) => Promise<void>;
-  dispose: () => void;
-};
-
-function createThemeStore(ctx: Ctx): ThemeStore {
-  const controller = new AbortController();
-  const value = signal<ThemeSettings | null>(null);
-  const failed = signal<unknown>(null);
-  const saving = signal(false);
-  let saves = 0;
-  let reading = false;
-  const load = oneAtATime(() => {
-    reading = true;
-    const since = saves;
-    failed.set(null);
-    return ctx.instance
-      .themeSettings(controller.signal)
-      .then(
-        (settings) => {
-          if (since === saves) value.set(settings);
-        },
-        (error) => {
-          if (since === saves && !isCancelled(error)) failed.set(error);
-        },
-      )
-      .finally(() => {
-        reading = false;
-      });
-  });
-  return {
-    value,
-    failed,
-    saving,
-    read() {
-      if (!reading) void load();
-    },
-    readAgain: () => void load(),
-    async save(change) {
-      if (untracked(saving)) return;
-      saving.set(true);
-      try {
-        const settings = await ctx.instance.setTheme(change, controller.signal);
-        saves++;
-        failed.set(null);
-        value.set(settings);
-        // The host reads the theme again and draws it, here and in Apps.
-        ctx.host.themeChanged?.();
-      } finally {
-        saving.set(false);
-      }
-    },
-    dispose() {
-      controller.abort();
-    },
-  };
-}
-
-export function Me(props: { ctx: Ctx; language: LanguageState }) {
+export function Me(props: {
+  ctx: Ctx;
+  language: LanguageState;
+  screens: SettingsScreens;
+  /** The page a link asked for, until Me shows it; `null`: Me's own. */
+  opening: () => { page: SettingsPage | null } | null;
+  onOpening: () => void;
+  /** Shows what a path of the instance names, in another section too. */
+  openLink: (path: string) => void;
+}) {
   const nav = createNavStack<Route>([{ name: 'me' }]);
-  const theme = createThemeStore(props.ctx);
-  cleanup(() => theme.dispose());
+  const theme = createThemeState(props.ctx);
+  const account = createAccount(props.ctx);
+  cleanup(account.dispose);
+  effect(() => {
+    const request = props.opening();
+    if (!request) return;
+    untracked(() => {
+      nav.popToRoot();
+      if (request.page) nav.push({ name: 'settings', page: request.page });
+      props.onOpening();
+    });
+  });
+  const {
+    AboutHatch,
+    Account,
+    AgentRunner,
+    AiProviders,
+    Appearance,
+    Backends,
+    Builder,
+    DeliverySettings,
+    Tailscale,
+    Users,
+  } = props.screens;
+  const settings = (page: SettingsPage) => {
+    // Here, not in the page: its file may still be on its way, and a browser's
+    // address changes with the step that leads to it.
+    props.ctx.showsAt(() => `/settings/${page}`);
+    switch (page) {
+      case 'about':
+        return <AboutHatch ctx={props.ctx} />;
+      case 'account':
+        return <Account ctx={props.ctx} account={account} />;
+      case 'agent-runner':
+        return (
+          <AgentRunner
+            ctx={props.ctx}
+            openChat={(id) =>
+              props.openLink(`/agent/${encodeURIComponent(id)}`)
+            }
+          />
+        );
+      case 'appearance':
+        return <Appearance ctx={props.ctx} theme={theme} />;
+      case 'backends':
+        return <Backends ctx={props.ctx} />;
+      case 'builder':
+        return <Builder ctx={props.ctx} />;
+      case 'notifications':
+        return <DeliverySettings ctx={props.ctx} />;
+      case 'providers':
+        return <AiProviders ctx={props.ctx} />;
+      case 'tailscale':
+        return <Tailscale ctx={props.ctx} />;
+      case 'users':
+        return <Users ctx={props.ctx} />;
+    }
+  };
   return (
     <NavStack stack={nav}>
       {(route) => {
         switch (route.name) {
-          case 'notifications':
-            return <NotificationSettings ctx={props.ctx} />;
           case 'menuBar':
             return <MenuBarSettings ctx={props.ctx} />;
-          case 'appearance':
-            return <Appearance ctx={props.ctx} theme={theme} />;
           case 'permissions':
             // Only opened where the host has them.
             return (
@@ -176,13 +151,17 @@ export function Me(props: { ctx: Ctx; language: LanguageState }) {
                 consents={props.ctx.host.consents as HostConsents}
               />
             );
+          case 'settings':
+            return settings(route.page);
           default:
             return (
               <Overview
                 ctx={props.ctx}
                 language={props.language}
                 theme={theme}
+                account={account}
                 open={(name) => nav.push({ name })}
+                openSettings={(page) => nav.push({ name: 'settings', page })}
               />
             );
         }
@@ -194,19 +173,16 @@ export function Me(props: { ctx: Ctx; language: LanguageState }) {
 function Overview(props: {
   ctx: Ctx;
   language: LanguageState;
-  theme: ThemeStore;
-  open: (
-    name: 'notifications' | 'menuBar' | 'appearance' | 'permissions',
-  ) => void;
+  theme: ThemeState;
+  account: AccountState;
+  open: (name: 'menuBar' | 'permissions') => void;
+  openSettings: (page: SettingsPage) => void;
 }) {
-  const { ctx, language } = props;
+  const { ctx, language, account } = props;
   const { host, instance } = ctx;
   const controller = new AbortController();
   cleanup(() => controller.abort());
 
-  // What the host said at sign-in, until the instance answers.
-  const account = signal<AccountUser>({ ...ctx.user });
-  const avatar = signal<string | null>(null);
   const mode = signal<MessageMode | null>(null);
   const modeFailed = signal<unknown>(null);
   const picking = signal<'mode' | null>(null);
@@ -221,13 +197,6 @@ function Overview(props: {
       if (!isCancelled(error)) failed?.(error);
     });
 
-  // Each read one at a time, so the later answer is the one that stays.
-  const readAccount = oneAtATime(() =>
-    settle(instance.account(controller.signal), account.set),
-  );
-  const readAvatar = oneAtATime(() =>
-    settle(instance.userAvatar(ctx.user.id, controller.signal), avatar.set),
-  );
   /** Counts the user's own picks: a read is older than any since it began. */
   const modePicks = signal(0);
   const readMode = oneAtATime(() => {
@@ -243,24 +212,16 @@ function Overview(props: {
       },
     );
   });
-  const readTheme = () => props.theme.read();
   /** What Settings on the web changes too. */
   const readAll = () => {
-    void readAccount();
-    void readAvatar();
+    account.read();
     void readMode();
-    props.theme.readAgain();
   };
   readAll();
   cleanup(ctx.onPageLeft(readAll));
 
   const origin = instance.origin;
   const address = origin.replace(/^https?:\/\//, '');
-  const openWeb = (path: string) =>
-    void ctx.openUrl(`${origin}${path}`).catch((error) => {
-      if (!isCancelled(error))
-        Toast.error(t('me.webNotOpened'), errorText(error));
-    });
 
   const languages = languagePicker(language);
 
@@ -305,22 +266,23 @@ function Overview(props: {
     value === 'queue' ? t('me.messageModeQueue') : t('me.messageModeSteer');
   const { signOut } = host;
 
+  const findButton = titleSearch();
   return (
-    <Page title={t('me.title')} width="narrow">
+    <Page title={t('me.title')} width="narrow" actions={findButton()}>
       <Stack gap="xl" align="stretch">
         <Row gap="md" align="center">
           <Avatar
-            name={account().name || account().email || '?'}
-            src={avatar() ?? undefined}
-            colorKey={account().id}
+            name={account.user().name || account.user().email || '?'}
+            src={account.picture() ?? undefined}
+            colorKey={account.user().id}
             size="xl"
             decorative
           />
           <Stack gap="xs" grow>
             <Text size="lg" weight="strong">
-              {account().name || t('me.unnamed')}
+              {account.user().name || t('me.unnamed')}
             </Text>
-            <If when={account().email}>
+            <If when={account.user().email}>
               {(email) => (
                 <Text size="sm" tone="muted" selectable>
                   {email()}
@@ -338,12 +300,6 @@ function Overview(props: {
               value={address}
             />
             <ServerVersionItem instance={instance} />
-            <ListItem
-              icon={ctx.host.apps?.openPage ? IconSettings : IconExternalLink}
-              title={t('me.openWeb')}
-              description={t('me.openWebDescription')}
-              onPress={() => openWeb('/settings')}
-            />
             {chooseInstance ? (
               <ListItem
                 icon={IconRepeat}
@@ -358,6 +314,12 @@ function Overview(props: {
 
         <Section title={t('me.preferences')}>
           <List>
+            <ListItem
+              icon={IconUser}
+              title={t('me.account')}
+              description={t('me.accountDescription')}
+              onPress={() => props.openSettings('account')}
+            />
             {languages.item()}
             <ListItem
               icon={IconMessage}
@@ -368,19 +330,14 @@ function Overview(props: {
             />
             <ListItem
               icon={IconPalette}
-              title={t('me.appearance.title')}
+              title={t('appearance.title')}
               value={props.theme.value()?.theme?.name ?? ''}
-              description={
-                host.themeChanged ? undefined : t('me.appearance.onWeb')
-              }
-              onPress={
-                host.themeChanged ? () => props.open('appearance') : undefined
-              }
+              onPress={() => props.openSettings('appearance')}
             />
             <ListItem
               icon={IconBell}
               title={t('me.notifications')}
-              onPress={() => props.open('notifications')}
+              onPress={() => props.openSettings('notifications')}
             />
             {host.consents ? (
               <ListItem
@@ -400,15 +357,60 @@ function Overview(props: {
               />
             )}
           </If>
-          <If when={props.theme.failed()}>
+          <If when={!props.theme.asked() && props.theme.failed()}>
             {(error) => (
               <RetryNote
-                title={t('me.appearance.readFailed')}
+                title={t('appearance.readFailed')}
                 description={errorText(error())}
-                onRetry={readTheme}
+                onRetry={() => void props.theme.refresh()}
               />
             )}
           </If>
+        </Section>
+
+        <Section title={t('me.space')}>
+          <List>
+            <ListItem
+              icon={IconSparkles}
+              title={t('providers.title')}
+              onPress={() => props.openSettings('providers')}
+            />
+            <ListItem
+              icon={IconUsers}
+              title={t('users.title')}
+              onPress={() => props.openSettings('users')}
+            />
+            <ListItem
+              icon={IconCloud}
+              title={t('tailscale.title')}
+              onPress={() => props.openSettings('tailscale')}
+            />
+          </List>
+        </Section>
+
+        <Section title={t('me.status')}>
+          <List>
+            <ListItem
+              icon={IconBolt}
+              title={t('backends.title')}
+              onPress={() => props.openSettings('backends')}
+            />
+            <ListItem
+              icon={IconHammer}
+              title={t('builder.title')}
+              onPress={() => props.openSettings('builder')}
+            />
+            <ListItem
+              icon={IconRobot}
+              title={t('runner.title')}
+              onPress={() => props.openSettings('agent-runner')}
+            />
+            <ListItem
+              icon={IconInfoCircle}
+              title={t('about.title')}
+              onPress={() => props.openSettings('about')}
+            />
+          </List>
         </Section>
 
         <ThisApp host={host} onMenuBar={() => props.open('menuBar')} />
@@ -423,9 +425,6 @@ function Overview(props: {
             {t('me.signOutInHost')}
           </Text>
         )}
-        <Text size="sm" tone="muted">
-          {t('me.accountOnWeb')}
-        </Text>
       </Stack>
 
       {languages.dialog()}
@@ -452,153 +451,6 @@ function Overview(props: {
           onChange={(value) => void pickMode(value as MessageMode)}
         />
       </Dialog>
-    </Page>
-  );
-}
-
-/** A theme's or an accent's colour, as a dot. */
-function Swatch(props: { color: string }): JSX.Element {
-  return (
-    <View
-      class="size-5 rounded-full border border-border"
-      style={{ backgroundColor: props.color }}
-    />
-  );
-}
-
-/** The user's theme and accent, which every client draws (the host
- * applies them: `theme`). */
-function Appearance(props: { ctx: Ctx; theme: ThemeStore }) {
-  const { ctx } = props;
-  ctx.showsAt(() => '/settings/appearance');
-  const controller = new AbortController();
-  cleanup(() => controller.abort());
-  const themes = signal<ThemeChoice[] | null>(null);
-  const failed = signal<unknown>(null);
-  const saving = () => props.theme.saving();
-  const read = () => {
-    failed.set(null);
-    ctx.instance.themes(controller.signal).then(themes.set, (error) => {
-      if (!isCancelled(error)) failed.set(error);
-    });
-    if (!untracked(props.theme.value)) props.theme.read();
-  };
-  read();
-
-  // Outlives the page: a failure shows wherever the user went.
-  const save = (change: { theme: string } | { accent: string }) =>
-    props.theme.save(change).catch((error) => {
-      if (!isCancelled(error))
-        Toast.error(t('me.appearance.saveFailed'), errorText(error));
-    });
-
-  const chosen = (yes: boolean) =>
-    yes ? <Icon icon={IconCheck} tone="accent" label={t('me.chosen')} /> : null;
-
-  return (
-    <Page title={t('me.appearance.title')} width="narrow">
-      <Stack gap="xl" align="stretch">
-        <Section
-          title={t('me.appearance.accent')}
-          description={t('me.appearance.accentDescription')}
-        >
-          <If
-            when={props.theme.value()}
-            else={
-              props.theme.failed() ? (
-                <RetryNote
-                  title={t('me.appearance.readFailed')}
-                  description={errorText(props.theme.failed())}
-                  onRetry={() => props.theme.read()}
-                />
-              ) : (
-                <Skeleton />
-              )
-            }
-          >
-            {(settings) => (
-              <List
-                items={[
-                  ...settings().accents.map((accent) => ({
-                    value: accent.name,
-                    label: accentName(accent.name),
-                    color: accent.color,
-                  })),
-                  {
-                    value: '',
-                    label: t('me.appearance.themeColour'),
-                    color: settings().theme?.primary ?? '#000000',
-                  },
-                ]}
-                getKey={(option) => option.value}
-                renderItem={(option) => (
-                  <ListItem
-                    title={option().label}
-                    disabled={saving()}
-                    control={
-                      <Row gap="sm" align="center">
-                        {chosen(settings().accent === option().value)}
-                        <Swatch color={option().color} />
-                      </Row>
-                    }
-                    onPress={() => void save({ accent: option().value })}
-                  />
-                )}
-              />
-            )}
-          </If>
-        </Section>
-        <Section
-          title={t('me.appearance.theme')}
-          description={t('me.appearance.themeDescription')}
-        >
-          <If
-            when={themes()}
-            else={
-              failed() ? (
-                <RetryNote
-                  title={t('me.appearance.themesFailed')}
-                  description={errorText(failed())}
-                  onRetry={read}
-                />
-              ) : (
-                <Skeleton />
-              )
-            }
-          >
-            {(list) => (
-              <List
-                items={list()}
-                getKey={(theme) => theme.id}
-                renderItem={(theme) => (
-                  <ListItem
-                    title={theme().name}
-                    description={[
-                      theme().appearance === 'dark'
-                        ? t('me.appearance.dark')
-                        : t('me.appearance.light'),
-                      theme().source === 'custom'
-                        ? t('me.appearance.custom')
-                        : null,
-                      theme().valid ? null : t('me.appearance.invalid'),
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                    disabled={saving() || !theme().valid}
-                    control={
-                      <Row gap="sm" align="center">
-                        {chosen(props.theme.value()?.theme?.id === theme().id)}
-                        <Swatch color={theme().primary} />
-                      </Row>
-                    }
-                    onPress={() => void save({ theme: theme().id })}
-                  />
-                )}
-              />
-            )}
-          </If>
-        </Section>
-      </Stack>
     </Page>
   );
 }

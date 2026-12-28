@@ -13,31 +13,65 @@ import {
   errorCodeOf,
   throwIfAborted,
 } from './errors';
+import type { ProviderRefusal } from './errors';
 import {
   readAccountUser,
+  readAppTheme,
   readLanguage,
   readMessageMode,
+  readSavedTheme,
   readServerBuild,
   readThemePage,
   readThemeSettings,
+  readThemedApps,
 } from './account';
 import type {
   AccountUser,
+  AppThemeChange,
+  AppThemeSettings,
   Language,
   MessageMode,
   ServerBuild,
   ThemeChoice,
   ThemeSettings,
+  ThemedApp,
 } from './account';
-import { readAppDetail, readAppList } from './apps';
+import { readThemeProblems } from './theme-document';
+import type { ThemeDocument, ThemeProblem } from './theme-document';
 import {
+  readBackend,
+  readBackends,
+  readBuilderOverview,
+  readRunnerStatus,
+} from './status';
+import type { AppBackend, BuilderOverview, RunnerStatus } from './status';
+import {
+  readAppTasks,
+  readStartedRun,
+  readAppRuns,
+  readTaskRun,
+  readTaskRuns,
+} from './tasks';
+import type { AppRunPage, AppTasks, TaskRunDetail, TaskRunPage } from './tasks';
+import { readAppDetail, readAppList } from './apps';
+import { envelope, readConnectStream } from './connect-stream';
+import {
+  deskChange,
+  readAvailableWidgets,
   readDashboardDetail,
   readDashboardList,
   readDashboardUpdate,
   readPinned,
   readPins,
 } from './desk';
-import type { DashboardDetail, DashboardSummary, PinnedApp } from './desk';
+import type {
+  AvailableWidget,
+  DashboardDetail,
+  DashboardSummary,
+  DeskChange,
+  PinnedApp,
+} from './desk';
+import type { LayoutRequest } from './dashboard-draft';
 import { readHandoff } from './handoff';
 import type { Handoff } from './handoff';
 import { messageParts } from './mentions';
@@ -49,22 +83,48 @@ import {
   readCurrentDevice,
   readNotificationDetail,
   changesTheme,
+  filterSource,
   readNotificationEvent,
   saysAppsChanged,
   readNotificationPage,
   readReadState,
+  readSources,
   readVersionsPage,
 } from './notifications';
 import type {
   NotificationAnswer,
   NotificationDetail,
   NotificationEvent,
+  NotificationFilters,
   NotificationPage,
   NotificationReadState,
+  NotificationSources,
   NotificationVersionsPage,
   PushDevice,
   ReadFrom,
 } from './notifications';
+import {
+  homepageInput,
+  readApiKeys,
+  readAppRoutes,
+  readAvatarPath,
+  readBackgroundMinutes,
+  readCreatedApiKey,
+  readHomepage,
+  readHomepageSettings,
+  readLoginSessions,
+  readPasskeys,
+} from './own-account';
+import type {
+  ApiKey,
+  AppRoute,
+  Homepage,
+  HomepageSettings,
+  HomepageTarget,
+  LoginSession,
+  OwnPage,
+  Passkey,
+} from './own-account';
 import type { ReplyAnswers } from './shared/reply.gen';
 import { readEventStream, streamRunEvents } from './stream';
 import type { StreamOptions, StreamResult } from './stream';
@@ -87,13 +147,16 @@ import type {
 
 export type InstanceOptions = {
   origin: string;
-  /** The current token: the host may replace it while the UI runs. */
-  token: () => string;
+  /** The current token: the host may replace it while the UI runs. `null`:
+   * the browser sends the session's cookie. */
+  token: () => string | null;
   /** The instance refused `token`, the one the request carried (the host
    * may have replaced it meanwhile). */
-  onUnauthenticated?: (token: string) => void;
+  onUnauthenticated?: (token: string | null) => void;
   /** Defaults to the global `fetch`. */
   fetch?: typeof fetch;
+  /** Sends a file as one body: browsers stream none, or only over HTTP/2. */
+  wholeUploads?: boolean;
 };
 
 export type RunCreated = {
@@ -181,17 +244,51 @@ function pathId(id: string): string {
   return id;
 }
 
+type PublicError = {
+  code?: string;
+  widgets?: string[];
+  refusal?: ProviderRefusal;
+};
+
+/** What the platform says of its own in a Connect error, in the `debug` of
+ * its details: its code, where that says more than Connect's
+ * (`PublicError`), the widgets a dashboard was refused for and what an AI
+ * provider answered. */
+function publicErrorOf(body: unknown): PublicError {
+  const said: PublicError = {};
+  if (!record(body) || !Array.isArray(body.details)) return said;
+  for (const detail of body.details) {
+    if (!record(detail) || !record(detail.debug)) continue;
+    const { code, details, status, widgetIds } = detail.debug;
+    if (detail.type === 'hatch.platform.v1.PublicError') {
+      if (typeof code === 'string') said.code = code;
+    } else if (
+      detail.type === 'hatch.platform.v1.DashboardWidgetsUnavailable' &&
+      Array.isArray(widgetIds)
+    )
+      said.widgets = widgetIds.filter((id) => typeof id === 'string');
+    else if (detail.type === 'hatch.platform.v1.ProviderListRefused')
+      said.refusal = {
+        status: typeof status === 'number' ? status : 0,
+        details: typeof details === 'string' ? details : '',
+      };
+  }
+  return said;
+}
+
 export class Instance {
   readonly origin: string;
-  private readonly token: () => string;
+  private readonly token: () => string | null;
   private readonly fetcher: typeof fetch;
-  private readonly onUnauthenticated?: (token: string) => void;
+  private readonly onUnauthenticated?: (token: string | null) => void;
+  private readonly wholeUploads: boolean;
 
   constructor(options: InstanceOptions) {
     this.origin = options.origin;
     this.token = options.token;
     this.fetcher = options.fetch ?? ((input, init) => fetch(input, init));
     this.onUnauthenticated = options.onUnauthenticated;
+    this.wholeUploads = options.wholeUploads ?? false;
   }
 
   /** Requests that have not finished, so `dispose` can end them. */
@@ -217,6 +314,9 @@ export class Instance {
     path: string,
     init: RequestInit & {
       timeoutMs?: number;
+      /** The body, where it takes time to make: within the deadline, and
+       * until `signal` stops it. */
+      prepare?: (signal: AbortSignal) => Promise<Blob>;
     },
     read: (response: Response) => Promise<T>,
   ): Promise<T> {
@@ -239,15 +339,18 @@ export class Instance {
       try {
         response = await this.fetcher(`${this.origin}${path}`, {
           ...init,
+          ...(init.prepare
+            ? { body: await init.prepare(controller.signal) }
+            : {}),
           signal: controller.signal,
           headers: {
             ...(init.headers as Record<string, string> | undefined),
-            authorization: `Bearer ${token}`,
+            ...(token === null ? {} : { authorization: `Bearer ${token}` }),
           },
-          // The token goes to the instance only: never through a redirect,
-          // a cookie or a cache.
+          // The session goes to the instance only: never through a redirect
+          // or a cache, and either as the token or as the cookie.
           redirect: 'error',
-          credentials: 'omit',
+          credentials: token === null ? 'same-origin' : 'omit',
           cache: 'no-store',
         });
       } catch (error) {
@@ -324,10 +427,14 @@ export class Instance {
           : record(body) && typeof body.error === 'string'
             ? body.error
             : `HTTP ${response.status}`;
+      const said = publicErrorOf(body);
       throw new UiError(
-        errorCodeOf(response.status, code),
+        errorCodeOf(response.status, code, said.code),
         message,
         response.status,
+        said.widgets,
+        said.refusal,
+        typeof code === 'string',
       );
     }
     return body;
@@ -339,10 +446,12 @@ export class Instance {
     method: string,
     input: Record<string, unknown>,
     signal?: AbortSignal,
+    timeoutMs?: number,
   ): Promise<unknown> {
     return this.request(
       `/api/rpc/hatch.platform.v1.${service}/${method}`,
       {
+        timeoutMs,
         method: 'POST',
         headers: {
           'content-type': 'application/json',
@@ -352,6 +461,65 @@ export class Instance {
         signal,
       },
       (response) => this.json(response),
+    );
+  }
+
+  /** A Connect call the instance answers with messages until it has no more,
+   * over one connection. It says something at least every `idleTimeoutMs`. */
+  async streamRpc(
+    service: string,
+    method: string,
+    input: Record<string, unknown>,
+    options: {
+      signal?: AbortSignal;
+      idleTimeoutMs: number;
+      onMessage: (message: unknown) => void;
+    },
+  ): Promise<void> {
+    // The deadline covers the headers; the stream has its own.
+    const body = await this.request(
+      `/api/rpc/hatch.platform.v1.${service}/${method}`,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/connect+json',
+          'connect-protocol-version': '1',
+        },
+        body: envelope(input),
+        signal: options.signal,
+      },
+      async (response) => {
+        if (!response.ok) await this.json(response);
+        if (
+          response.body &&
+          response.headers
+            .get('content-type')
+            ?.toLowerCase()
+            .startsWith('application/connect+json')
+        )
+          return response.body;
+        void response.body?.cancel().catch(() => undefined);
+        throw new UiError(
+          'invalid_response',
+          'The instance did not return a stream.',
+          response.status,
+        );
+      },
+    );
+    await readConnectStream(
+      body,
+      {
+        signal: options.signal,
+        idleTimeoutMs: options.idleTimeoutMs,
+        idleMessage: 'The stream stopped responding.',
+        brokenMessage: 'The stream was interrupted.',
+      },
+      options.onMessage,
+      (error) =>
+        new UiError(
+          errorCodeOf(0, error.code, publicErrorOf(error).code),
+          typeof error.message === 'string' ? error.message : 'It failed.',
+        ),
     );
   }
 
@@ -434,6 +602,108 @@ export class Instance {
     );
   }
 
+  /** The tasks the App `id` runs now, and how busy they are. */
+  async appTasks(id: string, signal?: AbortSignal): Promise<AppTasks> {
+    return readAppTasks(
+      await this.rpc('AppService', 'ListAppTasks', { id }, signal),
+    );
+  }
+
+  /** Starts `task` with `input`: it waits its turn, or failed at once when
+   * the instance did not take the input. */
+  async runTask(
+    id: string,
+    task: string,
+    input: Record<string, unknown>,
+  ): Promise<{ runId: string; rejected: boolean }> {
+    return readStartedRun(
+      await this.rpc('AppService', 'RunAppTask', { id, task, input }),
+    );
+  }
+
+  /** A page of the runs of the App `id`, or of one `task` of it. */
+  async taskRuns(
+    id: string,
+    page: { task?: string; limit: number; cursor?: string | null },
+    signal?: AbortSignal,
+  ): Promise<TaskRunPage> {
+    return readTaskRuns(
+      await this.rpc(
+        'AppService',
+        'ListAppTaskRuns',
+        {
+          id,
+          limit: page.limit,
+          ...(page.task ? { task: page.task } : {}),
+          ...(page.cursor ? { cursor: page.cursor } : {}),
+        },
+        signal,
+      ),
+    );
+  }
+
+  /** A page of the runs of every App. */
+  async allTaskRuns(
+    page: { limit: number; cursor?: string | null },
+    signal?: AbortSignal,
+  ): Promise<AppRunPage> {
+    return readAppRuns(
+      await this.rpc(
+        'AppService',
+        'ListTaskRuns',
+        {
+          limit: page.limit,
+          ...(page.cursor ? { cursor: page.cursor } : {}),
+        },
+        signal,
+      ),
+    );
+  }
+
+  async taskRun(
+    id: string,
+    runId: string,
+    signal?: AbortSignal,
+  ): Promise<TaskRunDetail> {
+    return readTaskRun(
+      await this.rpc('AppService', 'GetAppTaskRun', { id, runId }, signal),
+    );
+  }
+
+  /** Answers whether it stopped: `false` when it had ended before. */
+  async cancelTaskRun(id: string, runId: string): Promise<boolean> {
+    const answer = await this.rpc('AppService', 'CancelAppTaskRun', {
+      id,
+      runId,
+    });
+    return record(answer) && answer.canceled === true;
+  }
+
+  /** The secret the webhooks of the App `id` take now; `null` where none of
+   * them asks for one, or the App has none yet. */
+  async webhookSecret(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    const answer = await this.rpc(
+      'AppService',
+      'GetAppWebhookSecret',
+      { id },
+      signal,
+    );
+    if (record(answer)) {
+      if (typeof answer.secret === 'string' && answer.secret)
+        return answer.secret;
+      if (answer.state === 'missing' || answer.state === 'unused') return null;
+    }
+    throw new UiError('invalid_response', 'The instance sent no secret.');
+  }
+
+  /** Replaces the secret of every webhook of the App `id`. */
+  async newWebhookSecret(id: string): Promise<void> {
+    await this.rpc('AppService', 'RotateAppWebhookSecret', { id });
+  }
+
   /** The user's dashboards in their order (`ListDashboards`, unpaged). */
   async listDashboards(signal?: AbortSignal): Promise<DashboardSummary[]> {
     return readDashboardList(
@@ -466,26 +736,144 @@ export class Instance {
     );
   }
 
-  /** The pinned Apps in the user's order (`ListPins`, unpaged). */
-  async listPins(signal?: AbortSignal): Promise<PinnedApp[]> {
-    return readPins(await this.rpc('PinService', 'ListPins', {}, signal));
+  /** Makes a dashboard without widgets, pinned and last in the user's
+   * order (`CreateDashboard`). */
+  async createDashboard(
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<DashboardSummary> {
+    return readDashboardUpdate(
+      await this.rpc('DashboardService', 'CreateDashboard', { name }, signal),
+    );
   }
 
-  /** Pins the App at its home, or finds its pin (`PinApp` `ifAbsent`). */
-  async pinApp(appId: string, signal?: AbortSignal): Promise<PinnedApp> {
-    return readPinned(
+  /** Changes a dashboard's name or description; an empty description
+   * clears it (`UpdateDashboard`). */
+  async updateDashboard(
+    id: string,
+    changes: { name?: string; description?: string },
+    signal?: AbortSignal,
+  ): Promise<DashboardSummary> {
+    return readDashboardUpdate(
       await this.rpc(
-        'PinService',
-        'PinApp',
-        { app: appId, ifAbsent: true },
+        'DashboardService',
+        'UpdateDashboard',
+        { id, ...changes },
         signal,
       ),
     );
   }
 
+  /** Deletes a dashboard with its layout; the last one stays
+   * (`DeleteDashboard`). */
+  async deleteDashboard(id: string, signal?: AbortSignal): Promise<void> {
+    await this.rpc('DashboardService', 'DeleteDashboard', { id }, signal);
+  }
+
+  /** The widgets the Apps offer (`ListAvailableWidgets`, unpaged). */
+  async availableWidgets(signal?: AbortSignal): Promise<AvailableWidget[]> {
+    return readAvailableWidgets(
+      await this.rpc('DashboardService', 'ListAvailableWidgets', {}, signal),
+    );
+  }
+
+  /** Saves a dashboard's widgets and its layouts as one change; answers the
+   * dashboard as saved (`SaveDashboardLayout`, the CLI's `hatch dashboard
+   * save`). A `conflict` when it changed since the request's revision, or a
+   * widget is no longer offered: nothing is saved. */
+  async saveDashboardLayout(
+    request: LayoutRequest,
+    signal?: AbortSignal,
+  ): Promise<DashboardDetail> {
+    return readDashboardDetail(
+      await this.rpc(
+        'DashboardService',
+        'SaveDashboardLayout',
+        request,
+        signal,
+      ),
+    );
+  }
+
+  /** Pins or unpins a dashboard for the user (`SetDashboardPinned`). */
+  async setDashboardPinned(
+    dashboardId: string,
+    pinned: boolean,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.rpc(
+      'PinService',
+      'SetDashboardPinned',
+      { dashboardId, pinned },
+      signal,
+    );
+  }
+
+  /** Puts the user's dashboards in this order; those left out follow in
+   * the order they had (`ReorderDashboards`). */
+  async reorderDashboards(
+    dashboardIds: readonly string[],
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.rpc('PinService', 'ReorderDashboards', { dashboardIds }, signal);
+  }
+
+  /** The pinned Apps in the user's order (`ListPins`, unpaged). */
+  async listPins(signal?: AbortSignal): Promise<PinnedApp[]> {
+    return readPins(await this.rpc('PinService', 'ListPins', {}, signal));
+  }
+
+  /** Pins the App at its home, or finds its pin (`PinApp` `ifAbsent`);
+   * `again` makes one more in any case. */
+  async pinApp(
+    appId: string,
+    { again }: { again: boolean },
+    signal?: AbortSignal,
+  ): Promise<PinnedApp> {
+    return readPinned(
+      await this.rpc(
+        'PinService',
+        'PinApp',
+        { app: appId, ...(again ? {} : { ifAbsent: true }) },
+        signal,
+      ),
+    );
+  }
+
+  /** Changes a pin's name, the page it opens (`''` its App's home), or both
+   * (`UpdateAppPin`). */
+  async updatePin(
+    id: string,
+    { label, route }: { label?: string; route?: string },
+    signal?: AbortSignal,
+  ): Promise<PinnedApp> {
+    return readPinned(
+      await this.rpc(
+        'PinService',
+        'UpdateAppPin',
+        {
+          id,
+          ...(label === undefined ? {} : { label }),
+          ...(route === undefined ? {} : { entryHash: route }),
+        },
+        signal,
+      ),
+    );
+  }
+
+  /** Puts the pins in this order (`ReorderAppPins`). */
+  async reorderPins(pinIds: string[], signal?: AbortSignal): Promise<void> {
+    await this.rpc('PinService', 'ReorderAppPins', { pinIds }, signal);
+  }
+
   /** Removes one pin (`UnpinApp` `pinId`). */
   async unpin(pinId: string, signal?: AbortSignal): Promise<void> {
     await this.rpc('PinService', 'UnpinApp', { pinId }, signal);
+  }
+
+  /** Removes every pin of the App (`UnpinApp` `app`). */
+  async unpinApp(appId: string, signal?: AbortSignal): Promise<void> {
+    await this.rpc('PinService', 'UnpinApp', { app: appId }, signal);
   }
 
   /** A one-use ticket that signs a web view in to the instance as this
@@ -512,21 +900,46 @@ export class Instance {
   }
 
   /** The user's picture at 128 pixels, as `appIcon` reads one; `null`
-   * while they have none (the instance answers 404). */
-  async userAvatar(
-    userId: string,
+   * while they have none. */
+  async avatar(signal?: AbortSignal): Promise<string | null> {
+    const path = readAvatarPath(
+      await this.rpc('AccountService', 'GetAvatar', {}, signal),
+    );
+    return path
+      ? this.image(`${path}&size=128`, signal, { missing: null })
+      : null;
+  }
+
+  /** Another user's picture (`Person.picture`) at 64 pixels, the same way. An
+   * address outside the instance is none of ours to show. */
+  async userPicture(
+    path: string,
     signal?: AbortSignal,
   ): Promise<string | null> {
-    return this.image(
-      `/api/users/${encodeURIComponent(userId)}/avatar?size=128`,
-      signal,
-      { missing: null },
+    return /^\/api\/users\/[^/?#]+\/avatar\?v=[A-Za-z0-9_-]+$/.test(path)
+      ? this.image(`${path}&size=64`, signal, { missing: null })
+      : null;
+  }
+
+  /** `base64`: a PNG, JPEG or WebP image of `MAX_AVATAR_BYTES` at most, which
+   * the instance crops to a square. */
+  async setAvatar(base64: string): Promise<void> {
+    await this.rpc(
+      'AccountService',
+      'SetAvatar',
+      { image: base64 },
+      undefined,
+      uploadDeadlineMs(base64.length),
     );
+  }
+
+  async clearAvatar(): Promise<void> {
+    await this.rpc('AccountService', 'ClearAvatar', {});
   }
 
   /** A stored image as a `data:` URL; `null` when it is not a PNG, JPEG or
    * WebP image, or (with `missing`) when the instance has none. */
-  private async image(
+  async image(
     path: string,
     signal?: AbortSignal,
     options: { missing?: null } = {},
@@ -565,6 +978,120 @@ export class Instance {
     );
   }
 
+  async setName(name: string): Promise<void> {
+    await this.rpc('AccountService', 'SetName', { name });
+  }
+
+  /** Signs every other session of the user out. */
+  async changePassword(current: string, next: string): Promise<void> {
+    await this.rpc('AccountService', 'ChangePassword', {
+      currentPassword: current,
+      newPassword: next,
+    });
+  }
+
+  /** All of a list about the user, page after page. */
+  private async ownList<T>(
+    method: string,
+    read: (value: unknown) => OwnPage<T>,
+    signal?: AbortSignal,
+  ): Promise<T[]> {
+    const all: T[] = [];
+    let cursor: string | null = null;
+    do {
+      const page: OwnPage<T> = read(
+        await this.rpc(
+          'AccountService',
+          method,
+          { limit: 100, ...(cursor ? { cursor } : {}) },
+          signal,
+        ),
+      );
+      all.push(...page.items);
+      cursor = page.nextCursor;
+    } while (cursor);
+    return all;
+  }
+
+  loginSessions(signal?: AbortSignal): Promise<LoginSession[]> {
+    return this.ownList('ListLoginSessions', readLoginSessions, signal);
+  }
+
+  async revokeLoginSession(sessionId: string): Promise<void> {
+    await this.rpc('AccountService', 'RevokeLoginSession', { sessionId });
+  }
+
+  apiKeys(signal?: AbortSignal): Promise<ApiKey[]> {
+    return this.ownList('ListApiKeys', readApiKeys, signal);
+  }
+
+  /** `expiresInSeconds: null`: never. The answer is the only one that holds
+   * the key itself. */
+  async createApiKey(
+    name: string,
+    expiresInSeconds: number | null,
+  ): Promise<{ apiKey: ApiKey; key: string }> {
+    return readCreatedApiKey(
+      await this.rpc('AccountService', 'CreateApiKey', {
+        name,
+        ...(expiresInSeconds === null ? {} : { expiresInSeconds }),
+      }),
+    );
+  }
+
+  async revokeApiKey(apiKeyId: string): Promise<void> {
+    await this.rpc('AccountService', 'RevokeApiKey', { apiKeyId });
+  }
+
+  passkeys(signal?: AbortSignal): Promise<Passkey[]> {
+    return this.ownList('ListPasskeys', readPasskeys, signal);
+  }
+
+  async renamePasskey(passkeyId: string, name: string): Promise<void> {
+    await this.rpc('AccountService', 'RenamePasskey', { passkeyId, name });
+  }
+
+  async deletePasskey(passkeyId: string): Promise<void> {
+    await this.rpc('AccountService', 'DeletePasskey', { passkeyId });
+  }
+
+  /** The page Hatch opens on for the user. */
+  async homepage(signal?: AbortSignal): Promise<HomepageSettings> {
+    return readHomepageSettings(
+      await this.rpc('PreferenceService', 'GetHomepage', {}, signal),
+    );
+  }
+
+  async setHomepage(target: HomepageTarget): Promise<Homepage> {
+    return readHomepage(
+      await this.rpc('PreferenceService', 'SetHomepage', {
+        target: homepageInput(target),
+      }),
+    );
+  }
+
+  /** The pages an App says it has. */
+  async appRoutes(id: string, signal?: AbortSignal): Promise<AppRoute[]> {
+    return readAppRoutes(
+      await this.rpc('AppService', 'GetApp', { id }, signal),
+    );
+  }
+
+  /** How long an App left in the background keeps running. */
+  async backgroundMinutes(signal?: AbortSignal): Promise<number> {
+    return readBackgroundMinutes(
+      await this.rpc('PreferenceService', 'GetDeskPreferences', {}, signal),
+    );
+  }
+
+  async setBackgroundMinutes(minutes: number): Promise<number> {
+    return readBackgroundMinutes(
+      await this.rpc('PreferenceService', 'UpdateDeskPreferences', {
+        backgroundAppMinutes: minutes,
+      }),
+    );
+  }
+
   /** The commit the instance runs. */
   async serverBuild(signal?: AbortSignal): Promise<ServerBuild> {
     return readServerBuild(
@@ -572,9 +1099,106 @@ export class Instance {
     );
   }
 
+  /** The backend of every deployed App that has one, by App id. */
+  async backends(signal?: AbortSignal): Promise<AppBackend[]> {
+    const all: AppBackend[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = readBackends(
+        await this.rpc(
+          'AppService',
+          'ListAppBackends',
+          { limit: 100, ...(cursor ? { cursor } : {}) },
+          signal,
+        ),
+      );
+      all.push(...page.items);
+      cursor = page.nextCursor;
+    } while (cursor);
+    return all;
+  }
+
+  /** The backend of one App. One that is archived, was never deployed or has
+   * no backend is refused. */
+  async backend(appId: string, signal?: AbortSignal): Promise<AppBackend> {
+    return readBackend(
+      await this.rpc('AppService', 'GetAppBackend', { id: appId }, signal),
+    );
+  }
+
+  async startBackend(appId: string, signal?: AbortSignal): Promise<AppBackend> {
+    return readBackend(
+      await this.rpc('AppService', 'StartAppBackend', { id: appId }, signal),
+    );
+  }
+
+  /** Stops it once its requests are done; `force` ends those too. */
+  async stopBackend(
+    appId: string,
+    force: boolean,
+    signal?: AbortSignal,
+  ): Promise<AppBackend> {
+    return readBackend(
+      await this.rpc(
+        'AppService',
+        'StopAppBackend',
+        { id: appId, force },
+        signal,
+      ),
+    );
+  }
+
+  async restartBackend(
+    appId: string,
+    signal?: AbortSignal,
+  ): Promise<AppBackend> {
+    return readBackend(
+      await this.rpc('AppService', 'RestartAppBackend', { id: appId }, signal),
+    );
+  }
+
+  /** The Builders, and the oldest deployments that have not finished. */
+  async builderOverview(signal?: AbortSignal): Promise<BuilderOverview> {
+    const [info, queue] = await Promise.all([
+      this.rpc('ServerService', 'GetServerInfo', {}, signal),
+      this.rpc('AppService', 'ListDeploymentQueue', { limit: 100 }, signal),
+    ]);
+    return readBuilderOverview(info, queue);
+  }
+
+  async cancelDeployment(
+    appId: string,
+    deploymentId: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.rpc(
+      'AppService',
+      'CancelAppDeployment',
+      { id: appId, deploymentId },
+      signal,
+    );
+  }
+
+  /** The Agent Runners and the runs they carry. */
+  async runnerStatus(signal?: AbortSignal): Promise<RunnerStatus> {
+    return readRunnerStatus(
+      await this.rpc('ServerService', 'GetAgentRunnerStatus', {}, signal),
+    );
+  }
+
+  /** Hears how messages are delivered whenever the instance says it, on
+   * whichever screen that was asked or changed. */
+  onMessageMode: ((mode: MessageMode) => void) | null = null;
+
+  private messageModeSaid(answer: unknown): MessageMode {
+    const mode = readMessageMode(answer);
+    this.onMessageMode?.(mode);
+    return mode;
+  }
+
   /** How a message sent while the Agent works is delivered. */
   async messageMode(signal?: AbortSignal): Promise<MessageMode> {
-    return readMessageMode(
+    return this.messageModeSaid(
       await this.rpc('PreferenceService', 'GetAgentPreferences', {}, signal),
     );
   }
@@ -583,7 +1207,7 @@ export class Instance {
     messageMode: MessageMode,
     signal?: AbortSignal,
   ): Promise<MessageMode> {
-    return readMessageMode(
+    return this.messageModeSaid(
       await this.rpc(
         'PreferenceService',
         'UpdateAgentPreferences',
@@ -681,6 +1305,109 @@ export class Instance {
     );
   }
 
+  /** What is wrong with a theme; none when it can be saved.
+   * `withCurrentAccent`: with the user's accent over it too, as the instance
+   * checks the theme they use. */
+  async checkTheme(
+    document: ThemeDocument,
+    withCurrentAccent: boolean,
+  ): Promise<ThemeProblem[]> {
+    return readThemeProblems(
+      await this.rpc('ThemeService', 'ValidateTheme', {
+        document,
+        withCurrentAccent,
+      }),
+    );
+  }
+
+  /** Adds a theme to the library everyone shares; the user's stays. */
+  async createTheme(document: ThemeDocument): Promise<ThemeChoice> {
+    return readSavedTheme(
+      await this.rpc('ThemeService', 'CreateTheme', { document }),
+    );
+  }
+
+  /** Replaces a custom theme, for everyone who uses it. */
+  async updateTheme(id: string, document: ThemeDocument): Promise<ThemeChoice> {
+    return readSavedTheme(
+      await this.rpc('ThemeService', 'UpdateTheme', { id, document }),
+    );
+  }
+
+  async deleteTheme(id: string): Promise<void> {
+    await this.rpc('ThemeService', 'DeleteTheme', { id });
+  }
+
+  /** What the user gave one App. */
+  async appTheme(
+    appId: string,
+    signal?: AbortSignal,
+  ): Promise<AppThemeSettings> {
+    return readAppTheme(
+      await this.rpc('ThemeService', 'GetAppTheme', { app: appId }, signal),
+    );
+  }
+
+  async setAppTheme(
+    appId: string,
+    change: AppThemeChange,
+    signal?: AbortSignal,
+  ): Promise<AppThemeSettings> {
+    const app = { app: appId };
+    if (change === 'reset')
+      return readAppTheme(
+        await this.rpc('ThemeService', 'ResetAppTheme', app, signal),
+      );
+    const input =
+      'theme' in change
+        ? change.theme === null
+          ? { clearTheme: true }
+          : change
+        : change.accent === null
+          ? { clearAccent: true }
+          : change;
+    return readAppTheme(
+      await this.rpc(
+        'ThemeService',
+        'SetAppTheme',
+        { ...app, ...input },
+        signal,
+      ),
+    );
+  }
+
+  /** The Apps the user gave a theme or an accent; none on an instance older
+   * than those. */
+  async themedApps(signal?: AbortSignal): Promise<ThemedApp[]> {
+    const all: ThemedApp[] = [];
+    let cursor: string | null = null;
+    do {
+      const answer = readThemedApps(
+        await this.rpc(
+          'ThemeService',
+          'ListAppThemes',
+          cursor ? { limit: 200, cursor } : { limit: 200 },
+          signal,
+        ).catch((error: unknown) => {
+          if (error instanceof UiError && error.code === 'not_found') return {};
+          throw error;
+        }),
+      );
+      all.push(...answer.apps);
+      cursor = answer.nextCursor === cursor ? null : answer.nextCursor;
+    } while (cursor);
+    return all;
+  }
+
+  /** An App's theme as the hosts read it, to draw. */
+  async nativeTheme(appId: string, signal?: AbortSignal): Promise<unknown> {
+    return this.request(
+      `/api/theme/native?app=${encodeURIComponent(appId)}`,
+      { method: 'GET', signal },
+      (response) => this.json(response),
+    );
+  }
+
   /** The models messages can use and the instance's default. */
   async modelCatalog(signal?: AbortSignal): Promise<ModelCatalog> {
     return readModelCatalog(
@@ -761,21 +1488,20 @@ export class Instance {
 
   /**
    * Sends a message while the chat's run works: it waits in the chat's
-   * tray and is delivered in the user's queue or steer mode (an idle chat
-   * takes it at once: `startedRunId`). A request whose answer is lost may
+   * tray and is delivered in `mode`, else as the user prefers it (an idle
+   * chat takes it at once: `startedRunId`). A request whose answer is lost may
    * have queued it: that is `ambiguous_run`, as for `createRun`.
    */
   async enqueueMessage(
     sessionId: string,
     message: NewMessage,
-    signal?: AbortSignal,
+    mode?: MessageMode,
   ): Promise<PendingResult> {
     let answer: unknown;
     try {
       answer = await this.post(
         `/api/agent/sessions/${pathId(sessionId)}/pending`,
-        this.messageBody(message),
-        signal,
+        { ...this.messageBody(message), ...(mode ? { mode } : {}) },
       );
     } catch (error) {
       if (
@@ -1001,9 +1727,24 @@ export class Instance {
       `/api/agent/sessions/${pathId(sessionId)}/attachments/${pathId(attachmentId)}`,
       {
         method: 'PUT',
-        body,
-        // A streamed body (NSH and browsers need it said).
-        ...({ duplex: 'half' } as Record<string, unknown>),
+        ...(this.wholeUploads
+          ? {
+              prepare: async (stop) => {
+                const cancel = () =>
+                  void source.cancel().catch(() => undefined);
+                stop.addEventListener('abort', cancel, { once: true });
+                try {
+                  const whole = await new Response(body).blob();
+                  // What a stopped read leaves is a part of the file.
+                  throwIfAborted(stop);
+                  return whole;
+                } finally {
+                  stop.removeEventListener('abort', cancel);
+                }
+              },
+            }
+          : // A streamed body (NSH needs it said).
+            ({ body, duplex: 'half' } as RequestInit)),
         headers: {
           'content-type': file.type || 'application/octet-stream',
           'x-attachment-name': encodeURIComponent(file.name),
@@ -1048,6 +1789,57 @@ export class Instance {
     );
   }
 
+  /** The delivery log, last received first, a page at a time
+   * (`ListNotifications`, `order: created`). */
+  async notificationLog(
+    filters: NotificationFilters,
+    page: { limit: number; cursor: string | null },
+    signal?: AbortSignal,
+  ): Promise<NotificationPage> {
+    const source = filters.source ? filterSource(filters.source) : null;
+    return readNotificationPage(
+      await this.rpc(
+        'NotificationService',
+        'ListNotifications',
+        {
+          limit: page.limit,
+          order: 'created',
+          ...(page.cursor ? { cursor: page.cursor } : {}),
+          ...(source ? { sourceType: source.type } : {}),
+          ...(source?.id ? { sourceId: source.id } : {}),
+          ...(filters.kind ? { kind: filters.kind } : {}),
+          ...(filters.status ? { status: filters.status } : {}),
+          ...(filters.replyState ? { replyState: filters.replyState } : {}),
+        },
+        signal,
+      ),
+    );
+  }
+
+  /** Who sends notifications, and the kinds of each. */
+  async notificationSources(
+    signal?: AbortSignal,
+  ): Promise<NotificationSources> {
+    return readSources(
+      await this.rpc(
+        'NotificationService',
+        'ListNotificationSources',
+        {},
+        signal,
+      ),
+    );
+  }
+
+  /** Queues a failed delivery again, of a notification or of an answer. */
+  async retryDelivery(id: string, signal?: AbortSignal): Promise<void> {
+    await this.rpc(
+      'NotificationService',
+      'RetryDelivery',
+      { deliveryId: id },
+      signal,
+    );
+  }
+
   async notification(
     id: string,
     signal?: AbortSignal,
@@ -1065,7 +1857,11 @@ export class Instance {
    */
   async respondToNotification(
     id: string,
-    answer: { round: number; answers: ReplyAnswers; via: 'mobile' | 'desktop' },
+    answer: {
+      round: number;
+      answers: ReplyAnswers;
+      via: 'mobile' | 'desktop' | 'web';
+    },
     signal?: AbortSignal,
   ): Promise<NotificationAnswer | null> {
     const result = await this.rpc(
@@ -1167,6 +1963,7 @@ export class Instance {
     onEvent: (event: NotificationEvent) => void;
     onThemeChanged?: () => void;
     onAppsChanged?: () => void;
+    onDeskChanged?: (what: DeskChange) => void;
   }): Promise<void> {
     const response = await this.request(
       '/api/events',
@@ -1189,6 +1986,8 @@ export class Instance {
         if (event) options.onEvent(event);
         if (changesTheme(data)) options.onThemeChanged?.();
         if (saysAppsChanged(data)) options.onAppsChanged?.();
+        const desk = deskChange(data);
+        if (desk) options.onDeskChanged?.(desk);
       },
     });
   }

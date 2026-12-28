@@ -2,6 +2,8 @@ package dev.hatch.client
 
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
@@ -19,7 +21,10 @@ import dev.hatch.app.core.AppStorage
 import dev.hatch.app.core.PlatformUiGrant
 import dev.hatch.app.core.StrictJson
 import dev.hatch.app.core.UrlConnectionTransport
+import dev.hatch.shell.ActionId
+import dev.hatch.shell.AppEngine
 import dev.hatch.shell.DeviceAccount
+import dev.hatch.shell.DeviceHttpServed
 import dev.hatch.shell.WaitingAlert
 import dev.hatch.shell.WidgetWebDataOwner
 import dev.hatch.shell.AnnouncementClient
@@ -33,6 +38,7 @@ import dev.hatch.shell.HatchLinks
 import dev.hatch.shell.HostCall
 import dev.hatch.shell.HostContract
 import dev.hatch.shell.HostOpen
+import dev.hatch.shell.HealthStore
 import dev.hatch.shell.InstanceClient
 import dev.hatch.shell.InstanceHost
 import dev.hatch.shell.InstanceHostDelegate
@@ -49,7 +55,7 @@ import dev.hatch.shell.Role
 import dev.hatch.shell.RunningPackage
 import dev.hatch.shell.ShellServices
 import dev.hatch.shell.SystemClock
-import dev.hatch.shell.TaskEngine
+import dev.hatch.shell.ThemeGround
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -86,6 +92,12 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
             allowLoopbackHttp = BuildConfig.DEBUG,
         )
 
+    /** What is different in the app made for one App; null in Hatch itself. */
+    val standalone = StandaloneShell.of(app)
+
+    /** Whether this app is for the App: any in Hatch itself. What an earlier build, for another App, left on the device goes. */
+    val own: (origin: String, appId: String) -> Boolean = { origin, appId -> standalone?.links?.app?.isOwn(origin, appId) != false }
+
     /** The central server's announcements, for every engine; null in a build without one. */
     val announcements: AnnouncementFeed? =
         CentralServer.of(
@@ -116,12 +128,29 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     val alarms = Alarms(app, this)
     val questions = ConsentQuestions(this)
 
+    /** The health data on this device; null where the Apps get none. */
+    val health: HealthStore? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) SystemHealth.of(app) { shownScreen } else null
+
     /** The Apps' background tasks, of every instance. */
     val tasks = BackgroundApps(app, this)
-    private val localNetwork = LocalNetwork()
+
+    /** The Apps' sound and video: one player, whichever instance is on screen. */
+    val media = AppMedia(app, this)
+
+    /** The Apps' actions in the launcher, of every instance. */
+    val actions = Actions(app, this)
+
+    /** The Apps' HTTP servers on this device, of every instance. */
+    val servers = Servers(app, this)
+    val localNetwork = LocalNetwork()
     private val main = Handler(Looper.getMainLooper())
 
     private var screen: ShellActivity? = null
+
+    init {
+        // What Apps held in a run that stopped goes.
+        scope.launch(Dispatchers.IO) { NativeDevice.dropEarlier(app) }
+    }
 
     /** What the user downloads. */
     val downloads =
@@ -164,9 +193,22 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     val inForeground: Boolean
         get() = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
-    /** The instances' own platform UI packages; null when the built-in grant is unreadable (then only the built-in copy runs). */
+    /** How often the app left the screen. */
+    private var departures = 0
+
+    /** Another number for each time the app is in the foreground; null while it is not. */
+    val stay: Int?
+        get() = departures.takeIf { inForeground }
+
+    /**
+     * The instances' own platform UI packages; null when only the built-in
+     * copy runs: the built-in grant is unreadable, or this is the app made
+     * for one App, where an instance's copy may be one that shows the Desk
+     * whatever `hello` says.
+     */
     private val packages: PlatformUiPackages? =
-        runCatching { PlatformUiGrant.read(StrictJson.read(BuiltInPlatformUi.grant(app)!!)) }
+        if (standalone != null) null
+        else runCatching { PlatformUiGrant.read(StrictJson.read(BuiltInPlatformUi.grant(app)!!)) }
             .onFailure { Log.e(TAG, "the built-in grant is unreadable: instances' packages are not used", it) }
             .getOrNull()
             ?.let { grant ->
@@ -193,6 +235,9 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     init {
         instances.delegate = this
+        standalone?.let { instances.keepOnly(it.links.app.origin) }
+        // The launcher shows words of the app's.
+        scope.launch { HostText.languages.collect { actions.changed() } }
         announcements?.onChange = { engine?.host?.announcementsChanged(it) }
         announcements?.onFailure = { Log.w(TAG, "announcements: $it") }
         connectivity?.registerDefaultNetworkCallback(
@@ -214,12 +259,15 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 override fun onStart(owner: LifecycleOwner) {
                     glances.setForeground(true)
                     alarms.inFront()
+                    health?.look()
                     tasks.scheduleSoon()
+                    actions.inFront()
                     announcements?.setActive(true)
                     if (launched) enteredForeground() else launched = true
                 }
 
                 override fun onStop(owner: LifecycleOwner) {
+                    departures += 1
                     announcements?.setActive(false)
                     glances.setForeground(false)
                     engine?.appActive(false)
@@ -318,9 +366,11 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     /**
      * Sends [open] to the engine of the instance it names (null: the one
      * shown), once that engine listens ([OpenPlan]): after the user agreed
-     * to leave the instance shown, unless [trusted].
+     * to leave the instance shown, unless [trusted]. The app made for one
+     * App hands what is not that App's to Hatch.
      */
     fun open(open: HostOpen, instance: String?, trusted: Boolean) {
+        if (standalone?.takes(open, instance) == false) return
         when (val plan = OpenPlan.of(instance, trusted, shownInstance) { instances.session(it) != null }) {
             is OpenPlan.Deliver -> {
                 opens.put(open, plan.origin)
@@ -346,7 +396,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 alert { screen ->
                     AlertDialog.Builder(screen)
                         .setTitle(HostText.get(screen, R.string.not_signed_in_title, name))
-                        .setMessage(HostText.get(screen, R.string.not_signed_in_message))
+                        .setMessage(HostText.get(screen, R.string.not_signed_in_message, HostText.appName(screen)))
                         .setPositiveButton(HostText.get(screen, R.string.ok), null)
                 }
             }
@@ -374,7 +424,15 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     /** An engine said `hello`: the open waiting for its instance goes to it. */
     fun listening(engine: PlatformEngine) {
-        if (this.engine === engine) deliverOpen()
+        if (this.engine !== engine) return
+        deliverOpen()
+        if (pending == null) standalone?.listening(engine)
+    }
+
+    /** The user chose a shortcut of the icon ([StandaloneShell]). An engine about to be replaced does not get it. */
+    fun shortcut(command: String?) {
+        screen?.exitFullscreen()
+        standalone?.perform(command, engine?.takeIf { it.listening && pending == null })
     }
 
     /** Hands the waiting open to the running engine if it is the one it waits for and it listens. */
@@ -386,12 +444,24 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         val open = opens.take(origin) ?: return
         // An engine not given the capability does not listen for the event.
         if (open.capability !in engine.host.implemented) return
+        // What it opens may show beside an App, or under it.
+        screen?.exitFullscreen()
         engine.send(open.event.wire, open.data)
+    }
+
+    /** The Apps' servers changed: the platform UI marks them in its list of Apps. */
+    fun serversChanged(served: List<DeviceHttpServed>) {
+        engine?.let { engine -> engine.host.serversChanged(served.filter { it.account.origin == (engine.role as? Role.SignedIn)?.origin }) }
+    }
+
+    /** An App lies over the platform UI in full screen, or no longer does. */
+    fun covered(covered: Boolean) {
+        engine?.host?.covered(covered)
     }
 
     /** Shows a dialog on the screen, or on the next one when none is there. */
     private fun alert(build: (ShellActivity) -> AlertDialog.Builder) {
-        main.post { waitingAlert.show(screen?.takeUnless { it.isFinishing }) { build(it).show() } }
+        main.post { waitingAlert.show(screen?.takeUnless { it.isFinishing }) { it.exitFullscreen(); build(it).show() } }
     }
 
     /** The system's back that no engine took by itself (see `ShellRoot`): the platform UI's own, else false and the app goes to the background. */
@@ -413,9 +483,15 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
             }
         }
 
-    /** Where a background task of the App runs now. */
-    fun taskEngine(origin: String, appId: String): TaskEngine =
-        engine?.takeIf { (it.role as? Role.SignedIn)?.origin == origin }?.taskEngine(appId) ?: TaskEngine.Own
+    /** What runs the App now. */
+    fun appEngine(origin: String, appId: String): AppEngine = engineOf(origin)?.appEngine(appId) ?: AppEngine.None
+
+    /** Returns once the App that starts now runs or failed to. */
+    suspend fun appStarted(origin: String, appId: String) {
+        engineOf(origin)?.appStarted(appId)
+    }
+
+    private fun engineOf(origin: String) = engine?.takeIf { (it.role as? Role.SignedIn)?.origin == origin }
 
     /**
      * An App's call or open, or a download, was refused the session's [token]
@@ -474,8 +550,16 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         glances.syncSoon()
         // Those an expired session left wait for this sign-in.
         tasks.scheduleSoon()
-        // Another account's alarms on this instance end with this one's sign-in.
-        signedInUser(role.origin)?.let { user -> scope.launch { alarms.host.signedOut(role.origin, except = user) } }
+        // Another account's alarms, sound and actions on this instance end with this one's sign-in.
+        scope.launch {
+            // Who that is, is asked before each: by the end of the one before it may be yet another.
+            signedInUser(role.origin)?.let { alarms.host.signedOut(role.origin, except = it) }
+            signedInUser(role.origin)?.let { media.center.signedOut(role.origin, except = it) }
+            signedInUser(role.origin)?.let {
+                actions.signedOut(role.origin, except = it)
+                actions.center.read(role.origin)
+            }
+        }
         scope.launch {
             if (localNetwork.mayAsk) localNetwork.allow(role.origin)
             if (start != starts || this@Shell.screen !== screen) return@launch
@@ -513,8 +597,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         schedule = null
         engine?.stop(keepSignIn)
         engine = null
-        // The next engine is light until it read a dark theme.
-        screen?.setDark(false)
+        // The next engine lies on the built-in theme until it read one.
+        screen?.show(ThemeGround.BUILT_IN, ThemeGround.BUILT_IN)
     }
 
     private fun run(role: Role, screen: ShellActivity, choice: PlatformUiChoice) {
@@ -539,7 +623,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 start(Role.Picker)
                 return couldNotOpen(role.origin, error)
             }
-            screen.showFailure(HostText.get(screen, R.string.could_not_start))
+            screen.showFailure(HostText.get(screen, R.string.could_not_start, HostText.appName(screen)))
             return
         }
         if (role is Role.SignedIn) watch(role, next)
@@ -597,16 +681,16 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         if (back) schedule?.now()
     }
 
-    /** The app is back in front: the session may have ended meanwhile, and the theme may have changed. */
+    /** The app is back in front: the session may have ended meanwhile, and the themes may have changed. */
     private fun enteredForeground() {
         schedule?.now()
         engine?.appActive(true)
         val host = engine?.host ?: return
-        host.refreshTheme()
+        host.refreshThemes()
         scope.launch { host.checkSession() }
     }
 
-    fun localNetworkAnswered(granted: Boolean) = localNetwork.answered(granted)
+    fun localNetworkAnswered(granted: Boolean?) = localNetwork.answered(granted)
 
     /** Before the picker reaches an instance: the local network permission, if it lives there. */
     suspend fun beforeCall(call: HostCall, data: Any?) {
@@ -640,13 +724,23 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     override fun signedOut(origin: String) = forgetLanguage()
 
+    /** What users shared from the Apps of [origin] goes with its session. */
+    private fun dropShared(origin: String) {
+        val delete = NativeDevice.dropShared(origin)
+        scope.launch(Dispatchers.IO) { delete() }
+    }
+
     override suspend fun willSignOut(origin: String, token: String?) {
         opens.drop(origin)
         downloads.stopAll(origin)
+        dropShared(origin)
         // Here too: [appsSignedOut] does not run where the start of the sign-out could not be saved.
         glances.headless.stop(origin)
+        servers.host.end(origin)
         tasks.host.signedOut(origin)
         alarms.host.signedOut(origin)
+        media.center.signedOut(origin)
+        actions.signedOut(origin)
         try {
             glances.host.signedOut(origin)
         } catch (error: IOException) {
@@ -669,15 +763,25 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         forgetLanguage()
         opens.drop(origin)
         downloads.stopAll(origin)
+        dropShared(origin)
         glances.expired(origin)
+        servers.host.end(origin)
+        // The icon shows none of it; a pinned one says to sign in again.
+        actions.changed()
+        // Not after the tasks, which may take a while to end: by then another sign-in may play.
+        scope.launch { media.center.signedOut(origin) }
         scope.launch { tasks.host.expired(origin) }
     }
 
     override suspend fun removed(origin: String) {
         downloads.stopAll(origin)
+        dropShared(origin)
         // A check or App load under way is given up first, so nothing writes the files back.
         glances.headless.stop(origin)
+        servers.host.end(origin)
         tasks.host.signedOut(origin)
+        media.center.signedOut(origin)
+        actions.signedOut(origin)
         packages?.remove(origin)
         appPackages.remove(origin)?.remove()
         trusts.remove(origin)?.remove()
@@ -687,6 +791,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 if (!directory.deleteRecursively()) throw IOException("Some of the instance's files are still on the device.")
             }
         }
+        servers.host.deleted(origin)
     }
 
     // ShellServices
@@ -719,10 +824,30 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         return true
     }
 
+    override fun copy(text: String): Boolean =
+        try {
+            app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", text))
+            true
+        } catch (error: RuntimeException) {
+            // The system's clipboard service refused it; the text stays out of the log.
+            Log.w(TAG, "the clipboard took nothing: ${error.javaClass.simpleName}")
+            false
+        }
+
+    override val takesActions: Boolean
+        get() = actions.takesPins
+
+    override suspend fun actions(account: DeviceAccount, appId: String) = actions.center.offered(account, appId)
+
+    override suspend fun pin(account: DeviceAccount, appId: String, name: String) =
+        instances.session(account.origin)?.second?.id == account.user && actions.pin(ActionId(account.origin, appId, name))
+
     override suspend fun consents(account: DeviceAccount) = alarms.standing.consents(account)
 
     override suspend fun withdraw(account: DeviceAccount, appId: String, capability: String) =
         alarms.standing.withdraw(account, appId, capability)
+
+    override fun stopServer(session: String) = servers.host.stop(session)
 
     override val language: String?
         get() = HostText.language
@@ -731,16 +856,19 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         HostText.language = language
     }
 
-    override fun themeRead(isDark: Boolean) {
-        screen?.setDark(isDark)
+    override fun groundRead(ground: ThemeGround, below: ThemeGround) {
+        screen?.show(ground, below)
     }
 
     override suspend fun appsSignedOut(origin: String) {
         // An App running with no window ends like those on screen.
         glances.headless.stop(origin)
+        servers.host.end(origin)
         tasks.host.signedOut(origin)
         // While their record is where they look for it.
         alarms.host.signedOut(origin)
+        media.center.signedOut(origin)
+        actions.signedOut(origin)
         val apps = BuiltInPlatformUi.apps(app, origin)
         // One rename while the session is still kept; the deletion, which can take long, comes after.
         val moved =
@@ -753,7 +881,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
             }
         // What could not even be moved stays where only that account's next sign-in opens it,
         // until the next sign-out or the instance's removal.
-        if (!moved) Log.e(TAG, "some of what the Apps saved for an instance is still on the device")
+        if (moved) servers.host.deleted(origin) else Log.e(TAG, "some of what the Apps saved for an instance is still on the device")
         // What is left of it goes at the next launch.
         scope.launch(Dispatchers.IO) {
             if (!AppStorage.deleteForgotten(apps)) Log.e(TAG, "some of what the Apps saved for a signed-out account is still on the device")

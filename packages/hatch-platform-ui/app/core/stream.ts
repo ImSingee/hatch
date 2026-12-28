@@ -2,6 +2,8 @@
  * The Agent run event stream (`GET /api/agent/runs/:id/events`): the event
  * union, its validator, an incremental SSE parser, one connection's reader
  * and the reducer that turns events into what the live reply shows.
+ * Ported from the Mobile app (`mobile/src/core/stream.ts`), which the iOS
+ * shell replaces; keep the two in step until then.
  */
 import { UiError, throwIfAborted } from './errors';
 import { readParts } from './mentions';
@@ -52,6 +54,8 @@ export type AgentStreamEvent =
       attachments?: StoredAttachment[];
       /** The text with its mentions, when it has any. */
       composerContent?: JsonValue[];
+      /** When the run took it in. */
+      injectedAt?: string;
     }
   | {
       type: 'compact';
@@ -80,8 +84,14 @@ export type StreamBlock =
   | { kind: 'text'; text: string }
   | { kind: 'thinking'; text: string }
   | { kind: 'tool'; id: string }
-  /** A context compaction, a step of its own; the newest open one closes. */
-  | { kind: 'compact'; status: 'running' | 'done' | 'failed' }
+  /** A context compaction, a step of its own; the newest open one closes.
+   * `before` and `after`: about how many tokens the context took. */
+  | {
+      kind: 'compact';
+      status: 'running' | 'done' | 'failed';
+      before: number | null;
+      after: number | null;
+    }
   /** A steer message the run took in, where it was injected. */
   | {
       kind: 'steer';
@@ -91,6 +101,8 @@ export type StreamBlock =
       attachments: StoredAttachment[];
       /** The Apps the text mentions. */
       mentions: AppMention[];
+      /** When the run took it in, if the instance says. */
+      at: string | null;
     };
 /** A steer message's text with its mentions, from its parts. */
 function steered(content: readonly JsonValue[]): MessageText {
@@ -233,7 +245,15 @@ export function reduceStreamEvent(
       if (event.phase === 'start') {
         return {
           ...next,
-          blocks: [...state.blocks, { kind: 'compact', status: 'running' }],
+          blocks: [
+            ...state.blocks,
+            {
+              kind: 'compact',
+              status: 'running',
+              before: event.tokensBefore ?? null,
+              after: null,
+            },
+          ],
         };
       }
       let open = state.blocks.length - 1;
@@ -242,11 +262,14 @@ export function reduceStreamEvent(
         if (block.kind === 'compact' && block.status === 'running') break;
         open -= 1;
       }
-      if (open === -1) return next;
+      const started = state.blocks[open];
+      if (started?.kind !== 'compact') return next;
       const blocks = [...state.blocks];
       blocks[open] = {
         kind: 'compact',
         status: event.phase === 'done' ? 'done' : 'failed',
+        before: event.tokensBefore ?? started.before,
+        after: event.tokensAfter ?? null,
       };
       return { ...next, blocks };
     }
@@ -267,6 +290,7 @@ export function reduceStreamEvent(
                   : { text: event.text, mentions: [] }),
                 imageCount: event.images?.length ?? 0,
                 attachments: event.attachments ?? [],
+                at: event.injectedAt ?? null,
               },
             ],
           };
@@ -369,6 +393,8 @@ function validEvent(value: unknown): value is AgentStreamEvent {
         typeof value.pendingId === 'string' &&
         typeof value.text === 'string' &&
         (value.images === undefined || Array.isArray(value.images)) &&
+        (value.injectedAt === undefined ||
+          typeof value.injectedAt === 'string') &&
         (value.composerContent === undefined ||
           Array.isArray(value.composerContent)) &&
         (value.attachments === undefined ||
@@ -398,7 +424,10 @@ function validEvent(value: unknown): value is AgentStreamEvent {
         (value.reason === 'threshold' || value.reason === 'overflow') &&
         (value.phase === 'start' ||
           value.phase === 'done' ||
-          value.phase === 'failed')
+          value.phase === 'failed') &&
+        [value.tokensBefore, value.tokensAfter].every(
+          (tokens) => tokens === undefined || typeof tokens === 'number',
+        )
       );
     default:
       return false;
@@ -519,46 +548,30 @@ export type EventStreamOptions = {
   brokenMessage: string;
 };
 
+/** How long the chunks of a response may take, and what to say when they do
+ * not come. */
+export type ChunkOptions = Pick<
+  EventStreamOptions,
+  'signal' | 'idleTimeoutMs' | 'idleMessage' | 'brokenMessage'
+>;
+
 /**
- * Reads one SSE response to its end, or until `onData` ends it: `ended`
- * when the instance closed it, `stopped` when `onData` did. A quiet
- * connection, a broken one and an unreadable event fail as
- * `stream_interrupted` or the `UiError` the event raised; an abort is
- * `cancelled`.
+ * Gives `take` a body's chunks as they come, to its end or until `take`
+ * answers `true`, and says whether it was `take` that ended it. A quiet
+ * connection and a broken one fail as `stream_interrupted`, an abort as
+ * `cancelled`; an `UiError` of `take` goes through.
  */
-export async function readEventStream(
-  response: Response,
-  options: EventStreamOptions,
-): Promise<'ended' | 'stopped'> {
-  if (options.signal?.aborted) {
-    void response.body?.cancel().catch(() => undefined);
-    throwIfAborted(options.signal);
-  }
-  if (
-    !response.ok ||
-    !response.headers
-      .get('content-type')
-      ?.toLowerCase()
-      .startsWith('text/event-stream') ||
-    !response.body
-  ) {
-    // Not followed: a body left open (a proxy's page) would hold the
-    // connection while the caller connects again.
-    void response.body?.cancel().catch(() => undefined);
-    throw new UiError(
-      'invalid_response',
-      'The instance did not return an event stream.',
-      response.status,
-    );
-  }
-  const idleTimeoutMs = options.idleTimeoutMs;
+export async function readChunks(
+  body: ReadableStream<Uint8Array>,
+  options: ChunkOptions,
+  take: (chunk: Uint8Array) => boolean | void,
+): Promise<boolean> {
+  const { idleTimeoutMs } = options;
   if (!Number.isFinite(idleTimeoutMs) || idleTimeoutMs <= 0) {
     throw new RangeError('Stream idle timeout must be positive.');
   }
-  options.onOpen?.();
-  let stopped = false;
   let lastActivity = Date.now();
-  const reader = response.body.getReader();
+  const reader = body.getReader();
   let cancellationRequested = false;
   const cancelReader = () => {
     if (cancellationRequested) return;
@@ -610,25 +623,17 @@ export async function readEventStream(
         },
       );
     });
-  const parser = new SseParser((data) => {
-    if (stopped) return;
-    if (options.onData(data) === true) stopped = true;
-  });
   try {
     throwIfAborted(options.signal);
-    while (!stopped) {
+    for (;;) {
       const { done, value } = await readNext();
       throwIfAborted(options.signal);
-      if (done) {
-        parser.finish();
-        break;
-      }
+      if (done) return false;
       if (value?.byteLength) {
         lastActivity = Date.now();
-        parser.push(value);
+        if (take(value) === true) return true;
       }
     }
-    return stopped ? 'stopped' : 'ended';
   } catch (error) {
     throwIfAborted(options.signal);
     if (error instanceof UiError) throw error;
@@ -637,6 +642,52 @@ export async function readEventStream(
     cancelReader();
     reader.releaseLock();
   }
+}
+
+/**
+ * Reads one SSE response to its end, or until `onData` ends it: `ended`
+ * when the instance closed it, `stopped` when `onData` did. A quiet
+ * connection, a broken one and an unreadable event fail as
+ * `stream_interrupted` or the `UiError` the event raised; an abort is
+ * `cancelled`.
+ */
+export async function readEventStream(
+  response: Response,
+  options: EventStreamOptions,
+): Promise<'ended' | 'stopped'> {
+  if (options.signal?.aborted) {
+    void response.body?.cancel().catch(() => undefined);
+    throwIfAborted(options.signal);
+  }
+  if (
+    !response.ok ||
+    !response.headers
+      .get('content-type')
+      ?.toLowerCase()
+      .startsWith('text/event-stream') ||
+    !response.body
+  ) {
+    // Not followed: a body left open (a proxy's page) would hold the
+    // connection while the caller connects again.
+    void response.body?.cancel().catch(() => undefined);
+    throw new UiError(
+      'invalid_response',
+      'The instance did not return an event stream.',
+      response.status,
+    );
+  }
+  options.onOpen?.();
+  let stopped = false;
+  const parser = new SseParser((data) => {
+    if (stopped) return;
+    if (options.onData(data) === true) stopped = true;
+  });
+  await readChunks(response.body, options, (chunk) => {
+    parser.push(chunk);
+    return stopped;
+  });
+  if (!stopped) parser.finish();
+  return stopped ? 'stopped' : 'ended';
 }
 
 /** One connection only. The caller controls backoff/foreground reconnects. */

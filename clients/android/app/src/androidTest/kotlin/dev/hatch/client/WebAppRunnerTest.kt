@@ -223,6 +223,7 @@ class WebAppRunnerTest {
                     },
                     { _, _ -> false },
                     downloads,
+                    {},
                 )
             val surface = FrameLayout(activity)
             try {
@@ -610,13 +611,13 @@ class WebAppRunnerTest {
                 "/api/app/a1/hook/..%2f..%2f..%2f..%2fsettings",
             )
         val script = refused.withIndex().joinToString("") { (index, to) -> "setTimeout(() => { location.href = '$to' }, ${300 * (index + 1)});" }
-        instance.answers["/settings"] =
-            Instance.Answer(200, body = "<script>${script}setTimeout(() => { location.href = '/settings/next' }, 2100)</script>")
-        instance.answers["/settings/next"] = Instance.Answer(200, body = "<p>Next")
+        instance.answers["/passkeys"] =
+            Instance.Answer(200, body = "<script>${script}setTimeout(() => { location.href = '/passkeys/next' }, 2100)</script>")
+        instance.answers["/passkeys/next"] = Instance.Answer(200, body = "<p>Next")
         val failure =
-            open("/settings") {
-                withTimeoutOrNull(8_000) { while ("/settings/next" !in instance.asked) delay(50) }
-                assertTrue("/settings/next" in instance.asked, "${instance.asked}")
+            open("/passkeys") {
+                withTimeoutOrNull(8_000) { while ("/passkeys/next" !in instance.asked) delay(50) }
+                assertTrue("/passkeys/next" in instance.asked, "${instance.asked}")
             }
         assertNull(failure)
         assertEquals(emptyList(), instance.asked.filter { it in refused })
@@ -625,11 +626,11 @@ class WebAppRunnerTest {
     /** The web's router changes the address without a load, as Open App on an App's Manage page does. */
     @Test
     fun anAppThePagesRouterGoesToOpensAsALink() {
-        instance.answers["/app/notes/manage"] =
+        instance.answers["/passkeys/add"] =
             Instance.Answer(200, body = "<body style='height:100vh' onclick=\"history.pushState(null, '', '/app/notes')\">Manage")
         var address: String? = null
         val failure =
-            open("/app/notes/manage") { surface ->
+            open("/passkeys/add") { surface ->
                 val web = (surface as ViewGroup).getChildAt(0) as WebView
                 // Tapped, as a user does: Back skips a page that added to the history by itself.
                 withTimeoutOrNull(5_000) {
@@ -638,24 +639,24 @@ class WebAppRunnerTest {
                         delay(250)
                     }
                 }
-                withTimeoutOrNull(5_000) { while (web.url?.endsWith("/manage") != true) delay(50) }
+                withTimeoutOrNull(5_000) { while (web.url?.endsWith("/passkeys/add") != true) delay(50) }
                 address = web.url
             }
         assertNull(failure)
         assertEquals(listOf("hatch:app/notes"), links.toList())
-        assertEquals(instance.origin + "/app/notes/manage", address)
+        assertEquals(instance.origin + "/passkeys/add", address)
     }
 
     /** A page sent on to an App's screen opens it once and stays, the first one too. */
     @Test
     fun aPageSentToAnAppOpensItOnceAndStays() {
-        val first = "/settings"
+        val first = "/passkeys"
         instance.answers[first] = Instance.Answer(200, body = "<a href=/hop>Open</a>")
         instance.answers["/hop"] = Instance.Answer(303, "/app/notes")
         val failure =
             open(first) { surface ->
                 val web = (surface as ViewGroup).getChildAt(0) as WebView
-                for (page in listOf(first, "/settings/users")) {
+                for (page in listOf(first, "/passkeys/add")) {
                     if (page != first) web.evaluateJavascript("history.pushState(null, '', '$page')", null)
                     for (leave in listOf("location.href = '/hop'", "document.querySelector('a').click()", "location.href = '/app/notes'")) {
                         links.clear()
@@ -674,10 +675,10 @@ class WebAppRunnerTest {
 
     @Test
     fun aPageTheInstanceDoesNotHaveSaysSo() {
-        open("/settings/gone")
+        open("/passkeys/gone")
         assertEquals(AppOpenFailure.NOT_FOUND, code)
-        instance.answers["/settings"] = Instance.Answer(503)
-        open("/settings")
+        instance.answers["/passkeys"] = Instance.Answer(503)
+        open("/passkeys")
         assertEquals(AppOpenFailure.PACKAGE_UNAVAILABLE, code)
         // An App whose own page is missing is still an App of the instance.
         instance.answers[PAGE] = Instance.Answer(404)

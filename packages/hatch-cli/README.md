@@ -41,14 +41,14 @@ hatch auth logout --profile personal --json
 ```
 
 Browser approval uses the existing `hatch-cli` device flow. Sign in with the
-platform's password/passkey flow, compare the printed code, and approve. The CLI
+platform's password/passkey flow, compare the printed code, and approve. Login
 never collects a password or imports an existing session token. `--no-browser`
 prints the URL/code for another device. Polling honors pending/slow-down/expiry;
 SIGINT/SIGTERM stops polling without saving. Only an online-verified ordinary
 session is saved. All valid sessions, user API keys and Run tokens currently
 have full public API authority; there are no CLI scopes or resource ACLs.
 
-Create an API key in Settings using an account session, then save it locally
+Create an API key in Settings or with `hatch account api-key create`, then save it locally
 from a **private regular file** (0600 on Unix):
 
 ```sh
@@ -58,9 +58,10 @@ hatch auth logout --profile automation --local-only --json
 ```
 
 `--api-key-file` accepts only an API key, verifies it with `x-api-key`, and saves
-`apiKey` rather than `token`. No session-token import option exists. API key
-management commands are unsupported; the CLI does not turn a key into an account
-session and does not invent atomic rotation. Revoke keys in Settings.
+`apiKey` rather than `token`. No session-token import option exists. The CLI
+does not turn a key into an account session and does not invent atomic
+rotation: create the new key, use it, then revoke the old one (see
+[Account](#account)).
 
 Cloud/CI callers inject a complete pair and invoke commands directly:
 
@@ -116,7 +117,8 @@ rename atomically. Concurrent writes fail with exit 6. Logout rechecks the exact
 profile under the lock, so concurrent re-login is preserved. Default session
 logout confirms `/api/auth/sign-out` before removal; failure retains the config.
 `--local-only` only forgets the profile and explicitly reports `revoked:false`.
-API key logout requires this option; it does not revoke the key. After a crash,
+API key logout requires this option; it does not revoke the key, which
+`hatch account api-key revoke` does. After a crash,
 remove a stale lock only after confirming no live writer owns it.
 
 ## App lifecycle
@@ -143,6 +145,7 @@ hatch app deployments list <id-or-slug> --json
 hatch app deployments queue --json
 hatch app deployments logs <id-or-slug> <deployment-id> --follow
 hatch app deployments build-log <id-or-slug> <deployment-id>
+hatch app deployments artifact <id-or-slug> <deployment-id> --out ./version.tar.gz
 hatch app deployments cancel <id-or-slug> <deployment-id> --yes --json
 hatch app rollback <id-or-slug> --version 1 --json
 hatch app rename <id-or-slug> --slug <new-slug> --json
@@ -270,9 +273,22 @@ is rejected with `workspace_instance_mismatch`.
   have only this log (`logs` answers `NOT_FOUND` for them); for newer ones
   `logs` also has the release steps. An id that is no version of the App
   exits 5 with `NOT_FOUND`.
+  `app deployments artifact <id> <deployment-id> --out <path|->` downloads
+  what such a version was built into, as a `.tar.gz`; `hasArtifact` in the
+  history says whether its files are still kept, and a version without them
+  answers `NOT_FOUND` (5). It prints the written path, version, size and
+  SHA-256; `--json` prints them as one object and cannot be combined with
+  `--out -`, which writes the bytes to stdout. An existing file is refused
+  with `output_exists` (6) unless `--force` replaces it. A download whose size
+  or SHA-256 is not what the platform announced writes nothing and fails with
+  `package_incomplete` (7).
 - **Rollback:** synchronous API call with a real release version; display the
   returned compatibility object and App `dataSchemaMismatch`. Data schema and
   contents are forward-only; rollback does not undo a destructive migration.
+  A version whose App name is longer than the platform takes now is refused
+  with `DEPLOYMENT_APP_NAME_TOO_LONG` (shorten the name and deploy that), and
+  one whose kept files are not the released ones with
+  `DEPLOYMENT_ARTIFACT_MISMATCH` (deploy its commit again); both exit 6.
   Platform `master` moves back to the restored release. Checkouts are not
   touched: later commits stay local and return with the next push or deploy.
 - **Rename:** `app rename <id-or-slug> --slug <new-slug>` changes the slug in
@@ -546,7 +562,7 @@ exit 7 except `http_error`, which maps 401/403/404 to 3/4/5); see
 | 8    | Explicitly unsupported command                       |
 | 130  | Cancellation; inspect any in-flight mutation         |
 
-Operation commands and API key management remain unsupported. The platform
+Operation commands remain unsupported. The platform
 Agent uses these commands for every platform capability. Run credentials come
 from the caller; host injection and renewal are outside this feature.
 
@@ -565,7 +581,10 @@ hatch app kv set <id> <key> --file - --no-secret --json
 hatch app kv delete <id> <key> --json
 hatch app data-table inspect <id> --table records --json
 hatch app data-table query <id> --file ./query.json --json
+hatch app data-table query <id> --file ./query.json --max-value-chars 200 --json
+hatch app data-table get <id> --table records --id <row-id> --field body --json
 hatch app data-table mutate <id> --file ./mutations.json --json
+hatch app data-table migrations <id> --limit 20 --cursor '<nextCursor>' --json
 hatch app data-table sql <id> --file ./query.sql --statement-timeout-ms 30000 --json
 hatch app db query <id> --file ./query.sql --json
 hatch app data-table delete-database <id-or-slug> --delete-table-data --json
@@ -589,6 +608,19 @@ KV set reads raw UTF-8 (including empty strings and trailing whitespace), up to
 64 KiB. Omitting the secret option preserves an existing flag; `--no-secret`
 clears it and new keys default nonsecret. Secrets are masked unless requested.
 List retains `nextCursor`; no prefix filter exists. Limits remain 1–100.
+
+`inspect` leaves the tables out of a schema longer than 60,000 characters
+(`truncated: true`). `--names-only` lists every table with its row estimate,
+and `--table` then reads one.
+
+`query` and `mutate` answer whole values and refuse a row (`mutate`: a batch,
+which then changes nothing) longer than 60,000 characters. `--max-value-chars
+<16-10000>`, or `maxValueChars` in the input file but not both, cuts longer
+text to its start and a longer JSON value to the start of its JSON text, and
+adds `shortened`: `[{id, field, length}]` with every one that was cut. Read such
+a value with `data-table get`, which prints one row, or its `id` and one
+`--field`, whole (at most 256 KiB; `record` is `null` without such a row).
+`data-table migrations` lists the applied schema changes, newest first.
 
 Query JSON contains `table`, optional `where`, `orderBy`, `cursor`, `limit`;
 mutation JSON contains `operations` with insert, patch (including `unset`),
@@ -619,6 +651,7 @@ hatch app task runs <id-or-slug> --task <task> --status failed --limit 50 --curs
 hatch app task runs --all --status running --json
 hatch app task get-run <id-or-slug> <run-id> --json
 hatch app task cancel <id-or-slug> <run-id> --json
+hatch app task webhook-secret <id-or-slug> --json
 hatch app task rotate-webhook-secret <id-or-slug> --json
 ```
 
@@ -643,9 +676,13 @@ every App, as the Web Executions page does: each run also has `appId`,
 App and no `--task`. `get-run` prints steps, log,
 input, output and the queue position of a queued run. `cancel` is idempotent
 and prints `canceled: false` with the final status for a finished run.
-`rotate-webhook-secret` replaces the App's shared webhook secret, which the
-App webhook and every task webhook accept, and prints `{ appId, secret }`
-once; callers using the previous secret are rejected from then on. It answers
+`webhook-secret` prints the App's shared webhook secret as it is now, which the
+App webhook and every task webhook accept, as `{ appId, state, secret }`.
+`state` is `set`, `missing` (a webhook asks for a secret and the App has none
+yet) or `unused` (no webhook is enabled, or the App checks the requests
+itself); `secret` is `null` unless it is `set`. Whoever has the secret can call
+these webhooks. `rotate-webhook-secret` replaces it and prints the new one as
+`{ appId, secret }`; callers using the previous secret are rejected from then on. It answers
 `CONFLICT` when the App has neither the App webhook nor a task webhook.
 
 ## App cron jobs
@@ -727,6 +764,7 @@ hatch model add --provider <provider-id> --model-id openai/gpt-5:free \
   --catalog-ref openrouter/openai/gpt-5 --context-window 200000
 hatch model update <model-id> --reset context-window,max-tokens --no-reasoning
 hatch model update <model-id> --reset-all --clear-description
+hatch model update <model-id> --model-id gpt-5-mini --clear-name
 hatch model disable <model-id>
 hatch model remove <model-id> --yes
 hatch model reorder --provider <provider-id> <model-id> <model-id>...
@@ -765,6 +803,14 @@ sets the provider order (the listed providers first, the rest after them in
 their old order) and prints every provider id in the new order; the model
 picker and the first-model fallback for new chats follow it.
 
+Errors with codes of their own: `PROVIDER_MODEL_EXISTS` (6), the provider
+already has that model, from `image-model add` and `image-model update` too; `PROVIDER_HAS_IMAGE_MODELS` (6), `--api-type` names one
+that cannot generate images while the provider has image models;
+`PROVIDER_NEEDS_CHAT_MODEL` (6), `provider test` without an enabled chat model;
+`PROVIDER_UNREACHABLE`, `PROVIDER_LIST_REFUSED` and `PROVIDER_LIST_UNUSABLE`
+(2), `provider fetch-models` got no answer, a refusal with the provider's reason
+in the message, or something that is no model list, as at a wrong base URL.
+
 `model list` prints every model with `catalogRef`, `inCatalog` (false when the
 catalog dropped the entry) and, for chat models, `chat`: `reasoning`,
 `thinkingLevels`, `defaultThinkingLevel`, `contextWindow`, `maxTokens`, the
@@ -777,9 +823,12 @@ or `--no-catalog` says otherwise; `--context-window`, `--max-tokens` and
 on Anthropic Messages and OpenAI Responses models. Matched catalog models with
 `nativeWebSearch` enabled use provider search by default; if a gateway does not
 support it, use `hatch model update <model-id> --no-native-web-search`.
-`model update` keeps omitted fields; `--reset` (comma-separated or repeated:
+`model update` keeps omitted fields; `--kind chat|image` moves the model like
+`model set-kind`, together with the other changes; `--reset` (comma-separated or repeated:
 `reasoning`, `context-window`, `max-tokens`, `native-web-search`) clears overrides
-so the catalog applies again and `--reset-all` clears all four. `model enable` / `disable`
+so the catalog applies again and `--reset-all` clears all four; `--clear-name`
+goes back to the name of the catalog entry the model has after the change, else
+to its model id. `model enable` / `disable`
 toggle whether a model is offered; `model remove --yes` deletes one.
 `model reorder --provider <provider-id>` orders that provider's models the
 same way (every listed id must be one of its models) and prints its model
@@ -798,8 +847,8 @@ without all of `--name`, `--api-type` and `--base-url`, an unknown
 `--api-type`, a non-http(s) `--base-url`, `--model` or `--image-model` with
 `--no-models`, a repeated `--model` or `--image-model`, a model id with spaces, `--enable` with `--disable`,
 `--catalog` with `--clear-catalog`, `--catalog-ref` with `--no-catalog` or not
-shaped `<catalog-provider>/<model-id>`, chat metadata flags with `--kind
-image`, `--context-window` or `--max-tokens` outside 1 to 4294967295,
+shaped `<catalog-provider>/<model-id>`, `--name` with `--clear-name`, chat
+metadata flags, `--reset` or `--reset-all` with `--kind image`, `--context-window` or `--max-tokens` outside 1 to 4294967295,
 `--reasoning` with `--no-reasoning`, `--native-web-search` with
 `--no-native-web-search`, an unknown or repeated `--reset` field,
 `--reset` with `--reset-all`, a field that is both set and reset, an update
@@ -810,11 +859,9 @@ Reading the key fails with `input_unreadable`, `input_too_large`,
 `invalid_input` (empty, not UTF-8, or whitespace inside the key) or `stdin_required`
 (exit 2). Platform errors: `NOT_FOUND` (5) for an unknown provider, model or
 `provider test --model`; `BAD_REQUEST` (2) for an unknown catalog preset or
-entry, a catalog entry of the other kind, an image model on a provider that
-cannot generate images, or a `provider fetch-models` the provider could not
-answer (unreachable, refused, or not a JSON model list; the message says
-which); `CONFLICT` (6) for a duplicate model id or
-`provider test` on a provider without a key or chat model;
+entry, a catalog entry of the other kind, or an image model on a provider that
+cannot generate images; `CONFLICT` (6) for `provider test` on a provider without
+a key; the `PROVIDER_*` codes above;
 `provider_test_failed` (7) when the provider answered the test with an error
 and `catalog_refresh_failed` (7) when the catalog check failed (the catalog in
 use is kept). Both print the normal result as `error.details` with `--json`.
@@ -865,28 +912,33 @@ Errors: a malformed doc id, a missing App or doc id, extra arguments, or a bad
 unknown App or doc exits 5 with `NOT_FOUND`. An archived App, or one that has
 never been deployed, exits 6 with `CONFLICT`.
 
-## An iPhone app of one App
+## A phone app of one App
 
 ```sh
-hatch app standalone <id-or-slug> --ios-bundle-id com.example.todo --out todo-ios --icon todo-1024.png --json
+hatch app standalone <id-or-slug> --ios-bundle-id com.example.todo --android-app-id com.example.todo --out todo-app --icon todo-1024.png --json
 ```
 
-`app standalone` writes the folder an iPhone app of its own for one App is
-built from: `hatch-app.json` (the instance, the App, the name and the bundle
-id; no secret) and `icon.png`. It changes nothing on the platform and builds or
-signs nothing; `docs/standalone-ios.md` has the build. It prints `{ config,
-files, iconSize, warnings, build }`: the file's content, the two paths, the
-icon's size in pixels, what will not look or work well, and in `build.ios` the
-command that prepares the build.
+`app standalone` writes the folder an iPhone app, an Android app or both, each
+of its own for one App, are built from: `hatch-app.json` (the instance, the App,
+the name, the native capabilities it declares and the ids; no secret) and
+`icon.png`. It changes nothing on the platform and builds or signs nothing;
+`docs/standalone-ios.md` and `docs/standalone-android.md` have the builds. It
+prints `{ config, files, iconSize, warnings, build }`: the file's content, the
+two paths, the icon's size in pixels, what will not look or work well, and in
+`build.ios` and `build.android`, for the ids given, the command that prepares
+each build.
 
+- `--ios-bundle-id`, `--android-app-id`: at least one. An Android id has
+  lower-case letters, digits and dots only, and each part starts with a letter;
+  such an id can serve both.
 - `--name` is the name on the Home Screen (default: the App's).
-- `--icon` is a square PNG, best 1024 px. Without it the App's own icon is
-  used, at most 256 px, with a warning.
+- `--icon` is a square PNG, best 1024 px (iOS shows that much, Android 288 px).
+  Without it the App's own icon is used, at most 256 px, with a warning.
 - `--origin` is the address the app opens (default: the one the command itself
   uses). An Agent Run that reaches the platform over `http://` must name it.
-- `--force` replaces the two files.
+- `--force` replaces the two files whole: name both ids again.
 
-Errors: a missing or malformed flag, a bundle id under `app.hatch`, an icon that
+Errors: a missing or malformed flag, an id under `app.hatch`, an icon that
 is not a square PNG, an App without an icon when `--icon` is missing, an address
 a phone cannot open, and an `--out` that cannot be written exit 2 with
 `invalid_arguments`. Existing files exit 6 with `output_exists`, an unknown App
@@ -998,24 +1050,44 @@ Errors:
 
 ```sh
 hatch app native list <id-or-slug> --json
-hatch app native grant <id-or-slug> health --param types=steps,sleep --json
+hatch app native grant <id-or-slug> health --param read=steps,sleep --param write=weight --json
 hatch app native grant <id-or-slug> media --no-params
 hatch app native revoke <id-or-slug> health
 ```
 
 A native App declares the device features it uses in `app.native` (catalog
 ids such as `health`, `widget` or `media`, some with static params such as
-`health` `types`). Declaring only asks: native shells give the App a
+`health` `read` and `write`). Declaring only asks: native shells give the App a
 capability once it is granted here or on the App's manage page. A shell
 applies a change when it next starts the App: when it opens the App while it
 is not running, or reloads it. An App already running keeps the grant it
 started with until then.
+
+`device-http` is the exception: Hatch for Mac follows a change as it hears of
+it, and the iOS and Android apps within a minute while the App's server is on, or else when
+Hatch is opened there next. A device that follows a revoke stops the App's
+server and deletes the user's consent and the server's key, so links given away
+there before do not work again, also after a new grant. A grant without `access=open` stops a
+server that is open to everyone; links stay valid. Do not rely on it where a
+device cannot follow:
+
+- One that cannot read the new grant from the instance asks again, and lets
+  nobody in after two minutes without an answer. Until then the server goes on.
+- A Mac that is offline follows when it is back, a phone or tablet whose server
+  is off when Hatch is opened there next, and an Android device that sleeps with
+  its server on when it wakes or a request comes, unless the capability is
+  granted again by then: it never hears of the revoke, and the links given away
+  there go on working. For a link that leaked, have the App call `renewLink` on that device.
+- One whose disk refuses to delete the key stops the server too, but has the
+  consent and the key again if Hatch restarts before a write works.
 
 `app native list` prints `{ appId, catalogVersion, native, capabilities }`.
 Each capability has `capability`, `state` (`granted`: declared and granted;
 `ungranted`: declared, not granted; `lapsed`: declared and granted, but the
 live deployment declares none of the param values the grant names, so it is
 not in effect until it is granted again or a deployment declares them;
+`device-http` is never that: without `access=open` it stays `granted`, with
+empty `effectiveParams`, for who has the server's link;
 `undeclared`: a grant kept from a deployment that declared it, not in effect
 until a deployment declares it again), `declared`, `declaredParams`, `sensitive` (each device also asks its
 user before the App uses it) and `grant`: `{ params, effectiveParams,
@@ -1026,17 +1098,19 @@ live deployment has no native frontend.
 
 `app native grant` grants every declared param value unless `--param
 <name>=<value>[,<value>...]` (repeat it per param) names the exact values or
-`--no-params` grants none. Granting again replaces the grant and records the
+`--no-params` grants none, which `health` refuses: it needs at least one value
+of `read` or `write`. Granting again replaces the grant and records the
 new grantor. `app native revoke` removes a grant; revoking a capability
 without one changes nothing. Both print the same view as `list`.
 
 Errors: a missing App or capability, an unknown capability id, `--param`
 values outside the catalog, `--param` twice for one name, `--param` with
-`--no-params`, and either flag outside `grant` exit 2 with
+`--no-params`, `--no-params` for a capability that needs a value, and either flag outside `grant` exit 2 with
 `invalid_arguments` before any request. An unknown App exits 5 with
 `NOT_FOUND`. `NATIVE_CAPABILITY_NOT_DECLARED` (the live deployment does not
 declare it), `APP_NOT_DEPLOYED` and `APP_NOT_NATIVE` exit 6;
-`NATIVE_CAPABILITY_PARAMS_NOT_DECLARED` (params beyond the declared ones) and
+`NATIVE_CAPABILITY_PARAMS_NOT_DECLARED` (params beyond the declared ones, or
+none for a capability that needs one) and
 `NATIVE_CAPABILITY_UNKNOWN` exit 2.
 
 ## App actions
@@ -1257,18 +1331,18 @@ custom themes oldest first, each as in `theme get`, plus `valid` and
 `problems` (a custom theme saved under older rules that no longer passes them
 is listed with `valid: false` and cannot be activated until it is updated).
 `--limit` (1–100) pages and prints `nextCursor`. `theme create --file` saves a
-new custom theme (at most 100; one more is `CONFLICT`, exit 6) and prints it with its `id`; it is not
+new custom theme (at most 100; one more is `THEME_LIBRARY_FULL`, exit 6) and prints it with its `id`; it is not
 activated. Theme names are unique, ignoring case, and the preset names (`Desk`,
 `Desk dark`) are taken: `create` or `update` with a name another theme has is
-`CONFLICT` (exit 6) and the message names it; rename by updating the document's
+`THEME_NAME_TAKEN` (exit 6) and the message names it; rename by updating the document's
 `name`. `theme update <id> --file` replaces a custom theme's document
 whole, for everyone who uses it; presets cannot be changed (`BAD_REQUEST`, exit 2), copy one with
 `create` instead. When you have the theme active it is also checked with your
 accent; another user whose accent no longer reads on it sees the theme's own
 primary instead. `theme delete <id> --yes` deletes a custom theme permanently (without
 `--yes` it is rejected locally, since it cannot be undone); your own
-active theme cannot be deleted (`CONFLICT`, exit 6), activate another first.
-So cannot one you gave an App of yours: the message names the Apps, change or
+active theme cannot be deleted (`THEME_ACTIVE`, exit 6), activate another first.
+Nor can one you gave an App of yours (`THEME_USED_BY_APP`, exit 6): the message names the Apps, change or
 reset those first. Other users who have it active fall back to `desk`, and an
 App they gave it to follows their own theme again (with the App's accent, when
 it has one).
@@ -1377,7 +1451,8 @@ page; it then prints `nextCursor` while more follow, to pass as `--cursor`.
 `w`, `h` in grid units for each breakpoint: `desktop` has 12 columns,
 `tablet` 8 and `mobile` 4. A widget's `id` there is its placement id, which
 `widget layout` and `widget remove` take. `supportedSizes` lists the only
-footprints a widget accepts; empty means any size from 2×2 up. `widget add`
+footprints a widget accepts; empty means any size from 2×2 up.
+`reservedShortcuts` lists the keyboard chords its App handles itself. `widget add`
 places a widget below the others at its default size and prints the new
 `placementId`; position flags place it at one breakpoint instead, and the
 other breakpoints follow. `widget layout` changes one breakpoint (desktop
@@ -1397,6 +1472,10 @@ does. Its file is the output of `dashboard get --json`, edited:
 - `revision` stays as it was read. When the dashboard changed in the meantime
   nothing is saved and the command exits 6 with `DASHBOARD_CHANGED`: read it
   again and redo the change.
+- When an App no longer offers one of the widgets (it was archived, or deployed
+  without the widget), nothing is saved and the command exits 6 with
+  `DASHBOARD_WIDGET_UNAVAILABLE`, which names all of them. Take them out of
+  `widgets` and of each layout and save again; the `revision` still holds.
 - `widgets` and `layouts` replace the layout. Every widget needs exactly one
   place in each of `desktop`, `tablet` and `mobile`. Settings and widget names
   in the file are ignored.
@@ -1528,6 +1607,14 @@ hatch account avatar set --file me.png
 hatch account avatar clear
 hatch account session list --limit 20 --json
 hatch account session revoke <session-id> --yes
+hatch account password set --file passwords.json --yes
+hatch account api-key list --json
+hatch account api-key create CI --expires-in-days 90 --json
+hatch account api-key create Backup --never-expires
+hatch account api-key revoke <api-key-id> --yes
+hatch account passkey list --json
+hatch account passkey rename <passkey-id> "My phone"
+hatch account passkey delete <passkey-id> --yes
 ```
 
 These act on the caller's own account (with a Run credential, on the account
@@ -1552,11 +1639,33 @@ itself signs in with is refused (`LOGIN_SESSION_CURRENT`, 6): use
 `hatch auth logout`. An API key or a Run is no session, so with one of those
 `current` is false everywhere and every session can be signed out.
 
+`password set` takes the passwords only from a file or stdin, as
+`{"currentPassword": "…", "newPassword": "…"}`, and never prints them. The new
+one has 8 to 128 characters. It signs out every other login session and prints
+how many as `signedOutSessions`. The session the command signs in with stays;
+an API key or a Run is no session, so with one of those every session is signed
+out. API keys keep working. A wrong current password is refused with
+`PASSWORD_INCORRECT` (6), an account without a password with
+`PASSWORD_NOT_SET` (6).
+
+`api-key list` prints `id`, `name`, `start` (the first characters),
+`createdAt`, `expiresAt`, `lastUsedAt` and `current`, the key the command uses.
+`api-key create` prints the same and, only this once, the `key` itself. Say how
+long it works: `--expires-in-days` (1 to 3650) or `--never-expires`. A key has
+the full authority of its user. `api-key revoke` ends one at once and prints
+`{id, revoked}`, also the key the command uses.
+
+`passkey list` prints `id`, `name`, `authenticator` (what keeps it, such as
+`1Password`, where that is known) and `createdAt`. `passkey delete` prints
+`{id, deleted}`. Adding a passkey needs a browser: Settings → Account in the
+Web UI.
+
 Local rejections exit 2: `invalid_arguments` (a missing or blank name, a missing `--file`,
-`--yes` or session id, a bad `--limit` or `--cursor`), `invalid_input` (not an image) and
-`input_too_large`. Platform errors: `BAD_REQUEST` (2) for an image that cannot
-be decoded or has unusable sides, and `CONFLICT` (6) for a Run credential
-whose run has no recorded user.
+`--yes` or id, a bad lifetime, `--limit` or `--cursor`), `invalid_input` (not an image, not
+the two passwords) and `input_too_large`. Platform errors: `BAD_REQUEST` (2) for an image
+that cannot be decoded or has unusable sides, `NOT_FOUND` (5) for a passkey to rename that
+the caller does not have, and `CONFLICT` (6) for a Run credential whose run has no recorded
+user.
 
 ## Server info
 
@@ -1619,6 +1728,10 @@ Tailscale. `connect` answers at once, usually with `state` `starting`; repeat
 | `needs-approval`              | Approve the device in the Tailscale admin console    |
 | `connected`                   | `origin` is the private HTTPS address                |
 | `error`                       | `message` says why, and whether it retries by itself |
+
+`problem` names what `message` tells of, such as `auth-key-rejected`,
+`signed-out` or `magic-dns-disabled` ([all of them](../../docs/tailscale.md#from-the-cli)).
+It is null for a problem without a name, and in every other state.
 
 `--auth-key-file <path|->` signs in without a person. The key is never taken
 as an argument, stored or printed; it only matters for a device that is not
@@ -1839,7 +1952,10 @@ hatch notification response-route create --source-type channel --source <channel
 
 A response route targets a webhook, or an App whose manifest sets
 `notifications.destination.responses` (`destination list` marks those
-`responses`). `retry` also retries failed answer deliveries.
+`responses`). `--agent` without any AI model on the instance is
+`NOTIFICATION_AGENT_NO_MODEL` (exit 6). `retry` also retries failed answer
+deliveries. `destination enable` for a device whose user turned push off in its
+app is `NOTIFICATION_DEVICE_PUSH_OFF` (exit 6): only that app can turn it on.
 
 `unread --after-id <id> --after-at <time>` counts from a read position the
 caller had (a read-through id and time `unread` printed), and
@@ -1879,8 +1995,8 @@ others. A key may serve one environment or both, so `--environment` is what
 Apple shows for it: `production` (TestFlight, ad hoc and App Store builds),
 `sandbox` (builds run from Xcode) or `both`. The key is read only from
 `--key-file` (a path, or `-` for stdin, at most 4096 bytes) and never printed.
-A file that is not a `.p8` key exits 2 (`invalid_input`, or `BAD_REQUEST` when
-the platform refuses the key). A second key for the same app and environment,
+A file that is not a `.p8` key exits 2 (`invalid_input`, or `APNS_KEY_INVALID`
+when the platform refuses the key). A second key for the same app and environment,
 or one of another team, is a conflict (exit 6): use `replace`, which keeps the
 team and environments unless `--team` or `--environment` changes them. `delete`
 needs `--yes`, cannot be undone and prints `{devicesWithoutKey}`: those devices

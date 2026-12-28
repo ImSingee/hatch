@@ -29,8 +29,13 @@ final class InstancePagesTests: XCTestCase {
                 }
             XCTAssertEqual(name, vector["place"], address)
             XCTAssertEqual(link, vector["link"], address)
-            // The app opens the link: the platform UI has its screen.
-            if let link { XCTAssertTrue(HatchLinks.parse(link).map { HatchLinks.hasScreen($0.path) } == true, link) }
+            // The app opens the link, with all it asks for: the platform UI
+            // has its screen.
+            if let link {
+                let path = try XCTUnwrap(HatchLinks.parse(link), link).path
+                XCTAssertTrue(HatchLinks.hasScreen(path), link)
+                XCTAssertEqual(path, "/" + link.dropFirst("hatch:".count))
+            }
         }
         for vector in json["paths"] as! [[String: Any]] {
             let path = vector["path"] as! String
@@ -56,9 +61,14 @@ final class InstancePagesTests: XCTestCase {
     func testAPageMovesBetweenTheInstancesPagesOnly() {
         let page = surface()
         let origin = Self.origin
-        XCTAssertEqual(page.decideLoad("\(origin)/app/notes/manage", isTopFrame: true, type: .click), .load)
-        XCTAssertEqual(page.decideNewWindow("\(origin)/settings/users"), .load)
-        XCTAssertEqual(page.decideLanded("\(origin)/settings/users"), .load)
+        let add = "\(origin)/passkeys/add"
+        XCTAssertEqual(page.decideLoad(add, isTopFrame: true, type: .click), .load)
+        XCTAssertEqual(page.decideNewWindow(add), .load)
+        XCTAssertEqual(page.decideLanded(add), .load)
+        // The platform UI has these itself.
+        let users = "\(origin)/settings/users"
+        XCTAssertEqual(page.decideLoad(users, isTopFrame: true, type: .click), .link("hatch:settings/users"))
+        XCTAssertEqual(page.decideLanded("\(origin)/app/notes/manage#api"), .link("hatch:app/notes/manage#api"))
         for url in ["\(origin)/login", "\(origin)/login?redirect=%2Fsettings"] {
             XCTAssertEqual(page.decideLoad(url, isTopFrame: true, type: .other), .expired)
             XCTAssertEqual(page.decideLanded(url), .expired)

@@ -14,7 +14,9 @@ pub const SESSION_SIGN_OUT: &str = "hatch.host.session.signOut";
 pub const SESSION_CHANGED: &str = "hatch.host.session.changed";
 pub const URL_OPEN: &str = "hatch.host.url.open";
 pub const THEME_CHANGED: &str = "hatch.host.theme.changed";
+pub const THEME_SHOWN: &str = "hatch.host.theme.shown";
 pub const LANGUAGE_CHANGED: &str = "hatch.host.language.changed";
+pub const CLIPBOARD_WRITE: &str = "hatch.host.clipboard.write";
 pub const INSTANCES_CHOOSE: &str = "hatch.host.instances.choose";
 pub const INSTANCES_LIST: &str = "hatch.host.instances.list";
 pub const INSTANCES_ADD: &str = "hatch.host.instances.add";
@@ -43,6 +45,16 @@ pub const MENU_BAR_GET: &str = "hatch.host.menuBar.get";
 pub const MENU_BAR_SET: &str = "hatch.host.menuBar.set";
 pub const MENU_BAR_LOGIN: &str = "hatch.host.menuBar.openAtLogin";
 pub const MENU_BAR_CHANGED: &str = "hatch.host.menuBar.changed";
+/// What the user of this device allowed the Apps.
+pub const CONSENTS_LIST: &str = "hatch.host.consents.list";
+pub const CONSENTS_WITHDRAW: &str = "hatch.host.consents.withdraw";
+/// The Apps' servers on this device ([`crate::apps::device_http`]).
+pub const SERVERS_STOP: &str = "hatch.host.servers.stop";
+pub const SERVERS_CHANGED: &str = "hatch.host.servers.changed";
+/// The first contract whose UI shows the servers, and what the user allowed.
+pub const SERVERS_MINOR: u32 = 23;
+/// The first contract whose UI shows the server of an App it did not open.
+pub const SERVERS_RESTART_MINOR: u32 = 24;
 pub const COMMAND: &str = "hatch.host.command";
 /// Whether an App covers the platform UI, full screen: what the UI shows
 /// meanwhile, nobody sees.
@@ -89,7 +101,7 @@ pub const PICKER_HANDLED: [&str; 13] = [
 /// The calls the host answers for a signed-in engine, as above. The App
 /// calls are refused where the host runs no Apps (it lists them in `hello`
 /// only where it does).
-pub const SIGNED_IN_HANDLED: [&str; 24] = [
+pub const SIGNED_IN_HANDLED: [&str; 29] = [
     HELLO,
     SESSION_GET,
     SESSION_EXPIRED,
@@ -100,7 +112,9 @@ pub const SIGNED_IN_HANDLED: [&str; 24] = [
     NAV_SET_ROUTE,
     NAV_OPEN,
     THEME_CHANGED,
+    THEME_SHOWN,
     LANGUAGE_CHANGED,
+    CLIPBOARD_WRITE,
     INSTANCES_CHOOSE,
     APPS_OPEN,
     APPS_ATTACH,
@@ -114,11 +128,15 @@ pub const SIGNED_IN_HANDLED: [&str; 24] = [
     MENU_BAR_GET,
     MENU_BAR_SET,
     MENU_BAR_LOGIN,
+    CONSENTS_LIST,
+    CONSENTS_WITHDRAW,
+    SERVERS_STOP,
 ];
 
 /// The calls refused in an application of one App, whose instance is the
-/// App's, and so is its item in the menu bar.
-pub const NOT_STANDALONE: [&str; 7] = [
+/// App's, and so is its item in the menu bar; it has no page that shows what
+/// the user allowed, and offers nothing that needs it.
+pub const NOT_STANDALONE: [&str; 10] = [
     INSTANCES_ADD,
     INSTANCES_REMOVE,
     INSTANCES_SELECT,
@@ -126,17 +144,21 @@ pub const NOT_STANDALONE: [&str; 7] = [
     MENU_BAR_GET,
     MENU_BAR_SET,
     MENU_BAR_LOGIN,
+    CONSENTS_LIST,
+    CONSENTS_WITHDRAW,
+    SERVERS_STOP,
 ];
 
 /// The optional capabilities (`hello`'s `capabilities`) of the picker engine.
 pub const PICKER_CAPABILITIES: [&str; 2] = ["url.open", "instances"];
 
 /// The optional capabilities of a signed-in engine.
-pub const SIGNED_IN_CAPABILITIES: [&str; 5] = [
+pub const SIGNED_IN_CAPABILITIES: [&str; 6] = [
     "url.open",
     "session.signOut",
     "theme",
     "language",
+    "clipboard.write",
     "instances.choose",
 ];
 
@@ -146,6 +168,11 @@ pub const APPS_CAPABILITIES: [&str; 3] = ["apps.open", "apps.attach", "apps.clos
 /// The capability a signed-in engine gets where the host runs native Apps:
 /// it runs their Desk widgets too.
 pub const WIDGETS_CAPABILITY: &str = "widgets";
+
+/// The capability that goes with it: the host draws each native App, and what
+/// lies around it, in the theme the user gave that App, and takes
+/// [`THEME_SHOWN`].
+pub const APP_THEMES_CAPABILITY: &str = "appThemes";
 
 /// The capability a signed-in engine gets with [`APPS_CAPABILITIES`]:
 /// `apps.open` takes a page of the instance ([`crate::pages`]) as the
@@ -182,8 +209,15 @@ pub const STANDALONE_CAPABILITY: &str = "standalone";
 pub const MENU_BAR_CAPABILITY: &str = "menuBar";
 pub const MENU_BAR_MINOR: u32 = 18;
 
+/// The capabilities a signed-in engine gets where Apps can have a server on
+/// this device: what the user allowed them, and which have one.
+pub const SERVERS_CAPABILITIES: [&str; 2] = ["consents", "servers"];
+
 /// Schemes `url.open` opens: those the UI asks for (`app/core/links.ts`).
 pub const OPENABLE_SCHEMES: [&str; 4] = ["https", "http", "mailto", "tel"];
 
 /// The longest URL `url.open` takes.
 pub const MAX_URL: usize = 8192;
+
+/// The longest text `clipboard.write` takes, in bytes.
+pub const MAX_COPIED: usize = 262_144;

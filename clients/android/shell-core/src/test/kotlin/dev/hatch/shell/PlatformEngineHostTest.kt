@@ -1,9 +1,11 @@
 package dev.hatch.shell
 
+import dev.hatch.app.core.AppAction
 import dev.hatch.app.core.HttpRequest
 import dev.hatch.app.core.HttpResponse
 import dev.hatch.app.core.Json
 import dev.hatch.app.core.NativeConsentEntry
+import java.io.IOException
 import java.time.Instant
 import java.util.IdentityHashMap
 import kotlin.test.Test
@@ -62,6 +64,11 @@ class PlatformEngineHostTest {
 
         override fun showLicenses() = true
 
+        val copied = mutableListOf<String>()
+        var clipboardWorks = true
+
+        override fun copy(text: String): Boolean = clipboardWorks && copied.add(text)
+
         val consents = mutableMapOf<DeviceAccount, List<NativeConsentEntry>>()
 
         override suspend fun consents(account: DeviceAccount) = consents[account].orEmpty()
@@ -71,6 +78,23 @@ class PlatformEngineHostTest {
             return true
         }
 
+        val stoppedServers = mutableListOf<String>()
+
+        override fun stopServer(session: String) {
+            stoppedServers += session
+        }
+
+        override var takesActions = false
+        val pinned = mutableListOf<String>()
+
+        override suspend fun actions(account: DeviceAccount, appId: String): List<AppAction> =
+            if (appId == "notes") listOf(AppAction("add", "Add a note, ${account.user}")) else throw IOException("no way there")
+
+        override suspend fun pin(account: DeviceAccount, appId: String, name: String): Boolean {
+            pinned += "${account.user} $appId $name"
+            return name == "add"
+        }
+
         override fun languageChanged(language: String?) {
             languages.add(language)
         }
@@ -78,10 +102,12 @@ class PlatformEngineHostTest {
         override val language: String?
             get() = languages.lastOrNull()
 
-        val dark = mutableListOf<Boolean>()
+        val grounds = mutableListOf<ThemeGround>()
+        val below = mutableListOf<ThemeGround>()
 
-        override fun themeRead(isDark: Boolean) {
-            dark.add(isDark)
+        override fun groundRead(ground: ThemeGround, below: ThemeGround) {
+            grounds.add(ground)
+            this.below.add(below)
         }
 
         override var push: PushProvider? = null
@@ -164,6 +190,27 @@ class PlatformEngineHostTest {
             assertEquals(3, events.names().count { it == "hatch.host.window.changed" })
             engine.stop()
         }
+    }
+
+    /**
+     * An App in full screen lies over a UI that knows what that means: an
+     * older one would mark what arrives under the App as read.
+     */
+    @Test
+    fun anAppCoversOnlyAUiThatKnowsIt() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        assertFalse(engine.mayBeCovered, "before hello")
+        for ((minor, may) in listOf(19 to false, 20 to true)) {
+            engine.answer(HostCall.Hello, mapOf("contract" to mapOf("major" to 1, "minor" to minor)))
+            assertEquals(may, engine.mayBeCovered, "minor $minor")
+        }
+        events.sent.clear()
+        engine.covered(true)
+        engine.covered(false)
+        engine.stop()
+        engine.covered(true)
+        assertEquals(listOf(true, false).map { "hatch.host.covered" to mapOf("covered" to it) }, events.sent.toList())
     }
 
     /**
@@ -274,6 +321,42 @@ class PlatformEngineHostTest {
         assertEquals("hatch.host.push.changed" to mapOf("enabled" to true, "permission" to "denied"), events.sent.last())
     }
 
+    /** A UI that cannot show which Apps others reach, or end that, gets no Apps with a server. */
+    @Test
+    fun onlyAUiThatShowsTheServersHearsOfThem() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        val account = DeviceAccount(origin, "u1")
+        val served =
+            listOf(
+                DeviceHttpServed(account, "s1", "garden", "Garden", DeviceHttpState(running = true, port = 8421, addresses = listOf("http://192.168.1.7:8421"))),
+                DeviceHttpServed(account, "s2", "tea", "Tea", DeviceHttpState(running = true, reason = DeviceHttpState.Reason.NO_NETWORK, inBackground = true)),
+                DeviceHttpServed(account, "s3", "notes", "Notes", DeviceHttpState(running = true, reason = DeviceHttpState.Reason.OFF_SCREEN)),
+            )
+        engine.start()
+        for ((minor, offers) in listOf(22 to false, 23 to true)) {
+            events.sent.clear()
+            val hello = engine.obj(HostCall.Hello, mapOf("contract" to mapOf("major" to 1, "minor" to minor)))
+            assertEquals(offers, engine.offersServers, "minor $minor")
+            assertEquals(offers, "servers" in (hello["capabilities"] as List<*>), "minor $minor")
+            engine.serversChanged(served)
+            assertEquals(if (offers) 1 else 0, events.names().count { it == "hatch.host.servers.changed" })
+        }
+        assertEquals(
+            mapOf(
+                "servers" to
+                    listOf(
+                        mapOf("sessionId" to "s1", "appId" to "garden", "reachable" to true, "reason" to null),
+                        mapOf("sessionId" to "s2", "appId" to "tea", "reachable" to false, "reason" to "no-network"),
+                    )
+            ),
+            events.sent.last().second,
+        )
+        assertNull(engine.answer(HostCall.ServersStop, mapOf("sessionId" to "s1")))
+        assertEquals(listOf("s1"), services.stoppedServers)
+        assertFailsWith<PlatformEngineHost.Refusal> { engine.answer(HostCall.ServersStop, emptyMap<String, Any?>()) }
+    }
+
     @Test
     fun eachRoleGetsOnlyItsOwnCalls() = runTest {
         setUp()
@@ -281,10 +364,11 @@ class PlatformEngineHostTest {
         val signedIn = engine(Role.SignedIn(origin))
         for (call in HostCall.entries) {
             // Every call the grant names is served to some role, or listed as
-            // not served by this host yet; push only with a provider.
+            // not served by this host yet; push only with a provider, and
+            // actions with a launcher that takes them.
             assertNotEquals(
                 call in picker.handled || call in signedIn.handled,
-                call in PlatformEngineHost.NOT_SERVED || call.capability == Capability.Push,
+                call in PlatformEngineHost.NOT_SERVED || call.capability in setOf(Capability.Push, Capability.Actions),
                 call.wire,
             )
             if (call.pickerOnly) assertFalse(call in signedIn.handled, call.wire)
@@ -297,7 +381,7 @@ class PlatformEngineHostTest {
         assertFailsWith<PlatformEngineHost.Refusal> { signedIn.answer(HostCall.InstancesList, null) }
         assertEquals(listOf("url.open", "language", "licenses", "instances", "window"), picker.obj(HostCall.Hello)["capabilities"])
         assertEquals(
-            listOf("url.open", "apps.open", "apps.attach", "apps.close", "widgets", "session.signOut", "theme", "language", "licenses", "consents", "instances.choose", "links", "window", "downloads", "pages"),
+            listOf("url.open", "apps.open", "apps.attach", "apps.close", "widgets", "session.signOut", "theme", "appThemes", "language", "licenses", "clipboard.write", "consents", "instances.choose", "links", "window", "downloads", "pages"),
             signedIn.obj(HostCall.Hello)["capabilities"],
         )
         assertEquals("android", picker.obj(HostCall.Hello)["host"].obj()["platform"])
@@ -310,6 +394,42 @@ class PlatformEngineHostTest {
         assertNull(opened["error"])
     }
 
+    @Test
+    fun putsOnlyShortEnoughTextOnTheClipboard() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        val edge = "é".repeat(PlatformEngineHost.MAX_COPIED / 2)
+        assertEquals(true, engine.obj(HostCall.ClipboardWrite, mapOf("text" to edge))["copied"])
+        for (refused in listOf(edge + "a", 7, null)) {
+            assertFailsWith<PlatformEngineHost.Refusal> { engine.answer(HostCall.ClipboardWrite, mapOf("text" to refused)) }
+        }
+        services.clipboardWorks = false
+        assertEquals(false, engine.obj(HostCall.ClipboardWrite, mapOf("text" to "a"))["copied"])
+        assertEquals(listOf(edge), services.copied)
+        assertFalse(HostCall.ClipboardWrite in engine(Role.Picker).handled)
+    }
+
+    /** Only where the launcher takes them, and of the engine's own account. */
+    @Test
+    fun offersAnAppsActionsToTheLauncher() = runTest {
+        setUp()
+        val without = engine(Role.SignedIn(origin))
+        without.start()
+        assertFalse(HostCall.ActionsPin in without.handled)
+        services.takesActions = true
+        val engine = engine(Role.SignedIn(origin))
+        engine.start()
+        assertTrue("actions" in engine.obj(HostCall.Hello)["capabilities"] as List<*>)
+        assertEquals(listOf(mapOf("name" to "add", "title" to "Add a note, u1")), engine.obj(HostCall.ActionsList, mapOf("appId" to "notes"))["actions"])
+        assertFailsWith<PlatformEngineHost.Refusal> { engine.answer(HostCall.ActionsList, mapOf("appId" to "far")) }
+        assertEquals(mapOf("asked" to true), engine.answer(HostCall.ActionsPin, mapOf("appId" to "notes", "name" to "add")))
+        assertEquals(mapOf("asked" to false), engine.answer(HostCall.ActionsPin, mapOf("appId" to "notes", "name" to "gone")))
+        assertEquals(listOf("u1 notes add", "u1 notes gone"), services.pinned)
+        val picker = engine(Role.Picker)
+        picker.start()
+        assertFailsWith<PlatformEngineHost.Refusal> { picker.answer(HostCall.ActionsList, mapOf("appId" to "notes")) }
+    }
+
     /** The account is the engine's own session, whatever the UI names. */
     @Test
     fun listsAndWithdrawsTheConsentsOfItsOwnAccountOnly() = runTest {
@@ -317,14 +437,15 @@ class PlatformEngineHostTest {
         val own = DeviceAccount(origin, "u1")
         val other = DeviceAccount(origin, "u2")
         val consent = NativeConsentEntry("notes", "alarm", emptyMap(), Instant.parse("2026-12-25T08:00:00Z"))
-        services.consents[own] = listOf(consent, consent.copy(appId = "tea", at = null))
+        val types = mapOf("read" to listOf("steps"))
+        services.consents[own] = listOf(consent, NativeConsentEntry("tea", "health", types, null))
         services.consents[other] = listOf(consent)
         val engine = engine(Role.SignedIn(origin))
         engine.start()
         assertEquals(
             listOf(
-                mapOf("appId" to "notes", "capability" to "alarm", "at" to "2026-12-25T08:00:00Z"),
-                mapOf("appId" to "tea", "capability" to "alarm", "at" to null),
+                mapOf("appId" to "notes", "capability" to "alarm", "params" to emptyMap<String, Any?>(), "at" to "2026-12-25T08:00:00Z"),
+                mapOf("appId" to "tea", "capability" to "health", "params" to types, "at" to null),
             ),
             engine.obj(HostCall.ConsentsList)["consents"],
         )
@@ -461,6 +582,21 @@ class PlatformEngineHostTest {
         assertEquals(listOf("r1"), launcher.runners.single().refreshes)
     }
 
+    /** The UI also closes an App to start it again: only `byUser` stops what the App plays. */
+    @Test
+    fun aCloseSaysWhetherItIsTheUsers() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        val launcher = AppSessionsTest.Launcher()
+        engine.apps = AppSessions(launcher, 3, backgroundScope, { _, _ -> }, { _, _ -> }, now = { 0L })
+        for ((more, byUser) in listOf(emptyMap<String, Any?>() to false, mapOf("byUser" to true) to true, mapOf("byUser" to false) to false)) {
+            val opened = engine.obj(HostCall.AppsOpen, mapOf("appId" to "a1", "slug" to "notes", "name" to "Notes", "runtime" to "native", "surface" to "app"))
+            engine.answer(HostCall.AppsClose, mapOf("sessionId" to opened["sessionId"]) + more)
+            assertTrue(launcher.runners.last().stopped)
+            assertEquals(byUser, launcher.runners.last().userClosed, "$more")
+        }
+    }
+
     @Test
     fun opensOnlyThePagesTheAppShows() = runTest {
         setUp()
@@ -471,11 +607,11 @@ class PlatformEngineHostTest {
             val answer = engine.obj(HostCall.AppsOpen, mapOf("surface" to "page", "path" to path))
             assertEquals("not_found", answer["error"].obj()["code"], "$path")
         }
-        val first = engine.obj(HostCall.AppsOpen, mapOf("surface" to "page", "path" to "/settings"))
-        val second = engine.obj(HostCall.AppsOpen, mapOf("surface" to "page", "path" to "/settings"))
+        val first = engine.obj(HostCall.AppsOpen, mapOf("surface" to "page", "path" to "/passkeys/add"))
+        val second = engine.obj(HostCall.AppsOpen, mapOf("surface" to "page", "path" to "/passkeys/add"))
         assertNotNull(first["sessionId"])
         assertNotEquals(first["sessionId"], second["sessionId"])
-        assertEquals(listOf("/settings", "/settings"), launcher.pages)
+        assertEquals(listOf("/passkeys/add", "/passkeys/add"), launcher.pages)
     }
 
     @Test
@@ -588,7 +724,7 @@ class PlatformEngineHostTest {
         val engine = engine(Role.SignedIn(origin))
         fun primary(value: Any?) = value.obj()["theme"]?.let { it.obj()["cssVars"].obj()["light"].obj()["primary"] }
         fun answer(index: Int, primary: String?) {
-            held[index].complete(primary?.let { json(200, mapOf("theme" to PlayedInstance.theme(it))) })
+            held[index].complete(primary?.let { json(200, mapOf("key" to it, "theme" to PlayedInstance.theme(it))) })
             runCurrent()
         }
         engine.start()
@@ -625,18 +761,18 @@ class PlatformEngineHostTest {
         val second = engine.obj(HostCall.ThemeGet)
         assertEquals("#222222", second["theme"].obj()["cssVars"].obj()["light"].obj()["primary"])
         assertEquals(listOf("hatch.theme", "hatch.theme"), events.names())
-        assertEquals(listOf(false, true), services.dark)
+        assertEquals(listOf(false, true), services.grounds.map { it.isDark })
         // Two reads under way, answered in order: the newer one's theme stays.
-        instance.theme = json(200, mapOf("theme" to PlayedInstance.theme("#333333")))
+        instance.theme = json(200, mapOf("key" to "k3", "theme" to PlayedInstance.theme("#333333")))
         engine.answer(HostCall.ThemeChanged, null)
-        instance.theme = json(200, mapOf("theme" to PlayedInstance.theme("#444444")))
+        instance.theme = json(200, mapOf("key" to "k4", "theme" to PlayedInstance.theme("#444444")))
         engine.answer(HostCall.ThemeChanged, null)
         val newest = engine.obj(HostCall.ThemeGet)
         assertEquals("#444444", newest["theme"].obj()["cssVars"].obj()["light"].obj()["primary"])
         val sent = events.sent.size
         assertEquals("#444444", events.sent.last().second.obj()["theme"].obj()["cssVars"].obj()["light"].obj()["primary"])
         // An answer that is no theme keeps the one shown.
-        instance.theme = json(200, mapOf("theme" to "dark"))
+        instance.theme = json(200, mapOf("key" to "k5", "theme" to "dark"))
         engine.answer(HostCall.ThemeChanged, null)
         engine.answer(HostCall.ThemeGet, null)
         assertEquals(sent, events.sent.size)
@@ -715,6 +851,7 @@ class PlatformEngineHostTest {
                 "hatch.host.session.signOut",
                 "hatch.host.instances.choose",
                 "hatch.host.theme.changed",
+                "hatch.host.theme.shown",
                 "hatch.host.apps.open",
                 "hatch.host.widgets.units",
                 "hatch.host.camera.capture",

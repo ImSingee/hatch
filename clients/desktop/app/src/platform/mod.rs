@@ -35,8 +35,15 @@
 //! - `development_run()`: whether this is a development run (`cargo run`),
 //!   which never takes the released app's data and credentials.
 //! - `open_url(url)`: hands a URL to the system.
+//! - `copy(text)`: on the UI thread, puts `text` on the clipboard; whether it
+//!   is there now.
 //! - `ask(question, answer)`: shows a dialog on the window, from any thread,
 //!   and answers whether the user agreed.
+//! - `ask_consent(id, question, answer)`, `unask_consent(id)`: asks whether an
+//!   App may do something, and takes that question away unanswered, from any
+//!   thread (macOS alone, where Apps can have a server).
+//! - `languages()`: the languages the user prefers, best first, for that
+//!   question (macOS alone).
 //! - `downloads_folder()`: the user's Downloads folder, where the platform
 //!   saves downloads (`None`: the host lists no `downloads`).
 //! - `mark_download(file)`: marks a file as one from the network, from any
@@ -51,9 +58,20 @@
 //!   system's menu bar (`None`: the platform has none, and the host lists no
 //!   `menuBar`). `app` is the App this is the application of.
 //! - `show_menu_bar(host, items)`: draws these and no others, from any thread.
+//! - `serve_media(host, user_agent, runtime)`: on the UI thread, has the host
+//!   play the Apps' sound and video, where the platform does (macOS).
 //! - `credentials(service)`: the system's credential store.
 //! - `quit(code)`: ends the run loop; `run` returns `code`.
 //! - `fatal(message)`: tells the person the app cannot start.
+//! - `begin_quietly()`, `is_quiet()`: this run shows nothing until the user
+//!   brings the app out ([`hatch_desktop_core::host::Host::start_quietly`]),
+//!   and whether that is yet to come; both on the UI thread. `in_use(used)`,
+//!   `unused(host)`: the core's calls of these names, from any thread (macOS
+//!   alone, whose Shortcuts start apps).
+//! - `offer_shortcuts(changed)`, `started_for_shortcut()`,
+//!   `serve_shortcuts(host, runtime)`, `ask_shortcuts(…)`,
+//!   `shortcuts_changed()`: the Apps' actions in the system's Shortcuts (macOS
+//!   alone).
 //! - `apps_runner(host)`: what runs App sessions, where the platform shows
 //!   them (`None`: the host lists no App capability).
 
@@ -78,9 +96,17 @@ mod macos_login;
 #[cfg(all(target_os = "macos", test))]
 mod macos_main_thread;
 #[cfg(target_os = "macos")]
+mod macos_media;
+#[cfg(target_os = "macos")]
 mod macos_menu_bar;
 #[cfg(target_os = "macos")]
 mod macos_notices;
+#[cfg(target_os = "macos")]
+mod macos_quiet;
+#[cfg(target_os = "macos")]
+mod macos_serving;
+#[cfg(target_os = "macos")]
+mod macos_shortcuts;
 #[cfg(target_os = "macos")]
 mod macos_standalone;
 #[cfg(target_os = "macos")]
@@ -92,9 +118,20 @@ pub use macos_downloads::{downloaded, downloads_folder, mark_download};
 #[cfg(target_os = "macos")]
 pub use macos_links::{HAND_OVER, hand_over};
 #[cfg(target_os = "macos")]
+pub use macos_media::serve_media;
+#[cfg(target_os = "macos")]
 pub use macos_menu_bar::{menu_bar, show_menu_bar};
 #[cfg(target_os = "macos")]
 pub use macos_notices::{notifications, notify, withdraw};
+#[cfg(target_os = "macos")]
+pub use macos_quiet::{begin_quietly, in_use, is_quiet, unused};
+#[cfg(target_os = "macos")]
+pub use macos_serving::{ask_consent, languages, unask_consent};
+#[cfg(target_os = "macos")]
+pub use macos_shortcuts::{
+    Answer, ask as ask_shortcuts, changed as shortcuts_changed, offer as offer_shortcuts,
+    serve as serve_shortcuts, started_for_one as started_for_shortcut,
+};
 #[cfg(target_os = "macos")]
 pub use macos_standalone::{open_in_hatch, own_app, say_where};
 
@@ -108,6 +145,8 @@ mod win_access;
 mod win_apps;
 #[cfg(all(windows, test))]
 mod win_bench;
+#[cfg(windows)]
+mod win_cover;
 #[cfg(windows)]
 mod win_dialog;
 #[cfg(windows)]
@@ -123,7 +162,11 @@ mod win_notices;
 #[cfg(windows)]
 mod win_open;
 #[cfg(windows)]
+mod win_pick;
+#[cfg(windows)]
 mod win_place;
+#[cfg(windows)]
+mod win_share;
 #[cfg(windows)]
 mod win_web;
 #[cfg(windows)]
@@ -138,6 +181,8 @@ pub use win_links::{HAND_OVER, hand_over, launch_link};
 pub use win_notices::{notifications, notify, withdraw};
 #[cfg(windows)]
 pub use win_open::open_url;
+#[cfg(windows)]
+pub use win_pick::copy;
 
 /// Starts the first engine off the UI thread ([`hatch_desktop_core::host::Host::launch`]):
 /// it reads the credential store, which may wait on the user.

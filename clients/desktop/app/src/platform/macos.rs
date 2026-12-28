@@ -2,11 +2,12 @@
 //! standard menu bar, the Keychain, the links the system hands the app and
 //! the session check on activation.
 
-use super::macos_fullscreen;
+use super::{macos_fullscreen, macos_quiet};
 use crate::builtin;
 use crate::paths::Paths;
 use crate::shell::DesktopHost;
 use block2::RcBlock;
+use hatch_desktop_core::apps::device_http::net;
 use hatch_desktop_core::ground::Ground;
 use hatch_desktop_core::host::{Agreed, EngineStart, MenuCommand, Question, Role};
 use hatch_desktop_core::links;
@@ -25,14 +26,16 @@ use nsh_platform_macos::objc2_app_kit::{
     NSApplicationDelegate, NSApplicationDidBecomeActiveNotification,
     NSApplicationWillTerminateNotification, NSBackingStoreType, NSColor, NSControlStateValueOff,
     NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem,
-    NSModalResponse, NSWindow, NSWindowDelegate, NSWindowOcclusionState, NSWindowStyleMask,
-    NSWorkspace,
+    NSModalResponse, NSPasteboard, NSPasteboardTypeString, NSView, NSWindow, NSWindowDelegate,
+    NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSArray, NSBundle, NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint,
     NSProcessInfo, NSRect, NSSize, NSString, NSURL,
 };
 use nsh_platform_macos::{AppOptions, AppView};
+use security_framework::item::{ItemClass, ItemSearchOptions, Reference, SearchResult};
+use security_framework::os::macos::keychain_item::SecKeychainItem;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::io::ErrorKind;
@@ -67,6 +70,8 @@ struct MainWindow {
 
 thread_local! {
     static WINDOW: RefCell<Option<MainWindow>> = const { RefCell::new(None) };
+    /// The ground of the platform UI, which its view goes with.
+    static CONTENT: Cell<Ground> = Cell::new(Ground::default());
     /// The window of the question the host asks ([`ask`]).
     static ASKS: RefCell<Option<Retained<NSWindow>>> = const { RefCell::new(None) };
 }
@@ -101,30 +106,46 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
             super::macos_apps::register_surface(&view);
         }
         view.load(bundle.into());
+        draw_in(&view.view(), CONTENT.get());
         shown.window.setContentView(Some(&view.view()));
         shown.engine = Some(view);
     });
 }
 
-pub fn show_ground(ground: Ground) {
-    if let Some(window) = window() {
-        draw_on(&window, ground);
+/// The title bar goes with the ground of the App that fills the window; what
+/// the platform UI shows in it, its menus too, with its own.
+pub fn show_ground(window: Ground, content: Ground) {
+    CONTENT.set(content);
+    if let Some(shown) = self::window() {
+        draw_on(&shown, window);
+        if let Some(view) = shown.contentView() {
+            draw_in(&view, content);
+        }
     }
 }
 
-/// The title bar shows the window's own background, and its text and what the
-/// system draws in the window (a web App's page too) follow the ground, not
-/// the system's setting.
-fn draw_on(window: &NSWindow, ground: Ground) {
+/// What the system draws in `view` goes with `ground`: menus, the pages of
+/// web Apps, selections.
+pub(super) fn draw_in(view: &NSView, ground: Ground) {
+    view.setAppearance(appearance(ground).as_deref());
+}
+
+fn appearance(ground: Ground) -> Option<Retained<NSAppearance>> {
     // SAFETY: immutable AppKit constants.
     let name = unsafe {
-        if ground.is_dark() {
+        if ground.dark {
             NSAppearanceNameDarkAqua
         } else {
             NSAppearanceNameAqua
         }
     };
-    window.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
+    NSAppearance::appearanceNamed(name)
+}
+
+/// The title bar shows the window's own background, and its text follows the
+/// ground, not the system's setting.
+fn draw_on(window: &NSWindow, ground: Ground) {
+    window.setAppearance(appearance(ground).as_deref());
     window.setTitlebarAppearsTransparent(true);
     let [red, green, blue] = ground.color.map(|channel| f64::from(channel) / 255.0);
     let color = NSColor::colorWithSRGBRed_green_blue_alpha(red, green, blue, 1.0);
@@ -209,6 +230,15 @@ pub fn open_url(url: &str) -> bool {
     NSWorkspace::sharedWorkspace().openURL(&url)
 }
 
+/// Puts `text` on the clipboard; whether it is there now.
+pub fn copy(text: &str) -> bool {
+    let clipboard = NSPasteboard::generalPasteboard();
+    clipboard.clearContents();
+    // SAFETY: AppKit's constant.
+    let plain = unsafe { NSPasteboardTypeString };
+    clipboard.setString_forType(&NSString::from_str(text), plain)
+}
+
 /// A sheet on the window: one that shows already ends first.
 pub fn ask(question: Question, answer: Agreed) {
     on_main(Box::new(move || {
@@ -255,14 +285,26 @@ pub fn ask(question: Question, answer: Agreed) {
     }));
 }
 
+/// Whether nothing is on `window`, and the user may see it.
+pub(super) fn is_free(window: &NSWindow) -> bool {
+    window.isVisible() && window.attachedSheet().is_none()
+}
+
+/// The host's question that shows now, for [`asks`].
+pub(super) fn asked(window: Option<Retained<NSWindow>>) {
+    ASKS.set(window);
+}
+
 /// Whether a question of the host is on the window.
 pub(super) fn asks() -> bool {
     let shown = window().and_then(|window| window.attachedSheet());
     shown.is_some() && ASKS.with_borrow(|asks| *asks == shown)
 }
 
-/// Shows the window, wherever it was: closed, or in the Dock.
+/// Shows the window, wherever it was: closed, or in the Dock. Every way to
+/// the window goes through here.
 pub(super) fn show_window() {
+    macos_quiet::appear();
     // Also while it leaves full screen to close.
     macos_fullscreen::keep_open();
     if let Some(window) = window() {
@@ -476,6 +518,10 @@ pub(super) fn stop() {
 /// An app's own dialog: nobody sees what a bundled app prints.
 pub fn fatal(message: &str) {
     eprintln!("Hatch cannot start: {message}");
+    if macos_quiet::is_quiet() {
+        // It shows nothing, and the shortcut says to open it.
+        return super::macos_shortcuts::farewell();
+    }
     let (Some(_), Some(mtm)) = (bundle_id(), MainThreadMarker::new()) else {
         return;
     };
@@ -507,26 +553,50 @@ impl Credentials for Keychain {
     }
 
     fn set(&self, name: &str, token: &str) -> Result<(), String> {
+        // A new item, which is this app's: changed, one that a Hatch signed
+        // by another wrote stays theirs, and each read of it asks the user.
+        self.delete(name)?;
         security_framework::passwords::set_generic_password(&self.service, name, token.as_bytes())
             .map_err(|error| format!("Keychain: {error}"))
     }
 
     fn delete(&self, name: &str) -> Result<(), String> {
-        match security_framework::passwords::delete_generic_password(&self.service, name) {
-            Ok(()) => Ok(()),
-            Err(error) if error.code() == NOT_FOUND => Ok(()),
-            Err(error) => Err(format!("Keychain: {error}")),
-        }
+        let delete =
+            || match security_framework::passwords::delete_generic_password(&self.service, name) {
+                Err(error) if error.code() != NOT_FOUND => Err(format!("Keychain: {error}")),
+                _ => Ok(()),
+            };
+        delete().or_else(|_| {
+            // `SecItemDelete` refuses an item that a Hatch signed by another
+            // wrote; the item itself does not, and nobody is asked.
+            for item in self.items(name) {
+                item.delete();
+            }
+            delete()
+        })
+    }
+}
+
+impl Keychain {
+    fn items(&self, name: &str) -> Vec<SecKeychainItem> {
+        let mut search = ItemSearchOptions::new();
+        search.class(ItemClass::generic_password());
+        search.service(&self.service).account(name).load_refs(true);
+        let found = search.search().unwrap_or_default().into_iter();
+        found
+            .filter_map(|it| match it {
+                SearchResult::Ref(Reference::KeychainItem(item)) => Some(item),
+                _ => None,
+            })
+            .collect()
     }
 }
 
 /// [`credentials`], for a process that never has the system ask the user:
 /// what the system would ask about is refused.
 pub fn silent_credentials(service: &str) -> Result<Arc<dyn Credentials>, String> {
-    use security_framework::os::macos::keychain::SecKeychain;
-    let quiet = SecKeychain::disable_user_interaction().map_err(|e| format!("Keychain: {e}"))?;
     // For as long as the process runs.
-    std::mem::forget(quiet);
+    std::mem::forget(macos_quiet::silence_keychain()?);
     Ok(credentials(service))
 }
 
@@ -804,6 +874,7 @@ fn end(ended: &RefCell<Option<Box<dyn FnOnce()>>>) {
     let Some(ended) = ended.take() else { return };
     super::macos_links::leave();
     super::macos_menu_bar::leave();
+    super::macos_media::quit();
     super::macos_apps::stop_all();
     let engine = WINDOW.with_borrow_mut(|shown| shown.as_mut().and_then(|s| s.engine.take()));
     if let Some(engine) = engine {
@@ -819,7 +890,11 @@ pub fn run(
 ) -> ExitCode {
     let mtm = MainThreadMarker::new().expect("the app starts on the main thread");
     let app = macos_fullscreen::application(mtm);
-    app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    let quiet = macos_quiet::is_quiet();
+    app.setActivationPolicy(match quiet {
+        true => NSApplicationActivationPolicy::Prohibited,
+        false => NSApplicationActivationPolicy::Regular,
+    });
     macos_fullscreen::listen(mtm);
     let (bar, windows) = menu_bar(mtm, of.as_ref(), host.update_item().is_some());
     app.setMainMenu(Some(&bar));
@@ -881,15 +956,21 @@ pub fn run(
         ]
     };
 
-    window.makeKeyAndOrderFront(None);
+    if !quiet {
+        window.makeKeyAndOrderFront(None);
+    }
     // macOS tells of changes only, and there is none for a window that opens
     // behind others and stays there.
     host.window_shown(in_view(&window));
-    #[allow(deprecated)]
-    app.activateIgnoringOtherApps(true);
-    // The window first: the first engine waits on the Keychain, which may
-    // ask the user.
-    super::spawn_launch(&host);
+    if quiet {
+        macos_quiet::start(&host);
+    } else {
+        #[allow(deprecated)]
+        app.activateIgnoringOtherApps(true);
+        // The window first: the first engine waits on the Keychain, which
+        // may ask the user.
+        super::spawn_launch(&host);
+    }
     app.run();
 
     for observer in observers {
@@ -902,8 +983,10 @@ pub fn run(
     ExitCode::from(EXIT_CODE.load(Ordering::SeqCst))
 }
 
-/// Nudges the package and trust checks when the network comes back
-/// (Network.framework's path monitor). The monitor lives as long as the app.
+/// Tells the host of every change of the network, and has it check the
+/// packages and the trust again when the network comes back
+/// (Network.framework's path monitor), and which networks macOS says it is
+/// in. Both are watched as long as the app runs.
 fn watch_network(host: Arc<DesktopHost>) {
     #[link(name = "Network", kind = "framework")]
     unsafe extern "C" {
@@ -919,11 +1002,19 @@ fn watch_network(host: Arc<DesktopHost>) {
     const SATISFIED: i32 = 1;
     // 0: no path seen yet; 1: none; 2: one that reaches the network.
     let last = AtomicU8::new(0);
+    let watching = host.clone();
+    if let Err(error) = net::watch(move || watching.path_changed(false)) {
+        log::warn!("hatch: cannot watch which networks this device is in: {error}");
+    }
     let handler = RcBlock::new(move |path: *mut c_void| {
         // SAFETY: the path the monitor hands its handler.
         let up = unsafe { nw_path_get_status(path) } == SATISFIED;
         let before = last.swap(if up { 2 } else { 1 }, Ordering::Relaxed);
         // The first path is the one the app started on.
+        if before == 0 {
+            return;
+        }
+        host.path_changed(!up);
         if up && before == 1 {
             host.network_changed();
         }
@@ -950,6 +1041,61 @@ fn watch_network(host: Arc<DesktopHost>) {
 pub(super) mod tests {
     use super::*;
 
+    /// Whatever comes of a test, nothing stays in the user's keychain.
+    struct Cleared(String);
+
+    impl Drop for Cleared {
+        fn drop(&mut self) {
+            let delete = || {
+                Command::new("/usr/bin/security")
+                    .args(["delete-generic-password", "-s", &self.0])
+                    .output()
+            };
+            // One of them at a time.
+            while delete().is_ok_and(|it| it.status.success()) {}
+        }
+    }
+
+    /// An item that a Hatch signed by another wrote cannot be read, stays
+    /// theirs when it is changed, and is not deleted as one's own is.
+    #[test]
+    fn an_item_another_app_wrote_is_replaced() {
+        let _silence = macos_quiet::silence_keychain().unwrap();
+        // `security` would have the system ask for the password of a locked
+        // keychain, and wait. This process is refused instead.
+        let service = format!("app.hatch.desktop.test.{}", std::process::id());
+        let probe = format!("{service}.probe");
+        let open = security_framework::passwords::set_generic_password(&probe, "a", b"a");
+        // errSecInteractionNotAllowed.
+        if open.is_err_and(|it| it.code() == -25308) {
+            eprintln!("skipped: the keychain is locked");
+            return;
+        }
+        let _cleared = (Cleared(probe), Cleared(service.clone()));
+        let theirs = || {
+            let made = Command::new("/usr/bin/security")
+                .args(["add-generic-password", "-s", &service, "-a", "a"])
+                .args(["-w", "theirs"])
+                .status();
+            assert!(made.unwrap().success());
+        };
+        let keychain = Keychain {
+            service: service.clone(),
+        };
+        theirs();
+        let theirs_read = keychain.get("a").is_ok();
+        let set = keychain.set("a", "ours");
+        let read = keychain.get("a");
+        let deleted = keychain.delete("a");
+        theirs();
+        let theirs_deleted = keychain.delete("a");
+        let left = keychain.get("a");
+        assert!(!theirs_read);
+        assert_eq!((set, read), (Ok(()), Ok(Some("ours".into()))));
+        assert_eq!((deleted, theirs_deleted), (Ok(()), Ok(())));
+        assert_eq!(left, Ok(None));
+    }
+
     /// Shows `window` as the main one, with `engine` for the platform UI's.
     /// The app keeps the delegate as long as the caller does.
     pub fn show(
@@ -973,5 +1119,10 @@ pub(super) mod tests {
     /// engine's end needs.
     pub fn forget() {
         WINDOW.take();
+    }
+
+    /// Whether the window has the platform UI.
+    pub fn has_engine() -> bool {
+        WINDOW.with_borrow(|shown| shown.as_ref().is_some_and(|it| it.engine.is_some()))
     }
 }

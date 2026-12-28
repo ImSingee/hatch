@@ -50,7 +50,9 @@ import {
 } from '../../hatch-platform-api/gen/hatch/platform/v1/agent_pb';
 import {
   AccountService,
+  type ApiKey,
   type Avatar,
+  type Passkey,
 } from '../../hatch-platform-api/gen/hatch/platform/v1/account_pb';
 import { AuthService } from '../../hatch-platform-api/gen/hatch/platform/v1/auth_pb';
 import {
@@ -531,6 +533,7 @@ const dashboardDetailView = (value: DashboardDetail | undefined) => {
       defaultSize: widgetSize(widget.defaultSize),
       supportedSizes: widget.supportedSizes.map(widgetSize),
       runtime: widgetRuntimeView(widget.runtime),
+      reservedShortcuts: widget.reservedShortcuts,
     })),
     layouts: {
       desktop: (detail.layouts?.desktop ?? []).map(widgetLayout),
@@ -548,6 +551,7 @@ const availableWidgetView = (widget: AvailableWidget) => ({
   defaultSize: widgetSize(widget.defaultSize),
   supportedSizes: widget.supportedSizes.map(widgetSize),
   runtime: widgetRuntimeView(widget.runtime),
+  reservedShortcuts: widget.reservedShortcuts,
 });
 type WidgetPositionInput = {
   breakpoint: string;
@@ -992,6 +996,14 @@ export type PlatformUiPackageView = {
   bytecode: boolean;
 };
 
+export type ReleaseArtifactView = {
+  deploymentId: string;
+  version: number;
+  fileName: string;
+  size: number;
+  sha256: string;
+};
+
 function platformUiPackageView(value: {
   nshAppId: string;
   version: string;
@@ -1178,6 +1190,21 @@ export function cliClient(transport: Transport) {
     messageCount: session.messageCount,
     updatedAt: session.updatedAt,
     activity: session.activity,
+  });
+  const apiKeyView = (key: ApiKey) => ({
+    id: key.id,
+    name: key.name,
+    start: key.start,
+    createdAt: key.createdAt,
+    expiresAt: key.expiresAt ?? null,
+    lastUsedAt: key.lastUsedAt ?? null,
+    current: key.current,
+  });
+  const passkeyView = (passkey: Passkey) => ({
+    id: passkey.id,
+    name: passkey.name ?? null,
+    authenticator: passkey.authenticator ?? null,
+    createdAt: passkey.createdAt ?? null,
   });
   return {
     agentSessions: {
@@ -1373,6 +1400,7 @@ export function cliClient(transport: Transport) {
       }) => providerModel((await models.createModel(input)).model),
       update: async (input: {
         id: string;
+        kind?: string;
         modelId?: string;
         name?: string;
         description?: string;
@@ -1771,6 +1799,48 @@ export function cliClient(transport: Transport) {
           revoked: (await account.revokeLoginSession(input)).revoked,
         }),
       },
+      password: {
+        set: async (input: {
+          currentPassword: string;
+          newPassword: string;
+        }) => ({
+          signedOutSessions: (await account.changePassword(input))
+            .signedOutSessions,
+        }),
+      },
+      apiKeys: {
+        list: async (page: { limit: number; cursor?: string }) => {
+          const result = await account.listApiKeys(page);
+          return {
+            apiKeys: result.apiKeys.map(apiKeyView),
+            nextCursor: result.nextCursor ?? null,
+          };
+        },
+        /** The only answer that holds the key. */
+        create: async (input: { name: string; expiresInSeconds?: number }) => {
+          const result = await account.createApiKey(input);
+          return { ...apiKeyView(required(result.apiKey)), key: result.key };
+        },
+        revoke: async (input: { apiKeyId: string }) => ({
+          id: input.apiKeyId,
+          revoked: (await account.revokeApiKey(input)).revoked,
+        }),
+      },
+      passkeys: {
+        list: async (page: { limit: number; cursor?: string }) => {
+          const result = await account.listPasskeys(page);
+          return {
+            passkeys: result.passkeys.map(passkeyView),
+            nextCursor: result.nextCursor ?? null,
+          };
+        },
+        rename: async (input: { passkeyId: string; name: string }) =>
+          passkeyView(required((await account.renamePasskey(input)).passkey)),
+        delete: async (input: { passkeyId: string }) => ({
+          id: input.passkeyId,
+          deleted: (await account.deletePasskey(input)).deleted,
+        }),
+      },
     },
     homepage: {
       get: async () => {
@@ -2119,6 +2189,20 @@ export function cliClient(transport: Transport) {
             log: result.log ?? null,
           };
         },
+        /** The files a version was built into, as a gzipped tar. */
+        artifact: async (input: { id: string; deploymentId: string }) => {
+          let artifact: ReleaseArtifactView | undefined;
+          const chunks: Uint8Array[] = [];
+          for await (const { part } of apps.getAppReleaseArtifact(input)) {
+            if (part.case === 'artifact') {
+              const { deploymentId, version, fileName, size, sha256 } =
+                part.value;
+              artifact = { deploymentId, version, fileName, size, sha256 };
+            } else if (part.case === 'chunk') chunks.push(part.value);
+          }
+          if (!artifact) throw invalidResponse();
+          return { artifact, bytes: Buffer.concat(chunks) };
+        },
         create: async (input: {
           id: string;
           message: string;
@@ -2300,6 +2384,14 @@ export function cliClient(transport: Transport) {
         cancel: async (input: { id: string; runId: string }) => {
           const result = await apps.cancelAppTaskRun(input);
           return { canceled: result.canceled, status: result.status };
+        },
+        webhookSecret: async (input: { id: string }) => {
+          const result = await apps.getAppWebhookSecret(input);
+          return {
+            appId: result.appId,
+            state: result.state,
+            secret: result.secret ?? null,
+          };
         },
         rotateWebhookSecret: async (input: { id: string }) => {
           const result = await apps.rotateAppWebhookSecret(input);
@@ -2639,6 +2731,7 @@ function tailscaleView(value: TailscaleStatus | undefined) {
     loginUrl: status.loginUrl ?? null,
     origin: status.origin ?? null,
     message: status.message ?? null,
+    problem: status.problem ?? null,
     // null: not known.
     magicDnsEnabled: status.magicDnsEnabled ?? null,
     httpsCertificatesEnabled: status.httpsCertificatesEnabled ?? null,

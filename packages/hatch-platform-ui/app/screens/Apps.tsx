@@ -15,40 +15,73 @@ import {
   platform,
   untracked,
 } from 'nsh';
+import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Button,
   Each,
   EmptyState,
+  IconActivity,
   IconAlertTriangle,
   IconApps,
+  IconArchive,
+  IconBolt,
   IconExternalLink,
   IconInfoCircle,
+  IconLayoutGrid,
   IconLayoutSidebar,
+  IconListCheck,
   IconLoader2,
+  IconPin,
   IconPlayerPlay,
+  IconPlayerStop,
   IconPlus,
   IconRefresh,
   IconRocket,
+  IconSortDescending,
+  IconSparkles,
   IconButton,
   IconX,
   ListDetailPage,
+  Menu,
   NavStack,
   Row,
   Toast,
   createNavStack,
+  onScreen,
   signal,
 } from '@hatch/ui';
-import type { BadgeProps, ListItemProps } from '@hatch/ui';
-import { elsewhere, sessionOf } from '../core/app-sessions';
+import {
+  DetailThemeContext,
+  SectionsContext,
+  ThemeScope,
+  ThemeScopeContext,
+  currentPane,
+  usePaint,
+} from '@hatch/ui/surfaces';
+import type { BadgeProps, ListItemProps, MenuEntry } from '@hatch/ui';
+import { UiError, isCancelled } from '../core/errors';
+import { sessionOf } from '../core/app-sessions';
 import type { AppSession } from '../core/app-sessions';
-import { appPageUrl, shownApps, targetApp } from '../core/apps';
-import type { AppSummary, AppTarget } from '../core/apps';
+import { appPath, canOpen, shownApps, targetApp } from '../core/apps';
+import type { AppOrder, AppSummary, AppTarget } from '../core/apps';
+import { periodOf } from '../core/days';
+import type { DeskChange } from '../core/desk';
+import { tasksPlace } from '../core/links';
+import type { AppPartPlace, TasksPage } from '../core/links';
 import { AppDetails } from './AppDetails';
+import type { DetailsTarget, PartTarget } from './AppDetails';
+import { PartRoute } from './PartRoute';
 import { AttachedSurface } from './surface';
+import { openErrorText } from './app-actions';
+import type { AppActions, BesideControl } from './app-actions';
+import type { AppThemes } from './app-themes-state';
 import type { AppsState } from './apps-state';
 import type { Ctx } from './context';
-import { errorText, isCancelled } from './context';
+import type { Screens } from './screens';
+import { titleSearch } from './Search';
+import { errorText } from './context';
+import { createRead } from './read';
 
 function stateBadge(app: AppSummary): BadgeProps | undefined {
   if (app.live) return undefined;
@@ -62,59 +95,15 @@ function stateBadge(app: AppSummary): BadgeProps | undefined {
   }
 }
 
-/** Why the host could not open an App, by its code. */
-function openErrorText(code: string, hostApps: AppsState['hostApps']): string {
-  switch (code) {
-    case 'not_found':
-      return t('apps.error.notFound');
-    case 'not_deployed':
-      return t('apps.error.notDeployed');
-    case 'unsupported_runtime':
-      // A host that opens pages of the instance shows the web: then the App
-      // has a frontend that no WebView2 brings.
-      return platform.os === 'windows' && !hostApps?.openPage
-        ? t('apps.error.noWebView')
-        : t('apps.error.unsupportedRuntime');
-    case 'package_unavailable':
-      return t('apps.error.packageUnavailable');
-    case 'page_refused':
-      return t('apps.error.pageRefused');
-    case 'untrusted_package':
-      return t('apps.error.untrustedPackage');
-    case 'incompatible_package':
-      return t('apps.error.incompatiblePackage');
-    case 'too_many':
-      return t('apps.error.tooMany');
-    case 'instance_outdated':
-      return t('apps.error.instanceOutdated');
-    case 'no_frontend':
-      return t('apps.error.noFrontend');
-    default:
-      return t('apps.error.generic');
-  }
-}
-
-/** What the screen does with an App, beside its state. */
-export type AppActions = {
-  state: AppsState;
-  open: (app: AppSummary) => void;
-  /** Resolves whether the App closed: when the host could not close it,
-   * it runs as before, and the user was told. */
-  close: (app: AppSummary) => Promise<boolean>;
-  /** Starts the App afresh at `route` (`''` its home), as its live build:
-   * closed, then opened. One the host could not close runs as before. */
-  reload: (app: AppSummary, route?: string) => Promise<void>;
-  showAgain: (app: AppSummary) => void;
-  inBrowser: (app: Pick<AppSummary, 'slug'>) => void;
-};
-
 /** What there is to show of an App, as `<kind>:<what it is about>`: the App
  * itself (`embedded`), or why it does not show here. */
 export function viewOf(state: AppsState, app: AppSummary): string {
   const { hostApps, sessions, ended, unattached } = state;
-  if (!app.live) return `undeployed:${app.status}`;
-  if (!hostApps) return 'no-runtime';
   const now = sessionOf(sessions(), app.id);
+  if (now === null && app.status === 'archived') return 'archived';
+  if (!app.live) return `undeployed:${app.status}`;
+  if (now === null && app.pageless) return `pageless:${app.pageless}`;
+  if (!hostApps) return 'no-runtime';
   if (now === null) return `closed:${ended()[app.id] ?? ''}`;
   if (now.kind !== 'running') return now.kind;
   if (now.presentation === 'external' || !hostApps.attach)
@@ -134,9 +123,11 @@ export function Detail(props: {
   actions: AppActions;
   bare?: boolean;
   centered?: boolean;
+  /** The App's own theme, which all of this is drawn in, its ground too. */
+  theme?: () => string | null;
 }) {
   const { app } = props;
-  const { state, open, close, showAgain, inBrowser } = props.actions;
+  const { state, open, close, showAgain, inBrowser, about } = props.actions;
   const { hostApps, sessions } = state;
   const name = () => app().name;
   const session = () => sessionOf(sessions(), app().id);
@@ -162,6 +153,47 @@ export function Detail(props: {
             description={t('apps.notDeployedDescription')}
           />
         );
+      case 'archived':
+        return (
+          <EmptyState
+            icon={IconArchive}
+            title={t('apps.archivedTitle', { name: name() })}
+            description={t('apps.archivedDescription')}
+            action={{
+              label: t('apps.details'),
+              onPress: () => about(untracked(app), 'manage'),
+            }}
+          />
+        );
+      case 'pageless': {
+        const details = {
+          label: t('apps.details'),
+          onPress: () => about(untracked(app), 'manage'),
+        };
+        return rest === 'tasks' ? (
+          <EmptyState
+            icon={IconListCheck}
+            title={t('apps.pagelessTitle', { name: name() })}
+            description={t('apps.tasksDescription')}
+            action={{
+              label: t('apps.openTasks'),
+              onPress: () => about(untracked(app), 'tasks'),
+            }}
+            secondaryAction={details}
+          />
+        ) : (
+          <EmptyState
+            icon={rest === 'widgets' ? IconLayoutGrid : IconBolt}
+            title={t('apps.pagelessTitle', { name: name() })}
+            description={
+              rest === 'widgets'
+                ? t('apps.widgetsDescription')
+                : t('apps.backendDescription')
+            }
+            action={details}
+          />
+        );
+      }
       case 'no-runtime':
         return (
           <EmptyState
@@ -285,100 +317,106 @@ export function Detail(props: {
     }
   };
   return (
-    <View
-      class={`flex-1 self-stretch ${props.centered && !view().startsWith('embedded:') ? 'justify-center' : ''}`}
-    >
-      <Each of={[view()]}>{(key) => untracked(() => build(key()))}</Each>
+    <ThemeScope theme={() => props.theme?.() ?? null}>
+      <Ground themed={() => (props.theme?.() ?? null) !== null}>
+        <View
+          class={`flex-1 self-stretch ${props.centered && !view().startsWith('embedded:') ? 'justify-center' : ''}`}
+        >
+          <Each of={[view()]}>{(key) => untracked(() => build(key()))}</Each>
+        </View>
+      </Ground>
+    </ThemeScope>
+  );
+}
+
+/** The ground of an App in a theme of its own, as a page's: what shows
+ * until the App draws, and behind what the UI says in its place. */
+function Ground(props: { themed: () => boolean; children?: JSX.Element }) {
+  const paint = usePaint();
+  const ground = platform.desktop ? 'bg-surface-window' : 'bg-background';
+  return (
+    <View class={`flex-1 self-stretch ${props.themed() ? paint(ground) : ''}`}>
+      {props.children}
     </View>
   );
 }
 
-/** What the screens do with an App, on `state`: Apps, and the App beside
- * the sections. */
-export function appActions(
-  ctx: Pick<Ctx, 'host' | 'instance'>,
-  state: AppsState,
-): AppActions {
-  const close = (app: AppSummary) =>
-    state.close(app).then(
-      () => true,
-      (error) => {
-        if (!isCancelled(error))
-          Toast.error(t('apps.closeFailed'), errorText(error));
-        return false;
-      },
-    );
-  return {
-    state,
-    open: (app) => state.open(app),
-    close,
-    reload: async (app, route = '') => {
-      const closed = close(app);
-      // At once, so the App shows as opening. It waits for the close, and
-      // gives way when the host could not close the App.
-      state.open(app, route, async () => {
-        await state.refresh();
-        const live = untracked(state.apps).find((one) => one.id === app.id);
-        return { app: live ?? app, route };
-      });
-      await closed;
-    },
-    showAgain: (app) => {
-      state
-        .showAgain(app)
-        .then((answer) => {
-          if (answer && 'error' in answer)
-            Toast.error(
-              t('apps.openFailedTitle', { name: app.name }),
-              openErrorText(answer.error.code, state.hostApps),
-            );
-        })
-        .catch((error) =>
-          Toast.error(
-            t('apps.openFailedTitle', { name: app.name }),
-            errorText(error),
-          ),
-        );
-    },
-    inBrowser: (app) => {
-      ctx.host
-        .openUrl(appPageUrl(ctx.instance.origin, app))
-        .catch((error) => Toast.error(t('apps.openFailed'), errorText(error)));
-    },
-  };
+/** An App in the Apps list: its page is in the App's theme where nothing of
+ * Hatch is beside it (`DetailThemeContext`). The host then draws the window's
+ * own bars in that theme too, as long as they lie on the page: not on the
+ * sections' tabs above it, nor on an announcement. */
+function ListedApp(props: {
+  app: () => AppSummary;
+  actions: AppActions;
+  themes: AppThemes;
+}) {
+  const page = ThemeScopeContext();
+  const seen = onScreen();
+  const pane = currentPane();
+  const sections = SectionsContext();
+  const top = () => sections() !== 'above' && !pane.belowTop();
+  cleanup(
+    props.themes.fills(() =>
+      seen() && page() !== null && top() ? props.app().id : null,
+    ),
+  );
+  return (
+    <Detail
+      app={props.app}
+      actions={props.actions}
+      theme={() => props.themes.of(props.app().id)}
+    />
+  );
 }
 
-/** The App beside the sections (`BesideLayout`), as Apps uses it. */
-export type BesideControl = {
-  /** The App shown beside, by id. */
-  appId: () => string | null;
-  /** Puts `app` beside the sections, in place of any App there. */
-  open: (app: AppSummary) => void;
-  /** No App beside: the one there keeps running. */
-  clear: () => void;
-  /** Whether the window has room for an App beside the sections now. */
-  room: () => boolean;
-};
+type Route =
+  | { name: 'apps' }
+  | { name: 'executions' }
+  | ({ name: 'app' } & DetailsTarget)
+  | ({ name: 'appPart' } & PartTarget)
+  | ({ name: 'tasks'; page: TasksPage } & DetailsTarget);
 
-type Route = { name: 'apps' } | { name: 'app'; appId: string };
+const targetOf = ({ appId, slug }: DetailsTarget): DetailsTarget => ({
+  appId,
+  slug,
+});
 
 export function Apps(props: {
   ctx: Ctx;
+  AppMarkdown: Screens['AppMarkdown'];
+  AppPart: Screens['AppPart'];
   /** The Apps' state and what the screen does with them, shared with the
    * App beside the sections; made when Apps first shows. */
   apps: () => { state: AppsState; actions: AppActions };
   beside: BesideControl;
+  /** The pages about an App's tasks. */
+  Tasks: Screens['Tasks'];
+  Executions: Screens['Executions'];
   /** Whether an App itself, not a page about it, is what the section shows. */
   onAppShown?: (shown: boolean) => void;
   /** An App another screen asked to open, newest first; `at` tells one
    * request from the next, and orders it with `details`. */
   request?: () => (AppTarget & { at: number }) | null;
-  /** An App's details to show, from a link (its id or slug, as `GetApp`
-   * takes either): kept until Apps takes it; `at` as `request`'s. */
-  details?: () => { appId: string | null; at: number } | null;
+  /** Apps looks for the App asked for from now on. */
+  onRequest?: () => void;
+  /** An App's details to show, and the page of a part over them, or a page
+   * about its tasks, from a link (its id or slug, as `GetApp` takes either),
+   * or the runs of all Apps (`executions`): kept until Apps takes it; `at` as
+   * `request`'s. */
+  details?: () => {
+    appId: string | null;
+    place?: AppPartPlace;
+    tasks?: TasksPage;
+    executions?: true;
+    at: number;
+  } | null;
   onDetails?: () => void;
-  /** Starts a chat with the Agent, which builds Apps. */
-  newApp: () => void;
+  /** Starts a chat with the Agent, which builds Apps: about the App
+   * `appId`, or for a new one. */
+  askAgent: (appId?: string) => void;
+  /** Calls the listener when something of the Desk changed elsewhere, its
+   * pins too; answers how to stop. */
+  onChanged: (listener: (what: DeskChange) => void) => () => void;
 }) {
   const shared = props.apps();
   const nav = createNavStack<Route>([{ name: 'apps' }]);
@@ -402,6 +440,10 @@ export function Apps(props: {
     // The list shows the App, beside or instead of the list.
     nav.popToRoot();
   };
+  /** Shows an App's details over what is there, or a page about its tasks. */
+  const show = (app: DetailsTarget, page?: TasksPage) =>
+    nav.push(page ? { name: 'tasks', page, ...app } : { name: 'app', ...app });
+  const executions = () => nav.push({ name: 'executions' });
   /** When the newest App request was made (its `at`, ordered with the
    * links'). */
   let requestedAt = 0;
@@ -411,6 +453,7 @@ export function Apps(props: {
     untracked(() => {
       requestedAt = request.at;
       ask(request);
+      props.onRequest?.();
     });
   });
   effect(() => {
@@ -427,21 +470,79 @@ export function Apps(props: {
       // not open once it is.
       wanted.set(null);
       nav.popToRoot();
-      if (request.appId !== null)
-        nav.push({ name: 'app', appId: request.appId });
+      if (request.appId !== null) {
+        const app = { appId: request.appId, slug: request.appId };
+        show(app, request.tasks);
+        if (request.place) {
+          const { part, item } = request.place;
+          if (item !== undefined) nav.push({ name: 'appPart', ...app, part });
+          nav.push({ name: 'appPart', ...app, ...request.place });
+        }
+      } else if (request.executions) executions();
       else home.set(request.at);
       props.onDetails?.();
     });
   });
+  const part = (target: PartTarget) => (
+    <PartRoute
+      ctx={props.ctx}
+      AppPart={props.AppPart}
+      Markdown={props.AppMarkdown}
+      target={target}
+      onChanged={props.onChanged}
+      onPart={(next) => nav.push({ name: 'appPart', ...next })}
+      onApp={(app) => show(app)}
+    />
+  );
+  const tasks = (app: DetailsTarget, page: TasksPage) => {
+    // Here too, not in the page alone: its file may still be on its way, and
+    // the address would name the list meanwhile.
+    props.ctx.showsAt(() => tasksPlace(app.appId, app.slug, page));
+    return (
+      <props.Tasks
+        ctx={props.ctx}
+        app={app}
+        page={page}
+        open={(next) => show(app, next)}
+        details={() => show(app)}
+        askAgent={props.askAgent}
+      />
+    );
+  };
+  const allRuns = () => {
+    // As for the tasks.
+    props.ctx.showsAt(() => '/executions');
+    return (
+      <props.Executions
+        ctx={props.ctx}
+        open={show}
+        browseApps={() => {
+          nav.popToRoot();
+          home.set(untracked(home) + 1);
+        }}
+      />
+    );
+  };
   return (
     <NavStack stack={nav}>
       {(route) =>
-        route.name === 'app' ? (
+        route.name === 'executions' ? (
+          allRuns()
+        ) : route.name === 'app' ? (
           <AppDetails
             ctx={props.ctx}
             appId={route.appId}
+            slug={route.slug}
+            onPart={(target) => nav.push({ name: 'appPart', ...target })}
+            onGone={() => nav.remove(route)}
+            onChanged={props.onChanged}
             onOpen={(app) => ask({ appId: app.id, slug: app.slug, route: '' })}
+            onTasks={() => show(targetOf(route), { name: 'tasks' })}
           />
+        ) : route.name === 'appPart' ? (
+          part(route)
+        ) : route.name === 'tasks' ? (
+          tasks(targetOf(route), route.page)
         ) : (
           <AppList
             ctx={props.ctx}
@@ -451,8 +552,10 @@ export function Apps(props: {
             request={wanted}
             home={home}
             onAppShown={(shown) => appShown.set(shown)}
-            details={(appId) => nav.push({ name: 'app', appId })}
-            newApp={props.newApp}
+            details={show}
+            executions={executions}
+            askAgent={props.askAgent}
+            onChanged={props.onChanged}
           />
         )
       }
@@ -470,13 +573,45 @@ function AppList(props: {
    * more (its session keeps running). */
   home: () => number;
   onAppShown: (shown: boolean) => void;
-  details: (appId: string) => void;
-  newApp: () => void;
+  /** Shows the App's details, or a page about its tasks. */
+  details: (app: DetailsTarget, page?: TasksPage) => void;
+  /** Shows the runs of all Apps. */
+  executions: () => void;
+  askAgent: (appId?: string) => void;
+  onChanged: (listener: (what: DeskChange) => void) => () => void;
 }) {
   const { state, actions, beside } = props;
   const { apps, departed, loading, loadFailed, sessions, icons, refresh } =
     state;
   const query = signal('');
+  const order = signal<AppOrder>('name');
+  const pins = createRead(props.ctx, (stop) =>
+    props.ctx.instance.listPins(stop),
+  );
+  cleanup(
+    props.onChanged((what) => {
+      if (what === 'pins' || what === 'all') void pins.follow();
+    }),
+  );
+  /** Pins the App, or removes every pin it has. */
+  const pin = (app: AppSummary, on: boolean) => {
+    const { instance } = props.ctx;
+    const done = on
+      ? instance.pinApp(app.id, { again: false })
+      : instance.unpinApp(app.id);
+    done
+      .then(
+        () => Toast.success(on ? t('apps.pinDone') : t('apps.unpinDone')),
+        (error) => {
+          if (!isCancelled(error))
+            Toast.error(
+              on ? t('desk.pins.pinFailed') : t('desk.pins.unpinFailed'),
+              errorText(error),
+            );
+        },
+      )
+      .finally(() => void pins.follow());
+  };
   const selected = signal<string | null>(null);
   effect(() => {
     if (props.home() > 0) untracked(() => selected.set(null));
@@ -492,7 +627,22 @@ function AppList(props: {
     beside.open(app);
   };
 
+  /** The last App another screen or a link asked for (its `at`) that was
+   * looked for, and the last that the user no longer waits for. */
+  const handled = signal(0);
+  const settled = signal(0);
+  const looking = signal(false);
+  /** The instance could not be asked for the App: it is looked for again
+   * once the list can be read. */
+  const unreached = signal(false);
+  /** Whether what shows may still become the App asked for. */
+  const pending = () => {
+    const at = props.request()?.at ?? 0;
+    return at > handled() || (at > settled() && (looking() || unreached()));
+  };
+
   const select = (id: string | null) => {
+    settled.set(untracked(props.request)?.at ?? 0);
     selected.set(id);
     const app = id
       ? [...untracked(apps), ...untracked(departed)].find(
@@ -503,7 +653,6 @@ function AppList(props: {
   };
 
   // Once the list is read, an App another screen asked for opens here.
-  let handled = 0;
   let gone = false;
   cleanup(() => {
     gone = true;
@@ -513,30 +662,47 @@ function AppList(props: {
    * been deployed since. */
   const openWanted = (wanted: AppTarget, read: boolean): boolean => {
     const app = targetApp([...untracked(apps), ...untracked(departed)], wanted);
-    if (!app || !(app.live || read)) return false;
+    if (!app) return false;
+    const known = sessionOf(untracked(sessions), app.id) !== null;
+    if (!known && !canOpen(app) && !read) return false;
     // A search that leaves it out would hide it.
     query.set('');
     selected.set(app.id);
-    // The contract has no call to move a session to a route, so an App that
-    // runs starts again on another page than it was opened at. Asked for
-    // that page, or for none, one that runs in a window of its own comes to
-    // the front, as Show again brings it, and one that runs here is shown
+    settled.set(untracked(props.request)?.at ?? 0);
+    // An App that runs goes to a page where the host takes it there
+    // (`onRoute`), which also knows when the App left for another site, and
+    // on other hosts starts again on a page it is not on. Asked for the
+    // page it is on, or for none, one that runs in a window of its own comes
+    // to the front, as Show again brings it, and one that runs here is shown
     // where it is, with what the user typed.
     const now = sessionOf(untracked(sessions), app.id);
-    if (elsewhere(untracked(sessions), app.id, wanted.route))
-      void actions.reload(app, wanted.route);
+    const { home } = wanted;
+    const route = wanted.resume && now?.kind === 'running' ? '' : wanted.route;
+    if (now?.kind === 'running' && state.hostApps?.onRoute && (route || home))
+      actions.showAgain(app, route);
+    else if (state.elsewhere(app.id, route, home))
+      void actions.reload(app, route);
     else if (
       now?.kind === 'running' &&
       (now.presentation === 'external' || !state.hostApps?.attach)
     )
       actions.showAgain(app);
-    else state.open(app, wanted.route);
+    else state.open(app, route);
     return true;
   };
   effect(() => {
     const wanted = props.request();
-    if (!wanted || wanted.at === handled || loading()) return;
-    handled = wanted.at;
+    state.reads();
+    if (!wanted || loading()) return;
+    const again = wanted.at === untracked(handled);
+    if (
+      again &&
+      (untracked(looking) ||
+        !untracked(unreached) ||
+        wanted.at <= untracked(settled))
+    )
+      return;
+    handled.set(wanted.at);
     if (untracked(() => openWanted(wanted, false))) return;
     // Deployed or renamed since the list was read: once more, unless
     // something else is asked for or picked meanwhile.
@@ -545,21 +711,115 @@ function AppList(props: {
       gone ||
       untracked(props.request)?.at !== wanted.at ||
       untracked(selected) !== before;
-    void refresh().then(async () => {
-      if (passed() || openWanted(wanted, true)) return;
-      // An old link names the slug the App had before it was renamed.
-      const renamed =
-        wanted.appId === null
-          ? await props.ctx.instance.app(wanted.slug).catch(() => null)
-          : null;
+    looking.set(true);
+    const look = async () => {
+      await refresh();
       if (passed()) return;
-      if (renamed && openWanted({ ...wanted, appId: renamed.id }, true)) return;
+      let failure = untracked(loadFailed);
+      if (openWanted(wanted, failure === null)) return;
+      // An old link names the slug the App had before it was renamed.
+      if (wanted.appId === null) {
+        const renamed = await props.ctx.instance
+          .app(wanted.slug)
+          .catch((error: unknown) => {
+            // The instance knows no such App, whatever the list would say.
+            failure =
+              error instanceof UiError && error.code === 'not_found'
+                ? null
+                : error;
+            return null;
+          });
+        if (passed()) return;
+        if (
+          renamed &&
+          openWanted({ ...wanted, appId: renamed.id }, failure === null)
+        )
+          return;
+      }
+      unreached.set(failure !== null);
+      // Said once, not at each read that fails.
+      if (failure !== null && again) return;
       Toast.error(
         t('apps.openFailedTitle', { name: wanted.slug }),
-        t('apps.error.notFound'),
+        failure === null ? t('apps.error.notFound') : errorText(failure),
       );
+    };
+    void look().finally(() => {
+      if (!gone && untracked(handled) === wanted.at) looking.set(false);
     });
   });
+
+  effect(() => {
+    state.adopt(props.ctx.host.servers?.running() ?? []);
+  });
+  /** The server the App has on this device. */
+  const serverOf = (session: AppSession | null) =>
+    session?.kind === 'running'
+      ? props.ctx.host.servers
+          ?.running()
+          .find((server) => server.sessionId === session.sessionId)
+      : undefined;
+  const stopServer = (sessionId: string) => {
+    props.ctx.host.servers
+      ?.stop(sessionId)
+      .catch((error) =>
+        Toast.error(t('apps.stopServerFailed'), errorText(error)),
+      );
+  };
+  const status = (session: AppSession | null): ListItemProps['status'] => {
+    switch (session?.kind) {
+      case 'running':
+        return {
+          tone: serverOf(session)?.reachable ? 'warning' : 'success',
+          label: t('apps.running'),
+        };
+      case 'opening':
+        return { tone: 'accent', label: t('apps.openingShort') };
+      case 'failed':
+        return { tone: 'danger', label: t('apps.failedShort') };
+      default:
+        return undefined;
+    }
+  };
+  /** That other devices reach the App here, or why not, in words. */
+  const serverText = (session: AppSession | null) => {
+    const server = serverOf(session);
+    if (!server) return undefined;
+    if (server.reachable) return t('apps.reachable');
+    switch (server.reason) {
+      case 'no-network':
+        return t('apps.serverWaitsNetwork');
+      case 'network-changed':
+      case 'no-port':
+        return t('apps.serverWaitsUser');
+      default:
+        return t('apps.serverWaits');
+    }
+  };
+
+  /** What else the menu of an App in use offers. */
+  const more = (app: AppSummary): MenuEntry[] => {
+    const has = pins.value()?.filter((one) => one.appId === app.id).length ?? 0;
+    return [
+      {
+        label:
+          has === 0
+            ? t('apps.pin')
+            : has === 1
+              ? t('apps.unpin')
+              : t('apps.unpinAll', { count: has }),
+        icon: IconPin,
+        // Which of them it is comes with the pins.
+        disabled: pins.value() === null,
+        onSelect: () => pin(app, has === 0),
+      },
+      {
+        label: t('apps.askAgent'),
+        icon: IconSparkles,
+        onSelect: () => props.askAgent(app.id),
+      },
+    ];
+  };
 
   const rowActions = (
     app: AppSummary,
@@ -567,6 +827,7 @@ function AppList(props: {
   ): Pick<ListItemProps, 'menu' | 'swipeActions'> => {
     const running = session?.kind === 'running';
     const opening = session?.kind === 'opening';
+    const server = serverOf(session);
     return {
       swipeActions: running
         ? [
@@ -582,7 +843,7 @@ function AppList(props: {
         {
           label: t('apps.open'),
           icon: IconPlayerPlay,
-          disabled: !app.live,
+          disabled: !session && !canOpen(app),
           onSelect: () => select(app.id),
         },
         // Not for an App the host shows outside the UI: there is no view
@@ -594,7 +855,8 @@ function AppList(props: {
               {
                 label: t('apps.openBeside'),
                 icon: IconLayoutSidebar,
-                disabled: !app.live || beside.appId() === app.id,
+                disabled:
+                  (!session && !canOpen(app)) || beside.appId() === app.id,
                 onSelect: () => openBeside(app),
               },
             ]
@@ -602,14 +864,28 @@ function AppList(props: {
         {
           label: t('apps.openInBrowser'),
           icon: IconExternalLink,
-          disabled: !app.live,
+          disabled: !app.live || app.status === 'archived',
           onSelect: () => actions.inBrowser(app),
         },
         {
           label: t('apps.details'),
           icon: IconInfoCircle,
-          onSelect: () => props.details(app.id),
+          onSelect: () => props.details({ appId: app.id, slug: app.slug }),
         },
+        ...(app.hasTasks
+          ? [
+              {
+                label: t('appDetails.tasks'),
+                icon: IconListCheck,
+                onSelect: () =>
+                  props.details(
+                    { appId: app.id, slug: app.slug },
+                    { name: 'tasks' },
+                  ),
+              },
+            ]
+          : []),
+        ...(app.status === 'archived' ? [] : more(app)),
         ...(running || opening
           ? [
               'separator' as const,
@@ -626,6 +902,15 @@ function AppList(props: {
                     },
                   ]
                 : []),
+              ...(server
+                ? [
+                    {
+                      label: t('apps.stopServer'),
+                      icon: IconPlayerStop,
+                      onSelect: () => stopServer(server.sessionId),
+                    },
+                  ]
+                : []),
               {
                 label: running ? t('apps.close') : t('apps.cancelOpening'),
                 icon: IconX,
@@ -639,107 +924,160 @@ function AppList(props: {
   };
 
   const shown = () =>
-    shownApps(apps(), query(), locale(), state.held(), departed());
+    shownApps(apps(), {
+      query: query(),
+      locale: locale(),
+      held: state.held(),
+      gone: departed(),
+      order: order(),
+      archived: true,
+    });
+  const heading = (app: AppSummary) => {
+    if (app.status === 'archived') return t('apps.archived');
+    if (order() === 'name') return '';
+    switch (periodOf(new Date(app.updatedAt), new Date())) {
+      case 'today':
+        return t('apps.period.today');
+      case 'week':
+        return t('apps.period.week');
+      case 'month':
+        return t('apps.period.month');
+      default:
+        return t('apps.period.earlier');
+    }
+  };
   const selectedApp = () => shown().find((one) => one.id === selected());
   effect(() => {
     const app = selectedApp();
     props.onAppShown(!!app && viewOf(state, app).startsWith('embedded:'));
   });
   props.ctx.showsAt(() => {
+    if (pending()) return undefined;
     const app = selectedApp();
-    return app ? `/app/${encodeURIComponent(app.slug)}` : null;
+    if (!app) return null;
+    const route = sessionOf(sessions(), app.id)?.route ?? '';
+    return { path: appPath(app.slug, route), of: `app:${app.id}` };
   });
 
+  const { appThemes } = props.ctx;
+  const findButton = titleSearch();
   return (
-    <ListDetailPage
-      title={t('apps.title')}
-      actions={
-        <Row gap="xs">
-          <IconButton
-            icon={IconRefresh}
-            label={t('apps.refresh')}
-            onPress={() => void refresh()}
-          />
-          <IconButton
-            icon={IconPlus}
-            label={t('apps.newApp')}
-            onPress={props.newApp}
-          />
-        </Row>
-      }
-      search={{
-        value: query(),
-        onChange: (value) => query.set(value),
-        label: t('apps.search'),
-      }}
-      items={shown()}
-      getKey={(app) => app.id}
-      loading={loading()}
-      notice={
-        // Whenever rows show: an App kept while it runs is one too.
-        loadFailed() && (apps().length > 0 || shown().length > 0)
-          ? {
-              title: t('apps.refreshFailed'),
-              description: errorText(loadFailed()),
-              action: {
-                label: t('app.retry'),
-                onPress: () => void refresh(),
-              },
-            }
-          : undefined
-      }
-      selectedKey={selected()}
-      onSelect={select}
-      empty={
-        loadFailed() && apps().length === 0
-          ? {
-              icon: IconAlertTriangle,
-              title: t('apps.loadFailed'),
-              description: errorText(loadFailed()),
-              action: {
-                label: t('app.retry'),
-                onPress: () => void refresh(),
-              },
-            }
-          : query().trim()
+    <DetailThemeContext.Provider
+      // With an App beside the sections, no App has the whole window.
+      value={(id) => (beside.shown() ? null : appThemes.of(id))}
+    >
+      <ListDetailPage
+        title={t('apps.title')}
+        actions={
+          <Row gap="xs">
+            {findButton()}
+            <IconButton
+              icon={IconRefresh}
+              label={t('apps.refresh')}
+              onPress={() => void refresh()}
+            />
+            <Menu
+              label={t('apps.order')}
+              icon={IconSortDescending}
+              items={[
+                {
+                  label: t('apps.byName'),
+                  checked: order() === 'name',
+                  onSelect: () => order.set('name'),
+                },
+                {
+                  label: t('apps.byRecent'),
+                  checked: order() === 'recent',
+                  onSelect: () => order.set('recent'),
+                },
+              ]}
+            />
+            <IconButton
+              icon={IconActivity}
+              label={t('executions.title')}
+              onPress={props.executions}
+            />
+            <IconButton
+              icon={IconPlus}
+              label={t('apps.newApp')}
+              onPress={() => props.askAgent()}
+            />
+          </Row>
+        }
+        search={{
+          value: query(),
+          onChange: (value) => query.set(value),
+          label: t('apps.search'),
+        }}
+        items={shown()}
+        getKey={(app) => app.id}
+        group={heading}
+        loading={loading()}
+        notice={
+          // Whenever rows show: an App kept while it runs is one too.
+          loadFailed() && (apps().length > 0 || shown().length > 0)
             ? {
-                icon: IconApps,
-                title: t('apps.noMatchTitle'),
-                description: t('apps.noMatchDescription'),
-                compact: true,
+                title: t('apps.refreshFailed'),
+                description: errorText(loadFailed()),
+                action: {
+                  label: t('app.retry'),
+                  onPress: () => void refresh(),
+                },
               }
-            : {
-                icon: IconApps,
-                title: t('apps.emptyTitle'),
-                description: t('apps.emptyDescription'),
-                action: { label: t('apps.newApp'), onPress: props.newApp },
+            : undefined
+        }
+        selectedKey={selected()}
+        onSelect={select}
+        empty={
+          loadFailed() && apps().length === 0
+            ? {
+                icon: IconAlertTriangle,
+                title: t('apps.loadFailed'),
+                description: errorText(loadFailed()),
+                action: {
+                  label: t('app.retry'),
+                  onPress: () => void refresh(),
+                },
               }
-      }
-      renderItem={(app) => {
-        const session = sessionOf(sessions(), app.id);
-        return {
-          title: app.name,
-          avatar: {
-            name: app.name,
-            src: (app.iconPath && icons()[app.iconPath]) || undefined,
-            shape: 'tile',
-            colorKey: app.id,
-          },
-          status:
-            session?.kind === 'running'
-              ? { tone: 'success', label: t('apps.running') }
-              : session?.kind === 'opening'
-                ? { tone: 'accent', label: t('apps.openingShort') }
-                : session?.kind === 'failed'
-                  ? { tone: 'danger', label: t('apps.failedShort') }
-                  : undefined,
-          badge: stateBadge(app),
-          ...rowActions(app, session),
-        };
-      }}
-      detailTitle={(app) => app.name}
-      detailScroll={false}
-      renderDetail={(app) => <Detail app={app} actions={actions} />}
-    />
+            : query().trim()
+              ? {
+                  icon: IconApps,
+                  title: t('apps.noMatchTitle'),
+                  description: t('apps.noMatchDescription'),
+                  compact: true,
+                }
+              : {
+                  icon: IconApps,
+                  title: t('apps.emptyTitle'),
+                  description: t('apps.emptyDescription'),
+                  action: {
+                    label: t('apps.newApp'),
+                    onPress: () => props.askAgent(),
+                  },
+                }
+        }
+        renderItem={(app) => {
+          const session = sessionOf(sessions(), app.id);
+          return {
+            title: app.name,
+            description: serverText(session),
+            avatar: {
+              name: app.name,
+              src: (app.iconPath && icons()[app.iconPath]) || undefined,
+              shape: 'tile',
+              colorKey: app.id,
+            },
+            status: status(session),
+            badge: stateBadge(app),
+            ...rowActions(app, session),
+          };
+        }}
+        detailTitle={(app) => app.name}
+        detailScroll={false}
+        renderDetail={(app) => (
+          <ListedApp app={app} actions={actions} themes={appThemes} />
+        )}
+      />
+    </DetailThemeContext.Provider>
   );
 }

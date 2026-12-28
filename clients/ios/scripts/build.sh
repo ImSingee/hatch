@@ -15,13 +15,13 @@
 #
 # Needs Xcode, xcodegen, Node and the repository's dependencies
 # (`pnpm install`). The built-in platform UI is built with the NSH release
-# the app links (clients/phone-core/nsh-sdk.json), so its bytecode matches the
+# the app links (mobile/native/nsh-sdk.json), so its bytecode matches the
 # engine. Writes only under clients/ios (build/, Hatch.xcodeproj) and the
-# SDK folders of clients/phone-core.
+# SDK folders of mobile/native.
 set -eu
 ios="$(cd "$(dirname "$0")/.." && pwd)"
 repo="$(cd "$ios/../.." && pwd)"
-native="$repo/clients/phone-core"
+native="$repo/mobile/native"
 case "${1:-}" in "" | prepare | build | test) ;; *) echo "usage: $0 [prepare|build|test]" >&2; exit 2 ;; esac
 # Read from where the caller stands, before anything changes the folder.
 app_config="${HATCH_APP_CONFIG:-}"
@@ -53,16 +53,24 @@ if [ "${1:-}" = "" ] || [ "$1" = prepare ]; then
   cp "$out/bundle.nshc" "$out/capabilities.json" "$out/app.json" "$ios/build/PlatformUI/"
   rm -rf "$out"
 
-  # The open source notices of what the app bundles: the NSH engine. (The
-  # platform UI and the host are Hatch's own code, under its own license.)
+  # The open source notices of what the app bundles: the NSH engine and the
+  # HTTP parser. (The platform UI and the host are Hatch's own code, under its
+  # own license.)
   {
     echo "NativeShell (NSH) $(node -p 'require(process.argv[1]).version' "$native/nsh-sdk.json")"
     echo "https://github.com/longbridge/nsh"
     echo
     cat "$native/cli/nsh/LICENSE-APACHE"
   } > "$ios/build/Notices/nativeshell.txt"
+  llhttp="$ios/HatchShellCore/Sources/CLLHTTP"
+  {
+    echo "llhttp $(sed -nE 's/^#define LLHTTP_VERSION_(MAJOR|MINOR|PATCH) //p' "$llhttp/include/llhttp.h" | paste -sd. -)"
+    echo "https://github.com/nodejs/llhttp"
+    echo
+    cat "$llhttp/LICENSE"
+  } > "$ios/build/Notices/llhttp.txt"
 
-  # The tests' App packages (clients/phone-core/fixtures), signed under a root
+  # The tests' App packages (mobile/native/fixtures), signed under a root
   # of their own that nothing but the tests trusts.
   fixtures="$ios/build/TestFixtures"
   work="$ios/build/test-fixtures-work"
@@ -70,12 +78,11 @@ if [ "${1:-}" = "" ] || [ "$1" = prepare ]; then
   mkdir -p "$fixtures" "$work"
   cp -R "$native/fixtures/parts-probe" "$native/fixtures/storage-probe" \
     "$native/fixtures/task-probe" "$work/"
-  cp -R "$native/fixtures/grant-probe" "$work/app-grant-probe"
   "$nsh" keygen "$work/root" > /dev/null
   "$nsh" keygen "$work/release" > /dev/null
   "$nsh" certify --root "$work/root.secret" --key "$work/release.pub" \
     --apps 'dev.hatch.test.*' --days 365 --out "$work/release.cert" > /dev/null
-  for probe in parts-probe storage-probe task-probe app-grant-probe; do
+  for probe in parts-probe storage-probe task-probe; do
     (cd "$work/$probe" && "$nsh" publish --key "$work/release.secret" --cert "$work/release.cert" \
       --source-map none --out "$fixtures/$probe.nshpkg" .)
   done

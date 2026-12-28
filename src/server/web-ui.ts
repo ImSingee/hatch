@@ -17,6 +17,8 @@ import path from 'node:path';
 import { getPlatformEnv } from '~/env';
 import { isPlatformPage, nshShows } from '~/web-ui';
 import { isWebUi, type WebUi } from '~/web-ui-name';
+import { auth } from '~auth/server';
+import { homepageState } from './homepage-store';
 import { platformUiWebDir } from './platform-ui/build-dir';
 import { serveImmutableFile } from './static-file';
 
@@ -126,9 +128,50 @@ async function readNshPage(): Promise<string | null> {
   }
 }
 
-/** Whether React's page must hand the platform UI's screens over to it. */
-export async function isNshChosen(request: Request): Promise<boolean> {
-  return chosenWebUi(request) === 'nsh' && (await readNshPage()) !== null;
+/** What the page loads before any of its screens, as `nsh package` lists it. */
+function firstFiles(page: string): string[] {
+  const json =
+    /<script type="application\/json" id="nsh-app">([^]*?)<\/script>/;
+  const { wasm, code, runtime, host, chunks, entryChunks } = JSON.parse(
+    json.exec(page)?.[1] ?? '{}',
+  ) as {
+    [file in 'wasm' | 'code' | 'runtime' | 'host']?: string;
+  } & { chunks?: Record<string, string>; entryChunks?: string[] };
+  return [
+    wasm,
+    code,
+    runtime,
+    host,
+    ...(entryChunks ?? []).map((name) => chunks?.[name]),
+  ].filter((file) => file !== undefined);
+}
+
+/** When React's page must hand the platform UI's screens over to it, what
+ * that one loads first; else `null`. */
+export async function nshFilesIfChosen(
+  request: Request,
+): Promise<string[] | null> {
+  if (chosenWebUi(request) !== 'nsh') return null;
+  const page = await readNshPage();
+  return page === null ? null : firstFiles(page);
+}
+
+/** Where `/` leads whoever is signed in: their homepage, read on every entry
+ * as React's route does. `null` shows the page, which signs in or starts at
+ * the Desk. */
+async function homepageOf(request: Request): Promise<string | null> {
+  try {
+    const session = await auth.api.getSession({
+      headers: request.headers,
+      // This answer cannot carry the renewed cookie, and a session renewed
+      // without it would end in this browser while it is in use.
+      query: { disableRefresh: true },
+    });
+    return session ? (await homepageState(session.user.id)).path : null;
+  } catch (error) {
+    console.warn('[web-ui] Could not read the homepage:', error);
+    return null;
+  }
 }
 
 /** The answer to a page request that is not React's to give, or `null`. */
@@ -148,6 +191,12 @@ export async function answerWebUi(request: Request): Promise<Response | null> {
   if (!opened) return null;
   const page = await readNshPage();
   if (page === null) return null;
+  const homepage = url.pathname === '/' ? await homepageOf(request) : null;
+  if (homepage !== null)
+    return new Response(null, {
+      status: 302,
+      headers: { location: homepage, 'cache-control': 'no-store' },
+    });
   return new Response(page, {
     headers: {
       ...PAGE_HEADERS,
@@ -159,8 +208,9 @@ export async function answerWebUi(request: Request): Promise<Response | null> {
   });
 }
 
-/** One file, or files in a directory; no copy's own name, no hidden file. */
-const FILE = /^(?:[\w-][\w.-]*\/)?[\w-][\w.-]*$/;
+/** One file, or files in a directory; no copy's own name, no hidden file.
+ * `nsh` joins two parts' names with `~` where they share one. */
+const FILE = /^(?:[\w-][\w.-]*\/)?[\w-][\w.~-]*$/;
 
 /** `/api/platform-ui/<file>`: what the NSH page loads. Every name changes
  * with its content (the build checks it). */

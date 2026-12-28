@@ -39,8 +39,9 @@ acceptance build never replaces the Release app on an emulator or device.
 | `scripts/build.sh`       | Fetches the NSH SDK, builds the built-in platform UI and the notices into `build/assets`, and builds the APK.                                                                                                                     |
 | `scripts/test-device.sh` | Builds the engine tests' signed fixtures and runs the tests on the connected device or emulator.                                                                                                                                  |
 
-What it shares with the iOS client (`hatch-app-core`, `hatch-app-glance`) is
-in [`clients/phone-core`](../phone-core).
+The App runtime it will embed (`hatch-app-core`, then the runtime and
+glance renderer) still lives in `mobile/native/android` and is referenced
+from there.
 
 ## Building
 
@@ -53,7 +54,7 @@ clients/android/scripts/build.sh prepare
 ```
 
 writes the built-in platform UI into `build/assets/platform-ui` (built with
-the NSH release the app links, `clients/phone-core/nsh-sdk.json`, so its bytecode
+the NSH release the app links, `mobile/native/nsh-sdk.json`, so its bytecode
 matches the engine) and NSH's notice into `build/assets/notices`. The
 build adds the notice of every library the APK bundles: it lists the
 modules of the Release runtime classpath with the license their POM names,
@@ -143,7 +144,7 @@ the fold.
 The web view keeps a web App on its own pages: other pages of the instance
 are blocked and other sites open in the browser. (A page of the instance,
 which the platform UI opens in a view of the same kind, may move between the
-instance's pages: `docs/platform-ui-host.md`, "Pages of the instance".) A web
+pages only the web has: `docs/platform-ui-host.md`, "Pages of the instance".) A web
 App and such a page take files from the system's picker, and save what they
 download where the user picks ("Downloads" in the same document).
 
@@ -160,6 +161,9 @@ it clears it) and `app` shows them.
 | `HatchWidget.kt`         | The widget, the screen that chooses what it shows, and opening an App from it            |
 | `GlanceNotifications.kt` | A Live Activity as an ongoing notification, which Android 16 and later may promote       |
 | `HeadlessApps.kt`        | The work a tapped button starts, and the engine with no window for a tap or a task       |
+
+An App that is open runs its taps in its own engine (`GlanceTaps` in
+`shell-core`, which has them take turns).
 
 What the Apps sent is in `files/glances/<instance>/glances.json`. In a Debug
 build,
@@ -186,19 +190,113 @@ The Apps' alarms (`docs/alarms.md`, with what Android allows from version to
 version). `AlarmHost` in `shell-core` keeps them and says when they go;
 `NativeStanding` there learns that an App may not have them any more.
 
-| File                  | What it is                                                                                  |
-| --------------------- | ------------------------------------------------------------------------------------------- |
-| `Alarms.kt`           | Setting them in the system, the ringing notification, what the phone's settings allow       |
-| `AlarmService.kt`     | Keeps the process while one rings                                                           |
-| `AlarmSound.kt`       | The sound and vibration of all that ring                                                    |
-| `AlarmActivity.kt`    | The ring screen over the lock, and opening an App from its alarm                            |
-| `ConsentQuestions.kt` | Asks the phone's user before an App first uses a sensitive capability; alarms are the first |
+| File                  | What it is                                                                            |
+| --------------------- | ------------------------------------------------------------------------------------- |
+| `Alarms.kt`           | Setting them in the system, the ringing notification, what the phone's settings allow |
+| `AlarmService.kt`     | Keeps the process while one rings                                                     |
+| `AlarmSound.kt`       | The sound and vibration of all that ring                                              |
+| `AlarmActivity.kt`    | The ring screen over the lock, and opening an App from its alarm                      |
+| `ConsentQuestions.kt` | Asks the phone's user before an App first uses a sensitive capability                 |
 
 In a Debug build, this prints what is kept, and what the system has:
 
 ```sh
 adb shell "run-as app.hatch.mobile.next.dev sh -c 'cat files/apps/*/accounts/*/alarms.json'"
 adb shell dumpsys alarm | grep -A3 ALARM_DUE
+```
+
+## App actions
+
+What Apps offer behind the icon (`docs/app-actions.md`, "The Android client").
+
+| File                             | What it is                                                                  |
+| -------------------------------- | --------------------------------------------------------------------------- |
+| `AppActionLists` (`shell-core`)  | What each instance offers, kept per account; which of it the launcher shows |
+| `AppActionCenter` (`shell-core`) | Reads the lists; a run, from its questions to its answer                    |
+| `Actions.kt`                     | The shortcuts, theirs and an app of one App's own; a press on one           |
+| `ActionActivity.kt`              | The card over the home screen                                               |
+
+A run takes its turn among the taps (`GlanceTaps`). What the launcher has:
+
+```sh
+adb shell dumpsys shortcut | grep -A40 'Package: app.hatch.mobile.next.dev'
+```
+
+## Health data
+
+What an App with `health` reads and adds in the phone's Health Connect
+(`docs/health.md`, "Android"), from Android 14 on. In `shell-core`,
+`HealthCalls` says what an App may do and when the user is asked, and
+`HealthQuestions` about what.
+
+| File in `app`                    | What it does                                                             |
+| -------------------------------- | ------------------------------------------------------------------------ |
+| `SystemHealth.kt`                | The calls of Health Connect: reading, daily totals, adding, removing     |
+| `HealthRecords.kt`               | Health Connect's record for each type, and the way between the two       |
+| `HealthPermission.kt`            | The system's permissions for them, and what is kept of the answers       |
+| `HealthText.kt`                  | The names of the types, and the page that says what Hatch does with them |
+| `src/health/AndroidManifest.xml` | The permissions: left out of the app of one App that does not declare it |
+
+`HealthTest` runs against the Health Connect of the device. It answers the
+system's sheet itself, in English, and clears what this app has there from March
+18 to April 2, 2026.
+
+## Sound and video
+
+What the Apps play (`docs/media.md`): one queue for the whole device.
+
+| File                                     | What it is                                                                                     |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `MediaCenter` (`shell-core`)             | The queue, whose it is and what ends it                                                        |
+| `MediaCalls`, `MediaFile` (`shell-core`) | An engine's calls; an item's bytes, with the token only where it may go                        |
+| `AppMedia.kt`                            | Puts it together for the app; `HatchMediaView`                                                 |
+| `ExoMediaDevice.kt`                      | The sound and the picture (Media3 ExoPlayer)                                                   |
+| `MediaService.kt`                        | The notification, the lock screen and the headphones, and the service that keeps Hatch playing |
+
+## The Apps' HTTP servers
+
+An App with `device-http` answers other devices on the network
+(`docs/device-http.md`, "On Android").
+
+| File                              | What it is                                                                                       |
+| --------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `DeviceHttpHost` (`shell-core`)   | Which App may have one, by grant and consent, and what ends it                                   |
+| `DeviceHttpServer` (`shell-core`) | When it listens, and what the App hears; `DeviceHttpConnection` and `DeviceHttpSockets` below it |
+| `DeviceHttp`, `DeviceHttpHead`    | What a request has to be, run against the cases every client shares                              |
+| `Servers.kt`                      | The networks the device is in, the system's permission, what keeps it awake                      |
+| `ServerService.kt`                | The service and the notification of those that go on off screen                                  |
+| `app/src/servers`                 | Their part of the manifest: not in the app of an App that has no server                          |
+
+In a Debug build, on a network that reaches the device:
+
+```sh
+adb shell dumpsys activity services ServerService | grep -E 'isForeground|types'
+adb logcat -s HatchServers
+```
+
+## Files, links, the clipboard and sharing
+
+Every native App has them, without a capability (`docs/app-native-runtime.md`).
+
+| File                       | What it is                                                                   |
+| -------------------------- | ---------------------------------------------------------------------------- |
+| `AppDevice` (`shell-core`) | An engine's calls: the files the App holds, its uploads, saves and shares    |
+| `NativeDevice.kt`          | The system's pickers and share sheet, the browser, the clipboard             |
+| `Downloads.kt`             | Asks where a saved file goes, as for what a web App or the platform UI saves |
+
+## Full screen
+
+An App with `fullscreen` fills the screen (`docs/app-native-runtime.md`,
+"Full screen"). `FullscreenRule` in the shared core decides when it may
+enter; `ShellRoot` holds the App in a `FullscreenLayer` above the platform UI
+and gives back to it alone; `FullscreenCalls` answers the App; `AppWindows`
+hears a press in the App's own dialogs and menus. `ShellRootTest` covers the
+order of back and what counts as a press on a device.
+
+The system's own explanation comes once per install. To see it again:
+
+```sh
+adb shell settings delete secure immersive_mode_confirmations
 ```
 
 ## Announcements
@@ -252,7 +350,10 @@ and the iOS app takes them.
 
 The Release key is the user's: it is never in the repository, and a
 Release build without it fails, naming what is missing. The build reads it
-from Gradle properties or from environment variables. Keep the passwords
+from environment variables or from Gradle properties. An environment variable
+goes first, and with `HATCH_ANDROID_KEYSTORE` set nothing is read from the
+properties, so another app's key (`docs/standalone-android.md`) is never mixed
+with the one kept there. Keep the passwords
 in `~/.gradle/gradle.properties` (readable by you alone) or in environment
 variables, not on the command line with `-P`, where they stay in the
 shell's history and show in `ps`. The keystore's path must be absolute:
@@ -264,6 +365,9 @@ shell's history and show in `ps`. The keystore's path must be absolute:
 | `hatch.android.release.keystorePassword` | `HATCH_ANDROID_KEYSTORE_PASSWORD` | Its password.                                     |
 | `hatch.android.release.keyAlias`         | `HATCH_ANDROID_KEY_ALIAS`         | The key's alias in it.                            |
 | `hatch.android.release.keyPassword`      | `HATCH_ANDROID_KEY_PASSWORD`      | The key's password; the keystore's when left out. |
+
+A Release build prints its application id and the SHA-256 of the certificate it
+was signed with.
 
 Create the key once, outside the repository (`keytool` asks for the
 password):
@@ -294,6 +398,13 @@ released version's APK.
 instead (`app-release-unsigned.apk`), which no device installs; CI builds
 Release that way, since it holds no key.
 
+## An app of one App
+
+`HATCH_APP_CONFIG=<folder> clients/android/scripts/build.sh` builds this client
+as an app of its own for one App, with that App's name, icon and application id,
+signed with its deployer's key: `docs/standalone-android.md`. `StandaloneShell`
+is what is different in it, and `hatch-app.json` in the assets turns it on.
+
 ## Before Release replaces the Expo app
 
 - Push: no channel yet (see above).
@@ -314,6 +425,8 @@ foldable with its fold in the middle). Still to check on real devices:
   and unfolded with Apps open, and a tablet;
 - an instance on the local network from Android 17 (the nearby devices
   permission) and over a VPN;
+- an App's HTTP server from another device on the same Wi-Fi, also while the
+  phone sleeps, with a VPN on and with its hotspot on;
 - a device from another maker than Google, whose WebView may be older;
 - a Release signed with the Release key installed beside the Expo app:
   both open, Android asks which one opens a `hatch:` link, and signing out

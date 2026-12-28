@@ -1,6 +1,7 @@
 package dev.hatch.shell
 
 import java.io.ByteArrayOutputStream
+import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
@@ -40,6 +41,7 @@ object HatchLinks {
     const val MAX_PATH_LENGTH = MAX_LENGTH - "hatch:".length + 1
 
     private val RESERVED = setOf("api", "cli", "login")
+    private const val DEV_CLIENT = "expo-development-client"
     private val SCHEME = Regex("^[A-Za-z][A-Za-z0-9+.-]*://")
     private val WEB_ORIGIN = Regex("^[Hh][Tt][Tt][Pp][Ss]?://[^/]+/?$")
 
@@ -62,7 +64,14 @@ object HatchLinks {
     fun parse(value: String, allowLoopbackHttp: Boolean = false): HatchLink? {
         if (value.length > MAX_LENGTH || hasForbidden(value) || !isLink(value)) return null
         var rest = value.substring("hatch:".length)
-        rest = rest.removePrefix("//")
+        val slashes = rest.startsWith("//")
+        if (slashes) rest = rest.substring(2)
+        // The Expo development client opens its own links.
+        val lower = rest.lowercase()
+        if (slashes && lower.startsWith(DEV_CLIENT)) {
+            val after = lower.substring(DEV_CLIENT.length)
+            if (after.isEmpty() || after[0] in "/?#") return null
+        }
         var fragment: String? = null
         rest.indexOf('#').takeIf { it >= 0 }?.let { hash ->
             fragment = rest.substring(hash + 1)
@@ -174,13 +183,78 @@ object HatchLinks {
             "mobile" -> second == "dashboard" && count == 3 && id(third)
             "apps" -> count == 1
             "app" ->
-                count == 1 || (name(second, 191) && (count == 2 || (count == 3 && (third == "embed" || third == "manage"))))
+                count == 1 ||
+                    (name(second, 191) && (count == 2 || (count == 3 && third == "embed"))) ||
+                    // A link names them in this case only.
+                    managementPath(segments) == segments.joinToString("/")
+            "executions", "settings" -> managementPath(segments) != null
             "agent" -> count == 1 || (count == 2 && id(second))
             "notifications" ->
                 count == 1 || (count == 2 && second == "log") || (count == 3 && second == "log" && id(third))
             "more" -> count == 3 && second == "notification-history" && id(third)
             else -> false
         }
+    }
+
+    /** The pages of the settings the platform UI has (`SETTINGS_PAGES` in `packages/hatch-platform-ui/app/core/links.ts`). */
+    private val SETTINGS =
+        setOf(
+            "about", "account", "agent-runner", "appearance", "backends", "builder", "notifications", "providers", "tailscale",
+            "users",
+        )
+    private val SLUG = Regex("[A-Za-z0-9_-]{1,191}")
+    private val ID = Regex("[A-Za-z0-9_-]{1,256}")
+
+    /**
+     * The path, as a link writes it, of the page of the settings, of an
+     * App's management or of runs that [segments] name, their fixed words in
+     * any case; null where the platform UI has no screen for it.
+     */
+    internal fun managementPath(segments: List<String>): String? {
+        fun word(index: Int) = segments.getOrElse(index) { "" }.lowercase()
+        val count = segments.size
+        return when (word(0)) {
+            "executions" -> "executions".takeIf { count == 1 }
+            "settings" ->
+                if (count == 1) "settings" else "settings/${word(1)}".takeIf { count == 2 && word(1) in SETTINGS }
+            "app" -> {
+                if (count < 3 || !SLUG.matches(segments[1])) return null
+                val app = "app/${segments[1]}/${word(2)}"
+                when {
+                    word(2) == "manage" -> app.takeIf { count == 3 }
+                    word(2) != "tasks" -> null
+                    count == 3 -> app
+                    word(3) == "runs" && count == 4 -> "$app/runs"
+                    word(3) == "runs" -> "$app/runs/${segments[4]}".takeIf { count == 5 && ID.matches(segments[4]) }
+                    else -> "$app/${segments[3]}".takeIf { count == 4 && ID.matches(segments[3]) }
+                }
+            }
+            else -> null
+        }
+    }
+
+    /**
+     * The slug of the App whose page [path] is (`/app/<slug>`, with a route
+     * perhaps); null for any other page, an App's own pages about it too.
+     */
+    internal fun appSlug(path: String): String? {
+        val segments = pathSegments(path.substringBefore('#').substringBefore('?')) ?: return null
+        val page = segments.size == 2 || (segments.size == 3 && segments[2] == "embed")
+        return if (page && segments[0] == "app") segments[1] else null
+    }
+
+    /** The App id the query of [path] names. */
+    internal fun appId(path: String): String? =
+        path.substringBefore('#').substringAfter('?', "").split('&').firstOrNull { it.substringBefore('=') == "appId" }
+            ?.let { percentDecoded(it.substringAfter('=', "")) }
+
+    /** [link] as text, for the app with [scheme]. */
+    fun write(link: HatchLink, scheme: String = "hatch"): String {
+        val origin = link.instance ?: return "$scheme:/${link.path}"
+        val page = link.path.substringBefore('#')
+        // An origin is ASCII, and has none of the characters form encoding writes in another way.
+        val instance = "${if ('?' in page) '&' else '?'}instance=${URLEncoder.encode(origin, "UTF-8")}"
+        return "$scheme:/$page$instance${link.path.substring(page.length)}"
     }
 
     /**

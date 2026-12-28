@@ -51,7 +51,14 @@ public enum HatchLinks {
     public static func parse(_ value: String, allowLoopbackHTTP: Bool = false) -> HatchLink? {
         guard value.utf16.count <= maxLength, !hasForbidden(value), isLink(value) else { return nil }
         var rest = String(value.dropFirst("hatch:".count))
-        if rest.hasPrefix("//") { rest.removeFirst(2) }
+        let slashes = rest.hasPrefix("//")
+        if slashes { rest.removeFirst(2) }
+        // The Expo development client opens its own links.
+        let lower = rest.lowercased()
+        if slashes, lower.hasPrefix("expo-development-client") {
+            let after = lower.dropFirst("expo-development-client".count)
+            if after.isEmpty || ["/", "?", "#"].contains(after.first!) { return nil }
+        }
         var fragment: String?
         if let hash = rest.firstIndex(of: "#") {
             fragment = String(rest[rest.index(after: hash)...])
@@ -162,13 +169,7 @@ public enum HatchLinks {
         guard let segments = pathSegments(String(path[..<end])) else { return false }
         let count = segments.count
         let second = count > 1 ? segments[1] : "", third = count > 2 ? segments[2] : ""
-        func name(_ value: String, _ longest: Int) -> Bool {
-            (1...longest).contains(value.utf8.count)
-                && value.unicodeScalars.allSatisfy {
-                    $0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == "_" || $0 == "-")
-                }
-        }
-        let id = { (value: String) in name(value, 256) }
+        let id = { (value: String) in isName(value, 256) }
         guard let first = segments.first else { return true }
         switch first {
         case "dashboard", "dashboards":
@@ -176,13 +177,54 @@ public enum HatchLinks {
         case "mobile": return second == "dashboard" && count == 3 && id(third)
         case "apps": return count == 1
         case "app":
-            return count == 1
-                || (name(second, 191) && (count == 2 || (count == 3 && (third == "embed" || third == "manage"))))
+            if count == 1 || (isName(second, 191) && (count == 2 || (count == 3 && third == "embed"))) { return true }
+            // A link names them in this case only.
+            return managementPath(segments) == segments.joined(separator: "/")
+        case "executions", "settings": return managementPath(segments) != nil
         case "agent": return count == 1 || (count == 2 && id(second))
         case "notifications":
             return count == 1 || (count == 2 && second == "log") || (count == 3 && second == "log" && id(third))
         case "more": return count == 3 && second == "notification-history" && id(third)
         default: return false
+        }
+    }
+
+    static func isName(_ value: String, _ longest: Int) -> Bool {
+        (1...longest).contains(value.utf8.count)
+            && value.utf8.allSatisfy {
+                (0x30...0x39).contains($0) || (0x41...0x5a).contains($0) || (0x61...0x7a).contains($0) || $0 == 0x5f
+                    || $0 == 0x2d
+            }
+    }
+
+    /// The pages of the settings the platform UI has (`SETTINGS_PAGES` in
+    /// `packages/hatch-platform-ui/app/core/links.ts`).
+    private static let settings: Set<String> = [
+        "about", "account", "agent-runner", "appearance", "backends", "builder", "notifications", "providers",
+        "tailscale", "users",
+    ]
+
+    /// The path, as a link writes it, of the page of the settings, of an
+    /// App's management or of runs that `segments` name, their fixed words in
+    /// any case; nil where the platform UI has no screen for it.
+    static func managementPath(_ segments: [String]) -> String? {
+        func word(_ index: Int) -> String { index < segments.count ? segments[index].lowercased() : "" }
+        let count = segments.count
+        switch word(0) {
+        case "executions": return count == 1 ? "executions" : nil
+        case "settings":
+            if count == 1 { return "settings" }
+            return count == 2 && settings.contains(word(1)) ? "settings/\(word(1))" : nil
+        case "app":
+            guard count > 2, isName(segments[1], 191) else { return nil }
+            let app = "app/\(segments[1])/\(word(2))"
+            if word(2) == "manage" { return count == 3 ? app : nil }
+            guard word(2) == "tasks" else { return nil }
+            if count == 3 { return app }
+            if word(3) == "runs", count == 4 { return "\(app)/runs" }
+            if word(3) == "runs", count == 5, isName(segments[4], 256) { return "\(app)/runs/\(segments[4])" }
+            return count == 4 && isName(segments[3], 256) ? "\(app)/\(segments[3])" : nil
+        default: return nil
         }
     }
 

@@ -2,9 +2,12 @@ use super::*;
 use crate::platform::win_bench::{
     self as bench, Desk, Said, key, mouse, on_ui, pump, settle, until,
 };
-use hatch_desktop_core::apps::bridge::{AppScope, Bridge, BridgeShell, Navigated, WidgetReport};
-use hatch_desktop_core::apps::catalog::{self, NativeGrants};
+use hatch_desktop_core::apps::bridge::{
+    AppScope, Bridge, BridgeShell, Navigated, ServerCall, WidgetReport,
+};
+use hatch_desktop_core::apps::catalog::{self, Acts, NativeGrants};
 use hatch_desktop_core::apps::fullscreen::Entered;
+use hatch_desktop_core::downloads::{Download, Stop};
 use serde_json::json;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, channel};
@@ -18,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 fn start(session: &str) -> (Rc<NativeApp>, Said) {
     let (options, channel, bundle, said) = bench::app(&format!("com.example.{session}"));
-    let app = Rc::new(NativeApp::new(options, channel).unwrap());
+    let app = Rc::new(NativeApp::new(options, channel, Ground::default()).unwrap());
     app.view.load(bundle.into());
     add_session(session.to_owned(), Shown::Native(app.clone()));
     (app, said)
@@ -63,6 +66,22 @@ fn the_platform_uis_dialog_is_drawn_over_an_app() {
         let (width, height) = desk.size();
         desk.shows(width - 60, height - 100, "#00ff00");
         desk.shows(width - 20, height - 100, "#ffffff");
+    });
+}
+
+/// What `PickedFile.previewUrl()` gives an App draws: a picture's bytes, with
+/// no file and no network behind them.
+#[test]
+fn an_app_shows_a_picture_it_holds_as_bytes() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (options, channel, bundle) = bench::pictures();
+        let app = Rc::new(NativeApp::new(options, channel, Ground::default()).unwrap());
+        app.view.load(bundle.into());
+        add_session("a".to_owned(), Shown::Native(app));
+        assert!(attach("a", "v1"));
+        desk.shows(200, 330, "#ff0000");
+        desk.shows(600, 330, "#00ff00");
     });
 }
 
@@ -331,7 +350,8 @@ fn the_window_follows_the_ground_and_an_app_draws_its_own() {
         attach("a", "v1");
         let ground = |color: &str| {
             let theme = json!({ "cssVars": { "light": { "background": color } } });
-            crate::platform::win::show_ground(hatch_desktop_core::ground::Ground::of(&theme));
+            let ground = Ground::of(&theme);
+            crate::platform::win::show_ground(ground, ground);
         };
         let bar = |dark: bool| {
             until("the title bar follows", || {
@@ -352,6 +372,24 @@ fn the_window_follows_the_ground_and_an_app_draws_its_own() {
     });
 }
 
+/// Until an App draws, its window shows the ground of its own theme, at
+/// whatever size: not white, nor the platform UI's.
+#[test]
+fn an_app_that_has_not_drawn_shows_its_themes_ground() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let ground =
+            |color: &str| Ground::of(&json!({ "cssVars": { "light": { "background": color } } }));
+        let (options, channel, _bundle, _said) = bench::app("com.example.waits");
+        let app = Rc::new(NativeApp::new(options, channel, ground("#22242c")).unwrap());
+        add_session("waits".into(), Shown::Native(app.clone()));
+        attach("waits", "v1");
+        desk.shows(400, 330, "#22242c");
+        app.set_ground(ground("#fdf6e3"));
+        desk.shows(400, 330, "#fdf6e3");
+    });
+}
+
 /// The host draws the card around a widget, in the theme's `card`. NSH's view
 /// is not see-through here, so a widget draws it too.
 #[test]
@@ -359,7 +397,7 @@ fn a_widget_has_the_colour_of_its_card() {
     on_ui(|| {
         let desk = Desk::new();
         let (options, channel, bundle) = bench::widget();
-        let app = Rc::new(NativeApp::new(options, channel).unwrap());
+        let app = Rc::new(NativeApp::new(options, channel, Ground::default()).unwrap());
         app.view.load(bundle.into());
         add_session("w".into(), Shown::Native(app.clone()));
         attach("w", "v1");
@@ -514,10 +552,39 @@ impl BridgeShell for Asked {
         Navigated::Opened
     }
     fn report(&self, _: WidgetReport) {}
-    fn action_done(&self, _: &str, _: bool) -> bool {
+    fn action_done(&self, _: &'static Acts, _: &str, _: Value) -> bool {
         false
     }
     fn fullscreen(&self, _: bool, _: Box<dyn FnOnce(Entered) + Send>) {}
+    fn media(&self, _: &'static str, _: Value, _: Box<dyn FnOnce(Value) + Send>) {}
+    fn on_screen(&self) -> bool {
+        true
+    }
+    fn send(&self, _: &str, _: Value) {}
+    fn pick(&self, _: Pick, _: Box<dyn FnOnce(Picked) + Send>) {}
+    fn open_link(&self, _: &str) -> bool {
+        false
+    }
+    fn copy(&self, _: &str) -> bool {
+        false
+    }
+    fn share(&self, _: Share, _: Wanted, _: Box<dyn FnOnce(Result<(), Unpicked>) + Send>) {}
+    fn begin_share(&self) -> Option<PathBuf> {
+        None
+    }
+    fn begin_save(&self, _: Stop) -> Option<Download> {
+        None
+    }
+    fn end_save(
+        &self,
+        _: Download,
+        _: Option<String>,
+        _: Result<(), String>,
+        _: Box<dyn FnOnce(Result<(), String>) + Send>,
+    ) {
+    }
+    fn stop_save(&self, _: u64) {}
+    fn server(&self, _: ServerCall, _: Box<dyn FnOnce(Value) + Send>) {}
 }
 
 /// A signed package of the test's App, which opens another App per click.
@@ -587,6 +654,7 @@ fn the_runner_starts_shows_and_stops_both_kinds() {
         let (tell, native) = started();
         runner.start_native(
             NativeStart {
+                media: None,
                 session: "native".into(),
                 nsh_app_id: id.into(),
                 name: "Plants".into(),
@@ -598,6 +666,7 @@ fn the_runner_starts_shows_and_stops_both_kinds() {
                 cache: folder.path().join("cache"),
                 heap_bytes: 64 << 20,
                 bridge,
+                ground: Ground::default(),
             },
             tell,
         );

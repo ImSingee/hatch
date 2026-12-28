@@ -32,12 +32,18 @@ final class PlatformEngineHostTests: XCTestCase {
             return takesDownloads
         }
         func showLicenses() -> Bool { true }
+        var copied: [String] = []
+        func copy(_ text: String) { copied.append(text) }
         func languageChanged(_ language: String?) { languages.append(language) }
         var language: String? { languages.last ?? nil }
-        var dark: [Bool] = []
-        func themeRead(isDark: Bool) { dark.append(isDark) }
+        var grounds: [ThemeGround] = []
+        func groundRead(_ ground: ThemeGround) { grounds.append(ground) }
         var signedOut: [String] = []
-        func appsSignedOut(_ origin: String) { signedOut.append(origin) }
+        var onSignedOut: () -> Void = {}
+        func appsSignedOut(_ origin: String) {
+            onSignedOut()
+            signedOut.append(origin)
+        }
         var pushCalls: [String] = []
         func pushState(_ origin: String) async -> [String: Any] {
             pushCalls.append("get \(origin)")
@@ -51,6 +57,21 @@ final class PlatformEngineHostTests: XCTestCase {
             pushCalls.append("settings")
             return true
         }
+        var consents: NativeConsentStore!
+        var asked: [DeviceAccount] = []
+        var withdrawn: [String] = []
+        var withdraws = true
+        func consents(_ account: DeviceAccount) throws -> [NativeConsentEntry] {
+            asked.append(account)
+            return try consents.entries()
+        }
+        func withdraw(_ account: DeviceAccount, appId: String, capability: String) async -> Bool {
+            asked.append(account)
+            withdrawn.append("\(appId) \(capability)")
+            return withdraws
+        }
+        var stopped: [String] = []
+        func stopServer(_ account: DeviceAccount, session: String) { stopped.append("\(account.user) \(session)") }
         func notificationsDeleted(_ ids: Set<String>, from origin: String) {
             pushCalls.append("deleted \(ids.sorted().joined(separator: ",")) \(origin)")
         }
@@ -114,10 +135,91 @@ final class PlatformEngineHostTests: XCTestCase {
         ["cssVars": ["theme": ["radius": "12px"], "light": ["primary": primary]]]
     }
 
-    func engine(_ role: HostContract.Role) -> PlatformEngineHost {
+    func engine(_ role: HostContract.Role, consents: Bool = false) -> PlatformEngineHost {
         PlatformEngineHost(
             role: role, instances: instances, client: InstanceClient(transport: transport), events: events,
-            services: services, hostVersion: "1.0")
+            services: services, hostVersion: "1.0", consents: consents)
+    }
+
+    /// Me shows "App permissions" by the capability: listed only where an App
+    /// can be allowed something, and to a signed-in engine only.
+    func testConsentsAreTheSignedInAccountsAndListedOnlyWhereTheHostAsksForAny() async throws {
+        for (engine, listed) in [
+            (engine(.signedIn(origin: origin), consents: true), true), (engine(.signedIn(origin: origin)), false),
+            (engine(.picker, consents: true), false),
+        ] {
+            let hello = try await object(engine, .hello, nil)
+            XCTAssertEqual((hello["capabilities"] as? [String])?.contains("consents"), listed)
+            for call in [HostContract.Call.consentsList, .consentsWithdraw] {
+                XCTAssertEqual(engine.handled.contains(call), listed)
+            }
+            guard !listed else { continue }
+            do {
+                _ = try await engine.answer(.consentsList, nil)
+                XCTFail("consents.list was answered")
+            } catch {}
+        }
+        let engine = engine(.signedIn(origin: origin), consents: true)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("consents-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent(NativeConsentStore.fileName)
+        let kept = """
+            { "notes": { "alarm": { "params": {}, "at": "2026-12-25T10:00:00Z" } }, "tea": { "health": { "params": { "read": ["steps"] } } } }
+            """
+        try Data(kept.utf8).write(to: file)
+        services.consents = NativeConsentStore(directory: directory)
+        let list = try await object(engine, .consentsList, nil)
+        XCTAssertEqual(
+            NSDictionary(dictionary: list),
+            [
+                "consents": [
+                    ["appId": "notes", "capability": "alarm", "params": [:], "at": "2026-12-25T10:00:00Z"],
+                    ["appId": "tea", "capability": "health", "params": ["read": ["steps"]], "at": NSNull()],
+                ]
+            ])
+        // The account is the engine's own, whatever the call names.
+        let request = ["appId": "notes", "capability": "alarm", "user": "u2", "origin": "https://other.example.test"]
+        for withdrawn in [true, false] {
+            services.withdraws = withdrawn
+            let answer = try await object(engine, .consentsWithdraw, request)
+            XCTAssertEqual(answer["withdrawn"] as? Bool, withdrawn)
+        }
+        XCTAssertEqual(services.withdrawn, ["notes alarm", "notes alarm"])
+        XCTAssertEqual(Set(services.asked), [DeviceAccount(origin: origin, user: "u1")])
+        // Those that cannot be read are not none; half a request names none.
+        try Data("{".utf8).write(to: file)
+        for (call, data) in [
+            (HostContract.Call.consentsList, nil), (.consentsWithdraw, ["appId": "notes"]),
+        ] as [(HostContract.Call, [String: Any]?)] {
+            do {
+                _ = try await engine.answer(call, data)
+                XCTFail("\(call.rawValue) was answered")
+            } catch {}
+        }
+        XCTAssertEqual(services.withdrawn.count, 2)
+    }
+
+    /// A UI that cannot show which Apps have a server, nor end one, hears of
+    /// none, and `offersServers` says that no App may have one.
+    func testAppsHaveServersOnlyUnderAUIThatShowsThem() async throws {
+        for (minor, shown) in [(nil, false), (22, false), (23, true), (30, true)] as [(Int?, Bool)] {
+            let engine = engine(.signedIn(origin: origin))
+            XCTAssertFalse(engine.offersServers)
+            let hello = try await object(engine, .hello, ["contract": ["major": 1, "minor": minor as Any? ?? NSNull()]])
+            XCTAssertEqual(engine.offersServers, shown)
+            XCTAssertEqual((hello["capabilities"] as? [String])?.contains("servers"), shown)
+            events.sent = []
+            engine.serversChanged(["s1"])
+            XCTAssertEqual(events.names(), shown ? ["hatch.host.servers.changed"] : [])
+            guard shown else { continue }
+            XCTAssertEqual(
+                events.sent[0].1 as? NSDictionary,
+                ["servers": [["sessionId": "s1", "reachable": true, "reason": NSNull()]]])
+        }
+        _ = try await engine(.signedIn(origin: origin)).answer(.serversStop, ["sessionId": "s1", "user": "u2"])
+        XCTAssertEqual(services.stopped, ["u1 s1"])
+        XCTAssertFalse(engine(.picker).handled.contains(.serversStop))
     }
 
     /// A build without a central server lists no `announcements`; one with
@@ -152,11 +254,12 @@ final class PlatformEngineHostTests: XCTestCase {
     func testEachRoleGetsOnlyItsOwnCalls() async throws {
         let picker = engine(.picker)
         let signedIn = engine(.signedIn(origin: origin))
+        let offering = engine(.signedIn(origin: origin), consents: true)
         for call in HostContract.Call.allCases {
             // Every call the grant names is served to some role, or listed
             // as not served by this host yet.
             XCTAssertNotEqual(
-                picker.handled.contains(call) || signedIn.handled.contains(call),
+                picker.handled.contains(call) || offering.handled.contains(call),
                 PlatformEngineHost.notServed.contains(call), call.rawValue)
             if call.pickerOnly { XCTAssertFalse(signedIn.handled.contains(call), call.rawValue) }
         }
@@ -177,7 +280,8 @@ final class PlatformEngineHostTests: XCTestCase {
             signedInHello["capabilities"] as? [String],
             [
                 "url.open", "apps.open", "apps.attach", "apps.close", "widgets", "push", "notifications.deleted",
-                "session.signOut", "theme", "language", "licenses", "instances.choose", "links", "window", "downloads", "pages",
+                "session.signOut", "theme", "appThemes", "language", "licenses", "clipboard.write", "instances.choose", "links",
+                "window", "downloads", "pages",
             ])
         // Push is the signed-in instance's, and the switch a boolean.
         _ = try await signedIn.answer(.pushGet, nil)
@@ -335,12 +439,28 @@ final class PlatformEngineHostTests: XCTestCase {
             let answer = try await object(engine, .appsOpen, ["surface": "page", "path": path])
             XCTAssertEqual((answer["error"] as? [String: Any])?["code"] as? String, "not_found", "\(path)")
         }
-        let first = try await object(engine, .appsOpen, ["surface": "page", "path": "/settings"])
-        let second = try await object(engine, .appsOpen, ["surface": "page", "path": "/settings"])
+        let first = try await object(engine, .appsOpen, ["surface": "page", "path": "/passkeys/add"])
+        let second = try await object(engine, .appsOpen, ["surface": "page", "path": "/passkeys/add"])
         XCTAssertNotNil(first["sessionId"])
         XCTAssertNotEqual(first["sessionId"] as? String, second["sessionId"] as? String)
-        XCTAssertEqual(launcher.pages, ["/settings", "/settings"])
+        XCTAssertEqual(launcher.pages, ["/passkeys/add", "/passkeys/add"])
         XCTAssertEqual(apps.sessionIds.count, 2)
+    }
+
+    /// The UI also closes an App to start it again: only `byUser` stops what
+    /// the App plays.
+    func testACloseSaysWhetherItIsTheUsers() async throws {
+        let engine = engine(.signedIn(origin: origin))
+        let launcher = AppSessionsTests.Launcher()
+        let apps = AppSessions(launcher: launcher, limit: 3) { _, _ in }
+        engine.apps = apps
+        for (more, byUser) in [("", false), (#","byUser":true"#, true), (#","byUser":false"#, false)] {
+            _ = try await object(engine, .appsOpen, ["appId": "a1", "surface": "app", "route": ""])
+            let sent = Data(#"{"sessionId":"\#(apps.sessionIds[0])"\#(more)}"#.utf8)
+            _ = try await engine.answer(.appsClose, JSONSerialization.jsonObject(with: sent))
+            XCTAssertTrue(apps.sessionIds.isEmpty)
+            XCTAssertEqual(launcher.runners.last?.userClosed, byUser, more)
+        }
     }
 
     func testAnEngineHasItsAnswerBeforeItIsReplaced() async throws {
@@ -445,13 +565,13 @@ final class PlatformEngineHostTests: XCTestCase {
         let next = ((second["theme"] as? [String: Any])?["cssVars"] as? [String: Any])?["light"] as? [String: String]
         XCTAssertEqual(next?["primary"], "#222222")
         XCTAssertEqual(events.names(), ["hatch.theme", "hatch.theme"])
-        XCTAssertEqual(services.dark, [false, true])
+        XCTAssertEqual(services.grounds.map(\.isDark), [false, true])
         // An answer that is no theme keeps the one shown.
         themeAnswer = json(200, ["theme": "dark"])
         _ = try await engine.answer(.themeChanged, nil)
         _ = try await engine.answer(.themeGet, nil)
         XCTAssertEqual(events.sent.count, 2)
-        XCTAssertEqual(services.dark, [false, true])
+        XCTAssertEqual(services.grounds.map(\.isDark), [false, true])
         // The picker has no instance to read a theme from.
         let picker = self.engine(.picker)
         picker.start()
@@ -487,7 +607,7 @@ final class PlatformEngineHostTests: XCTestCase {
         func answer(_ index: Int, primary: String?) async {
             await asked(index + 1)
             let read = lock.withLock { held[index] }
-            read.resume(returning: primary.map { json(200, ["theme": PlatformEngineHostTests.theme($0)]) })
+            read.resume(returning: primary.map { json(200, ["key": $0, "theme": PlatformEngineHostTests.theme($0)]) })
         }
     }
 
@@ -550,6 +670,21 @@ final class PlatformEngineHostTests: XCTestCase {
         XCTAssertEqual(services.opened.suffix(2).map(\.1), [false, true])
     }
 
+    func testPutsOnlyShortEnoughTextOnTheClipboard() async throws {
+        let engine = engine(.signedIn(origin: origin))
+        let edge = String(repeating: "é", count: PlatformEngineHost.mostCopied / 2)
+        let answer = try await object(engine, .clipboardWrite, ["text": edge])
+        XCTAssertEqual(answer["copied"] as? Bool, true)
+        for refused in [["text": edge + "a"], ["text": 7], [:]] as [[String: Any]] {
+            do {
+                _ = try await engine.answer(.clipboardWrite, refused)
+                XCTFail("took \(refused.count) fields")
+            } catch is PlatformEngineHost.Refusal {}
+        }
+        XCTAssertEqual(services.copied, [edge])
+        XCTAssertFalse(self.engine(.picker).handled.contains(.clipboardWrite))
+    }
+
     /// The session goes with the instance's own files only.
     func testDownloadsOnlyTheInstancesFilesWithTheSession() async throws {
         let engine = engine(.signedIn(origin: origin))
@@ -579,7 +714,7 @@ final class PlatformEngineHostTests: XCTestCase {
         func read(_ text: String) throws -> [String: Any] {
             try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
         }
-        let picker = try read(PlatformGrant.narrowed(builtIn, role: .picker))
+        let picker = try read(PlatformGrant.narrowed(builtIn, role: .picker, calls: engine(.picker).handled))
         XCTAssertEqual((picker["network"] as? [String: Any])?["hosts"] as? [String], [])
         XCTAssertNil(picker["webview"])
         // Each grant names exactly the calls the role is handled for: the
@@ -587,10 +722,15 @@ final class PlatformEngineHostTests: XCTestCase {
         let original = try read(String(decoding: builtIn, as: UTF8.self))
         let builtInCalls = try XCTUnwrap(original["host"] as? [String])
         for role in [HostContract.Role.picker, .signedIn(origin: "https://hatch.example.com")] {
-            let granted = try XCTUnwrap(try read(PlatformGrant.narrowed(builtIn, role: role))["host"] as? [String])
-            let handled = PlatformEngineHost.handled(for: role).map(\.rawValue)
-            XCTAssertEqual(Set(granted), Set(handled), "\(role)")
-            XCTAssertEqual(granted, builtInCalls.filter(handled.contains), "\(role)")
+            for consents in [false, true] {
+                let calls = engine(role, consents: consents).handled
+                let granted = try XCTUnwrap(
+                    try read(PlatformGrant.narrowed(builtIn, role: role, calls: calls))["host"] as? [String])
+                let handled = calls.map(\.rawValue)
+                XCTAssertEqual(Set(granted), Set(handled), "\(role)")
+                XCTAssertEqual(granted, builtInCalls.filter(handled.contains), "\(role)")
+                XCTAssertEqual(granted.contains("hatch.host.consents.list"), consents && role != .picker)
+            }
         }
         let pickerCalls = try XCTUnwrap(picker["host"] as? [String])
         XCTAssertTrue(pickerCalls.contains("hatch.host.instances.list"))
@@ -600,7 +740,8 @@ final class PlatformEngineHostTests: XCTestCase {
             XCTAssertFalse(pickerCalls.contains(absent), absent)
         }
         func network(_ origin: String) throws -> [String: Any] {
-            let grant = try read(PlatformGrant.narrowed(builtIn, role: .signedIn(origin: origin)))
+            let role = HostContract.Role.signedIn(origin: origin)
+            let grant = try read(PlatformGrant.narrowed(builtIn, role: role, calls: engine(role).handled))
             return try XCTUnwrap(grant["network"] as? [String: Any])
         }
         // Only the instance itself: its scheme, host and port, never the
@@ -621,7 +762,8 @@ final class PlatformEngineHostTests: XCTestCase {
             XCTAssertEqual(rules.first?["port"] as? Int, port, origin)
         }
         let signedIn = try read(
-            PlatformGrant.narrowed(builtIn, role: .signedIn(origin: "http://127.0.0.1:3000")))
+            PlatformGrant.narrowed(
+                builtIn, role: .signedIn(origin: "http://127.0.0.1:3000"), calls: engine(.signedIn(origin: origin)).handled))
         XCTAssertNotNil(signedIn["webview"])
         let calls = try XCTUnwrap(signedIn["host"] as? [String])
         XCTAssertFalse(calls.contains { HostContract.Call(rawValue: $0)?.pickerOnly == true })

@@ -1,6 +1,6 @@
 /**
  * App tasks: list, run (optionally waiting), run history, inspect, cancel,
- * and rotating the App webhook secret task webhooks accept.
+ * and reading or rotating the App webhook secret task webhooks accept.
  */
 import type { JsonObject } from '@bufbuild/protobuf';
 import { parseArgs } from 'node:util';
@@ -20,6 +20,7 @@ const ACTIONS = [
   'runs',
   'get-run',
   'cancel',
+  'webhook-secret',
   'rotate-webhook-secret',
 ] as const;
 type Action = (typeof ACTIONS)[number];
@@ -62,7 +63,7 @@ export function parseTaskCommand(
   const action = args[offset + 2] as Action | undefined;
   if (!action || !ACTIONS.includes(action))
     throw invalid(
-      'Use hatch app task list, run, runs, get-run, cancel or rotate-webhook-secret. See hatch help app task.',
+      'Use hatch app task list, run, runs, get-run, cancel, webhook-secret or rotate-webhook-secret. See hatch help app task.',
     );
   let parsed;
   try {
@@ -93,6 +94,7 @@ export function parseTaskCommand(
   const appOnly =
     action === 'list' ||
     action === 'runs' ||
+    action === 'webhook-secret' ||
     action === 'rotate-webhook-secret';
   const all = v.all === true;
   if (all && action !== 'runs')
@@ -345,13 +347,29 @@ async function requestTask(
     write(run, runText(run));
     return;
   }
+  if (command.action === 'webhook-secret') {
+    const { appId, state, secret } = await task.webhookSecret({
+      id: command.id,
+    });
+    write(
+      { appId, state, secret },
+      `${appId}  ${
+        secret !== null
+          ? `webhook secret: ${secret}`
+          : state === 'missing'
+            ? 'no webhook secret yet: hatch app task rotate-webhook-secret makes one.'
+            : 'no webhook secret in use: no webhook is enabled, or the App checks the requests itself.'
+      }`,
+    );
+    return;
+  }
   if (command.action === 'rotate-webhook-secret') {
     const { appId, secret } = await task.rotateWebhookSecret({
       id: command.id,
     });
     write(
       { appId, secret },
-      `${appId}  webhook secret: ${secret}\nThe previous secret no longer works; this is the only time the new one is printed.`,
+      `${appId}  webhook secret: ${secret}\nThe previous secret no longer works.`,
     );
     return;
   }

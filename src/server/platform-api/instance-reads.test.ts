@@ -1,5 +1,12 @@
 /** Runs of every App, build logs of versions and the Runner status over RPC. */
-import { beforeEach, expect, it, vi } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createClient } from '@connectrpc/connect';
+import { createConnectTransport } from '@connectrpc/connect-web';
+import { afterAll, beforeEach, expect, it, vi } from 'vitest';
+import { AppService } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/app_pb';
 import type { PublicApiContext } from './auth';
 
 const fixture = vi.hoisted(() => ({
@@ -21,6 +28,9 @@ vi.mock('./auth', async () => {
 });
 vi.stubEnv('SECRET', 'instance-reads-test-secret-at-least-32-characters');
 vi.stubEnv('APP_URL', 'https://hatch.example.test');
+const dataDir = await mkdtemp(path.join(os.tmpdir(), 'hatch-reads-'));
+vi.stubEnv('HATCH_DATA_DIR', dataDir);
+afterAll(() => rm(dataDir, { recursive: true, force: true }));
 
 const { db, schema } = await import('~/db');
 const { handlePlatformApiRequest } = await import('./http');
@@ -167,6 +177,80 @@ it.each(Object.keys(CREDENTIALS))(
     // A version is read through its own App only.
     expect(refusal(await read('app-b', 'dep-1'))).toBe('NOT_FOUND');
     expect(refusal(await read('app-a', 'dep-9'))).toBe('NOT_FOUND');
+  },
+);
+
+it.each(Object.keys(CREDENTIALS))(
+  'gives out the files of a version, and says which versions have any, for a %s credential',
+  async (type) => {
+    fixture.credential = CREDENTIALS[type];
+    await db.insert(schema.deployments).values([
+      {
+        id: 'dep-1',
+        appId: 'app-a',
+        version: 1,
+        status: 'deployed',
+        message: 'First version',
+        artifactPath: 'app-a/dep-1',
+      },
+      {
+        id: 'dep-2',
+        appId: 'app-a',
+        version: 2,
+        status: 'failed',
+        buildLog: 'line 1',
+      },
+    ]);
+    const { deploymentArtifactDir } = await import('~agent/paths');
+    const files = deploymentArtifactDir('app-a', 'dep-1');
+    await mkdir(files, { recursive: true });
+    await writeFile(path.join(files, 'index.html'), '<p>v1</p>');
+
+    const { data } = await call('AppService/GetApp', { id: 'alpha' });
+    expect(data.resource.view.deployments).toMatchObject([
+      { id: 'dep-2', message: null, hasArtifact: false, hasBuildLog: true },
+      {
+        id: 'dep-1',
+        message: 'First version',
+        hasArtifact: true,
+        hasBuildLog: false,
+      },
+    ]);
+
+    const apps = createClient(
+      AppService,
+      createConnectTransport({
+        baseUrl: 'https://hatch.example.test/api/rpc',
+        fetch: (input, init) =>
+          handlePlatformApiRequest(new Request(input, init)),
+      }),
+    );
+    const read = async (id: string, deploymentId: string) => {
+      const parts = [];
+      for await (const { part } of apps.getAppReleaseArtifact({
+        id,
+        deploymentId,
+      }))
+        parts.push(part);
+      return parts;
+    };
+    const [description, ...chunks] = await read('alpha', 'dep-1');
+    const archive = Buffer.concat(
+      chunks.map(({ value }) => value as Uint8Array),
+    );
+    expect(description).toMatchObject({
+      case: 'artifact',
+      value: { version: 1, size: archive.length },
+    });
+    expect(
+      execFileSync('tar', ['-xzOf', '-', 'dep-1/index.html'], {
+        input: archive,
+      }).toString(),
+    ).toBe('<p>v1</p>');
+    // Its files are gone; no such version; another App's.
+    await expect(read('alpha', 'dep-2')).rejects.toThrow(/no such version/);
+    await expect(read('alpha', 'dep-9')).rejects.toThrow(/no such version/);
+    await expect(read('beta', 'dep-1')).rejects.toThrow(/no such version/);
   },
 );
 

@@ -4,8 +4,10 @@
 # build laid out by bundle-macos.sh.
 #
 #   clients/desktop/scripts/package-macos.sh [--profile <name>]
-#     [--arch <aarch64|x86_64>]... [--out <dir>]
+#     [--identity <SHA-1> | --to-sign] [--arch <aarch64|x86_64>]... [--out <dir>]
 #
+# --identity signs them, as in bundle-macos.sh; without it, ad hoc. --to-sign
+# makes them for release-macos.sh, named Hatch-<version>-macos-<arch>-to-sign.
 # Without --arch: both, which needs `rustup target add` for the other one and
 # Rosetta to check an x86_64 app on Apple silicon. An app built with
 # HATCH_CENTRAL_SERVER_URL and HATCH_UPDATE_PUBLIC_KEY (README.md, "Updates")
@@ -17,7 +19,14 @@ here="$(cd "$(dirname "$0")/.." && pwd)"
 out="$here/target/package"
 archs=()
 bundle_args=()
+ending=
 while [ $# -gt 0 ]; do
+  if [ "$1" = --to-sign ]; then
+    bundle_args+=(--to-sign)
+    ending=-to-sign
+    shift
+    continue
+  fi
   case "$1" in
     --arch)
       case "${2-}" in
@@ -25,7 +34,7 @@ while [ $# -gt 0 ]; do
         *) echo "--arch is aarch64 or x86_64" >&2; exit 2 ;;
       esac
       ;;
-    --profile) bundle_args+=(--profile "${2-}") ;;
+    --profile | --identity) bundle_args+=("$1" "${2-}") ;;
     --out) out="${2-}" ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -46,7 +55,7 @@ for arch in "${archs[@]}"; do
     HATCH_DESKTOP_CHECK_UPDATES=1 "$app/Contents/MacOS/hatch-desktop" >&2
   fi
   version="$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")"
-  archive="$out/Hatch-$version-macos-$arch.tar.gz"
+  archive="$out/Hatch-$version-macos-$arch$ending.tar.gz"
   COPYFILE_DISABLE=1 tar -czf "$archive" -C "$work/$arch" "$(basename "$app")"
   echo "$archive"
 done

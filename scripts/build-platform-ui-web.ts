@@ -57,6 +57,9 @@ async function bundle(entry: string): Promise<string> {
  * (`src/server/web-ui.ts`). */
 function inline(tag: 'script' | 'style', text: string): string {
   if (text.includes(`</${tag}`)) throw new Error(`A ${tag} ends itself.`);
+  // An address in a style's own file is relative to that file, not the page.
+  if (tag === 'style' && /url\(|@import/i.test(text))
+    throw new Error('A style of the page loads something else.');
   return `<${tag}>${text}</${tag}>`;
 }
 
@@ -103,6 +106,65 @@ ${inline('script', boot)}`,
   );
 }
 
+/** The part of NSH's engine that draws Markdown: a third of the whole, so
+ * only a chat, a notification, an announcement, or the API or a document of
+ * an App may load it. */
+const MARKDOWN_PART = 'nsh_part_text_view';
+/** What must open without it. */
+const LIGHT_SCREENS = ['Agent', 'AppPart', 'Apps', 'Desk', 'Me', 'QuickChat'];
+
+/** Fails when the page has no host, or when one import has brought the
+ * Markdown part into the first download, or into that of a screen that shows
+ * none. */
+function checkPage(files: string, page: string): void {
+  const json =
+    /<script type="application\/json" id="nsh-app">([^]*?)<\/script>/.exec(
+      page,
+    )?.[1];
+  const app = JSON.parse(json ?? '{}') as {
+    chunks?: Record<string, string>;
+    chunkSides?: Record<string, string[]>;
+    entryChunks?: string[];
+    host?: string;
+    sides?: Record<string, unknown>;
+  };
+  if (!app.host) throw new Error('nsh packaged the page without its host.');
+  const chunks = app.chunks ?? {};
+  const byFile = new Map(
+    Object.entries(chunks).map(([name, url]) => [path.basename(url), name]),
+  );
+  const withMarkdown = (start: string[]): boolean => {
+    const reached = new Set(start);
+    for (const name of reached) {
+      if (!chunks[name]) throw new Error(`nsh packaged no chunk ${name}.`);
+      const code = fs.readFileSync(
+        path.join(files, path.basename(chunks[name])),
+        'utf8',
+      );
+      for (const [, file] of code.matchAll(/(?:from|import)\s*"\.\/([^"/]+)"/g))
+        if (byFile.has(file)) reached.add(byFile.get(file)!);
+    }
+    return [...reached].some((name) =>
+      app.chunkSides?.[name]?.includes(MARKDOWN_PART),
+    );
+  };
+  if (!app.sides?.[MARKDOWN_PART] || withMarkdown(app.entryChunks ?? []))
+    throw new Error(
+      'The first download of the web UI holds the Markdown part of the engine: a module `Root` imports uses it (app/screens/screens.ts).',
+    );
+  for (const screen of LIGHT_SCREENS) {
+    // One whose name another file has but for its case (`apps.js`) gets a
+    // number: `Apps2.js`.
+    const named = Object.keys(chunks).filter(
+      (name) => name.replace(/\d*\.js$/, '') === screen,
+    );
+    if (named.length !== 1)
+      throw new Error(`nsh packaged ${named.length} chunks for ${screen}.`);
+    if (withMarkdown(named))
+      throw new Error(`${screen} loads the Markdown part of the engine.`);
+  }
+}
+
 export async function buildPlatformUiWeb(
   out: string,
 ): Promise<{ files: number }> {
@@ -118,6 +180,8 @@ export async function buildPlatformUiWeb(
       config,
       JSON.stringify({
         ...(JSON.parse(fs.readFileSync(config, 'utf8')) as object),
+        // `web` goes with the entry the file names.
+        entry: 'app/web.tsx',
         web: { host: './web-host.js', base: '/', history: true },
       }),
     );
@@ -138,7 +202,7 @@ export async function buildPlatformUiWeb(
         PLACEHOLDER,
         '--out',
         path.join(work, 'site'),
-        path.join(root, 'app/main.tsx'),
+        path.join(root, 'app/web.tsx'),
       ],
       root,
       path.join(work, 'cache'),
@@ -167,6 +231,8 @@ export async function buildPlatformUiWeb(
     for (const [, name] of page.matchAll(/"\/api\/platform-ui\/([^"]+)"/g))
       if (!names.includes(name))
         throw new Error(`The page loads ${name}, which nsh did not package.`);
+
+    checkPage(files, page);
 
     fs.rmSync(out, { recursive: true, force: true });
     fs.mkdirSync(out, { recursive: true });

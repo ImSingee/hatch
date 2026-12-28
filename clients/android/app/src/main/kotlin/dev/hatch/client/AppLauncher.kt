@@ -16,13 +16,15 @@ import dev.hatch.shell.AppPackages
 import dev.hatch.shell.AppSessionEvents
 import dev.hatch.shell.AppSessionLauncher
 import dev.hatch.shell.AppSessionRunner
-import dev.hatch.shell.AppSessions
+import dev.hatch.shell.DeviceHttpRun
+import dev.hatch.shell.EngineThemes
 import dev.hatch.shell.InstanceAppSource
 import dev.hatch.shell.WebHandoff
 import dev.hatch.shell.WebSurface
 import java.io.File
 import java.util.concurrent.Executor
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
@@ -52,8 +54,12 @@ class AppLauncher(
     private val downloads: Downloads,
     /** An App may have changed what its widgets or Live Activities show; off the main thread. */
     private val glancesChanged: () -> Unit,
+    /** Ends what an App plays: a web App may be one that ran natively until now, and its sound goes on. */
+    private val endsSound: (appId: String) -> () -> Unit,
     /** What the App at a slug may use of the device. */
     private val device: (slug: String) -> NativeAppRunner.Device,
+    /** The server a run of an App may have on the device ([NativeAppRunner.Shell.server]). */
+    private val serves: (AppDescription, AppSessionEvents, onScreen: () -> Boolean, send: (String, Map<String, Any?>) -> Unit) -> DeviceHttpRun?,
     /** The user opens the App: returns once no engine of its own runs a task. */
     private val opens: suspend (appId: String) -> Unit,
     /** The instance described an App. */
@@ -61,8 +67,8 @@ class AppLauncher(
 ) : AppSessionLauncher {
     private val source = InstanceAppSource(origin, token, transport, network)
 
-    /** The sessions this launcher starts runners for: native Apps read their theme. */
-    var sessions: AppSessions? = null
+    /** The themes its native Apps are drawn in. */
+    var themes: EngineThemes? = null
 
     /** The user's background minutes (`GetDeskPreferences`), null without an answer. */
     suspend fun backgroundMinutes(): Int? = source.backgroundMinutes()
@@ -78,7 +84,7 @@ class AppLauncher(
 
     override suspend fun launchPage(path: String, events: AppSessionEvents): AppSessionRunner =
         try {
-            signedIn(WebSurface.Scope.Pages, origin + path, events.end)
+            signedIn(WebSurface.Scope.Pages, origin + path, events.end) {}
         } catch (failure: AppOpenFailure) {
             // Its path only: a query may hold what the user wrote.
             Log.i(TAG, "page ${path.substringBefore('#').substringBefore('?')} did not open: ${failure.code}: ${failure.message}")
@@ -117,6 +123,8 @@ class AppLauncher(
     }
 
     private suspend fun native(appId: String, app: AppDescription, route: String, widget: WidgetSurface?, events: AppSessionEvents): AppSessionRunner {
+        // Read while the package is checked.
+        themes?.startsApp(appId)
         val opened = packages.open(appId, app, source)
         val pkg = opened.pkg.handle as? NshPackage
         if (pkg == null) {
@@ -133,7 +141,7 @@ class AppLauncher(
         }
         val shell =
             NativeAppRunner.Shell(
-                themeJson = { sessions?.theme?.let { Json.stringify(it) } },
+                themeJson = { runBlocking(Dispatchers.Main) { themes?.theme(appId) }?.let { Json.stringify(it.nsh) } },
                 unauthorized = unauthorized,
                 // Off the main thread, on the bridge's own call.
                 describe = { runCatching { runBlocking { source.describe(appId) } }.getOrNull() },
@@ -141,9 +149,11 @@ class AppLauncher(
                 report = events.widget,
                 glancesChanged = glancesChanged,
                 device = device(opened.app.slug),
+                inFront = events.inFront,
+                server = { onScreen, send -> serves(opened.app, events, onScreen, send) },
             )
         return try {
-            NativeAppRunner(activity, pkg, opened.running, opened.app, route, widget, origin, token, transport, accountDirectory, cacheRoot, shell)
+            NativeAppRunner(activity, pkg, opened.running, opened.app, route, widget, origin, token, transport, accountDirectory, cacheRoot, shell, downloads, pickFiles, themes?.starting(appId))
         } catch (failure: AppOpenFailure) {
             pkg.close()
             throw failure
@@ -156,11 +166,11 @@ class AppLauncher(
     private suspend fun web(app: AppDescription, route: String, end: (String) -> Unit): AppSessionRunner {
         val (target, page) =
             WebSurface.appPage(origin, app.slug, route) ?: throw AppOpenFailure(AppOpenFailure.NOT_FOUND, "The App's address is not a plain one.")
-        return signedIn(WebSurface.Scope.App(target), page, end)
+        return signedIn(WebSurface.Scope.App(target), page, end, endsSound(app.appId))
     }
 
     /** A WebView of its own on [page], signed in with a handoff of its own. */
-    private suspend fun signedIn(scope: WebSurface.Scope, page: String, end: (String) -> Unit): AppSessionRunner {
+    private suspend fun signedIn(scope: WebSurface.Scope, page: String, end: (String) -> Unit, userCloses: () -> Unit): AppSessionRunner {
         // Without profiles of its own, the view would share its cookies with every other WebView of the app.
         if (!WebProfiles.supported) {
             throw AppOpenFailure(AppOpenFailure.UNSUPPORTED_RUNTIME, "This device's WebView cannot keep a web App's session apart.")
@@ -187,7 +197,7 @@ class AppLauncher(
                 answer["completionUrl"] as? String ?: "",
             ) ?: throw AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "The sign-in handoff is invalid or expired.")
         currentCoroutineContext().ensureActive()
-        val runner = WebAppRunner(activity, origin, handoff, scope, page, end, { WebAppRunner.openOutside(activity, it) }, openLink, pickFiles, downloads)
+        val runner = WebAppRunner(activity, origin, handoff, scope, page, end, { WebAppRunner.openOutside(activity, it) }, openLink, pickFiles, downloads, userCloses)
         try {
             runner.start()
         } catch (error: Throwable) {

@@ -29,6 +29,10 @@ service AppService {
   // WatchAppDeploymentLogs it also answers for versions released before
   // deployments were requests of their own.
   rpc GetAppReleaseBuildLog(GetAppReleaseBuildLogRequest) returns (GetAppReleaseBuildLogResponse);
+  // What a version was built into, as a gzipped tar. The first message
+  // describes it; every message after it carries the next chunk of its bytes.
+  // NOT_FOUND when the App has no such version or its files are gone.
+  rpc GetAppReleaseArtifact(GetAppReleaseArtifactRequest) returns (stream GetAppReleaseArtifactResponse);
   rpc ListDeploymentQueue(ListDeploymentQueueRequest) returns (ListDeploymentQueueResponse);
   // Cancel a deployment that has not started verifying its build package.
   rpc CancelAppDeployment(CancelAppDeploymentRequest) returns (CancelAppDeploymentResponse);
@@ -104,8 +108,11 @@ service AppService {
   rpc GetAppTaskRun(GetAppTaskRunRequest) returns (GetAppTaskRunResponse);
   // Cancel a queued or running run; a running one has its instance killed.
   rpc CancelAppTaskRun(CancelAppTaskRunRequest) returns (CancelAppTaskRunResponse);
-  // Replace the App's shared webhook secret (used by the App webhook and task
-  // webhooks) and return it; this is the only response that carries it.
+  // The App's shared webhook secret (used by the App webhook and task
+  // webhooks) as it is now. Only this response and RotateAppWebhookSecret's
+  // carry it.
+  rpc GetAppWebhookSecret(GetAppWebhookSecretRequest) returns (GetAppWebhookSecretResponse);
+  // Replace the App's shared webhook secret and return the new one.
   rpc RotateAppWebhookSecret(RotateAppWebhookSecretRequest) returns (RotateAppWebhookSecretResponse);
   // External docs published with the App's current deployment, for services
   // that call its webhook or RPC API. Read-only.
@@ -377,6 +384,35 @@ message GetAppReleaseBuildLogResponse {
   optional string log = 4;
   // Why the version failed.
   optional string error = 5;
+}
+
+message GetAppReleaseArtifactRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+  // The `id` of an entry of the App's version history (`GetApp`).
+  string deployment_id = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+message AppReleaseArtifact {
+  string deployment_id = 1;
+  uint32 version = 2;
+  string file_name = 3;
+  uint32 size = 4;
+  // SHA-256 (hex) of the archive of this answer: another one of the same
+  // version may differ.
+  string sha256 = 5;
+}
+
+message GetAppReleaseArtifactResponse {
+  oneof part {
+    AppReleaseArtifact artifact = 1;
+    bytes chunk = 2;
+  }
 }
 
 message ListDeploymentQueueRequest {
@@ -958,8 +994,7 @@ message AppTask {
   repeated AppTaskCron cron = 8;
   bool webhook = 9;
   // Platform path of the webhook trigger, when enabled. It accepts native
-  // credentials or the App's webhook secret (shown in the Web UI; minted by
-  // RotateAppWebhookSecret).
+  // credentials or the App's webhook secret (GetAppWebhookSecret).
   optional string webhook_path = 10;
   uint32 queued = 11;
   uint32 running = 12;
@@ -1149,6 +1184,22 @@ message CancelAppTaskRunResponse {
   string status = 2;
 }
 
+message GetAppWebhookSecretRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+message GetAppWebhookSecretResponse {
+  // Canonical App ID (the request may name the App by slug).
+  string app_id = 1;
+  // `set`; `missing`: a webhook asks for the secret and the App has none yet;
+  // or `unused`: no webhook of the active deployment asks for it (none is
+  // enabled, or the App checks the requests itself).
+  string state = 2;
+  // Present when the state is `set`.
+  optional string secret = 3;
+}
 message RotateAppWebhookSecretRequest {
   string id = 1 [(buf.validate.field).string = {
     min_len: 1

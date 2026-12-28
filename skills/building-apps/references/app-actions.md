@@ -1,14 +1,28 @@
-# Actions in Siri and Shortcuts
+# Actions in Siri, Shortcuts and behind the icon
 
 Read this reference when the user wants to do something in a native App
 (`app.runtime: 'native'`) without opening it: by voice, from a shortcut or an
 automation, or from the Hatch icon.
 
-No Hatch app offers actions yet: a deploy keeps them and `hatch app actions`
-lists them, but nothing runs them until the Hatch apps for iPhone, Android and
-Mac do. Tell the user so before you build only this. They will need iOS 17 or
-macOS 14 for Siri and Shortcuts. Android has no voice: there the actions
-appear when the user holds the Hatch icon.
+Hatch for iPhone and iPad runs them, on iOS 17.2 or later, and Hatch for Android.
+Hatch for Mac does only in a build that a developer signed with a certificate,
+not in the one people download: tell the user so before you build this for it.
+
+On the iPhone, and on such a Mac from macOS 14, the user finds them in the
+Shortcuts app under Hatch, as "Run App Action": they pick the action, and fill or
+leave empty the fields Text, Number, Date and Choice. The fields always have
+these names, so an input's `ask` has to say what it is about. Siri runs a
+shortcut by the name the user gave it, and without one "Run Log water in Hatch".
+New actions appear there once the user opened Hatch again after the deploy.
+
+On Android there is no voice and no automation. Touching and holding the Hatch
+icon shows up to four actions, of each App **the first two it declares**, from
+the App opened last on; from there the user can drag one to the home screen, and any other of the
+App's from its page in Hatch: Apps, the App's details, "Add to home screen". So
+put the most used first, and keep titles short: a launcher cuts them after about
+12 letters. A press opens a small card that asks for what has no default, runs
+the action and shows `say`. Inputs with a default are not asked for there: where
+the user should choose each time on Android, leave the default out.
 
 ## Declaring
 
@@ -95,9 +109,10 @@ if (!headless) mount(() => <App />);
   user's: read it as an instant (`new Date(value)`), not by its digits.
 - `say` is read aloud: one or two short sentences, at most 300 characters.
   `value` goes to the next step of the shortcut as text (JSON unless it is a
-  string, at most 64 KiB); without it that step gets `say`.
-- Throw an `ActionError` with a sentence for the user. Any other error only
-  tells them that the App could not do it.
+  string, at most 64 KiB); without it that step gets `say`. A `value` alone is
+  not shown or read out, so return `say` for an answer the user waits for.
+- Throw an `ActionError` with a sentence for the user, at most 300 characters
+  too. Any other error only tells them that the App could not do it.
 - A handler has 25 seconds and may run while the user has the App open: do not
   navigate or show a dialog or a toast.
 - The user may run an action again after one that took too long, so an action

@@ -1,10 +1,12 @@
-import { Text, View } from 'nsh';
+import { Text, View, signal } from 'nsh';
 import type { JSX } from 'nsh';
 import { Input, NumberInput } from 'nsh/base';
 import type { IconData } from '../core/types';
 import { Glyph } from '../icons/Icon';
-import { IconMinus, IconPlus } from '../icons/icons.gen';
-import { look } from '../core/env';
+import { IconEye, IconEyeOff, IconMinus, IconPlus } from '../icons/icons.gen';
+import { If } from '../core/control';
+import { look, touch } from '../core/env';
+import { fieldLabel } from '../core/labels';
 import {
   Field,
   SEARCH_WELL,
@@ -15,7 +17,9 @@ import {
   wellState,
 } from './Field';
 import type { FieldProps } from './Field';
+import { IconButton } from './Button';
 import { FormContext, bindField } from './form-context';
+import { typingPlace } from './typing-place';
 
 /** What a text field holds, which sets its keyboard and autofill. */
 export type TextFieldKind =
@@ -100,6 +104,14 @@ export type TextFieldProps = FieldProps & {
   icon?: IconData;
   maxLength?: number;
   readOnly?: boolean;
+  /** Takes the keyboard as it shows, on the web and the desktops: for the
+   * first field of a `Dialog`, so typing starts there. Not on phones, where
+   * a keyboard nobody asked for covers half the screen. */
+  autoFocus?: boolean;
+  /** Adds a button that shows what a hidden field (`password`,
+   * `new-password`, `secret`) holds, and hides it again. Not on iOS: a
+   * field hidden again there loses its value to the next character. */
+  revealable?: boolean;
   /** Shows no label above the field; screen readers still read it. Only
    * for `kind="search"` at the top of a list, where the magnifier and the
    * placeholder say what the field does. */
@@ -113,6 +125,8 @@ export function TextField(props: TextFieldProps): JSX.Element {
   // `text` to show or hide what was typed.
   const kind = () => props.kind ?? 'text';
   const behaviour = () => KIND[kind()];
+  const revealed = signal(false);
+  const typing = typingPlace();
   const field = bindField<string>(form, props, '', {
     secret: () =>
       kind() === 'password' || kind() === 'new-password' || kind() === 'secret',
@@ -148,6 +162,8 @@ export function TextField(props: TextFieldProps): JSX.Element {
           placeholder={props.placeholder}
           maxLength={props.maxLength}
           readonly={props.readOnly}
+          // oxlint-disable-next-line jsx-a11y/no-autofocus -- the App asks for it, in a dialog
+          autoFocus={props.autoFocus === true && !touch}
           disabled={disabled()}
           accessibilityLabel={props.label}
           accessibilityHint={props.description}
@@ -159,9 +175,36 @@ export function TextField(props: TextFieldProps): JSX.Element {
           autoComplete={behaviour().autoComplete}
           autoCapitalize={behaviour().autoCapitalize ?? 'sentences'}
           autoCorrect={behaviour().autoCorrect ?? true}
-          masked={behaviour().masked ?? false}
+          masked={behaviour().masked === true && !revealed()}
+          ref={(ref) => typing.bind(ref)}
+          onFocus={typing.focused}
+          onBlur={typing.blurred}
+          onSelectionChange={typing.selected}
           returnKeyType={behaviour().returnKeyType ?? 'default'}
         />
+        <If
+          when={
+            props.revealable === true &&
+            behaviour().masked === true &&
+            look !== 'ios'
+          }
+        >
+          <View onTouchStart={typing.hold}>
+            <IconButton
+              icon={revealed() ? IconEyeOff : IconEye}
+              label={fieldLabel(
+                revealed() ? 'hideValue' : 'showValue',
+                props.label,
+              )}
+              size="sm"
+              disabled={disabled()}
+              onPress={() => {
+                revealed.set(!revealed());
+                typing.restore();
+              }}
+            />
+          </View>
+        </If>
       </View>
     </Field>
   );
@@ -171,10 +214,19 @@ export type TextAreaProps = FieldProps & {
   value?: string;
   onChange?: (value: string) => void;
   placeholder?: string;
+  /** `text` for words (default), `code` for JSON, commands and the like: a
+   * fixed-width font, and no quotes, dashes or words corrected as the user
+   * types. */
+  kind?: 'text' | 'code';
   /** Lines of text it shows before it grows: 3 (default), 5 or 8. */
   rows?: 3 | 5 | 8;
+  /** Lines it grows to; longer text scrolls inside it. For text that can be
+   * very long, so what follows the field stays near. Default: no limit. */
+  maxRows?: 12 | 20;
   maxLength?: number;
   readOnly?: boolean;
+  /** Takes the keyboard as it shows, as `TextField`'s does. */
+  autoFocus?: boolean;
 };
 
 const ROWS: Record<NonNullable<TextAreaProps['rows']>, string> = {
@@ -183,12 +235,25 @@ const ROWS: Record<NonNullable<TextAreaProps['rows']>, string> = {
   8: 'min-h-45',
 };
 
+/** The input's own height, in points: without the well's padding. */
+const MAX_ROWS: Record<NonNullable<TextAreaProps['maxRows']>, number> = {
+  12: 240,
+  20: 400,
+};
+
 /** A multi-line text field with its label. It grows with its text. */
 export function TextArea(props: TextAreaProps): JSX.Element {
   const form = FormContext();
+  const height = signal(0);
+  /** Set only once the text is longer: a shorter one fills the well. */
+  const limit = () => {
+    const most = props.maxRows ? MAX_ROWS[props.maxRows] : Infinity;
+    return height() > most ? { height: most } : undefined;
+  };
   const field = bindField<string>(form, props, '');
   const error = fieldError(props);
   const disabled = () => props.disabled === true || (form?.disabled() ?? false);
+  const behaviour = () => KIND[props.kind ?? 'text'];
   return (
     <Field
       label={props.label}
@@ -201,12 +266,18 @@ export function TextArea(props: TextAreaProps): JSX.Element {
       >
         <Input
           multiline
-          class={`flex-1 ${WELL_TEXT}`}
+          class={`flex-1 ${WELL_TEXT} ${props.kind === 'code' ? 'font-mono' : ''}`}
+          style={limit()}
+          onContentSizeChange={(event) => height.set(event.size.height)}
           value={field.get()}
           onChange={(event) => field.set(event.value)}
           placeholder={props.placeholder}
+          autoCapitalize={behaviour().autoCapitalize}
+          autoCorrect={behaviour().autoCorrect}
           maxLength={props.maxLength}
           readonly={props.readOnly}
+          // oxlint-disable-next-line jsx-a11y/no-autofocus -- the App asks for it, in a dialog
+          autoFocus={props.autoFocus === true && !touch}
           disabled={disabled()}
           accessibilityLabel={props.label}
           accessibilityHint={props.description}

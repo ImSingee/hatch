@@ -248,7 +248,8 @@ export function Switch(props: SwitchProps): JSX.Element {
   );
   const error = fieldError(props);
   return (
-    <View class="self-stretch gap-1">
+    // Alone it is as tall as itself, so a row of controls can center it.
+    <View class={props.labelHidden ? 'gap-1' : 'self-stretch gap-1'}>
       <BaseSwitch
         checked={field.get()}
         disabled={props.disabled || form?.disabled()}

@@ -10,7 +10,7 @@ import kotlin.test.assertNull
 
 class GlanceNoticeTest {
     private fun fixture(name: String) =
-        Json.parse(File(System.getProperty("hatch.repo"), "clients/phone-core/fixtures/glance/$name.json").readText()) as Map<*, *>
+        Json.parse(File(System.getProperty("hatch.repo"), "mobile/native/fixtures/glance/$name.json").readText()) as Map<*, *>
 
     @Test
     fun `an activity's lock layout becomes the notification`() {
@@ -34,9 +34,9 @@ class GlanceNoticeTest {
 
     @Test
     fun `an App opens at the document's route`() {
-        assertEquals("/app/orders#/orders/1042", GlanceHost.appPath("orders", "/orders/1042"))
-        assertEquals("/app/orders", GlanceHost.appPath("orders", null))
-        assertEquals("/app/orders", GlanceHost.appPath("orders", "/a b"))
-        assertNull(GlanceHost.appPath("", "/x"))
+        assertEquals("/app/orders?appId=a1#/orders/1042", GlanceHost.appPath("a1", "orders", "/orders/1042"))
+        assertEquals("/app/orders?appId=a1", GlanceHost.appPath("a1", "orders", null))
+        assertEquals("/app/orders?appId=a1", GlanceHost.appPath("a1", "orders", "/a b"))
+        assertNull(GlanceHost.appPath("a1", "", "/x"))
     }
 }

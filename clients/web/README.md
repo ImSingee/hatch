@@ -33,11 +33,13 @@ and `src/page.css` for its first paint.
   here. Somebody else: the page loads again.
 - **Apps** run in same-origin frames, which lie inside the UI's own view, so
   menus and dialogs lie above them. A press inside a frame is repeated on the
-  page, or an open menu would not close. A native App talks over the port of
-  `sdk-internal/app/src/native-surface.ts`; a web App's route and title are
-  read from its page. A web App may lead its frame anywhere, as in the React
-  UI: only what the instance answers when the host loads it can end it, and
-  when it does not load at all, the frame shows what the browser says.
+  page, or an open menu would not close; so is the UI's own shortcut (⌘K), which
+  the App then does not get, unless its manifest reserves it. A native App talks
+  over the port of `sdk-internal/app/src/native-surface.ts`; a web App's route
+  and title are read from its page. The UI hears of each route (`apps.route`)
+  and keeps it in the page's address. A web App may lead its frame anywhere, as
+  in the React UI: only what the instance answers when the host loads it can end
+  it, and when it does not load at all, the frame shows what the browser says.
 - **Moving a frame** loads it again, except in browsers with `moveBefore`
   (Chrome 133, Firefox 144). There, an App that no view shows goes on unseen.
   Elsewhere (Safari) an App starts in the first view that shows it, and starts
@@ -51,13 +53,21 @@ and `src/page.css` for its first paint.
   keep in the browser's storage stays, as with the React UI; the UI's own
   entries are kept per user.
 - **Web widgets** run in the instance's page for one widget
-  (`/mobile/widget/<dashboard>/<placement>`), so `apps.open` has to name the
-  dashboard (`widget.dashboardId`).
+  (`/mobile/widget/<dashboard>/<placement>`): the host lists `widgets.web`,
+  and `apps.open` names the dashboard (`widget.dashboardId`).
 - **Links.** Pages of the platform that the UI has no screen for load in this
   tab (the host does not list `pages`); everything else opens a new one.
   Browsers open a tab only while a press is fresh: otherwise the answer is
   `opened: false`. The address this page itself was loaded from is never
   loaded again, which would not end.
+- **Finding and selecting in a chat** (`src/chat/`). The page holds only the
+  messages near the screen. The others lie in it as text with
+  `hidden="until-found"`, which "Find in page" meets and a screen reader does
+  not read; the chat then scrolls to the message (Chrome 102, Firefox 139,
+  Safari 26.2; older ones find what is on screen). A selection over several
+  messages is the host's own (`CSS.highlights`), as is Copy of it. One within a
+  message, one by touch, and every one in a browser without highlights is the
+  browser's.
 - **Not here**: push, the camera, instances, licences, consents and
   applications of single Apps. These belong to a device or an installed host.
   The UI hides what the host does not list.

@@ -49,14 +49,24 @@ final class StandaloneHostTests: XCTestCase {
         for other in [
             "hatch://app/notes#/n/1", "hatch://app/todo/manage", "hatch://agent/c1?x=1",
             "hatch://app/todo?instance=https://other.example",
+            // Where an address in this App's own page may lead.
+            "hatch:settings", "hatch:executions", "hatch:app/notes/manage#data/rows",
+            "hatch:app/todo/tasks/runs?task=sync",
         ] {
             XCTAssertFalse(try takes(other), other)
         }
         // Each names its instance, and reads back as the same page.
         let read = left.compactMap { HatchLinks.parse($0) }
-        XCTAssertEqual(read.map(\.path), ["/app/notes#/n/1", "/app/todo/manage", "/agent/c1?x=1", "/app/todo"])
         XCTAssertEqual(
-            read.map(\.instance), [Self.origin, Self.origin, Self.origin, "https://other.example"])
+            read.map(\.path),
+            [
+                "/app/notes#/n/1", "/app/todo/manage", "/agent/c1?x=1", "/app/todo", "/settings", "/executions",
+                "/app/notes/manage#data/rows", "/app/todo/tasks/runs?task=sync",
+            ])
+        XCTAssertEqual(
+            read.map(\.instance),
+            [Self.origin, Self.origin, Self.origin, "https://other.example"]
+                + Array(repeating: Self.origin, count: 4))
     }
 
     /// The App was renamed, and another one has its old slug: a link opened
@@ -106,6 +116,16 @@ final class StandaloneHostTests: XCTestCase {
         }
     }
 
+    /// The instance may say an App's new slug for its alarm before anything
+    /// else of this app hears of the rename.
+    func testItsOwnAlarmOpensHereUnderANewSlug() {
+        let page = HatchLinks.appPage("tasks", id: "a1")
+        XCTAssertTrue(links.takes(HatchLink(instance: Self.origin, path: page)))
+        links.learned(slug: "tasks")
+        XCTAssertEqual(left, [])
+        XCTAssertEqual(HatchLinks.appPage("tasks"), "/app/tasks")
+    }
+
     /// What was kept is about the App this app was made for, under the slug
     /// it had then.
     func testABuildMadeSinceGoesByItsOwnSlug() throws {
@@ -148,9 +168,9 @@ final class StandaloneHostTests: XCTestCase {
         let picker = engine(.picker), signedIn = engine(.signedIn(origin: Self.origin))
         for (host, listed, unlisted) in [
             (picker, ["instances", "commands"], []),
-            (signedIn, ["apps.open", "links", "push", "commands"], ["instances.choose", "pages", "widgets", "notifications.deleted"]),
+            (signedIn, ["apps.open", "links", "push", "commands"], ["instances.choose", "pages", "widgets", "notifications.deleted", "servers"]),
         ] {
-            let answer = try await host.answer(.hello, ["contract": ["major": 1, "minor": 15]])
+            let answer = try await host.answer(.hello, ["contract": ["major": 1, "minor": 23]])
             let hello = try XCTUnwrap(answer as? [String: Any])
             XCTAssertEqual(
                 hello["app"] as? [String: String],
@@ -163,9 +183,11 @@ final class StandaloneHostTests: XCTestCase {
             Set(picker.handled).intersection([
                 .instancesList, .instancesAdd, .instancesRemove, .instancesSelect, .signInBegin, .signInCancel,
             ]), [.instancesList, .signInBegin, .signInCancel])
-        for call in [HostContract.Call.instancesChoose, .widgetsUnits] {
+        for call in [HostContract.Call.instancesChoose, .widgetsUnits, .serversStop] {
             XCTAssertFalse(signedIn.handled.contains(call), call.rawValue)
         }
+        // Its App may have a server all the same.
+        XCTAssertTrue(signedIn.offersServers)
 
         let other = try await signedIn.answer(.appsOpen, ["appId": "a2", "slug": "todo", "surface": "app"])
         XCTAssertEqual(((other as? [String: Any])?["error"] as? [String: Any])?["code"] as? String, "not_found")

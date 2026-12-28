@@ -10,6 +10,22 @@ import {
   type QueryAppDataTableRequest,
 } from '../../../src/platform-api/data-schemas';
 
+function wholeNumber(
+  value: string | boolean | undefined,
+  flag: string,
+  min: number,
+  max: number,
+): number | undefined {
+  if (value === undefined) return undefined;
+  const number = /^\d+$/.test(String(value)) ? Number(value) : Number.NaN;
+  if (!(number >= min && number <= max))
+    throw new CliError(
+      'invalid_arguments',
+      `${flag} must be a whole number from ${min} to ${max}.`,
+    );
+  return number;
+}
+
 export async function runData(
   args: readonly string[],
   offset: number,
@@ -21,7 +37,7 @@ export async function runData(
     surface === 'kv'
       ? ['list', 'get', 'set', 'delete']
       : surface === 'data-table'
-        ? ['inspect', 'query', 'mutate', 'sql']
+        ? ['inspect', 'query', 'get', 'mutate', 'migrations', 'sql']
         : ['query'];
   if (!allowed.includes(action))
     throw new CliError(
@@ -49,7 +65,26 @@ export async function runData(
       secret: { type: 'boolean' },
       'no-secret': { type: 'boolean' },
     });
-  if (action === 'inspect') options.table = { type: 'string' };
+  if (action === 'inspect')
+    Object.assign(options, {
+      table: { type: 'string' },
+      'names-only': { type: 'boolean' },
+    });
+  if (surface === 'data-table') {
+    if (action === 'query' || action === 'mutate')
+      options['max-value-chars'] = { type: 'string' };
+    if (action === 'get')
+      Object.assign(options, {
+        table: { type: 'string' },
+        id: { type: 'string' },
+        field: { type: 'string' },
+      });
+    if (action === 'migrations')
+      Object.assign(options, {
+        cursor: { type: 'string' },
+        limit: { type: 'string' },
+      });
+  }
   if (action === 'sql') options['statement-timeout-ms'] = { type: 'string' };
   let parsed;
   try {
@@ -77,6 +112,28 @@ export async function runData(
       'invalid_arguments',
       'Use only one of --secret and --no-secret.',
     );
+  if (v.table && v['names-only'])
+    throw new CliError(
+      'invalid_arguments',
+      'Use only one of --table and --names-only.',
+    );
+  if (surface === 'data-table' && action === 'get') {
+    if (!v.table || !v.id || v.field === '')
+      throw new CliError(
+        'invalid_arguments',
+        'Name the table with --table and the row with --id; --field, when used, names one of its fields.',
+      );
+  }
+  const maxValueChars = wholeNumber(
+    v['max-value-chars'],
+    '--max-value-chars',
+    16,
+    10_000,
+  );
+  const migrationLimit =
+    action === 'migrations'
+      ? wholeNumber(v.limit, '--limit', 1, 200)
+      : undefined;
   const statementTimeout =
     v['statement-timeout-ms'] === undefined
       ? 30000
@@ -157,8 +214,27 @@ export async function runData(
       body = {
         action: 'inspect',
         ...(v.table === undefined ? {} : { table: String(v.table) }),
+        ...(v['names-only'] ? { namesOnly: true } : {}),
       };
-    else if (action === 'sql')
+    else if (action === 'get')
+      body = {
+        action: 'get',
+        table: String(v.table),
+        id: String(v.id),
+        ...(v.field === undefined ? {} : { field: String(v.field) }),
+      };
+    else if (action === 'migrations') {
+      if (v.cursor !== undefined && !/^\d{1,18}$/.test(String(v.cursor)))
+        throw new CliError(
+          'invalid_arguments',
+          '--cursor must be the nextCursor of the previous page.',
+        );
+      body = {
+        action: 'migrations',
+        ...(v.cursor === undefined ? {} : { cursor: String(v.cursor) }),
+        ...(migrationLimit === undefined ? {} : { limit: migrationLimit }),
+      };
+    } else if (action === 'sql')
       body = {
         action: 'raw_sql',
         sql: await readTextInput(
@@ -181,7 +257,16 @@ export async function runData(
           'invalid_input',
           'The command selects action; omit action from the input file.',
         );
-      body = { action, ...input } as QueryAppDataTableRequest;
+      if (maxValueChars !== undefined && Object.hasOwn(input, 'maxValueChars'))
+        throw new CliError(
+          'invalid_input',
+          'Set maxValueChars in the input file or with --max-value-chars, not both.',
+        );
+      body = {
+        action,
+        ...input,
+        ...(maxValueChars === undefined ? {} : { maxValueChars }),
+      } as QueryAppDataTableRequest;
     }
     result = await client.apps.dataTable({ params, body });
   }

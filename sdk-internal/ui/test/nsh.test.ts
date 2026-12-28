@@ -4,12 +4,12 @@
  * while their items change, list pages open any item, follow their items,
  * keep the detail and survive resizes, tiles take their grid places, cards keep
  * their content as their title changes, page dots their page (kept in view
- * among more than fit), toast actions run, the library follows
+ * among more than fit), toast actions run and toasts show over what is on top, the library follows
  * the shell's theme and the App's words for its own, sections and stack
  * pages keep the shell's route and
- * title, notification cards draw what the platform compiles on every look
+ * title, links open outside where the shell does that, notification cards draw what the platform compiles on every look
  * and take answers, an App shows in the device's language, Android's back
- * closes a list page's detail, a long button label ends in its button, labels
+ * closes a list page's detail, only the App closes a locked dialog, a long button label ends in its button, labels
  * and buttons hold the largest text, a stack's pages keep clear of the insets,
  * composers send only outside a composition, list rows share their width
  * between title and value, swipe, open menus and page, a page that does not
@@ -137,6 +137,12 @@ describe.skipIf(!nsh)('with NSH', () => {
     );
   }, 240_000);
 
+  it('finds a place by its name with the keyboard, on every look', () => {
+    expect(run(['test', 'app/search.test.tsx'], fixture('search'))).toMatch(
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
+    );
+  }, 240_000);
+
   it("shows an App in the language of the device's tag, whatever script it names", () => {
     expect(run(['test', 'app/language.test.tsx'], fixture('language'))).toMatch(
       /^ok\n[\s\S]*\b[1-9]\d* passed/,
@@ -145,6 +151,12 @@ describe.skipIf(!nsh)('with NSH', () => {
 
   it("closes a list page's detail on Android's back", () => {
     expect(run(['test', 'app/back.test.tsx'], fixture('back'))).toMatch(
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
+    );
+  }, 240_000);
+
+  it('lets only the App close a locked dialog or sheet, whatever the look', () => {
+    expect(run(['test', 'app/dialog.test.tsx'], fixture('dialog'))).toMatch(
       /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
@@ -179,6 +191,12 @@ describe.skipIf(!nsh)('with NSH', () => {
     );
   }, 240_000);
 
+  it('shows toasts over the dialog or sheet on top, clear of its actions', () => {
+    expect(run(['test', 'app/over.test.tsx'], fixture('toast'))).toMatch(
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
+    );
+  }, 240_000);
+
   it('follows the shell theme, over the built-in one', () => {
     expect(run(['test', 'app/theme.test.tsx'], fixture('theme'))).toMatch(
       /^ok\n[\s\S]*\b[1-9]\d* passed/,
@@ -193,6 +211,12 @@ describe.skipIf(!nsh)('with NSH', () => {
 
   it('keeps the route and title in the shell for sections and stack pages', () => {
     expect(run(['test', 'app/route.test.tsx'], fixture('route'))).toMatch(
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
+    );
+  }, 240_000);
+
+  it('opens web, mail and phone links where the shell does', () => {
+    expect(run(['test', 'app/links.test.tsx'], fixture('links'))).toMatch(
       /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);

@@ -61,7 +61,7 @@ const refused = (
 describe('a page the browser is asked to open', () => {
   it('keeps the screen until the browser answered, and says nothing once the user left', async () => {
     const { state, browser } = pages([refused('unsupported_runtime')]);
-    await state.openUrl(`${ORIGIN}/settings/account`);
+    await state.openUrl(`${ORIGIN}/passkeys/add`);
     await settled();
     expect(state.page()).toEqual({ kind: 'opening' });
     state.leave();
@@ -75,7 +75,7 @@ describe('a page the browser is asked to open', () => {
       refused('package_unavailable'),
       shown('s2'),
     ]);
-    await state.openUrl(`${ORIGIN}/settings/account`);
+    await state.openUrl(`${ORIGIN}/passkeys/add`);
     await settled();
     const opening = state.inBrowser();
     state.retry();

@@ -32,6 +32,7 @@ vi.stubEnv('SECRET', 'account-rpc-test-secret-at-least-32-characters');
 vi.stubEnv('APP_URL', 'https://hatch.example.test');
 
 const { db, schema } = await import('~/db');
+const { auth } = await import('~auth/server');
 const { handlePlatformApiRequest } = await import('./http');
 
 const user = { id: 'u1', email: 'owner@example.test', name: 'Owner' };
@@ -304,6 +305,247 @@ describe('AccountService', () => {
     expect(await sessionIds()).toEqual(['s-expired', 's-new', 's-other']);
   });
 
+  describe('the password', () => {
+    const OLD = 'old-password-1';
+    const NEW = 'new-password-2';
+    const change = (currentPassword: string, newPassword: string) =>
+      call('AccountService/ChangePassword', { currentPassword, newPassword });
+    const accepts = async (password: string) => {
+      const { password: hashing } = await auth.$context;
+      const row = await db.query.account.findFirst({
+        where: { userId: user.id, providerId: 'credential' },
+      });
+      return hashing.verify({ hash: row?.password ?? '', password });
+    };
+    beforeEach(async () => {
+      const { password } = await auth.$context;
+      await db.insert(schema.account).values({
+        id: 'acc1',
+        accountId: user.id,
+        providerId: 'credential',
+        userId: user.id,
+        password: await password.hash(OLD),
+      });
+    });
+
+    it.each([
+      ['session', ['s-current', 's-other'], 2],
+      // Neither is a session, so none is spared.
+      ['api-key', ['s-other'], 3],
+      ['run', ['s-other'], 3],
+    ] as const)(
+      'changes with a %s credential and signs the others out',
+      async (type, left, signedOut) => {
+        fixture.credential = CREDENTIALS[type];
+        const result = await change(OLD, NEW);
+        expect(result.data).toEqual({ signedOutSessions: signedOut });
+        expect(await sessionIds()).toEqual(left);
+        expect(await accepts(NEW)).toBe(true);
+        expect(await accepts(OLD)).toBe(false);
+      },
+    );
+
+    it('changes nothing when it is refused', async () => {
+      expect(refusal(await change('wrong-password', NEW))).toBe(
+        'PASSWORD_INCORRECT',
+      );
+      const short = await change(OLD, 'short-7');
+      expect(refusal(short)).toBe('BAD_REQUEST');
+      expect(short.data.message).toMatch(/8 to 128/);
+      expect(refusal(await change(OLD, 'x'.repeat(129)))).toBe('BAD_REQUEST');
+      expect(await accepts(OLD)).toBe(true);
+      expect(await sessionIds()).toHaveLength(5);
+      await db.delete(schema.account);
+      expect(refusal(await change(OLD, NEW))).toBe('PASSWORD_NOT_SET');
+    });
+
+    it('lets one of two changes at once through', async () => {
+      const results = await Promise.all([
+        change(OLD, NEW),
+        change(OLD, 'third-password-3'),
+      ]);
+      expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+    });
+  });
+
+  describe('API keys', () => {
+    const list = async () =>
+      (await call('AccountService/ListApiKeys')).data.apiKeys ?? [];
+    const create = (body: unknown) => call('AccountService/CreateApiKey', body);
+    beforeEach(() => db.delete(schema.apikey));
+
+    it.each(Object.keys(CREDENTIALS))(
+      'are created, listed and revoked with a %s credential',
+      async (type) => {
+        fixture.credential = CREDENTIALS[type];
+        const before = Date.now();
+        const { data } = await create({ name: ' CI ', expiresInSeconds: 3600 });
+        expect(data.key).toMatch(/^hatch_/);
+        expect(data.apiKey.name).toBe('CI');
+        expect(data.key.startsWith(data.apiKey.start)).toBe(true);
+        const lifetime = Date.parse(data.apiKey.expiresAt) - before;
+        expect(Math.abs(lifetime - 3_600_000)).toBeLessThan(60_000);
+        const verified = await auth.api.verifyApiKey({
+          body: { key: data.key, configId: 'default' },
+        });
+        expect(verified.key?.referenceId).toBe(user.id);
+
+        const listed = await list();
+        expect(listed).toHaveLength(1);
+        expect(listed[0]).toMatchObject({ id: data.apiKey.id, name: 'CI' });
+        expect(JSON.stringify(listed)).not.toContain(data.key);
+
+        const revoke = () =>
+          call('AccountService/RevokeApiKey', { apiKeyId: data.apiKey.id });
+        expect((await revoke()).data).toEqual({ revoked: true });
+        expect((await revoke()).data).toEqual({});
+        const after = await auth.api.verifyApiKey({
+          body: { key: data.key, configId: 'default' },
+        });
+        expect(after.valid).toBe(false);
+      },
+    );
+
+    it('never expire without a lifetime, and mark the one that asks', async () => {
+      const mine = (await create({ name: 'Mine' })).data.apiKey;
+      await create({ name: 'Second' });
+      // Both can be made in one millisecond, and the newest comes first.
+      await db
+        .update(schema.apikey)
+        .set({ createdAt: new Date('2026-01-01T00:00:00Z') })
+        .where(eq(schema.apikey.id, mine.id));
+      expect(mine.expiresAt).toBeUndefined();
+      fixture.credential = {
+        run: null,
+        status: {
+          ...CREDENTIALS['api-key'].status!,
+          key: { id: mine.id, name: null },
+        },
+      } as PublicApiContext;
+      expect(
+        (await list()).map((key: { name: string; current?: boolean }) => [
+          key.name,
+          key.current ?? false,
+        ]),
+      ).toEqual([
+        ['Second', false],
+        ['Mine', true],
+      ]);
+    });
+
+    it("are refused without a usable name or lifetime, and are the user's own", async () => {
+      for (const body of [
+        { name: '   ' },
+        { name: 'x'.repeat(101) },
+        { name: 'CI', expiresInSeconds: 0 },
+        { name: 'CI', expiresInSeconds: 3651 * 86_400 },
+      ])
+        expect((await create(body)).status).toBe(400);
+      expect(await list()).toEqual([]);
+      const { id } = (await create({ name: 'CI' })).data.apiKey;
+      fixture.credential = {
+        ...CREDENTIALS.session,
+        status: { ...CREDENTIALS.session.status!, user: other },
+      } as PublicApiContext;
+      expect(await list()).toEqual([]);
+      expect(
+        (await call('AccountService/RevokeApiKey', { apiKeyId: id })).data,
+      ).toEqual({});
+      fixture.credential = CREDENTIALS.session;
+      expect(await list()).toHaveLength(1);
+    });
+  });
+
+  describe('passkeys', () => {
+    const list = async () =>
+      (await call('AccountService/ListPasskeys')).data.passkeys ?? [];
+    const rename = (passkeyId: string, name: string) =>
+      call('AccountService/RenamePasskey', { passkeyId, name });
+    const remove = (passkeyId: string) =>
+      call('AccountService/DeletePasskey', { passkeyId });
+    beforeEach(() =>
+      db.insert(schema.passkey).values(
+        [
+          { id: 'p1', userId: user.id, name: 'Laptop', day: 1 },
+          { id: 'p2', userId: user.id, name: null, day: 2 },
+          { id: 'p3', userId: other.id, name: 'Theirs', day: 3 },
+        ].map(({ day, ...row }) => ({
+          ...row,
+          publicKey: 'secret-public-key',
+          credentialID: `credential-${row.id}`,
+          counter: 0,
+          deviceType: 'singleDevice',
+          backedUp: false,
+          createdAt: new Date(Date.UTC(2026, 0, day)),
+        })),
+      ),
+    );
+
+    it.each(Object.keys(CREDENTIALS))(
+      'are listed, renamed and deleted with a %s credential',
+      async (type) => {
+        fixture.credential = CREDENTIALS[type];
+        expect(await list()).toEqual([
+          { id: 'p2', createdAt: '2026-01-02T00:00:00.000Z' },
+          { id: 'p1', name: 'Laptop', createdAt: '2026-01-01T00:00:00.000Z' },
+        ]);
+        expect((await rename('p2', ' Phone ')).data.passkey).toMatchObject({
+          id: 'p2',
+          name: 'Phone',
+        });
+        expect((await rename('p2', '  ')).status).toBe(400);
+        expect((await remove('p1')).data).toEqual({ deleted: true });
+        expect((await remove('p1')).data).toEqual({});
+        expect((await list()).map((key: { name: string }) => key.name)).toEqual(
+          ['Phone'],
+        );
+      },
+    );
+
+    it('of another user look like ones that are not there', async () => {
+      expect(refusal(await rename('p3', 'Mine'))).toBe('NOT_FOUND');
+      expect((await remove('p3')).data).toEqual({});
+      expect(
+        (await db.query.passkey.findFirst({ where: { id: 'p3' } }))?.name,
+      ).toBe('Theirs');
+    });
+  });
+
+  it.each([
+    ['ListApiKeys', 'apiKeys'],
+    ['ListPasskeys', 'passkeys'],
+  ])('pages %s', async (method, field) => {
+    await db.delete(schema.apikey);
+    for (const n of [1, 2, 3]) {
+      const createdAt = new Date(Date.UTC(2026, 0, n));
+      await call('AccountService/CreateApiKey', { name: `n${n}` });
+      await db
+        .update(schema.apikey)
+        .set({ createdAt })
+        .where(eq(schema.apikey.name, `n${n}`));
+      await db.insert(schema.passkey).values({
+        id: `page-${n}`,
+        userId: user.id,
+        name: `n${n}`,
+        publicKey: 'secret-public-key',
+        credentialID: `page-credential-${n}`,
+        counter: 0,
+        deviceType: 'singleDevice',
+        backedUp: false,
+        createdAt,
+      });
+    }
+    const page = async (cursor?: string) =>
+      (await call(`AccountService/${method}`, { limit: 2, cursor })).data;
+    const names = (data: Record<string, { name: string }[]>) =>
+      data[field].map((row) => row.name);
+    const first = await page();
+    expect(names(first)).toEqual(['n3', 'n2']);
+    const second = await page(first.nextCursor);
+    expect(names(second)).toEqual(['n1']);
+    expect(second.nextCursor).toBeUndefined();
+  });
+
   it('refuses a Run no user prompted', async () => {
     fixture.credential = USERLESS_RUN;
     for (const [method, body] of [
@@ -313,6 +555,16 @@ describe('AccountService', () => {
       ['AccountService/ClearAvatar', {}],
       ['AccountService/ListLoginSessions', {}],
       ['AccountService/RevokeLoginSession', { sessionId: 's-new' }],
+      [
+        'AccountService/ChangePassword',
+        { currentPassword: 'old-password-1', newPassword: 'new-password-2' },
+      ],
+      ['AccountService/ListApiKeys', {}],
+      ['AccountService/CreateApiKey', { name: 'Run' }],
+      ['AccountService/RevokeApiKey', { apiKeyId: 'k1' }],
+      ['AccountService/ListPasskeys', {}],
+      ['AccountService/RenamePasskey', { passkeyId: 'p1', name: 'Run' }],
+      ['AccountService/DeletePasskey', { passkeyId: 'p1' }],
       ['PreferenceService/GetHomepage', {}],
       ['PreferenceService/SetHomepage', { target: { page: 'apps' } }],
     ] as const)

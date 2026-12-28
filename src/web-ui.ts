@@ -4,28 +4,35 @@
  * a page is decided in `src/server/web-ui.ts`; the React UI uses this module
  * to leave for the other one.
  */
-import { pagePlace } from '../packages/hatch-platform-ui/app/core/pages';
+import {
+  hasScreen,
+  pagePlace,
+} from '../packages/hatch-platform-ui/app/core/pages';
 
-/** The first word of a path as the routes match it. */
-function firstWord(url: URL): string {
-  const [first = ''] = url.pathname.split('/').filter(Boolean);
-  try {
-    return decodeURIComponent(first).toLowerCase();
-  } catch {
-    return first;
-  }
+/** The words of a path as the routes match the fixed ones. */
+function wordsOf(url: URL): string[] {
+  return url.pathname
+    .split('/')
+    .filter(Boolean)
+    .map((word) => {
+      try {
+        return decodeURIComponent(word).toLowerCase();
+      } catch {
+        return word;
+      }
+    });
 }
 
 /**
  * Whether the platform UI has a screen for the page at `url`. Every other
- * page is React's. The platform UI asks the same function (`pagePlace`)
+ * page is React's. The platform UI asks the same function (`hasScreen`)
  * before it leaves for a page, so both agree on every address.
  */
 export function nshShows(url: URL): boolean {
-  if (pagePlace(url.href, url.origin) !== 'screen') return false;
+  if (!hasScreen(url.href, url.origin)) return false;
   // `/app/<slug>/embed` is the App itself, which its frames load.
-  const depth = url.pathname.split('/').filter(Boolean).length;
-  return !(depth === 3 && firstWord(url) === 'app');
+  const [first, , third] = wordsOf(url);
+  return !(first === 'app' && third === 'embed');
 }
 
 /** Whether `url` is a page of the signed-in web UI, whichever answers it. */
@@ -33,16 +40,31 @@ export function isPlatformPage(url: URL): boolean {
   return (
     nshShows(url) ||
     // `/s/<slug>`: an App's page for the home screen, not the platform's.
-    (pagePlace(url.href, url.origin) === 'page' && firstWord(url) !== 's')
+    (pagePlace(url.href, url.origin) === 'page' && wordsOf(url)[0] !== 's')
   );
 }
 
-/** On React's page while the browser's choice is NSH: `<html data-web-ui>`. */
-const NSH_CHOSEN = 'data-web-ui="nsh"';
+/** Marks React's page shell while the browser's choice is NSH, for
+ * `leaveForNsh` and `loadNshAhead`: `files` is what that page loads first. */
+export function markNshChosen(shell: string, files: string[]): string {
+  return shell.replace(
+    /<html(?=[\s>])/,
+    () => `<html data-web-ui="nsh" data-nsh-files="${files.join(' ')}"`,
+  );
+}
 
-/** Marks React's page shell for `leaveForNsh`. */
-export function markNshChosen(shell: string): string {
-  return shell.replace(/<html(?=[\s>])/, `<html ${NSH_CHOSEN}`);
+/**
+ * In a browser that chose NSH, downloads what its page loads first into the
+ * browser's cache, after everything else: the sign-in page does, so that the
+ * page after it starts at once.
+ */
+export function loadNshAhead(): void {
+  const files = document.documentElement.dataset.nshFiles?.split(' ') ?? [];
+  for (const file of files.filter(Boolean))
+    // Read to its end, or the browser may drop it.
+    fetch(file, { priority: 'low' })
+      .then((answer) => answer.arrayBuffer())
+      .catch(() => undefined);
 }
 
 /** The address the instance answered with this page. */

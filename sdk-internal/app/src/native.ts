@@ -14,9 +14,28 @@ import {
   type DataSchema,
   type DataTransport,
 } from './data.js';
-import { callHost, HostCallError } from './native-bridge.js';
+import {
+  APP_ACTION,
+  BACKGROUND_TASK,
+  callHost,
+  GLANCE_ACTION,
+  HostCallError,
+} from './native-bridge.js';
+import { FEATURE_UNAVAILABLE, nativeSupport } from './native-support.js';
 
 export { HostCallError } from './native-bridge.js';
+export {
+  device,
+  type BackendAnswer,
+  type DeviceFeature,
+  type OutgoingFile,
+  type PickedFile,
+} from './native-device.js';
+export {
+  FEATURE_UNAVAILABLE,
+  nativeSupport,
+  type NativeSupport,
+} from './native-support.js';
 
 /** How long one `hatch.data.events` call may wait for a change. */
 const DATA_EVENTS_TIMEOUT_MS = 60_000;
@@ -42,13 +61,15 @@ function themeOf(payload: unknown): ShellTheme | null {
 /**
  * Apply the shell's theme now and whenever it changes (`hatch.theme`), so
  * the instance accent reaches the App without a redeploy. Call it once,
- * before the first render. Returns a function that stops following.
+ * before the first render, which then draws in the theme the shell started
+ * the App with, if it did. Returns a function that stops following.
  */
 export function followShellTheme(): () => void {
   let stopped = false;
   const apply = (theme: ShellTheme | null) => {
     if (!stopped && theme) setTheme(theme);
   };
+  if (host.available()) apply(themeOf(host.params));
   const stop = host.on('hatch.theme', (payload) => apply(themeOf(payload)));
   void callHost<{ theme: ShellTheme }>('hatch.theme.get', {}).then(
     (answer) => apply(themeOf(answer)),
@@ -124,58 +145,6 @@ export async function openApp(slug: string, route = ''): Promise<void> {
 }
 
 /**
- * What the running shell says about native capabilities: those the App can
- * use here (`capabilities`: offered by the shell and granted to the App),
- * each set alone, and the shell's capability catalog version. The web
- * player offers none.
- */
-export type NativeSupport = {
-  capabilities: string[];
-  offered: string[];
-  granted: string[];
-  catalogVersion: number | null;
-};
-
-/** The shell's answer is fixed while the App runs (its grant is). */
-let supportAnswer: Promise<NativeSupport> | undefined;
-
-function strings(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === 'string')
-    : [];
-}
-
-/** The shell's native capability answer (`hatch.native.supports`). */
-export function nativeSupport(): Promise<NativeSupport> {
-  supportAnswer ??= callHost<Record<string, unknown>>(
-    'hatch.native.supports',
-    {},
-  ).then(
-    (answer) => ({
-      capabilities: strings(answer.capabilities),
-      offered: strings(answer.offered),
-      granted: strings(answer.granted),
-      catalogVersion:
-        typeof answer.catalogVersion === 'number'
-          ? answer.catalogVersion
-          : null,
-    }),
-    // A shell that cannot answer offers nothing for now; the next check
-    // asks again.
-    () => {
-      supportAnswer = undefined;
-      return {
-        capabilities: [],
-        offered: [],
-        granted: [],
-        catalogVersion: null,
-      };
-    },
-  );
-  return supportAnswer;
-}
-
-/**
  * Native capabilities the App can use in this shell: offered by the shell
  * and granted to the App (none on the web player).
  */
@@ -199,8 +168,6 @@ export type GlanceAction = {
   actionId: string;
   source: GlanceActionSource;
 };
-
-const GLANCE_ACTION = 'glance-action';
 
 const GLANCE_SOURCE_CAPABILITIES = {
   widget: 'widget',
@@ -324,7 +291,6 @@ export class ActionError extends Error {
   override name = 'ActionError';
 }
 
-const APP_ACTION = 'app-action';
 const ACTION_SAY_MAX_LENGTH = 300;
 const ACTION_VALUE_MAX_BYTES = 64 * 1024;
 
@@ -428,9 +394,6 @@ export function onAppAction(
   return false;
 }
 
-/** NSH's code for a feature this platform does not provide. */
-export const FEATURE_UNAVAILABLE = 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM';
-
 /**
  * Codes of a capability call refused because the App does not hold the
  * capability (NSH or the shell: `ERR_ACCESS_DENIED`) or the shell does not
@@ -503,8 +466,6 @@ export type BackgroundTask = {
    */
   run: (run: BackgroundTaskRun) => void | Promise<void>;
 };
-
-const BACKGROUND_TASK = 'background-task';
 
 function backgroundTaskRequest(
   value: unknown,

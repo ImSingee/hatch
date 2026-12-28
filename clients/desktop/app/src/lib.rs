@@ -10,6 +10,9 @@
 //! - `HATCH_DESKTOP_SMOKE=1`: keep nothing (a scratch directory and
 //!   credentials in memory), exit 0 once the platform UI started and its
 //!   first calls were answered, exit 1 after 60 seconds.
+//! - `HATCH_DESKTOP_QUIET=1`: on macOS, a development build with a profile
+//!   starts as the system starts Hatch for a shortcut: nothing shows until
+//!   the app is opened, and it ends by itself. Any other copy starts as ever.
 //! - `HATCH_DESKTOP_LOG`: the log filter (`env_logger`), `info` by default.
 
 mod builtin;
@@ -133,7 +136,9 @@ fn announcements(file: std::path::PathBuf) -> Result<Option<Announcements>, Stri
 
 /// For `scripts/package-update-macos.sh` and `scripts/bundle-windows.ps1`: an
 /// app released with a mistyped address or key would never find an update
-/// again, not even the one that corrects it.
+/// again, not even the one that corrects it. On success it prints the address
+/// and the key, a line each, as they were given to the build: the first of
+/// those scripts compares them with the ones it publishes for.
 fn check_updates() -> ExitCode {
     match announcing_server() {
         Ok(Some(_)) => {}
@@ -145,7 +150,12 @@ fn check_updates() -> ExitCode {
     }
     // Nothing is written there: only a download would be.
     match updates(std::env::temp_dir()) {
-        Ok(Some(_)) => return ExitCode::SUCCESS,
+        Ok(Some(_)) => {
+            for given in [CENTRAL_SERVER, UPDATE_KEY] {
+                println!("{}", given.unwrap_or_default());
+            }
+            return ExitCode::SUCCESS;
+        }
         Ok(None) => eprintln!("this app has no updates"),
         Err(why) => eprintln!("this app would find no updates: {why}"),
     }
@@ -193,6 +203,41 @@ fn end_session() -> ExitCode {
     }
 }
 
+/// Whether this run shows nothing until the user brings the app out: the
+/// system started it `for_shortcut`, or `HATCH_DESKTOP_QUIET` says to, which
+/// the released app does not read, whatever profile it runs. An application
+/// of one App has no shortcuts.
+#[cfg(target_os = "macos")]
+fn starts_quietly(
+    identity: &Identity,
+    bundle_id: Option<&str>,
+    variable: Option<&str>,
+    for_shortcut: bool,
+) -> bool {
+    let told = matches!(identity, Identity::Profile(_))
+        && bundle_id != Some(paths::BUNDLE_ID)
+        && variable == Some("1");
+    !matches!(identity, Identity::App(_)) && (for_shortcut || told)
+}
+
+/// This build has the Swift part that offers the Apps' actions to Shortcuts
+/// and Siri (`macos/shell`), which `changed` tells of a change. Before
+/// [`main`].
+#[cfg(target_os = "macos")]
+pub fn offer_shortcuts(changed: fn()) {
+    platform::offer_shortcuts(changed);
+}
+
+/// What that part asks: `answer` gets `context` and an answer to `request`,
+/// once, on any thread.
+#[cfg(target_os = "macos")]
+pub fn shortcuts(request: &[u8], context: *mut std::ffi::c_void, answer: Answer) {
+    platform::ask_shortcuts(request, context, answer);
+}
+
+#[cfg(target_os = "macos")]
+pub use platform::Answer;
+
 /// Holds this copy for this process; `None` when the process that has it
 /// took over what this one was started for. What nobody took stays in
 /// `link`, for this process to open.
@@ -202,7 +247,12 @@ fn hold(paths: &Paths, link: &mut Option<String>) -> Result<Option<std::fs::File
         if let Some(lock) = paths.lock()? {
             return Ok(Some(lock));
         }
-        if platform::hand_over(paths.root(), link) {
+        // The Hatch that runs is not to come forward for a shortcut.
+        #[cfg(target_os = "macos")]
+        let hands = !platform::is_quiet();
+        #[cfg(not(target_os = "macos"))]
+        let hands = true;
+        if hands && platform::hand_over(paths.root(), link) {
             return Ok(None);
         }
         if Instant::now() >= end {
@@ -224,6 +274,18 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         Identity::App(_) => Some(platform::own_app()?),
         _ => None,
     };
+    #[cfg(target_os = "macos")]
+    if !smoke
+        && starts_quietly(
+            &identity,
+            platform::bundle_id().as_deref(),
+            std::env::var("HATCH_DESKTOP_QUIET").ok().as_deref(),
+            platform::started_for_shortcut(),
+        )
+    {
+        log::info!("hatch: starts without showing itself");
+        platform::begin_quietly()?;
+    }
     let (paths, credentials, smoke): (Paths, Arc<dyn Credentials>, _) = if smoke {
         let root = std::env::temp_dir().join(format!("hatch-desktop-smoke-{}", std::process::id()));
         // Its own thread, so it fires even when the UI thread hangs.
@@ -276,7 +338,8 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
     } else {
         log::warn!("hatch: the saved instances were not read whole; no storage is cleaned up");
     }
-    let instances = Instances::new(&format!("{PRODUCT}/{VERSION} ({})", platform::NAME));
+    let user_agent = format!("{PRODUCT}/{VERSION} ({})", platform::NAME);
+    let instances = Instances::new(&user_agent);
     let info = HostInfo {
         name: PRODUCT.into(),
         version: VERSION.into(),
@@ -308,7 +371,7 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         .flatten();
     let root = paths.root().to_owned();
     let (app_data, app_packages) = (paths.app_data_root(), paths.app_packages_root());
-    let staging = paths.downloads_root();
+    let (staging, shared) = (paths.downloads_root(), paths.shared_root());
     let updates_root = paths.updates_root();
     let announcements_file = paths.announcements_file();
     let host = Host::new(
@@ -328,7 +391,11 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         host.open_link(&links::from_system(&link));
     }
     if let Some(downloads) = platform::downloads_folder() {
-        host.serve_downloads(Folders { downloads, staging });
+        host.serve_downloads(Folders {
+            downloads,
+            staging,
+            shared,
+        });
     }
     if let Some(applications) = applications {
         host.serve_applications(applications);
@@ -342,6 +409,14 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
             data: app_data,
             packages: app_packages,
         });
+        #[cfg(target_os = "macos")]
+        if smoke.is_none() {
+            platform::serve_media(&host, &user_agent, runtime.handle().clone());
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if smoke.is_none() && app.is_none() {
+        platform::serve_shortcuts(&host, runtime.handle().clone());
     }
     // The application of an App has Hatch's code, which Hatch updates.
     if smoke.is_none() && app.is_none() {
@@ -391,4 +466,24 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         }
     }
     Ok(code)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_start_is_quiet_for_a_shortcut_or_where_a_development_build_is_told_so() {
+        let profile = Identity::Profile("dev".into());
+        let bundle = Some("app.hatch.desktop.next.dev");
+        assert!(starts_quietly(&profile, None, Some("1"), false));
+        assert!(starts_quietly(&profile, bundle, Some("1"), false));
+        assert!(!starts_quietly(&profile, bundle, None, false));
+        assert!(starts_quietly(&profile, bundle, None, true));
+        let released = Some(paths::BUNDLE_ID);
+        for of in [Identity::Released, profile] {
+            assert!(!starts_quietly(&of, released, Some("1"), false));
+            assert!(starts_quietly(&of, released, None, true));
+        }
+    }
 }

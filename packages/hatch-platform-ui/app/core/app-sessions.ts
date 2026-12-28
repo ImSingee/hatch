@@ -18,11 +18,18 @@ export type AppSession =
       kind: 'running';
       sessionId: string;
       presentation: 'embedded' | 'external';
-      /** The route it was opened at (`''` its home); the user may have gone
-       * on from there, which the host does not say. */
+      /** Where in the App it is, `''` its home: the route it was opened at,
+       * and on a host that says where its Apps go (`apps.route`) the route
+       * the user went on to. */
       route: string;
     }
-  | { kind: 'failed'; code: AppsOpenErrorCode; message: string };
+  | {
+      kind: 'failed';
+      code: AppsOpenErrorCode;
+      message: string;
+      /** Where it was to open. */
+      route: string;
+    };
 
 /** App id → its session. */
 export type AppSessions = Readonly<Record<string, AppSession>>;
@@ -60,20 +67,27 @@ export function opening(
   return { ...state, [appId]: { kind: 'opening', attempt, route } };
 }
 
-/** Whether the App runs, or opens, at another route than `route`: only
- * opening it again shows that one. No route (`''`) asks for the App
- * wherever it is. */
+/** An App's route as an address carries it, so that equal ones compare
+ * equal however the App wrote them. */
+export const addressRoute = (route: string): string =>
+  route === ''
+    ? ''
+    : new URL(`#${route}`, 'http://route.invalid').hash.slice(1);
+
+/** Whether the App runs, or opens, at another route than `route`. No route
+ * (`''`) asks for the App wherever it is, unless its `home` is meant. */
 export function elsewhere(
   state: AppSessions,
   appId: string,
   route: string,
+  home = false,
 ): boolean {
   const session = sessionOf(state, appId);
   return (
-    route !== '' &&
+    (route !== '' || home) &&
     session !== null &&
     session.kind !== 'failed' &&
-    session.route !== route
+    addressRoute(session.route) !== addressRoute(route)
   );
 }
 
@@ -92,7 +106,7 @@ export function openingUnder(
  * The host answered the open `attempt`. When the App is no longer opening
  * under that attempt (the user closed it, or the UI opened it again), the
  * answer is stale: the state stays, and a session it started is returned as
- * `orphan`, for the caller to close.
+ * `orphan`, for the caller to close, unless an App holds it (`adopted`).
  */
 export function opened(
   state: AppSessions,
@@ -100,7 +114,8 @@ export function opened(
   attempt: number,
   answer: AppsOpenResponse,
 ): { state: AppSessions; orphan: string | null } {
-  const stale = !openingUnder(state, appId, attempt);
+  const before = sessionOf(state, appId);
+  const stale = before?.kind !== 'opening' || before.attempt !== attempt;
   if ('error' in answer)
     return stale
       ? { state, orphan: null }
@@ -111,11 +126,17 @@ export function opened(
               kind: 'failed',
               code: answer.error.code,
               message: answer.error.message,
+              route: before.route,
             },
           },
           orphan: null,
         };
-  if (stale) return { state, orphan: answer.sessionId };
+  if (stale)
+    return {
+      state,
+      orphan:
+        holderOf(state, answer.sessionId) === null ? answer.sessionId : null,
+    };
   return { state: running(state, appId, answer), orphan: null };
 }
 
@@ -152,6 +173,23 @@ function running(
   };
 }
 
+/** The host started `sessionId` of the App by itself, for its server: it is
+ * the App's, unless the App has a session, or this one is `over`. */
+export function adopted(
+  state: AppSessions,
+  over: ReadonlySet<string>,
+  appId: string,
+  sessionId: string,
+): AppSessions {
+  if (
+    !needsOpen(state, appId) ||
+    holderOf(state, sessionId) !== null ||
+    over.has(sessionId)
+  )
+    return state;
+  return running(state, appId, { sessionId, presentation: 'embedded' });
+}
+
 /** Whether the App still runs `sessionId`: not closed, ended or opened
  * again since. */
 export function runningUnder(
@@ -161,6 +199,19 @@ export function runningUnder(
 ): boolean {
   const current = sessionOf(state, appId);
   return current?.kind === 'running' && current.sessionId === sessionId;
+}
+
+/** The host said that `sessionId` is at `route` in its App. */
+export function movedTo(
+  state: AppSessions,
+  sessionId: string,
+  route: string,
+): AppSessions {
+  const appId = holderOf(state, sessionId);
+  const session = appId === null ? null : sessionOf(state, appId);
+  if (appId === null || session?.kind !== 'running' || session.route === route)
+    return state;
+  return { ...state, [appId]: { ...session, route } };
 }
 
 /** The App that runs `sessionId`; `null` when none does. */
@@ -296,6 +347,18 @@ export function heldApps(state: AppSessions): ReadonlySet<string> {
     Object.entries(state).flatMap(([appId, session]) =>
       session.kind === 'failed' ? [] : [appId],
     ),
+  );
+}
+
+/** Without the failed opens of `appIds`. */
+export function withoutFailed(
+  state: AppSessions,
+  appIds: readonly string[],
+): AppSessions {
+  return appIds.reduce(
+    (rest, appId) =>
+      sessionOf(rest, appId)?.kind === 'failed' ? without(rest, appId) : rest,
+    state,
   );
 }
 

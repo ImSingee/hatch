@@ -193,6 +193,15 @@ public final class InstanceHost {
         return (token, user)
     }
 
+    /// Whose session `origin` has or had last: until the user signs out,
+    /// also once the instance refused it (`expired`).
+    public func account(for origin: String) -> (user: HostUser, expired: Bool)? {
+        guard signOuts[origin] == nil, let at = index(origin), saved.instances[at].signingOut != true,
+            let user = saved.instances[at].user
+        else { return nil }
+        return (user, saved.instances[at].expired)
+    }
+
     /// The saved instances that are signed in, by the saved list alone: one
     /// whose token cannot be read now is one of them.
     public var signedInOrigins: [String] {
@@ -242,6 +251,13 @@ public final class InstanceHost {
     /// Instances whose sign-out the app stopped in: the launch ends them.
     public var interruptedSignOuts: [String] {
         saved.instances.filter { $0.signingOut == true }.map(\.origin)
+    }
+
+    /// Saved instances the user signed out of, also where that did not end
+    /// yet: what an account still has there is nobody's. An expired session
+    /// is no sign-out.
+    public var signedOutOrigins: [String] {
+        saved.instances.filter { $0.signingOut == true || $0.user == nil }.map(\.origin)
     }
 
     /// Signs out of `origin` as `session.signOut` does: `cleanUp` (the App

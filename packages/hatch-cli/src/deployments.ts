@@ -1,13 +1,16 @@
 /**
  * App deployments: list, inspect, follow the log of, and cancel; the build
- * log of a released version; and the queue of unfinished deployments across
+ * log and the files of a released version; and the queue of unfinished deployments across
  * every App.
  */
+import { createHash } from 'node:crypto';
+import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { configPath, resolveCredential } from './config';
 import { type DeploymentView, platformClient } from './client';
 import { CliError, argumentsError } from './error';
 import { followDeployment } from './lifecycle';
+import { exists, writeWhole } from './native-package';
 
 const ACTIONS = [
   'list',
@@ -15,6 +18,7 @@ const ACTIONS = [
   'get',
   'logs',
   'build-log',
+  'artifact',
   'cancel',
 ] as const;
 type Action = (typeof ACTIONS)[number];
@@ -29,6 +33,10 @@ export type DeploymentsCommand = {
   cursor?: number | string;
   after: number;
   follow: boolean;
+  /** For `artifact`: the file to write, `-` for stdout. */
+  out?: string;
+  force: boolean;
+  workdir?: string;
   json: boolean;
   timeoutMs: number;
   config?: string;
@@ -47,7 +55,7 @@ export function parseDeploymentsCommand(
   const action = args[offset + 2] as Action | undefined;
   if (!action || !ACTIONS.includes(action))
     throw invalid(
-      'Use hatch app deployments list, queue, get, logs, build-log or cancel. See hatch help app deployments.',
+      'Use hatch app deployments list, queue, get, logs, build-log, artifact or cancel. See hatch help app deployments.',
     );
   let parsed;
   try {
@@ -64,6 +72,8 @@ export function parseDeploymentsCommand(
         after: { type: 'string' },
         follow: { type: 'boolean' },
         yes: { type: 'boolean' },
+        out: { type: 'string' },
+        force: { type: 'boolean' },
       },
       allowPositionals: true,
     });
@@ -91,6 +101,16 @@ export function parseDeploymentsCommand(
   only(['limit', 'cursor'], ['list', 'queue']);
   only(['after', 'follow'], ['logs']);
   only(['yes'], ['cancel']);
+  only(['out', 'force'], ['artifact']);
+  if (action === 'artifact') {
+    if (!v.out) throw invalid('Supply --out <path> (or --out - for stdout).');
+    if (v.out === '-' && v.json)
+      throw invalid(
+        '--out - writes the archive to stdout; it cannot be combined with --json.',
+      );
+    if (v.out === '-' && v.force)
+      throw invalid('--force applies only to a file named by --out.');
+  }
   if (action === 'cancel' && v.yes !== true)
     throw invalid(
       'Canceling stops the deployment for good (deploy the commit again to retry); pass --yes.',
@@ -141,6 +161,9 @@ export function parseDeploymentsCommand(
     cursor,
     after,
     follow: v.follow === true,
+    out: v.out,
+    force: v.force === true,
+    workdir: v.workdir,
     json: v.json === true,
     timeoutMs: Math.ceil(seconds * 1000),
     config: v.config,
@@ -170,6 +193,18 @@ export async function runDeployments(
   signal: AbortSignal,
 ) {
   const command = parseDeploymentsCommand(args, offset);
+  const { out } = command;
+  const file =
+    out === undefined || out === '-'
+      ? null
+      : path.resolve(command.workdir || '.', out);
+  // Before the download, so a refusal costs none.
+  if (file && !command.force && (await exists(file)))
+    throw new CliError(
+      'output_exists',
+      `${out} already exists; pass --force to replace it.`,
+      6,
+    );
   const credential = await resolveCredential(
     process.env,
     configPath(process.env, command.config),
@@ -235,6 +270,28 @@ export async function runDeployments(
         ...(release.error ? [`error: ${release.error}`] : []),
         release.log ?? 'No build log was stored.',
       ].join('\n'),
+    );
+    return;
+  }
+  if (command.action === 'artifact') {
+    const { artifact, bytes } = await deployments.artifact(target);
+    if (
+      bytes.length !== artifact.size ||
+      createHash('sha256').update(bytes).digest('hex') !== artifact.sha256
+    )
+      throw new CliError(
+        'package_incomplete',
+        'The downloaded archive does not match the size and SHA-256 the platform announced; nothing was written. Try again.',
+        7,
+      );
+    if (!file) {
+      process.stdout.write(bytes);
+      return;
+    }
+    await writeWhole(file, bytes, command.force);
+    write(
+      { ...artifact, path: file },
+      `Wrote ${file}\n${artifact.deploymentId}  version=${artifact.version}  ${artifact.size} bytes  sha256 ${artifact.sha256}`,
     );
     return;
   }

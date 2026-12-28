@@ -6,16 +6,20 @@ import com.longbridge.nsh.NshCacheOptions
 import com.longbridge.nsh.NshPackage
 import com.longbridge.nsh.NshTrust
 import com.longbridge.nsh.NshView
+import dev.hatch.app.core.FullscreenRule
 import dev.hatch.app.core.PackageRefusedException
 import dev.hatch.app.core.PlatformUiPackageInfo
 import dev.hatch.app.core.AppStorage
 import dev.hatch.app.core.RunLedger
 import dev.hatch.shell.AlarmHost
 import dev.hatch.shell.DeviceAccount
+import dev.hatch.shell.AppEngine
 import dev.hatch.shell.AppSessions
 import dev.hatch.shell.EngineEvents
+import dev.hatch.shell.HealthCalls
 import dev.hatch.shell.HostEvent
 import dev.hatch.shell.HostContract
+import dev.hatch.shell.HostUser
 import dev.hatch.shell.InstanceKeys
 import dev.hatch.shell.OpenedPackage
 import dev.hatch.shell.PackageStore
@@ -24,8 +28,8 @@ import dev.hatch.shell.PlatformGrant
 import dev.hatch.shell.PlatformUiChoice
 import dev.hatch.shell.Role
 import dev.hatch.shell.StartWatch
-import dev.hatch.shell.TaskEngine
 import dev.hatch.shell.WindowFolds
+import dev.hatch.shell.allowsHealth
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import androidx.window.layout.WindowMetricsCalculator
@@ -145,7 +149,18 @@ class NshStore(directory: File) : PackageStore {
 class PlatformEngine(private val activity: ShellActivity, role: Role, private val shell: Shell) : EngineEvents {
     val view = NshView(activity)
     val host =
-        PlatformEngineHost(role, shell.instances, shell.client, this, shell, BuildConfig.VERSION_NAME, shell.scope, shell.announcements)
+        PlatformEngineHost(
+            role,
+            shell.instances,
+            shell.client,
+            this,
+            shell,
+            BuildConfig.VERSION_NAME,
+            shell.scope,
+            shell.announcements,
+            shell.standalone?.links,
+            (role as? Role.SignedIn)?.let { (origin) -> shell.instances.session(origin)?.let { (_, user) -> accountDirectory(origin, user) } },
+        )
 
     val role: Role
         get() = host.role
@@ -159,6 +174,10 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
 
     /** What the engine's App sessions run in: everything under way ends with the engine. */
     private val appScope = CoroutineScope(shell.scope.coroutineContext + SupervisorJob(shell.scope.coroutineContext[Job]))
+
+    /** Where [user]'s Apps on an instance keep what they save. */
+    private fun accountDirectory(origin: String, user: HostUser) =
+        AppStorage.accountDirectory(BuiltInPlatformUi.apps(activity, origin), AppStorage.accountKey(user.id))
 
     /** The App sessions of a signed-in engine (`apps.open`), and what starts them. */
     var apps: AppSessions? = null
@@ -184,7 +203,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
         view.setStorageDirectory(storage)
         view.setCacheOptions(NshCacheOptions.builder().location(BuiltInPlatformUi.cache(context, role)).build())
         // Set before the bundle loads: its own capabilities.json never widens it.
-        check(view.setGrantedCapabilities(PlatformGrant.narrowed(grant, role, host.implemented))) { "NSH refused the grant." }
+        check(view.setGrantedCapabilities(PlatformGrant.narrowed(grant, role, host.implemented, shell.standalone != null))) { "NSH refused the grant." }
         for (call in host.handled) {
             view.handle(call.wire) { data, reply ->
                 shell.scope.launch {
@@ -221,7 +240,6 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
     private fun setUpApps() {
         val origin = (role as? Role.SignedIn)?.origin ?: return
         val (token, user) = shell.instances.session(origin) ?: return
-        val apps = BuiltInPlatformUi.apps(activity, origin)
         val account = DeviceAccount(origin, user.id)
         val launcher =
             AppLauncher(
@@ -231,23 +249,39 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                 shell.transport,
                 shell.network,
                 shell.appPackages(origin),
-                AppStorage.accountDirectory(apps, AppStorage.accountKey(user.id)),
+                accountDirectory(origin, user),
                 BuiltInPlatformUi.appsCache(activity, origin),
                 unauthorized = { shell.appsUnauthorized(origin, token) },
                 openLink = { shell.openUrl(it) },
                 pickFiles = activity::pickFiles,
                 downloads = shell.downloads,
                 glancesChanged = { shell.glances.appCalled(origin) },
+                endsSound = { shell.media.center.closes(origin, token, it) },
                 device = { slug ->
                     NativeAppRunner.Device(
-                        Alarms.offered(activity),
+                        Alarms.offered(activity) + setOf(FullscreenRule.CAPABILITY).filter { host.mayBeCovered },
                         { onScreen -> shell.questions.Run(origin, onScreen) },
                         shell.alarms.consents(account),
                         { onScreen -> mapOf(AlarmHost.CAPABILITY to shell.alarms.calls(account, slug, onScreen)) },
                         { task -> shell.tasks.calls(account, token, task) },
+                        shell.media,
+                        shell.health?.let { store ->
+                            NativeAppRunner.DeviceHealth(store::supports) { onScreen, running ->
+                                HealthCalls(
+                                    store, shell.scope, shell.alarms.consents(account)::allowsHealth, { shell.instances.session(origin)?.first == token }, onScreen, running, shell::stay,
+                                )
+                            }
+                        },
                     )
                 },
-                opens = { shell.tasks.host.userOpens(origin, it) },
+                serves = { app, events, onScreen, send ->
+                    if (host.offersServers) shell.servers.run(account, app, events, onScreen, send) else null
+                },
+                opens = {
+                    shell.tasks.host.userOpens(origin, it)
+                    shell.glances.taps.userOpens(origin, it)
+                    shell.actions.center.opened(origin, it)
+                },
                 described = {
                     shell.alarms.standing.learned(account, it)
                     shell.tasks.host.described(account, it)
@@ -261,18 +295,25 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                 closed = { id, reason -> send(HostEvent.AppsClosed.wire, mapOf("sessionId" to id, "reason" to reason)) },
                 send = ::send,
                 now = SystemClock::elapsedRealtime,
+                stays = shell.standalone != null,
+                leaves = { slug, route -> shell.standalone?.links?.leaves(slug, route) == true },
             )
-        launcher.sessions = sessions
+        launcher.themes = host.themes
         sessions.setAppActive(shell.inForeground)
-        view.registerComponent(AppSurfaceComponent.NAME) { context -> AppSurfaceComponent(context.context, sessions) }
+        view.registerComponent(AppSurfaceComponent.NAME) { context -> AppSurfaceComponent(context.context, sessions, activity::attaching) }
         host.apps = sessions
         this.apps = sessions
         this.launcher = launcher
         readBackgroundMinutes()
     }
 
-    /** Where a background task of the App runs, while this engine has the Apps. */
-    fun taskEngine(appId: String): TaskEngine? = apps?.taskEngine(appId)
+    /** What runs the App now, while this engine has the Apps. */
+    fun appEngine(appId: String): AppEngine? = apps?.engine(appId)
+
+    /** Returns once the App that starts now runs or failed to. */
+    suspend fun appStarted(appId: String) {
+        apps?.started(appId)
+    }
 
     /** The Apps' limit for the window now: a tablet's from 600 dp on its shorter side. */
     private fun appLimit() =

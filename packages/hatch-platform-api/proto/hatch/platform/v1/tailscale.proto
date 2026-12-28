@@ -41,6 +41,14 @@ message TailscaleStatus {
   optional bool https_certificates_enabled = 9;
   // Set while HTTPS is being prepared, and after.
   optional TailscaleHttps https = 10;
+  // In state error, which problem message tells of: auth-key-unreadable,
+  // auth-key-rejected, signed-out, start-failed, status-unreadable,
+  // listener-stopped, unavailable, settings-not-sent, invalid-status,
+  // helper-not-started, stopped, not-responding, certificate-delayed,
+  // rate-limited, listener-error, magic-dns-unknown, dns-settings-disabled,
+  // magic-dns-disabled or https-certificates-disabled. Left out for one
+  // without a name.
+  optional string problem = 11;
 }
 
 message TailscaleHttps {

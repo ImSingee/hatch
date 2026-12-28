@@ -90,6 +90,9 @@ class AlarmHostTest {
         apps.deleteRecursively()
     }
 
+    /** The one App this app is made for; null in Hatch. */
+    private var only: String? = null
+
     private fun TestScope.host() =
         AlarmHost(
             AlarmFiles(apps),
@@ -104,6 +107,7 @@ class AlarmHostTest {
             io = StandardTestDispatcher(testScheduler),
             failed = { failures += it },
             anyChanged = { any += it },
+            own = { _, app -> only.let { it == null || it == app } },
         )
 
     private fun at(id: String, minutes: Int) = Alarm(id, id, time + minutes * MINUTE, null, emptyList())
@@ -449,6 +453,7 @@ class AlarmHostTest {
             { _, _ -> refused() },
             setOf("alarm"),
             io,
+            own = { _, app -> only.let { it == null || it == app } },
         )
 
     @Test
@@ -478,6 +483,42 @@ class AlarmHostTest {
             assertEquals(stays, host.any)
             assertEquals(stays, system.set.isNotEmpty())
         }
+    }
+
+    @Test
+    fun `the app made for one App keeps nothing of the App an earlier build was for`() = runTest {
+        val todo = AppScope.of("todo", "dep1", emptyMap(), false, NativeGrants.NONE, "To do")!!
+        store.record("notes", "alarm", emptyMap())
+        store.record("todo", "alarm", emptyMap())
+        val before = host()
+        before.set(at("due", 5))
+        before.set(at("later", 60))
+        before.set(at("missed", 1))
+        before.set(at("own", 60), todo)
+        time += 2 * MINUTE
+        before.fired(key("missed"))
+        assertEquals(setOf(key("missed")), system.up)
+        time += 4 * MINUTE
+        system.rang.clear()
+
+        only = "todo"
+        val host = host()
+        host.loaded()
+        host.fired(key("due"))
+        assertEquals(emptyList(), system.rang)
+        assertEquals(emptySet(), system.up)
+        assertEquals(setOf(key("own", "todo")), system.set.keys)
+        // The instance is not needed for it.
+        val standing = standing(host, { throw IOException("offline") })
+        assertEquals(listOf("todo"), standing.consents(avery).map { it.appId })
+        standing.check(ORIGIN)
+        assertFalse(store.isConsented("notes", "alarm", emptyMap()))
+        assertTrue(store.isConsented("todo", "alarm", emptyMap()))
+        // Gone for good, also for a later build for the first App.
+        only = null
+        val later = host()
+        later.loaded()
+        assertEquals(setOf("todo"), later.apps(avery))
     }
 
     @Test

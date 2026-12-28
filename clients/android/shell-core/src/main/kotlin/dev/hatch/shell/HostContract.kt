@@ -8,6 +8,12 @@ package dev.hatch.shell
 object HostContract {
     const val MAJOR = 1
 
+    /** The first minor whose UI knows that an App may cover it (`hatch.host.covered`). */
+    const val COVERED_MINOR = 20
+
+    /** The first minor whose UI shows which Apps have a server, and can end one (`hatch.host.servers.*`). */
+    const val SERVERS_MINOR = 23
+
     /** The longest route `apps.navigate` carries: the platform UI drops the event with a longer one. */
     const val APPS_NAVIGATE_MAX_ROUTE = 2048
 
@@ -55,20 +61,26 @@ object HostContract {
             Capability.InstancesChoose,
             Capability.SessionSignOut,
             Capability.Consents,
+            Capability.Actions,
             Capability.AppsOpen,
             Capability.AppsAttach,
             Capability.AppsClose,
             Capability.Widgets,
+            Capability.WidgetsWeb,
+            Capability.AppsRoute,
             Capability.Push,
             Capability.NotificationsDeleted,
             Capability.Theme,
+            Capability.AppThemes,
             Capability.CameraCapture,
             Capability.Links,
             Capability.Downloads,
             Capability.Pages,
-            Capability.Commands,
+            Capability.Servers,
             Capability.Standalone,
             Capability.MenuBar,
+            Capability.ChatText,
+            Capability.ClipboardWrite,
         )
 }
 
@@ -87,16 +99,28 @@ enum class Capability(val wire: String) {
     AppsAttach("apps.attach"),
     AppsClose("apps.close"),
     Widgets("widgets"),
+    /** 1.21: `widgets` includes those of the `web` runtime. The UI shows them in web views here. */
+    WidgetsWeb("widgets.web"),
+    /** 1.21: the host says where in an App a session is. This one does not. */
+    AppsRoute("apps.route"),
     CameraCapture("camera.capture"),
     Push("push"),
     /** 1.14: the host takes the pushes of deleted notifications off the screen. This one shows none yet. */
     NotificationsDeleted("notifications.deleted"),
     SessionSignOut("session.signOut"),
     Theme("theme"),
+    /** Every App has the theme its user gave it, and the platform UI says which App has the whole screen (`theme.shown`). */
+    AppThemes("appThemes"),
     Language("language"),
     Licenses("licenses"),
+    /** 1.29: the host puts text on the clipboard. */
+    ClipboardWrite("clipboard.write"),
     /** 1.17: what the device's user allowed the Apps ([NativeStanding]). */
     Consents("consents"),
+    /** 1.27: the launcher takes the Apps' actions ([AppActionCenter]). */
+    Actions("actions"),
+    /** The Apps' HTTP servers on the device (`docs/device-http.md`), for a UI that shows them ([HostContract.SERVERS_MINOR]). */
+    Servers("servers"),
     Instances("instances"),
     InstancesChoose("instances.choose"),
     /** The host sends `hatch.host.link.open` for a `hatch:` link. */
@@ -109,12 +133,14 @@ enum class Capability(val wire: String) {
     Announcements("announcements"),
     /** 1.10: `apps.open` takes a page of the instance ([InstancePages]). */
     Pages("pages"),
-    /** The host sends `hatch.host.command` for what the user chose in the app's menu. A phone has none. */
+    /** The host sends `hatch.host.command`: here for the shortcuts of the icon of an app made for one App, signed out too. */
     Commands("commands"),
     /** The host makes an application of one App. A phone does not. */
     Standalone("standalone"),
     /** The host shows Apps' items in the menu bar. A phone has none. */
     MenuBar("menuBar"),
+    /** 1.22: a browser's host takes what an open chat says. An app's screen needs none. */
+    ChatText("chat.text"),
 }
 
 /**
@@ -139,10 +165,16 @@ enum class HostCall(val wire: String, val capability: Capability?) {
     NotificationsDeleted("hatch.host.notifications.deleted", Capability.NotificationsDeleted),
     SessionSignOut("hatch.host.session.signOut", Capability.SessionSignOut),
     ThemeChanged("hatch.host.theme.changed", Capability.Theme),
+    ThemeShown("hatch.host.theme.shown", Capability.AppThemes),
     LanguageChanged("hatch.host.language.changed", Capability.Language),
     LicensesShow("hatch.host.licenses.show", Capability.Licenses),
+    ClipboardWrite("hatch.host.clipboard.write", Capability.ClipboardWrite),
     ConsentsList("hatch.host.consents.list", Capability.Consents),
     ConsentsWithdraw("hatch.host.consents.withdraw", Capability.Consents),
+    ActionsList("hatch.host.actions.list", Capability.Actions),
+    ActionsPin("hatch.host.actions.pin", Capability.Actions),
+    // An App's HTTP server on the device.
+    ServersStop("hatch.host.servers.stop", Capability.Servers),
     InstancesChoose("hatch.host.instances.choose", Capability.InstancesChoose),
     InstancesList("hatch.host.instances.list", Capability.Instances),
     InstancesAdd("hatch.host.instances.add", Capability.Instances),
@@ -185,6 +217,12 @@ enum class HostEvent(val wire: String) {
     WindowChanged("hatch.host.window.changed"),
     /** The announcements to show now ([AnnouncementFeed]). */
     AnnouncementsChanged("hatch.host.announcements.changed"),
+    /** What the user chose outside the engine ([Capability.Commands]). */
+    Command("hatch.host.command"),
+    /** An App fills the screen over the UI, or no longer does. */
+    Covered("hatch.host.covered"),
+    /** The App sessions that other devices can reach ([Capability.Servers]). */
+    ServersChanged("hatch.host.servers.changed"),
     /** `@hatch/ui`'s theme event, as every App gets it. */
     Theme("hatch.theme"),
 }

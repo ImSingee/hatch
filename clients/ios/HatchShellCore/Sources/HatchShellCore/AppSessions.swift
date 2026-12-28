@@ -191,8 +191,11 @@ public protocol AppSessionRunner: AnyObject {
     var package: RunningPackage? { get }
     /// Ends it for good; the session's view goes with it.
     func stop()
-    /// The host's NSH theme, as `hatch.theme` sends it.
-    func theme(_ theme: Any)
+    /// What the user's close ends that `stop` leaves, such as the App's
+    /// sound. It may be called after `stop` and keeps no engine.
+    var userCloses: @MainActor () -> Void { get }
+    /// The App's theme changed (`hatch.theme`).
+    func theme(_ theme: NativeTheme)
     /// Whether the user can see it, or the app went to the background.
     func visibilityChanged(_ visible: Bool)
     /// Shown in a surface that is in a window now.
@@ -203,20 +206,21 @@ public protocol AppSessionRunner: AnyObject {
     func widgetRefresh(requestId: String)
     /// Has the App that is open run one of its background tasks.
     func backgroundTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult
-    /// Whether the App that is open can run and answer a glance action from
-    /// a widget (`widget`) or a Live Activity (`live-activity`).
-    func takesGlanceActions(from capability: String) -> Bool
-    /// Has the App that is open run a glance action; cancelled, it ends.
-    func glanceAction(_ action: GlanceActionRequest) async -> GlanceActionOutcome
+    /// Whether the App that is open can run and answer requests of
+    /// `capability`: a widget's or a Live Activity's taps, or its actions.
+    func takesRequests(of capability: String) -> Bool
+    /// Has the App that is open run one; cancelled, it ends.
+    func request(_ request: AppRequest) async -> AppRequestOutcome
 }
 
 extension AppSessionRunner {
     public var package: RunningPackage? { nil }
+    public var userCloses: @MainActor () -> Void { {} }
     public func widgetUnits(_ units: WidgetUnits) {}
     public func widgetRefresh(requestId: String) {}
     public func backgroundTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult { .skipped }
-    public func takesGlanceActions(from capability: String) -> Bool { false }
-    public func glanceAction(_ action: GlanceActionRequest) async -> GlanceActionOutcome { .failed }
+    public func takesRequests(of capability: String) -> Bool { false }
+    public func request(_ request: AppRequest) async -> AppRequestOutcome { .failed }
 }
 
 /// A native App's package as a session runs it: its file in the cache
@@ -246,6 +250,8 @@ public enum WidgetReport: Equatable, Sendable {
 
 /// What a running session tells the host, bound to its session.
 public struct AppSessionEvents {
+    /// The session's id, as the platform UI knows it.
+    public let session: String
     /// Ends the session from the runner's side (it crashed, its sign-in
     /// lapsed) with an `apps.closed` reason. Before the launch answers it
     /// does nothing, so a launch that fails throws instead.
@@ -254,14 +260,20 @@ public struct AppSessionEvents {
     public let widget: @MainActor (WidgetReport) -> Void
     /// The App asked to open an App (`hatch.nav.open`): `apps.navigate`.
     public let navigate: @MainActor (_ slug: String, _ route: String) -> OpenAppResult
+    /// Whether the user sees the App, or just opened it.
+    public let inFront: @MainActor () -> Bool
 
     public init(
+        session: String,
         end: @escaping @MainActor (String) -> Void, widget: @escaping @MainActor (WidgetReport) -> Void = { _ in },
-        navigate: @escaping @MainActor (String, String) -> OpenAppResult = { _, _ in .unavailable }
+        navigate: @escaping @MainActor (String, String) -> OpenAppResult = { _, _ in .unavailable },
+        inFront: @escaping @MainActor () -> Bool = { false }
     ) {
+        self.session = session
         self.end = end
         self.widget = widget
         self.navigate = navigate
+        self.inFront = inFront
     }
 }
 
@@ -308,6 +320,8 @@ public final class AppSessions {
         let key: String
         let runner: AppSessionRunner
         let widget: Bool
+        /// The App it runs; nil for a page.
+        let appId: String?
         /// The user saw it, now or before.
         var wasShown = false
     }
@@ -323,6 +337,8 @@ public final class AppSessions {
     private let launcher: AppSessionLauncher
     private let closed: (String, String) -> Void
     private let send: (String, [String: Any]) -> Void
+    /// Apps closed other than by the user, by key, until they run again.
+    private var restarting: [String: (sessionId: String, userCloses: @MainActor () -> Void)] = [:]
     private let ledger: RunLedger
     /// Whether an App off screen keeps running, for as long as iOS lets it.
     private let stays: Bool
@@ -349,8 +365,8 @@ public final class AppSessions {
     /// How many revocations came, and what the last one refuses.
     private var revocations = 0
     private var refuses: (RunningPackage) async -> Bool = { _ in false }
-    /// The NSH theme every session gets.
-    public private(set) var theme: Any?
+    /// The themes its Apps start with (`PlatformEngineHost`).
+    public weak var themes: EngineThemes?
 
     /// `closed` sends `apps.closed` (session id, reason), `send` the
     /// sessions' other events (`widgets.*`, `apps.navigate`). `stays`: no App
@@ -410,7 +426,8 @@ public final class AppSessions {
         let started = Task {
             // Once it runs (counted as a session) or failed, in one turn.
             defer { if request.widget != nil { openingWidgets -= 1 } }
-            return await start(id: id, key: key, route: request.route, widget: request.widget != nil) { events in
+            return await start(id: id, key: key, route: request.route, appId: request.appId, widget: request.widget != nil) {
+                events in
                 try await launcher.launch(request, events: events)
             }
         }
@@ -429,7 +446,7 @@ public final class AppSessions {
         let id = UUID().uuidString.lowercased()
         let key = "page\n\(id)"
         let started = Task {
-            await start(id: id, key: key, route: "", widget: false) { events in
+            await start(id: id, key: key, route: "", appId: nil, widget: false) { events in
                 try await launcher.launchPage(path, events: events)
             }
         }
@@ -439,7 +456,7 @@ public final class AppSessions {
     }
 
     private func start(
-        id: String, key: String, route: String, widget: Bool,
+        id: String, key: String, route: String, appId: String?, widget: Bool,
         launch: (AppSessionEvents) async throws -> AppSessionRunner
     ) async -> [String: Any] {
         // What the user sees as they ask, which the UI may have changed
@@ -447,17 +464,20 @@ public final class AppSessions {
         refreshVisibility()
         let runner: AppSessionRunner
         let events = AppSessionEvents(
+            session: id,
             end: { [weak self] reason in self?.ended(id, reason: reason) },
             widget: { [weak self] report in self?.report(id, report) },
             navigate: { [weak self] slug, route in
                 self?.navigate(id, widget: widget, slug: slug, route: route) ?? .unavailable
-            })
+            },
+            inFront: { [weak self] in self?.inFront(id, widget: widget) ?? false })
         starting.insert(id)
         defer {
             starting.remove(id)
             endedWhileStarting[id] = nil
         }
         let before = revocations
+        let theme = appId.flatMap { themes?.current($0) }
         do {
             runner = try await launch(events)
         } catch let failure as AppOpenFailure where !stopped {
@@ -484,14 +504,16 @@ public final class AppSessions {
             runner.stop()
             return Self.answer(AppOpenFailure.revokedAsItStarted)
         }
-        sessions[id] = Session(id: id, key: key, runner: runner, widget: widget)
+        sessions[id] = Session(id: id, key: key, runner: runner, widget: widget, appId: appId)
         byKey[key] = id
+        restarting[key] = nil
         if !widget {
             for victim in ledger.start(key, route: route, now: now()) {
                 if let victimId = byKey[victim] { end(victimId, reason: Reason.evicted) }
             }
         }
-        if let theme { runner.theme(theme) }
+        // One read while it started: it may have been given the one before.
+        if let now = appId.flatMap({ themes?.current($0) }), now != theme { runner.theme(now) }
         runner.visibilityChanged(false)
         refreshVisibility()
         return ["sessionId": id, "presentation": "embedded"]
@@ -515,8 +537,23 @@ public final class AppSessions {
     }
 
     /// `apps.close`: ends the session; one that ended changes nothing. The
-    /// UI asked, so no `apps.closed` goes back.
-    public func close(sessionId: String) {
+    /// UI asked, so no `apps.closed` goes back. `byUser`: the user closed the
+    /// App; the UI also closes one to start it again, and the user may still
+    /// close that one before it does.
+    public func close(sessionId: String, byUser: Bool = false) {
+        guard let session = sessions[sessionId] else {
+            if byUser, let (key, left) = restarting.first(where: { $0.value.sessionId == sessionId }) {
+                restarting[key] = nil
+                left.userCloses()
+            }
+            return
+        }
+        let userCloses = session.runner.userCloses
+        if byUser {
+            userCloses()
+        } else if !session.widget {
+            restarting[session.key] = (sessionId, userCloses)
+        }
         end(sessionId, reason: nil)
     }
 
@@ -549,21 +586,28 @@ public final class AppSessions {
     }
 
     /// The App asked to open another. One the user does not see would pull
-    /// them out of what they do, so it is refused; one that was not shown
-    /// yet may, as when it moves on at once: they just opened it. A widget
-    /// has no such start.
+    /// them out of what they do, so it is refused.
     private func navigate(_ sessionId: String, widget: Bool, slug: String, route: String) -> OpenAppResult {
-        // What shows may have changed inside the UI, which says nothing.
-        refreshVisibility()
-        guard !stopped, sessions[sessionId] != nil || starting.contains(sessionId),
-            endedWhileStarting[sessionId] == nil
-        else { return .unavailable }
-        guard visible.contains(sessionId) || !(widget || sessions[sessionId]?.wasShown == true) else {
-            return .notInFront
-        }
+        // To ask may end a session that is past its background minutes.
+        guard inFront(sessionId, widget: widget) else { return runs(sessionId) ? .notInFront : .unavailable }
         if leaves(slug, route) { return .opened }
         send(HostContract.Event.appsNavigate.rawValue, ["sessionId": sessionId, "slug": slug, "route": route])
         return .opened
+    }
+
+    private func runs(_ sessionId: String) -> Bool {
+        !stopped && (sessions[sessionId] != nil || starting.contains(sessionId))
+            && endedWhileStarting[sessionId] == nil
+    }
+
+    /// Whether the user sees the session. One that was not shown yet counts,
+    /// as when an App moves on at once: they just opened it. A widget has no
+    /// such start.
+    private func inFront(_ sessionId: String, widget: Bool) -> Bool {
+        // What shows may have changed inside the UI, which says nothing.
+        refreshVisibility()
+        guard runs(sessionId) else { return false }
+        return visible.contains(sessionId) || !(widget || sessions[sessionId]?.wasShown == true)
     }
 
     // MARK: - Background tasks
@@ -689,6 +733,7 @@ public final class AppSessions {
         timer = nil
         for started in opening.values { started.cancel() }
         opening = [:]
+        restarting = [:]
         for id in Array(sessions.keys) { end(id, reason: reason) }
         for (_, waiters) in waiting {
             for waiter in waiters { waiter.answer.resume(returning: false) }
@@ -704,11 +749,16 @@ public final class AppSessions {
         }
     }
 
-    // MARK: - Theme, visibility and background time
+    // MARK: - Themes, visibility and background time
 
-    public func setTheme(_ theme: Any) {
-        self.theme = theme
-        for session in sessions.values { session.runner.theme(theme) }
+    /// The Apps that are drawn in a theme now.
+    public var nativeApps: Set<String> {
+        Set(sessions.values.filter { $0.runner.package != nil }.compactMap(\.appId))
+    }
+
+    /// The theme of an App changed: its page and its widgets hear of it.
+    func themeChanged(_ appId: String, _ theme: NativeTheme) {
+        for session in sessions.values where session.appId == appId { session.runner.theme(theme) }
     }
 
     public func setAppActive(_ active: Bool) {

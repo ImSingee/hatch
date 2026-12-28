@@ -5,6 +5,8 @@ id, for one App on one instance. It is the iOS client (`clients/ios`) with
 another identity, not another client. The App itself still comes from the
 instance, so deploying a new version of it needs no new build.
 
+`docs/standalone-android.md` is the same for Android.
+
 You build it, with your own Apple account, and hand it out by TestFlight or ad
 hoc. The platform holds no signing certificate and signs for nobody.
 
@@ -13,9 +15,10 @@ hoc. The platform holds no signing certificate and signs for nobody.
 - It opens the App at once, in the whole screen: no Desk, no list, no other App.
   Signed out it shows the sign-in to its instance, and no other.
 - Its icon has two quick actions (touch and hold it): **Reload** opens the App
-  again in its newest version, and **Settings** has its notifications, the
-  language, the App in the browser, versions, licences and signing out. Every
-  screen that is not the App itself has a button to Settings too.
+  again in its newest version, and **Settings** has its notifications, what you
+  allowed it on this phone, the language, the App in the browser, versions,
+  licences and signing out. Every screen that is not the App itself has a button
+  to Settings too.
 - A link to this App opens here, with the scheme below; anything else of the
   instance opens in Hatch, or on the web when the phone has no Hatch. So does
   another App that this one opens.
@@ -24,9 +27,30 @@ hoc. The platform holds no signing certificate and signs for nobody.
   before this app has read the App from the instance again.
 - The App keeps running in the background for as long as iOS lets it. One that
   is archived or deleted while it runs stays open until the app starts again.
-- Files the App lets the user download are saved as in Hatch, and its
+- Files the App has the user pick, save or share work as in Hatch, and its
   [background tasks](background-tasks.md) run here too. With Hatch on the same
   phone both apps run them, each once the App was opened in it.
+- What the App plays is to go on off screen, with its title in the lock
+  screen's controls, as in Hatch ([Sound and video](media.md)). No iPhone has
+  shown it yet. Only an App that declares `media` when `hatch-app.json` is
+  written gets the `audio` background mode. One that declares it later needs
+  the file and the app made again; until then its sound stops off screen.
+- [Alarms](alarms.md) the App sets here ring by this app's name. The App needs
+  your consent here, and iOS asks for this app too: what you allowed Hatch does
+  not count, and each of the two rings what was set in it.
+- [Health data](health.md) works the same way: the App needs your consent here,
+  and iOS asks for this app too.
+- The App can [answer other devices](device-http.md#on-ios) here too, while it
+  is on screen. It asks for your consent here, and has a key and a port of its
+  own: a link shared from Hatch does not open this app's server, nor the other
+  way round. You take the consent back in Settings.
+- [Actions](app-actions.md#the-ios-client) of the App are in the Shortcuts app
+  under this app's name, and Siri takes "Log water in Todo". Hatch on the same
+  phone offers them too, under its own.
+- A build for another App under the same bundle id takes the place of the one
+  before. What that one's App left on the phone does nothing any more: its
+  background tasks, the taps on its widgets and the shortcuts with its actions do not run, and its alarms and
+  what you allowed it go when the new app starts.
 - To sign in, the browser asks to approve "Hatch Mobile", not this app's name.
 - It always runs the platform UI it was built with, not the instance's newer one.
 
@@ -50,13 +74,16 @@ It writes `hatch-app.json` and `icon.png` and changes nothing on the platform:
   },
   "name": "Todo",
   "icon": "icon.png",
+  "native": ["media"],
   "ios": { "bundleId": "com.example.todo" }
 }
 ```
 
-`app` names the App on its instance; `name` is the name on the Home Screen. The
-folder holds no secret, so it can be kept in a repository. Everything else
-follows from the bundle id:
+`app` names the App on its instance; `name` is the name on the Home Screen;
+`native` lists the native capabilities the App declares now: the app has the
+HealthKit entitlement only with `health` among them. With `--android-app-id` as
+well the folder also has the Android app's id. The folder holds no secret, so it
+can be kept in a repository. Everything else follows from the bundle id:
 
 | What                    | From `com.example.todo`                |
 | ----------------------- | -------------------------------------- |
@@ -93,8 +120,9 @@ number (the time, in UTC), as TestFlight wants for each upload. Without
 
 The account needs an App ID for each of the three bundle ids: the app with Push
 Notifications and Time Sensitive Notifications, the notification extension with
-Push Notifications, and the widgets. Xcode's automatic signing is expected to
-create them; this has not been tried with a real account.
+Push Notifications, and the widgets. With `health` in `native` the app's also
+needs HealthKit. Xcode's automatic signing is expected to create them; this has not
+been tried with a real account.
 
 Then archive (Product → Archive) and distribute:
 
@@ -139,13 +167,16 @@ follows no list of notifications, and pressing it still shows the App.
 
 - The name, icon, bundle id or the instance's address change.
 - The instance or the App needs a newer iOS client than the one built in.
+- The App declares `media` or `health` and did not when `hatch-app.json` was
+  written: write the file again too.
 
 A new version of the App needs no build.
 
 ## How the build reads it
 
 `clients/ios/scripts/prepare-app.ts` writes `clients/ios/build/app/`: an XcodeGen
-spec that includes `project.yml` and overrides what names the app, the icon set
+spec that includes `project.yml` and overrides what names the app, its
+`Info.plist` (without the background mode the App does not use), the icon set
 and the checked `hatch-app.json`, which the app has in its bundle.
 
 `packages/hatch-platform-api/standalone-app.ts` holds the file's rules for the

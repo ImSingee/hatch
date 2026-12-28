@@ -26,10 +26,17 @@ public enum HostContract {
         case notificationsDeleted = "hatch.host.notifications.deleted"
         case sessionSignOut = "hatch.host.session.signOut"
         case themeChanged = "hatch.host.theme.changed"
+        case themeShown = "hatch.host.theme.shown"
         case languageChanged = "hatch.host.language.changed"
         case licensesShow = "hatch.host.licenses.show"
+        case clipboardWrite = "hatch.host.clipboard.write"
         case consentsList = "hatch.host.consents.list"
         case consentsWithdraw = "hatch.host.consents.withdraw"
+        // The Apps' actions on the home screen: the Android app's alone.
+        case actionsList = "hatch.host.actions.list"
+        case actionsPin = "hatch.host.actions.pin"
+        // An App's HTTP server on the device.
+        case serversStop = "hatch.host.servers.stop"
         case instancesChoose = "hatch.host.instances.choose"
         case instancesList = "hatch.host.instances.list"
         case instancesAdd = "hatch.host.instances.add"
@@ -78,9 +85,13 @@ public enum HostContract {
             case .notificationsDeleted: return .notificationsDeleted
             case .sessionSignOut: return .sessionSignOut
             case .themeChanged: return .theme
+            case .themeShown: return .appThemes
             case .languageChanged: return .language
             case .licensesShow: return .licenses
+            case .clipboardWrite: return .clipboardWrite
             case .consentsList, .consentsWithdraw: return .consents
+            case .actionsList, .actionsPin: return .actions
+            case .serversStop: return .servers
             case .instancesChoose: return .instancesChoose
             case .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove: return .standalone
             case .menuBarGet, .menuBarSet, .menuBarOpenAtLogin: return .menuBar
@@ -106,6 +117,8 @@ public enum HostContract {
         case windowChanged = "hatch.host.window.changed"
         /// The central server's announcements (`announcements`).
         case announcementsChanged = "hatch.host.announcements.changed"
+        /// The App sessions other devices can reach now (`servers`).
+        case serversChanged = "hatch.host.servers.changed"
         /// A quick action of the app made for one App (`commands`).
         case command = "hatch.host.command"
         /// `@hatch/ui`'s theme event, as every App gets it.
@@ -118,6 +131,11 @@ public enum HostContract {
         case appsAttach = "apps.attach"
         case appsClose = "apps.close"
         case widgets
+        /// `widgets` includes those of the `web` runtime. The UI shows them
+        /// in web views here.
+        case widgetsWeb = "widgets.web"
+        /// The host says where in an App a session is. This one does not.
+        case appsRoute = "apps.route"
         case cameraCapture = "camera.capture"
         case push
         /// The host takes the pushes of deleted notifications off the
@@ -125,11 +143,21 @@ public enum HostContract {
         case notificationsDeleted = "notifications.deleted"
         case sessionSignOut = "session.signOut"
         case theme
+        /// Every App has the theme its user gave it, and the platform UI says
+        /// which App has the whole screen (`theme.shown`).
+        case appThemes
         case language
         case licenses
-        /// What the device's user allowed the Apps. This host asks for nothing
-        /// yet.
+        /// The host puts text on the clipboard.
+        case clipboardWrite = "clipboard.write"
+        /// What the device's user allowed the Apps, where the host offers
+        /// them a capability that needs it.
         case consents
+        /// The launcher takes an App's actions. iOS has them in Shortcuts.
+        case actions
+        /// The Apps' HTTP servers on the device (`docs/device-http.md`),
+        /// under a UI that knows them.
+        case servers
         case instances
         case instancesChoose = "instances.choose"
         /// The host sends `hatch.host.link.open` for a `hatch:` link.
@@ -152,6 +180,9 @@ public enum HostContract {
         case standalone
         /// The host shows Apps' items in the menu bar. A phone has none.
         case menuBar
+        /// A browser's host takes what an open chat says. An app's screen
+        /// needs none.
+        case chatText = "chat.text"
     }
 
     /// What started an engine. Only the host's own record of it decides
@@ -175,10 +206,10 @@ public enum HostContract {
             // An engine without a session has nothing to sign out of, run
             // or receive.
             case (.sessionSignOut, .picker), (.appsOpen, .picker), (.appsAttach, .picker),
-                (.appsClose, .picker), (.widgets, .picker), (.push, .picker), (.notificationsDeleted, .picker),
-                (.theme, .picker),
+                (.appsClose, .picker), (.widgets, .picker), (.widgetsWeb, .picker), (.appsRoute, .picker), (.push, .picker), (.notificationsDeleted, .picker),
+                (.theme, .picker), (.appThemes, .picker), (.clipboardWrite, .picker),
                 (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker), (.pages, .picker),
-                (.consents, .picker), (.standalone, .picker), (.menuBar, .picker):
+                (.consents, .picker), (.actions, .picker), (.servers, .picker), (.standalone, .picker), (.menuBar, .picker), (.chatText, .picker):
                 return false
             default: return true
             }

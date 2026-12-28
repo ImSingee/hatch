@@ -58,25 +58,40 @@ function start(options: {
   delay?: () => number;
   /** As an iPhone app, with what the system says about notifications. */
   phone?: { permission: string; enabled?: boolean };
+  /** As an Android app, which has no push. */
+  android?: boolean;
   /** The system does not say what it allows. */
   pushFails?: boolean;
   /** The instance does not answer a change of notifications. */
   pushRefused?: boolean;
+  /** What the user allowed the App here; none: a host that asks for none. */
+  consents?: { appId: string; capability: string; at: string | null }[];
   /** What this device kept from before. */
   storage?: Record<string, string>;
+  /** What each connection to the instance's events sends. */
+  events?: () => string[];
 }): Promise<App> {
   let sessions = 0;
   const push = { enabled: false, ...options.phone };
+  const phone = Boolean(options.phone ?? options.android);
   return open('./main.tsx', {
-    platform: options.phone ? 'ios' : 'macos',
-    width: options.phone ? 390 : 1000,
-    height: options.phone ? 844 : 720,
+    platform: options.android ? 'android' : options.phone ? 'ios' : 'macos',
+    width: phone ? 390 : 1000,
+    height: phone ? 844 : 720,
     ...(options.still ? { clock: {} } : {}),
     ...(options.storage ? { storage: options.storage } : {}),
-    network: network(
-      options.own ?? (() => ({ status: 'deployed', version: 4 })),
-      options.delay,
-    ),
+    network: {
+      [`GET ${ORIGIN}/api/events`]: (): StubResponse => ({
+        headers: { 'content-type': 'text/event-stream' },
+        body: (options.events?.() ?? [])
+          .map((data) => `data: ${data}\n\n`)
+          .join(''),
+      }),
+      ...(network(
+        options.own ?? (() => ({ status: 'deployed', version: 4 })),
+        options.delay,
+      ) as object),
+    },
     host: {
       handlers: {
         'hatch.host.hello': {
@@ -86,12 +101,15 @@ function start(options: {
             ? ['url.open', 'instances', ...(options.phone ? ['commands'] : [])]
             : [
                 ...(options.phone ? ['push', 'session.signOut'] : []),
+                ...(options.android ? ['session.signOut'] : []),
+                ...(options.consents ? ['consents'] : []),
                 'url.open',
                 'apps.open',
                 'apps.attach',
                 'apps.close',
                 'links',
                 'commands',
+                'theme',
               ],
           app: OWN,
         },
@@ -99,6 +117,7 @@ function start(options: {
           ? null
           : { origin: ORIGIN, token: 't0k3n', user: USER },
         'hatch.host.session.expired': null,
+        'hatch.host.theme.changed': null,
         'hatch.host.url.open': { opened: true },
         'hatch.host.instances.list': {
           instances: [{ origin: ORIGIN, user: null, expired: true }],
@@ -126,6 +145,11 @@ function start(options: {
           return { ...push };
         },
         'hatch.host.session.signOut': { signedOut: true },
+        'hatch.host.consents.list': () => ({ consents: options.consents }),
+        'hatch.host.consents.withdraw': () => {
+          options.consents = [];
+          return { withdrawn: true };
+        },
       },
     },
   });
@@ -175,6 +199,24 @@ test('opens the App by itself, in the whole window, and reloads it', async () =>
   await app.host.send('hatch.host.command', { command: 'reload' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 3);
   expect(calls(app, 'apps.close')).toEqual([{ sessionId: 's2' }]);
+});
+
+test('has the host read the theme again when the user changes it', async () => {
+  let connections = 0;
+  const app = await start({
+    android: true,
+    still: true,
+    events: () => {
+      connections += 1;
+      return connections === 1 ? ['{}'] : ['{"type":"theme.updated"}'];
+    },
+  });
+  const told = () =>
+    app.host.posts().filter((post) => post.name === 'hatch.host.theme.changed')
+      .length;
+  await app.waitUntil(() => told() === 1);
+  await app.clock?.runFor(1_000);
+  await app.waitUntil(() => told() === 2);
 });
 
 test('offers a newer version once, and never the one that runs', async () => {
@@ -367,6 +409,27 @@ test('shows Settings over the App on a phone, which keeps running', async () => 
   expect(app.shows('text:Signed in as')).toBe(false);
 });
 
+test('shows what the App was allowed, and no notifications, on Android', async () => {
+  const app = await start({
+    android: true,
+    consents: [{ appId: 'a1', capability: 'alarm', at: null }],
+  });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  await app.waitFor(
+    'text:Settings are behind a long press on this app’s icon.',
+  );
+  await app.host.send('hatch.host.command', { command: 'settings' });
+  await app.waitFor('text:Signed in as');
+  // Nothing notifies on this host.
+  expect(app.shows('text:Notifications')).toBe(false);
+  expect(calls(app, 'push.get')).toEqual([]);
+  await app.press('text:App permissions');
+  await app.waitFor('text:Seed swap');
+  expect(calls(app, 'consents.list')).toHaveLength(1);
+  await app.press('label:Back');
+  await app.waitFor('text:Signed in as');
+});
+
 test('asks nothing of a user who does not allow notifications', async () => {
   const app = await start({ phone: { permission: 'denied' } });
   await app.waitFor(
@@ -462,6 +525,29 @@ test('brings the App back when Reload is pressed over Settings', async () => {
   await app.press('text:Reload');
   await app.waitUntil(() => calls(app, 'apps.open').length === 2);
   expect(app.shows('text:Signed in as')).toBe(false);
+});
+
+test('takes back in Settings what the user allowed the App', async () => {
+  const older = await start({ phone: { permission: 'denied' } });
+  await older.waitUntil(() => calls(older, 'apps.attach').length === 1);
+  await older.host.send('hatch.host.command', { command: 'settings' });
+  await older.waitFor('text:Signed in as');
+  expect(older.shows('text:App permissions')).toBe(false);
+
+  const app = await start({
+    phone: { permission: 'denied' },
+    consents: [{ appId: 'a1', capability: 'alarm', at: null }],
+  });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  await app.host.send('hatch.host.command', { command: 'settings' });
+  await app.press('text:App permissions');
+  await app.press('text:Seed swap');
+  await app.press('label:Withdraw');
+  await app.waitFor('text:Nothing allowed yet');
+  expect(calls(app, 'consents.withdraw')).toEqual([
+    { appId: 'a1', capability: 'alarm' },
+  ]);
+  expect(calls(app, 'apps.close')).toEqual([]);
 });
 
 test('keeps what the user chose, whether the instance answers or not', async () => {

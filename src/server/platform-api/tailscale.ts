@@ -1,11 +1,18 @@
 /** TailscaleService: the manager behind Settings → Tailscale, over RPC. */
 import type { ServiceImpl } from '@connectrpc/connect';
 import type { TailscaleService } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/tailscale_pb';
-import type { TailscaleStatus } from '~/tailscale';
+import { tailscaleProblem, type TailscaleStatus } from '~/tailscale';
 import {
   configureTailscaleConnection,
   getTailscaleManager,
 } from '~server/tailscale-manager';
+
+/** `tailscale.status.authKeyRejected` as `auth-key-rejected`. */
+const problemName = (status: TailscaleStatus) =>
+  tailscaleProblem(status)
+    ?.split('.')
+    .at(-1)
+    ?.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 
 const statusMessage = (status: TailscaleStatus) => ({
   enabled: status.enabled,
@@ -15,6 +22,7 @@ const statusMessage = (status: TailscaleStatus) => ({
   loginUrl: status.loginUrl ?? undefined,
   origin: status.origin ?? undefined,
   message: status.message ?? undefined,
+  problem: problemName(status),
   magicDnsEnabled: status.dns?.magicDnsEnabled ?? undefined,
   httpsCertificatesEnabled: status.dns?.httpsCertificatesEnabled ?? undefined,
   https: status.https

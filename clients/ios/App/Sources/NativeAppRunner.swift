@@ -1,5 +1,6 @@
 import Foundation
 import HatchAppCore
+import HatchAppRuntime
 import HatchShellCore
 import NativeShell
 import OSLog
@@ -31,25 +32,30 @@ final class NativeAppRunner: ShownRunner {
     let package: RunningPackage?
     /// `hatch.data.events` waits under way: they end with the session.
     private var waits: [UUID: Task<[String: Any], Never>] = [:]
+    private let questions: ConsentQuestions.Run?
     /// Set for a Desk widget's engine.
     private let widget: WidgetSurface?
     /// The background task the open App runs.
     private let task: OpenAppTask
-    /// The glance actions the open App runs, and the capabilities they may
-    /// come from.
+    private let media: MediaCalls?
+    /// Files, links, the clipboard and sharing; a widget has none.
+    private let device: AppDevice?
+    private let server: DeviceHttpRun?
+    /// The glance taps and actions the open App runs, and the capabilities
+    /// they may come from.
     private let taps: OpenAppTaps
     private let tapCapabilities: Set<String>
 
     /// What the App's calls change outside it.
     final class Shell: BridgeShell, @unchecked Sendable {
         weak var runner: NativeAppRunner?
-        let themeJSON: @MainActor () -> String?
+        let themeJSON: @MainActor () async -> String?
         let unauthorized: @MainActor () -> Void
         let describe: @Sendable () async -> AppDescription?
         let navigate: @MainActor (String, String) -> OpenAppResult
 
         init(
-            themeJSON: @escaping @MainActor () -> String?, unauthorized: @escaping @MainActor () -> Void,
+            themeJSON: @escaping @MainActor () async -> String?, unauthorized: @escaping @MainActor () -> Void,
             describe: @escaping @Sendable () async -> AppDescription?,
             navigate: @escaping @MainActor (String, String) -> OpenAppResult
         ) {
@@ -59,7 +65,7 @@ final class NativeAppRunner: ShownRunner {
             self.navigate = navigate
         }
 
-        func themeJSON() async -> String? { await MainActor.run { themeJSON() } }
+        func themeJSON() async -> String? { await self.themeJSON() }
         // The platform UI draws the App's frame and keeps no route for it.
         func setTitle(_ title: String?) async {}
         func setRoute(_ route: String) async {}
@@ -83,18 +89,35 @@ final class NativeAppRunner: ShownRunner {
         }
     }
 
+    /// What makes an App's run of its server (`DeviceHttpHost.run`).
+    typealias Servers = (
+        AppDescription, _ onScreen: @escaping @MainActor () -> Bool,
+        _ send: @escaping @MainActor (String, [String: Any]) -> Void
+    ) -> DeviceHttpRun?
+
     /// Starts `package` (`app`'s live deployment) at `route`, or as the
     /// Desk widget `widget`, whose reports go to `report`. `offered` are
-    /// the native capabilities this device has. `acted` runs after each
+    /// the native capabilities this device has, `theme` what it starts in,
+    /// `consents` what the account's user allows on it. `acted`
+    /// runs after each
     /// call to the backend of an App with a glance capability: the call may
     /// have written a widget or a Live Activity. `tasks` keeps the App's
-    /// background tasks; a widget has none.
+    /// background tasks, `questions` ask the user for this App; a widget has
+    /// neither. `alarms` and `health` answer for them, where the system has
+    /// them. `media` plays its sound and video, which it starts while
+    /// `inFront`. `servers` gives it a server for other devices on the network
+    /// (`docs/device-http.md`); nil where it can have none, as in a widget.
+    /// `downloads` takes what the App saves; a widget has none.
     init(
         package: NshPackage, running: RunningPackage, app: AppDescription, route: String,
         widget: WidgetSurface? = nil, instance: String, origin: URL, token: String, transport: HTTPTransport,
-        accountDirectory: URL, cacheRoot: URL, offered: Set<String>, shell: Shell,
+        accountDirectory: URL, cacheRoot: URL, offered: Set<String>, theme: NativeTheme? = nil,
+        consents: NativeConsentStore, shell: Shell,
         report: @escaping @MainActor (WidgetReport) -> Void = { _ in },
-        acted: @escaping @MainActor () -> Void = {}, tasks: BackgroundTaskCenter? = nil
+        acted: @escaping @MainActor () -> Void = {}, tasks: BackgroundTaskCenter? = nil,
+        questions: ConsentQuestions.Run? = nil, alarms: AlarmCalls? = nil, health: HealthCalls? = nil,
+        media: AppMedia? = nil, servers: Servers? = nil, inFront: @escaping @MainActor () -> Bool = { false },
+        downloads: Downloads? = nil
     ) throws {
         let box = TokenBox(token)
         let task = OpenAppTask()
@@ -106,33 +129,81 @@ final class NativeAppRunner: ShownRunner {
         guard
             let scope = AppScope(
                 appId: app.appId, deploymentId: app.deploymentId ?? "", rpcMethods: app.rpcMethods,
-                hasData: app.hasData, nativeGrants: app.nativeGrants)
+                hasData: app.hasData, nativeGrants: app.nativeGrants, appName: app.name)
         else { throw AppOpenFailure(AppOpenFailure.notFound, "Not an App id.") }
         // Offered where something answers for it: a Desk widget has no tasks.
-        var handlers: [String: any NativeCapabilityHandler] = tasks.map {
-            [BackgroundTasks.capability: BackgroundTaskCalls(center: $0, origin: instance, token: token, open: task)]
-        } ?? [:]
+        var handlers: [String: any NativeCapabilityHandler] = [:]
+        if let tasks {
+            handlers[BackgroundTasks.capability] = BackgroundTaskCalls(
+                center: tasks, origin: instance, token: token, open: task)
+        }
+        let calls = media.map { [weak engine] in
+            MediaCalls(
+                center: $0.center, origin: instance, token: token, appId: app.appId,
+                surface: widget == nil ? .app(inFront: inFront) : .widget,
+                send: { engine?.send(Media.event, $0) })
+        }
+        let onScreen = { [weak engine] in
+            engine?.isOnScreen == true && UIApplication.shared.applicationState != .background
+        }
+        calls?.onScreen = onScreen
+        self.media = calls
+        handlers[Media.capability] = calls
+        if let alarms { handlers[Alarm.capability] = alarms }
+        if let health { handlers[Health.capability] = health }
+        let server = servers?(app, onScreen) { [weak engine] in engine?.send($0, $1) }
+        self.server = server
+        handlers[DeviceHttp.capability] = server
         let taps = OpenAppTaps()
         self.taps = taps
-        let glance = widget == nil ? offered.intersection([GlanceCenter.widget, GlanceCenter.liveActivity]) : []
-        tapCapabilities = glance.filter(app.nativeGrants.holds)
-        for capability in glance { handlers[capability] = GlanceTapCalls(capability: capability, open: taps) }
+        let tapped =
+            widget == nil
+            ? offered.intersection([GlanceCenter.widget, GlanceCenter.liveActivity, AppAction.capability]) : []
+        tapCapabilities = tapped.filter(app.nativeGrants.holds)
+        for capability in tapped { handlers[capability] = GlanceTapCalls(capability: capability, open: taps) }
+        let device = downloads.flatMap { [engine] in
+            AppDevice(
+                origin: origin, appId: app.appId, token: token,
+                directory: NativeDevice.picked.appendingPathComponent(UUID().uuidString, isDirectory: true),
+                shell: NativeDevice(
+                    engine: engine, origin: instance, downloads: $0,
+                    // As `Shell` does.
+                    unauthorized: { if box.value != nil, !OpenAppCall.inTask { shell.unauthorized() } }))
+        }
+        self.device = device
         bridge = HostBridge(
             origin: origin, scope: scope, credential: { box.value }, transport: transport, shell: shell,
-            offered: offered.union(handlers.keys), capabilityHandlers: handlers)
+            offered: offered.union(handlers.keys), capabilityHandlers: handlers,
+            consent: server?.gate(asking: questions ?? NeverAsks())
+                ?? NativeConsentGate(store: consents, prompt: questions ?? NeverAsks()),
+            device: device)
+        self.questions = questions
         shell.runner = self
         let setup = EngineSetup(
             platform: "ios", route: route, packageBuild: build, appId: app.appId, accountDirectory: accountDirectory,
-            cacheRoot: cacheRoot, grants: app.nativeGrants, widget: widget)
-        try engine.apply(setup)
+            cacheRoot: cacheRoot, grants: app.nativeGrants, widget: widget, themeJSON: theme?.json,
+            device: device != nil)
+        do {
+            try engine.apply(setup)
+        } catch {
+            // Its requests are kept until they are ended.
+            device?.end()
+            throw error
+        }
         let appId = app.appId
         engine.onError = { message in
             // An error the App did not catch: the engine goes on.
             Self.log.error("App \(appId, privacy: .public): \(message, privacy: .public)")
         }
         let bridge = bridge
-        // `@hatch/ui` reads the theme before it draws anything, on every
-        // surface: a widget's first read says its module ran (NSH has no
+        if let media, let calls {
+            engine.register(component: Media.view, capability: Media.capability, bridge: bridge) { _ in
+                MediaPictureComponent(device: media.device, calls: calls)
+            }
+        }
+        // `@hatch/ui` asks for the theme as it starts, on every surface,
+        // also with the one it was started with: a widget's first read says
+        // its module ran (NSH has no
         // hook for that), and the UI stops waiting for it.
         var started = widget == nil
         let glances = [GlanceCenter.widget, GlanceCenter.liveActivity].contains(where: app.nativeGrants.holds)
@@ -145,9 +216,12 @@ final class NativeAppRunner: ShownRunner {
                     }
                     return await task.call { await bridge.call(name, data) }
                 }
-            } else if name == "hatch.rpc", glances {
+            } else if name == "hatch.rpc" || name == "hatch.files.upload", glances {
                 engine.handle(name) { [weak box] data in
-                    await task.call {
+                    // Before any other call: the order they come in counts.
+                    let answered = name == "hatch.files.upload" ? device?.expects(data) : nil
+                    defer { answered?() }
+                    return await task.call {
                         let answer = await bridge.call(name, data)
                         if box?.value != nil, OpenAppCall.mayHaveActed(answer) { acted() }
                         return answer
@@ -161,10 +235,17 @@ final class NativeAppRunner: ShownRunner {
                     }
                 }
             } else {
-                engine.handle(name) { data in await task.call { await bridge.call(name, data) } }
+                engine.handle(name) { data in
+                    let answered = HostCalls.deviceNames.contains(name) ? device?.expects(data) : nil
+                    defer { answered?() }
+                    return await task.call { await bridge.call(name, data) }
+                }
             }
         }
         if widget != nil { Self.handleWidgetPosts(engine, token: box, report: report) }
+        questions?.stands = { [weak server] in server?.questionStands ?? true }
+        show(theme?.ground ?? .builtIn)
+        questions?.onScreen = { [weak self] in self.map { $0.token.value != nil && $0.isOnScreen } ?? false }
         engine.run(package)
     }
 
@@ -212,18 +293,35 @@ final class NativeAppRunner: ShownRunner {
     func stop() {
         token.value = nil
         for wait in waits.values { wait.cancel() }
+        questions?.end()
+        server?.end()
         task.end()
+        media?.end()
+        device?.end()
         taps.end()
         engine.onError = nil
         engine.removeFromSuperview()
     }
 
-    func theme(_ theme: Any) {
-        engine.send(HostEvents.theme, ["theme": theme])
+    /// Whatever else ends the App, its sound goes on.
+    var userCloses: @MainActor () -> Void { media?.userCloses ?? {} }
+
+    func theme(_ theme: NativeTheme) {
+        show(theme.ground)
+        engine.send(HostEvents.theme, ["theme": theme.nsh])
+    }
+
+    /// The App shows its theme's background until it draws, and what the
+    /// system draws for it (a keyboard, a menu) goes with it. A widget's card
+    /// is the platform UI's, seen through its view.
+    private func show(_ ground: ThemeGround) {
+        engine.overrideUserInterfaceStyle = ground.isDark ? .dark : .light
+        if widget == nil { engine.backgroundColor = UIColor(ground) }
     }
 
     func visibilityChanged(_ visible: Bool) {
         engine.send(HostEvents.visibility, ["visible": visible])
+        server?.look()
     }
 
     func widgetUnits(_ units: WidgetUnits) {
@@ -241,16 +339,24 @@ final class NativeAppRunner: ShownRunner {
         return await task.run(request) { engine.send(BackgroundTasks.event, $0) }
     }
 
-    func takesGlanceActions(from capability: String) -> Bool {
+    func takesRequests(of capability: String) -> Bool {
         token.value != nil && tapCapabilities.contains(capability)
     }
 
-    func glanceAction(_ action: GlanceActionRequest) async -> GlanceActionOutcome {
-        guard takesGlanceActions(from: action.source.capability) else { return .failed }
-        return await taps.run(action) { engine.send(GlanceActionRequest.event, $0) }
+    func request(_ request: AppRequest) async -> AppRequestOutcome {
+        guard takesRequests(of: request.capability) else { return .failed }
+        return await taps.run(request) { engine.send($0, $1) }
     }
 
     var isOnScreen: Bool { engine.isOnScreen }
+}
+
+extension UIColor {
+    convenience init(_ ground: ThemeGround) {
+        self.init(
+            red: CGFloat(ground.red) / 255, green: CGFloat(ground.green) / 255, blue: CGFloat(ground.blue) / 255,
+            alpha: 1)
+    }
 }
 
 extension NshAppView {

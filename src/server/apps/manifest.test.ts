@@ -6,7 +6,6 @@ import {
   normalizeManifest,
   parseSourceManifest,
   projectAppManifestUrls,
-  snapToSupportedSize,
   sourceManifestSchema,
 } from './manifest';
 
@@ -655,29 +654,6 @@ describe('capability entry contracts', () => {
   });
 });
 
-describe('snapToSupportedSize', () => {
-  it('returns undefined for an empty list (free-form fallback)', () => {
-    expect(snapToSupportedSize([], { w: 4, h: 3 })).toBeUndefined();
-  });
-
-  it('picks the nearest footprint by grid-unit distance', () => {
-    const sizes = [
-      { w: 2, h: 2 },
-      { w: 6, h: 6 },
-    ];
-    expect(snapToSupportedSize(sizes, { w: 3, h: 3 })).toEqual({ w: 2, h: 2 });
-    expect(snapToSupportedSize(sizes, { w: 5, h: 5 })).toEqual({ w: 6, h: 6 });
-  });
-
-  it('breaks ties toward the first declared size', () => {
-    const sizes = [
-      { w: 2, h: 2 },
-      { w: 4, h: 4 },
-    ];
-    expect(snapToSupportedSize(sizes, { w: 3, h: 3 })).toEqual({ w: 2, h: 2 });
-  });
-});
-
 describe('normalizeManifest widgets', () => {
   const normalize = (widget: Record<string, unknown>) =>
     normalizeManifest(
@@ -983,13 +959,19 @@ describe('Native capability declarations (app.native)', () => {
     const source = parseSourceManifest(
       manifest([
         'widget',
-        { id: 'health', params: { types: ['steps', 'sleep', 'steps'] } },
+        {
+          id: 'health',
+          params: { read: ['steps', 'sleep', 'steps'], write: ['weight'] },
+        },
         { id: 'media' },
       ]),
     );
     const native = [
       { id: 'widget', params: {} },
-      { id: 'health', params: { types: ['sleep', 'steps'] } },
+      {
+        id: 'health',
+        params: { read: ['sleep', 'steps'], write: ['weight'] },
+      },
       { id: 'media', params: {} },
     ];
     expect(source.app?.native).toEqual(native);
@@ -1008,7 +990,10 @@ describe('Native capability declarations (app.native)', () => {
     for (const [native, message] of [
       [['camera'], /unknown native capability "camera"/],
       [['widget', 'widget'], /declared twice/],
-      [[{ id: 'health', params: { types: ['blood-type'] } }], /no value/],
+      [[{ id: 'health', params: { read: ['blood-type'] } }], /no value/],
+      // Only the device computes it.
+      [[{ id: 'health', params: { write: ['exercise-minutes'] } }], /no value/],
+      [['health'], /needs at least one value of: read, write/],
       [[{ id: 'widget', params: { toString: ['x'] } }], /takes no params/],
       [[{ id: 'media', params: { constructor: [] } }], /no param/],
     ] as const) {

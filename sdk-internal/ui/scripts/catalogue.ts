@@ -621,10 +621,13 @@ export function catalogueEntries(
 const SHARED_TYPES = [
   'Action',
   'AppSection',
+  'AppShortcuts',
+  'AppShortcut',
   'TabItem',
   'SelectOption',
   'RadioOption',
   'MenuEntry',
+  'MenuSearch',
   'ComposerMentions',
   'MentionOption',
   'ComposerMention',

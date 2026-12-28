@@ -3,6 +3,7 @@ package dev.hatch.client
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.Configuration
+import androidx.annotation.PluralsRes
 import androidx.annotation.StringRes
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,10 +39,19 @@ object HostText {
             preferences.edit().putString(LANGUAGE, value).apply()
         }
 
-    fun get(context: Context, @StringRes id: Int, vararg arguments: Any): String {
-        val picked = language ?: return context.getString(id, *arguments)
+    /** The app's own name: Hatch, or the one the app made for one App was given. */
+    fun appName(context: Context): String = context.getString(R.string.app_name)
+
+    fun get(context: Context, @StringRes id: Int, vararg arguments: Any): String = speaking(context).getString(id, *arguments)
+
+    /** The text for [count] of something. */
+    fun count(context: Context, @PluralsRes id: Int, count: Int): String = speaking(context).resources.getQuantityString(id, count, count)
+
+    /** [context], in the language the user picked. */
+    private fun speaking(context: Context): Context {
+        val picked = language ?: return context
         val configuration = Configuration(context.resources.configuration)
         configuration.setLocale(Locale.forLanguageTag(picked))
-        return context.createConfigurationContext(configuration).getString(id, *arguments)
+        return context.createConfigurationContext(configuration)
     }
 }

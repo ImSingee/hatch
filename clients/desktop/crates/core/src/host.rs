@@ -10,33 +10,41 @@
 //! engine").
 
 mod announcements;
+pub mod app_actions;
+mod app_sessions;
 mod downloads;
 mod fullscreen;
 mod links;
+pub(crate) mod media;
 mod menu;
 mod menu_bar;
 mod notifications;
+pub mod quiet;
+mod serving;
 mod standalone;
+mod themes;
 mod updates;
 pub use downloads::{Download, Stop};
 pub use links::{Agreed, Question};
 pub use menu::MenuCommand;
 pub use menu_bar::MenuBar;
+pub use serving::ConsentQuestion;
 pub use updates::{Ending, UpdateItem};
 
 use crate::applications::Applications;
-use crate::apps::bridge::{MAX_REQUEST_ID, WidgetReport};
-use crate::apps::sessions::{Account, AccountEvents, AppSessions, Ended, Leaves, Runner};
-use crate::apps::{
-    OpenFailure, OpenRequest, Runtime, WidgetUnits, data as app_data, packages::AppPackages,
-};
+use crate::apps::app_actions::Locale;
+use crate::apps::bridge::MAX_REQUEST_ID;
+use crate::apps::consent::{Answer, Answered};
+use crate::apps::sessions::{ACTION_ENGINES, AppSessions, Ended, Runner};
+use crate::apps::{OpenFailure, OpenRequest, Runtime, WidgetUnits, data as app_data};
 use crate::contract::*;
 use crate::downloads::Folders;
 use crate::ground::Ground;
 use crate::instance::{BeginError, Instances, MAX_SIGN_IN, Poll, Probe, StatusError, User};
 use crate::links::Link;
+use crate::media::center::Player;
 use crate::menu_bar::MenuBarItem;
-use crate::notices::{Followed, Notice, Withdraw};
+use crate::notices::{Followed, Notice, ThemeChange, Withdraw};
 use crate::origin::instance_origin;
 use crate::pages;
 use crate::standalone::StandaloneApp;
@@ -48,7 +56,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::Notify;
 
@@ -120,16 +128,35 @@ pub trait Shell: Send + Sync + 'static {
     /// Sends event `name` to `engine`, if it still runs. It must not call the
     /// host back, which may hold its state.
     fn send(&self, engine: EngineId, name: &str, data: Value);
-    /// Draws the window's own parts (the title bar) on `ground`, the one the
-    /// engine shown is drawn on. Called in the order of the changes while the
+    /// Draws the window's own parts (the title bar) on `window`, the ground
+    /// of what fills it: the engine shown, or an App with a theme of its own.
+    /// What the system draws in the engine's view, its menus too, goes with
+    /// `content`, the engine's. Called in the order of the changes while the
     /// host holds its state: it must not call the host back.
-    fn show_ground(&self, ground: Ground);
+    fn show_ground(&self, window: Ground, content: Ground);
     /// Opens `url` in the system's browser (or mail, phone) app.
     fn open_url(&self, url: &str) -> bool;
+    /// Puts `text` on the clipboard, in place of what is there; whether it
+    /// is there now. Called on the platform layer's UI thread.
+    fn copy(&self, text: &str) -> bool;
     /// Shows `question` in a dialog of the app, and answers whether the
     /// user agreed (`false` when nothing could show). It must not wait for
     /// the answer.
     fn ask(&self, question: Question, answer: Agreed);
+    /// Asks the user whether they allow an App something, in a dialog of the
+    /// app: an App says when, so no key and no click counts that they may
+    /// have meant for the App. It must not wait for the answer. `id` is this
+    /// question's alone.
+    fn ask_consent(&self, _id: u64, _question: ConsentQuestion, answer: Answered) {
+        answer(Answer::Unanswered);
+    }
+    /// The languages the user prefers on this device, best first.
+    fn languages(&self) -> Vec<String> {
+        Vec::new()
+    }
+    /// The question `id` of [`Self::ask_consent`] goes away unanswered, if it
+    /// still shows: another one may by now.
+    fn unask_consent(&self, _id: u64) {}
     /// Deletes what the host kept under a removed instance's storage name
     /// ([`EngineStart::storage`]): the platform UI's storage. The list no
     /// longer names it, so what stays is deleted at the next start. (The
@@ -163,6 +190,17 @@ pub trait Shell: Send + Sync + 'static {
     /// Brings the app's window to the front, from behind the browser the
     /// user signed in with.
     fn come_forward(&self);
+    /// The host is in use for a shortcut, or no longer: the system lets the
+    /// process run while it is. Called in the order of the changes while the
+    /// host holds its state: it must not call the host back.
+    fn in_use(&self, _used: bool) {}
+    /// What Shortcuts and Siri may offer changed: they are to ask again.
+    /// Called as [`Self::in_use`] is.
+    fn shortcuts_changed(&self) {}
+    /// A quiet Hatch was not used for a while: on its UI thread the platform
+    /// layer asks [`Host::may_end`], and quits if so. It must not wait for
+    /// that.
+    fn unused(&self) {}
     /// Quits the app, as the user would from its menu. It must not wait for
     /// that.
     fn quit(&self);
@@ -264,13 +302,7 @@ struct State {
     next_engine: u64,
     attempt: Option<Attempt>,
     next_attempt: u64,
-    /// The theme of the signed-in instance, once read: its origin, the
-    /// session it was read with, and the theme.
-    theme: Option<(String, String, Value)>,
-    /// Theme reads begun, and the latest of them whose theme was kept: an
-    /// older read that ends later is neither kept nor sent.
-    theme_reads: u64,
-    theme_kept: u64,
+    themes: themes::Themes,
     last_check: Option<Instant>,
     /// Tokens refused this run, so a refusal is acted on once.
     refused: Vec<String>,
@@ -303,10 +335,11 @@ struct State {
     /// the user stays signed in there.
     followed: HashMap<String, Followed>,
     bar: menu_bar::Bar,
+    actions: app_actions::Lists,
+    uses: quiet::Uses,
     /// [`notifications::SETTLE`], shorter in tests.
     settle: Duration,
-    /// The App sessions of the signed-in engine, once it opened one.
-    apps: Option<(EngineId, Arc<AppSessions>)>,
+    accounts: app_sessions::Accounts,
     /// An App is full screen: it covers the platform UI.
     covered: bool,
     /// The instance a sign-out is under way for: until it forgot the
@@ -331,6 +364,8 @@ pub struct Host<S: Shell> {
     info: HostInfo,
     packages: Option<UiPackages>,
     apps: OnceLock<HostApps>,
+    /// The room for engines without a window, whatever their account.
+    action_room: Arc<tokio::sync::Semaphore>,
     downloads: OnceLock<Folders>,
     /// The applications of one App, and the turn to change them.
     applications: OnceLock<Arc<dyn Applications>>,
@@ -340,12 +375,19 @@ pub struct Host<S: Shell> {
     /// The Apps' items in the menu bar, and the turn to look which of them
     /// the applications draw.
     menu_bar: OnceLock<MenuBar>,
+    /// Where the Apps' actions are offered to the system: how it sorts and
+    /// finds.
+    locale: OnceLock<Arc<dyn Locale>>,
+    /// Runs jobs on the player of the Apps' sound and video.
+    media: OnceLock<Arc<dyn Player>>,
     looking: Mutex<()>,
     updates: OnceLock<Arc<Updates>>,
     announcements: OnceLock<Arc<crate::announcements::Source>>,
     /// The window came into view, or a dialog of the host ended: the next
     /// one may show.
     settled: Notify,
+    /// The instance said whether a session lives ([`State::asking`]).
+    asked: Notify,
     state: Mutex<State>,
 }
 
@@ -356,7 +398,7 @@ pub(crate) fn now_ms() -> u64 {
         .unwrap_or_default()
 }
 
-fn random_id() -> String {
+pub(crate) fn random_id() -> String {
     let mut bytes = [0u8; 9];
     getrandom::fill(&mut bytes).expect("the system has randomness");
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -382,6 +424,11 @@ enum NotKept {
     Unsaved(String),
 }
 
+/// The contract minor the UI says in `hello`.
+fn ui_minor(data: &Value) -> Option<u64> {
+    data.pointer("/contract/minor").and_then(Value::as_u64)
+}
+
 fn origin_of(data: &Value) -> Option<String> {
     data.get("origin")
         .and_then(Value::as_str)
@@ -404,24 +451,26 @@ impl<S: Shell> Host<S> {
             info,
             packages,
             apps: OnceLock::new(),
+            action_room: Arc::new(tokio::sync::Semaphore::new(ACTION_ENGINES)),
             downloads: OnceLock::new(),
             applications: OnceLock::new(),
             changing: Arc::default(),
             slug_file: OnceLock::new(),
             menu_bar: OnceLock::new(),
+            locale: OnceLock::new(),
+            media: OnceLock::new(),
             looking: Mutex::default(),
             updates: OnceLock::new(),
             announcements: OnceLock::new(),
             settled: Notify::new(),
+            asked: Notify::new(),
             state: Mutex::new(State {
                 store,
                 engine: None,
                 next_engine: 0,
                 attempt: None,
                 next_attempt: 0,
-                theme: None,
-                theme_reads: 0,
-                theme_kept: 0,
+                themes: themes::Themes::default(),
                 last_check: None,
                 refused: Vec::new(),
                 asking: Vec::new(),
@@ -440,8 +489,10 @@ impl<S: Shell> Host<S> {
                 follower: None,
                 followed: HashMap::new(),
                 bar: menu_bar::Bar::default(),
+                actions: app_actions::Lists::default(),
+                uses: quiet::Uses::default(),
                 settle: notifications::SETTLE,
-                apps: None,
+                accounts: app_sessions::Accounts::default(),
                 covered: false,
                 signing_out: None,
                 sign_out_deadline: SIGN_OUT_DEADLINE,
@@ -602,12 +653,10 @@ impl<S: Shell> Host<S> {
             if let Some(attempt) = state.attempt.take() {
                 attempt.cancel.cancel();
             }
-            if !matches!(&role, Role::SignedIn { origin } if state.theme.as_ref().is_some_and(|(o, _, _)| o == origin))
-            {
-                state.theme = None;
-            }
-            let ground = state.theme.as_ref().map(|(_, _, theme)| Ground::of(theme));
-            self.shell.show_ground(ground.unwrap_or_default());
+            state.themes.engine_starts(match &role {
+                Role::SignedIn { origin } => Some(origin),
+                Role::Picker => None,
+            });
             // The instance's package if one on this device passes every
             // check, else the built-in copy: the network is not waited for.
             let package = match (&storage, &self.packages) {
@@ -624,10 +673,11 @@ impl<S: Shell> Host<S> {
             {
                 checks.cancel.cancel();
             }
-            // Every App session ends with the engine that opened them.
-            if let Some((_, sessions)) = state.apps.take() {
-                sessions.end_all(Ended::SignedOut);
-            }
+            let shows = match &role {
+                Role::SignedIn { origin } => Some(origin.as_str()),
+                Role::Picker => None,
+            };
+            state.accounts.show(id, shows);
             state.running = package.as_ref().map(|chosen| chosen.info.clone());
             state.watch = package.is_some().then_some(id);
             state.listening = None;
@@ -638,6 +688,7 @@ impl<S: Shell> Host<S> {
                 state.opens.left_instance();
             }
             state.engine = Some((id, role.clone()));
+            self.draw_ground(state);
             self.show_menu_bar(state);
             match &package {
                 Some(chosen) => log::info!(
@@ -802,7 +853,7 @@ impl<S: Shell> Host<S> {
     /// does not serve (it refuses the host).
     fn hello_received(self: &Arc<Self>, engine: EngineId, data: &Value) {
         let major = data.pointer("/contract/major").and_then(Value::as_u64);
-        let minor = data.pointer("/contract/minor").and_then(Value::as_u64);
+        let minor = ui_minor(data);
         {
             let mut state = self.state();
             if state.engine.as_ref().map(|(id, _)| *id) != Some(engine) {
@@ -818,6 +869,7 @@ impl<S: Shell> Host<S> {
                 self.show_menu_bar(&mut state);
                 self.greet_announcements(&mut state, engine);
                 drop(state);
+                self.restart_servers(engine);
                 self.deliver_link();
                 return;
             }
@@ -875,7 +927,7 @@ impl<S: Shell> Host<S> {
         }
         match (name, &role) {
             (HELLO, _) => {
-                reply(Ok(self.hello(&role)));
+                reply(Ok(self.hello(&role, ui_minor(&data))));
                 self.hello_received(engine, &data);
             }
             (SESSION_GET, _) => {
@@ -906,15 +958,20 @@ impl<S: Shell> Host<S> {
                 "code": "unimplemented",
                 "message": "The platform UI opens Apps itself.",
             }))),
-            (THEME_CHANGED, Role::SignedIn { origin }) => {
+            (THEME_CHANGED, Role::SignedIn { .. }) => {
                 reply(Ok(Value::Null));
-                self.theme_changed(engine, origin.clone());
+                self.refresh_themes(&ThemeChange::All, Tell::Always);
+            }
+            (THEME_SHOWN, Role::SignedIn { origin }) => {
+                reply(Ok(Value::Null));
+                self.theme_shown(engine, origin, &data);
             }
             (LANGUAGE_CHANGED, Role::SignedIn { .. }) => {
                 reply(Ok(Value::Null));
                 let language = data.get("language").and_then(Value::as_str);
                 self.state().store.set_language(language);
             }
+            (CLIPBOARD_WRITE, Role::SignedIn { .. }) => reply(self.copy(&data)),
             (SESSION_SIGN_OUT, Role::SignedIn { origin }) => {
                 self.sign_out(engine, origin.clone(), reply)
             }
@@ -940,6 +997,12 @@ impl<S: Shell> Host<S> {
                     data.get("sessionId").and_then(Value::as_str),
                 ) {
                     sessions.close(session);
+                    // Its sound goes on when only its engine ends.
+                    if data.get("byUser") == Some(&Value::Bool(true))
+                        && let Some(owner) = sessions.player_of(session)
+                    {
+                        self.media_job(move |center| center.stop(&owner));
+                    }
                 }
                 reply(Ok(Value::Null));
             }
@@ -951,6 +1014,9 @@ impl<S: Shell> Host<S> {
                 STANDALONE_GET | STANDALONE_CREATE | STANDALONE_OPEN | STANDALONE_REMOVE,
                 Role::SignedIn { origin },
             ) => self.application(name, origin, &data, reply),
+            (CONSENTS_LIST | CONSENTS_WITHDRAW | SERVERS_STOP, Role::SignedIn { origin }) => {
+                self.servers_call(engine, origin, name, &data, reply);
+            }
             (MENU_BAR_GET | MENU_BAR_SET | MENU_BAR_LOGIN, Role::SignedIn { origin }) => {
                 self.menu_bar_call(name, origin, &data, reply);
             }
@@ -965,7 +1031,8 @@ impl<S: Shell> Host<S> {
         }
     }
 
-    fn hello(&self, role: &Role) -> Value {
+    /// The answer to a UI of contract `minor`.
+    fn hello(&self, role: &Role, minor: Option<u64>) -> Value {
         let mut capabilities: Vec<&str> = match role {
             Role::Picker => PICKER_CAPABILITIES.to_vec(),
             Role::SignedIn { .. } => SIGNED_IN_CAPABILITIES.to_vec(),
@@ -984,6 +1051,7 @@ impl<S: Shell> Host<S> {
             }
             if runtimes.contains(&Runtime::Native) && self.info.app.is_none() {
                 capabilities.push(WIDGETS_CAPABILITY);
+                capabilities.push(APP_THEMES_CAPABILITY);
             }
         }
         if matches!(role, Role::SignedIn { .. }) {
@@ -1003,6 +1071,9 @@ impl<S: Shell> Host<S> {
             && self.info.app.is_none()
         {
             capabilities.push(MENU_BAR_CAPABILITY);
+        }
+        if matches!(role, Role::SignedIn { .. }) && self.serves_under(minor) {
+            capabilities.extend(SERVERS_CAPABILITIES);
         }
         if self.announcements.get().is_some() {
             capabilities.push(ANNOUNCEMENTS_CAPABILITY);
@@ -1048,6 +1119,15 @@ impl<S: Shell> Host<S> {
         Ok(json!({ "opened": self.shell.open_url(url.as_str()) }))
     }
 
+    fn copy(&self, data: &Value) -> Result<Value, String> {
+        let text = data
+            .get("text")
+            .and_then(Value::as_str)
+            .filter(|text| text.len() <= MAX_COPIED)
+            .ok_or("no text this host copies")?;
+        Ok(json!({ "copied": self.shell.copy(text) }))
+    }
+
     // ---- sessions ----
 
     /// A request of the UI was refused `data.token`.
@@ -1075,10 +1155,16 @@ impl<S: Shell> Host<S> {
             if state.refused.iter().any(|refused| refused == token) {
                 return;
             }
+            let directory = self.account_directory(&mut state, origin);
             if !state.store.expire(origin, token) {
                 return;
             }
+            if let Some(directory) = directory {
+                let origin = origin.to_owned();
+                self.media_job(move |center| center.ended(&origin, &directory));
+            }
             state.refused.push(token.to_owned());
+            state.accounts.end_unshown(origin);
             self.forget_notices(&mut state, origin);
             self.forget_menu_bar(&mut state, origin);
             // Also when what asked is an engine the user left: they may
@@ -1121,8 +1207,13 @@ impl<S: Shell> Host<S> {
             state.nudge();
         }
         self.check_session();
-        self.refresh_theme();
+        self.refresh_themes(&ThemeChange::All, Tell::IfChanged);
         self.check_login_item();
+        self.look_for_app_actions();
+        // The user may have changed them, here or elsewhere.
+        if let Some(sessions) = self.sessions_shown() {
+            sessions.read_preferences();
+        }
     }
 
     /// Asks the running engine's instance whether its session lives, at
@@ -1167,10 +1258,11 @@ impl<S: Shell> Host<S> {
         let (host, origin, token) = (self.clone(), origin.to_owned(), token.to_owned());
         Some(self.runtime.spawn(async move {
             let answer = host.instances.session_user(&origin, &token).await;
-            host.state().asking.retain(|asking| *asking != token);
             if answer == Err(StatusError::Unauthorized) {
                 host.expire(&origin, &token);
             }
+            host.state().asking.retain(|asking| *asking != token);
+            host.asked.notify_waiters();
         }))
     }
 
@@ -1182,7 +1274,7 @@ impl<S: Shell> Host<S> {
         // 1. Blocks at once: no engine gets the session, and no sign-in to
         // the instance and no App open begins, until the token is
         // forgotten.
-        let sessions = {
+        let (sessions, directory) = {
             let mut state = self.state();
             if state.engine.as_ref().map(|(id, _)| *id) != Some(engine) {
                 drop(state);
@@ -1197,7 +1289,9 @@ impl<S: Shell> Host<S> {
             state.signing_out = Some(origin.clone());
             self.forget_notices(&mut state, &origin);
             self.forget_menu_bar(&mut state, &origin);
-            state.apps.take().map(|(_, sessions)| sessions)
+            self.forget_app_actions(&mut state, &origin);
+            let directory = self.account_directory(&mut state, &origin);
+            (state.accounts.take(&origin), directory)
         };
         self.stop_downloads(&origin);
         // 2. Every App session of the engine ends (`signed_out`).
@@ -1213,6 +1307,8 @@ impl<S: Shell> Host<S> {
                 Some(sessions) => sessions.settled().await,
                 None => true,
             };
+            // So does the player, which outlives them.
+            let settled = host.stop_media(&origin, directory).await && settled;
             // The list says signed out before anything moves aside: an app
             // that stops from here comes back signed out, and its launch
             // moves aside what is left ([`Self::launch`]), so it is never
@@ -1363,79 +1459,29 @@ impl<S: Shell> Host<S> {
             reply(Ok(OpenFailure::signed_out().answer()));
             return;
         };
+        let (host, origin) = (self.clone(), origin.to_owned());
         self.runtime.spawn(async move {
             reply(Ok(match request {
-                Asked::App(request) => sessions.open(request).await,
+                Asked::App(request) => {
+                    let itself = request.widget.is_none().then(|| request.app_id.clone());
+                    let opened = sessions.open(request).await;
+                    if let (Some(app_id), None) = (itself, opened.get("error")) {
+                        host.app_was_opened(&origin, &app_id);
+                    }
+                    opened
+                }
                 Asked::Page(path) => sessions.open_page(&path).await,
             }));
         });
     }
 
-    /// The App sessions of `engine`, made if it has none: while it runs
-    /// signed in to `origin`, with no sign-out under way.
-    fn sessions_for(
-        self: &Arc<Self>,
-        state: &mut State,
-        apps: &HostApps,
-        engine: EngineId,
-        origin: &str,
-    ) -> Option<Arc<AppSessions>> {
-        if state.engine.as_ref().map(|(id, _)| *id) != Some(engine)
-            || state.signing_out.as_deref() == Some(origin)
-        {
-            return None;
-        }
-        if let Some((id, sessions)) = &state.apps
-            && *id == engine
-        {
-            // They may be older than the UI's hello, which tells what it
-            // can do: a menu bar action makes them too.
-            sessions.offer(self.offered(state));
-            return Some(sessions.clone());
-        }
-        let session = state.store.session(origin)?;
-        let storage = state.store.storage(origin)?;
-        let data = state.store.app_storage(origin)?;
-        let cache = self.packages.as_ref()?.cache.clone();
-        let account_dir = app_data::account_dir(&apps.data, &data, &session.user.id);
-        let account = Account {
-            origin: origin.to_owned(),
-            token: session.token.clone(),
-            cache: account_dir.join(app_data::CACHE),
-            storage: account_dir,
-            platform: self.info.platform.clone(),
-            offered: self.offered(state),
-            stays: self.info.app.is_some(),
-        };
-        let events = Arc::new(EngineEvents {
-            host: Arc::downgrade(self),
-            engine,
-            origin: origin.to_owned(),
-            token: session.token,
-        });
-        let sessions = AppSessions::new(
-            account,
-            self.instances.clone(),
-            self.runtime.clone(),
-            Arc::new(AppPackages::new(
-                apps.packages.join(&storage),
-                &storage,
-                cache,
-            )),
-            apps.runner.clone(),
-            events,
-        );
-        state.apps = Some((engine, sessions.clone()));
-        Some(sessions)
-    }
-
     /// The App sessions of `engine`, if it opened any.
     fn apps_of(&self, engine: EngineId) -> Option<Arc<AppSessions>> {
-        self.state()
-            .apps
-            .as_ref()
-            .filter(|(id, _)| *id == engine)
-            .map(|(_, sessions)| sessions.clone())
+        self.state().accounts.of_engine(engine)
+    }
+
+    fn sessions_shown(&self) -> Option<Arc<AppSessions>> {
+        self.state().accounts.shown()
     }
 
     fn apps_attach(&self, engine: EngineId, data: &Value, reply: Reply) {
@@ -1478,16 +1524,15 @@ impl<S: Shell> Host<S> {
     /// The platform ended App session `session` itself (its page crashed,
     /// a web App landed on the sign-in page): the UI hears why. Any thread.
     pub fn app_ended(&self, session: &str, reason: Ended) {
-        let apps = self.state().apps.clone();
-        if let Some((_, sessions)) = apps {
+        let accounts = self.state().accounts.all();
+        if let Some(sessions) = accounts.iter().find(|it| it.runs(session)) {
             sessions.end(session, reason);
         }
     }
 
     /// The page of the instance in `session` moved to `url`. Any thread.
     pub fn page_at(&self, session: &str, url: &str) {
-        let apps = self.state().apps.clone();
-        if let Some((_, sessions)) = apps {
+        if let Some(sessions) = self.sessions_shown() {
             sessions.page_at(session, url);
         }
     }
@@ -1495,135 +1540,9 @@ impl<S: Shell> Host<S> {
     /// The App sessions on screen now, as the platform sees them. Any
     /// thread.
     pub fn apps_visible(&self, visible: &HashSet<String>) {
-        let apps = self.state().apps.clone();
-        if let Some((_, sessions)) = apps {
+        if let Some(sessions) = self.sessions_shown() {
             sessions.set_visible(visible);
         }
-    }
-
-    // ---- the theme ----
-
-    fn theme_get(self: &Arc<Self>, origin: String, reply: Reply) {
-        // The envelope of `docs/app-native-runtime.md` ("Host bridge").
-        self.theme_of(
-            origin,
-            Box::new(move |theme| match theme {
-                Some(theme) => reply(Ok(json!({ "ok": true, "theme": theme }))),
-                None => reply(Err("the theme is not available".into())),
-            }),
-        );
-    }
-
-    /// The user's theme on `origin`: the one read for its session, else
-    /// read now.
-    fn theme_of(self: &Arc<Self>, origin: String, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
-        let cached = {
-            let mut state = self.state();
-            let token = state.store.session(&origin).map(|session| session.token);
-            state
-                .theme
-                .as_ref()
-                .filter(|(o, t, _)| *o == origin && Some(t) == token.as_ref())
-                .map(|(_, _, theme)| theme.clone())
-        };
-        if let Some(theme) = cached {
-            reply(Some(theme));
-            return;
-        }
-        let host = self.clone();
-        self.runtime.spawn(async move {
-            reply(host.read_theme(&origin, None).await);
-        });
-    }
-
-    fn theme_changed(self: &Arc<Self>, engine: EngineId, origin: String) {
-        let host = self.clone();
-        self.runtime.spawn(async move {
-            host.read_theme(&origin, Some((engine, Tell::Always))).await;
-        });
-    }
-
-    /// The user may have changed their theme elsewhere (a page of the
-    /// instance in this app, the web, another device): the instance said so,
-    /// or the app came back to the foreground.
-    fn refresh_theme(self: &Arc<Self>) {
-        let (engine, origin) = {
-            let state = self.state();
-            match &state.engine {
-                Some((engine, Role::SignedIn { origin }))
-                    if state.signing_out.as_ref() != Some(origin) =>
-                {
-                    (*engine, origin.clone())
-                }
-                _ => return,
-            }
-        };
-        let host = self.clone();
-        self.runtime.spawn(async move {
-            host.read_theme(&origin, Some((engine, Tell::IfChanged)))
-                .await;
-        });
-    }
-
-    /// Reads the user's theme, and sends it to the engine `to` names while
-    /// that one runs, and to its App sessions. A read is kept and sent only
-    /// if no read begun after it was: themes reach the engine in the order
-    /// they were asked for, and one that comes too late gives the theme
-    /// kept since. One that ends after its session did is dropped: it is
-    /// not the user's now.
-    async fn read_theme(&self, origin: &str, to: Option<(EngineId, Tell)>) -> Option<Value> {
-        let (session, read) = {
-            let mut state = self.state();
-            state.theme_reads += 1;
-            (state.store.session(origin)?, state.theme_reads)
-        };
-        let theme = self
-            .instances
-            .native_theme(&session.origin, &session.token)
-            .await
-            .ok()?;
-        let mut state = self.state();
-        if state.store.session(origin).map(|now| now.token) != Some(session.token.clone()) {
-            return None;
-        }
-        let had = state
-            .theme
-            .as_ref()
-            .filter(|(o, t, _)| o == origin && *t == session.token)
-            .map(|(_, _, theme)| theme.clone());
-        if read < state.theme_kept {
-            return had;
-        }
-        state.theme_kept = read;
-        let changed = had.as_ref() != Some(&theme);
-        state.theme = Some((origin.to_owned(), session.token, theme.clone()));
-        // An engine of the instance that started since may have been
-        // given the theme before this one: it hears of the change
-        // whichever engine this was read for.
-        let engine = match &state.engine {
-            Some((id, Role::SignedIn { origin: shown })) if shown == origin => Some(*id),
-            _ => None,
-        };
-        let told = match to {
-            Some((asked, Tell::Always)) if engine == Some(asked) => true,
-            Some(_) => changed,
-            None => changed && had.is_some(),
-        };
-        if engine.is_some() {
-            self.shell.show_ground(Ground::of(&theme));
-        }
-        if let Some(engine) = engine.filter(|_| told) {
-            // Under the lock, so a later read cannot be sent first.
-            self.shell
-                .send(engine, THEME_EVENT, json!({ "theme": theme.clone() }));
-            // The engine's App sessions hear it too.
-            if let Some((id, sessions)) = &state.apps
-                && *id == engine
-            {
-                sessions.theme_changed(&theme);
-            }
-        }
-        Some(theme)
     }
 
     // ---- the picker ----
@@ -1673,7 +1592,7 @@ impl<S: Shell> Host<S> {
         // Gone from this device first, before any request: while the
         // instance takes its time, no picker can select it or sign in to
         // it, and adding it again starts afresh.
-        let (token, storage, app_storage) = {
+        let (token, storage, app_storage, sessions, directory) = {
             let mut state = self.state();
             if !state.store.contains(&origin) {
                 drop(state);
@@ -1686,6 +1605,7 @@ impl<S: Shell> Host<S> {
                 attempt.cancel.cancel();
             }
             let token = state.store.any_token(&origin);
+            let directory = self.account_directory(&mut state, &origin);
             let storage = state.store.storage(&origin);
             let app_storage = state.store.app_storage(&origin);
             // The list decides: a failure leaves it saved, storage and all,
@@ -1696,17 +1616,20 @@ impl<S: Shell> Host<S> {
                 reply(Err(format!("{origin} was not removed")));
                 return;
             }
-            if state.theme.as_ref().is_some_and(|(o, _, _)| *o == origin) {
-                state.theme = None;
-            }
+            state.themes.forget(&origin);
+            self.forget_app_actions(&mut state, &origin);
             self.forget_notices(&mut state, &origin);
             self.forget_menu_bar(&mut state, &origin);
             if let Some(storage) = &storage {
                 state.bar.forget(storage);
             }
-            (token, storage, app_storage)
+            let sessions = state.accounts.take(&origin);
+            (token, storage, app_storage, sessions, directory)
         };
         self.stop_downloads(&origin);
+        if let Some(sessions) = &sessions {
+            sessions.end_all(Ended::SignedOut);
+        }
         // Named by no entry now, and never again: an origin saved again
         // gets storage of its own.
         if let Some(storage) = storage {
@@ -1719,10 +1642,16 @@ impl<S: Shell> Host<S> {
             if let Some(apps) = self.apps.get() {
                 let mut dirs = vec![apps.data.join(&storage), apps.packages.join(&storage)];
                 dirs.extend(app_storage.map(|name| apps.data.join(name)));
-                self.runtime.spawn_blocking(move || {
-                    for dir in dirs {
-                        app_data::delete(&dir);
+                let (host, origin) = (self.clone(), origin.clone());
+                self.runtime.spawn(async move {
+                    // An engine that stops writes back what it saved, and
+                    // what plays its place until it stops.
+                    if let Some(sessions) = sessions {
+                        sessions.settled().await;
                     }
+                    host.stop_media(&origin, directory).await;
+                    let delete = move || dirs.iter().for_each(|dir| app_data::delete(dir));
+                    let _ = tokio::task::spawn_blocking(delete).await;
                 });
             }
         }
@@ -2009,17 +1938,21 @@ impl<S: Shell> Host<S> {
                 Err(Some(Late))
             } else {
                 state.attempt = None;
+                let directory = self.account_directory(&mut state, origin);
                 match state.store.sign_in(origin, &token, user) {
                     Ok(previous) => {
+                        state.accounts.end(origin);
                         state.refused.retain(|refused| *refused != token);
-                        Ok(previous)
+                        Ok((previous, directory))
                     }
                     Err(failure) => Err(Some(Unsaved(failure))),
                 }
             }
         };
         match saved {
-            Ok(previous) => {
+            Ok((previous, directory)) => {
+                // What played with the session this one replaces.
+                self.stop_media(origin, directory).await;
                 if let Some(previous) = previous {
                     self.revoke_later(origin, previous);
                 }
@@ -2098,72 +2031,6 @@ fn session_json(session: &Session) -> Value {
         "token": session.token,
         "user": session.user.to_json(),
     })
-}
-
-/// What an engine's App sessions tell it, and ask of it.
-struct EngineEvents<S: Shell> {
-    host: Weak<Host<S>>,
-    engine: EngineId,
-    origin: String,
-    /// The session the Apps run with.
-    token: String,
-}
-
-impl<S: Shell> AccountEvents for EngineEvents<S> {
-    fn closed(&self, session: &str, reason: Ended) {
-        if let Some(host) = self.host.upgrade() {
-            host.shell.send(
-                self.engine,
-                APPS_CLOSED,
-                json!({ "sessionId": session, "reason": reason.as_str() }),
-            );
-        }
-    }
-
-    fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
-        match self.host.upgrade() {
-            Some(host) => host.theme_of(self.origin.clone(), reply),
-            None => reply(None),
-        }
-    }
-
-    fn navigate(&self, session: &str, slug: &str, route: &str) {
-        if let Some(host) = self.host.upgrade()
-            && !host.leaves_for(&self.origin, slug, route)
-        {
-            host.uncover(Leaves::If(session));
-            host.shell.send(
-                self.engine,
-                APPS_NAVIGATE,
-                json!({ "sessionId": session, "slug": slug, "route": route }),
-            );
-        }
-    }
-
-    fn widget(&self, session: &str, report: WidgetReport) {
-        let Some(host) = self.host.upgrade() else {
-            return;
-        };
-        let (event, data) = match report {
-            WidgetReport::Started => (WIDGETS_STARTED, json!({ "sessionId": session })),
-            WidgetReport::Refreshable(supported) => (
-                WIDGETS_REFRESHABLE,
-                json!({ "sessionId": session, "supported": supported }),
-            ),
-            WidgetReport::Refreshed { request_id, ok } => (
-                WIDGETS_REFRESHED,
-                json!({ "sessionId": session, "requestId": request_id, "ok": ok }),
-            ),
-        };
-        host.shell.send(self.engine, event, data);
-    }
-
-    /// A call for an App was refused with 401.
-    fn unauthorized(&self) {
-        if let Some(host) = self.host.upgrade() {
-            host.ask_session(&self.origin, &self.token);
-        }
-    }
 }
 
 #[cfg(test)]

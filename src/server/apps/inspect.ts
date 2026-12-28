@@ -12,6 +12,7 @@ import {
   extraPermissionsView,
 } from '~/extra-permissions';
 import { listDeployments } from './manage';
+import type { RollbackBlockedCode } from './rollback-policy';
 import {
   effectiveNativeGrants,
   type EffectiveNativeGrant,
@@ -26,20 +27,21 @@ import { countKv } from './kv';
 import { isAppRunning } from './runtime';
 import { listCronJobs } from './scheduler';
 
-/** Capability flags in the same order the management UI lists them. */
-const CAPABILITY_KEYS = [
-  'frontend',
-  'widgets',
-  'backend',
-  'database',
-  'cron',
-  'webhook',
-  'storage',
-  'kv',
-  'dataTable',
-  'notifications',
-  'ai',
-] as const satisfies readonly (keyof AppCapabilities)[];
+/** Every capability flag, in the order the management UI lists them. */
+const CAPABILITY_KEYS = Object.keys({
+  frontend: true,
+  widgets: true,
+  backend: true,
+  tasks: true,
+  database: true,
+  cron: true,
+  webhook: true,
+  storage: true,
+  kv: true,
+  dataTable: true,
+  notifications: true,
+  ai: true,
+} satisfies Record<keyof AppCapabilities, true>) as (keyof AppCapabilities)[];
 
 function enabledCapabilities(
   caps: AppCapabilities | null | undefined,
@@ -106,13 +108,19 @@ export type AgentDeploymentSummary = {
   id: string;
   version: number;
   status: string;
+  message: string | null;
   error: string | null;
   createdAt: string;
   isCurrent: boolean;
   canRollback: boolean;
   rollbackBlockedReason: string | null;
+  rollbackBlockedCode: RollbackBlockedCode | null;
   sourceCommit: string | null;
+  /** Whether it can be built again; `null` when the lookup failed. */
+  sourceOnMaster: boolean | null;
   sourceTag: string | null;
+  hasArtifact: boolean;
+  hasBuildLog: boolean;
   dataSchemaMismatch: boolean;
   compatibility: AppCompatibility;
 };
@@ -307,13 +315,18 @@ export async function getAppDetailForAgent(
       id: d.id,
       version: d.version,
       status: d.status,
+      message: d.message,
       error: d.error,
       createdAt: d.createdAt,
       isCurrent: d.isCurrent,
       canRollback: d.canRollback,
       rollbackBlockedReason: d.rollbackBlockedReason,
+      rollbackBlockedCode: d.rollbackBlockedCode,
       sourceCommit: d.sourceCommit,
+      sourceOnMaster: d.sourceOnMaster,
       sourceTag: d.sourceTag,
+      hasArtifact: d.hasArtifact,
+      hasBuildLog: d.hasBuildLog,
       dataSchemaMismatch: d.dataSchemaMismatch,
       compatibility: d.compatibility,
     })),

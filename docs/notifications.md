@@ -848,15 +848,16 @@ are time-ordered. The actions are:
 
 For `x` it adds the answer summary (`s`) to the body and sets no category.
 
-Buttons and text replies are sent natively by `PushController`
-(`clients/ios/App/Sources/Push.swift`), so they work when iOS wakes the app
-only in the background, without the platform UI or the user's session. Two
-signatures protect this path:
+Buttons and text replies are sent natively by `HatchReplyDelegate`
+(`modules/hatch-push-keys`). That delegate joins expo-notifications'
+`NotificationCenterManager`, so it works when iOS wakes only the background,
+without the JavaScript runtime or the user's session. Two signatures protect
+this path:
 
 - The shared APNs key lets anyone who knows a device token send it a push
   that skips the extension. So the extension signs
   `(origin, notification id, field)` with a key derived from the device key
-  (`hatch-reply-tap-v1`), and the app sends nothing without that
+  (`hatch-reply-tap-v1`), and the delegate sends nothing without that
   signature and a matching category.
 - The request carries `x-hatch-kid`, `x-hatch-timestamp` and
   `x-hatch-signature`: an HMAC with another derived key (`hatch-response-v1`)
@@ -867,8 +868,8 @@ signatures protect this path:
   the device owner's (`via: push`).
 
 When the request fails or someone answered first, the phone shows a local
-notification saying so. "Answer…" opens the notification in the app. Once
-answered, the next device delivery
+notification saying so. The JavaScript tap handler ignores these actions and
+opens the notification for "Answer…". Once answered, the next device delivery
 replaces the shown notification passively, without its actions.
 
 ## Web UI
@@ -911,6 +912,11 @@ the delivery log (filters, deliveries, answer deliveries), and
 notification by its title (text) or summary (Markdown and cards); the detail
 shows the rendered content, the summary and the Markdown source or canonical
 card markup.
+
+The NSH platform UI (the native apps, and the web UI with `HATCH_WEB_UI=nsh`)
+has the same log as a page of its Notifications section, with the same filters,
+last received first. Its detail also retries a failed delivery, of the
+notification or of an answer (`RetryDelivery`, `hatch notification retry`).
 
 ## Management API
 

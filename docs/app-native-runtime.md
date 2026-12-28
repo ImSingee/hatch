@@ -117,8 +117,9 @@ The native shells are released apart from the platform, and people update
 the platform and their apps separately, so an upgrade goes in two steps:
 
 1. **The apps first.** The iOS and Android apps
-   (`clients/phone-core/nsh-sdk.json`, and the `com.longbridge.nsh:nsh` coordinate
-   in `clients/android/app/build.gradle`) and the desktop app
+   (`mobile/native/nsh-sdk.json`, and the `com.longbridge.nsh:nsh` coordinate
+   in `clients/android/app/build.gradle` and
+   `mobile/native/android/runtime/build.gradle`) and the desktop app
    (`clients/desktop/Cargo.toml`) move to the new runtime and are
    released while the platform still builds with the old one. A newer runtime
    runs the packages older releases built, their bytecode too while its
@@ -501,24 +502,26 @@ pages to their own origin is later work.
 
 A native App holds no credentials and no network grant. Its supported way to
 reach the platform is `host.call(name, args)`, answered by the shell with its
-own session. On the web this is not an isolation boundary: the NSH grant
-governs NSH-managed requests, but the App runs in a page that is same-origin
-with the platform (see the trust model above), so shells must not rely on
-the bridge to authorize what web App code can reach. The grant is exactly these names, plus the
+own session. On the web this is not an isolation boundary: the NSH grant governs
+NSH-managed requests, but the App runs in a page that is same-origin with the
+platform (see the trust model above), so shells must not rely on the bridge to
+authorize what web App code can reach. The grant is exactly these names, the
+calls of [Files, links, the clipboard and
+sharing](#files-links-the-clipboard-and-sharing) for the App itself, and the
 prefix `hatch.native.<id>.*` of each native capability the App holds (see
 [Native capabilities](#native-capabilities)):
 
-| Name                    | Arguments                                                                                                         | Answer (`ok: true`)                                                     |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `hatch.rpc`             | `{ service, method, message }`: a unary method of the App's own proto; `message` is Connect JSON (any JSON value) | `{ message, header }`                                                   |
-| `hatch.data.query`      | `{ body }`: a Data API query                                                                                      | `{ result }`                                                            |
-| `hatch.data.mutate`     | `{ body }`: `{ operations }`                                                                                      | `{ result }`                                                            |
-| `hatch.data.events`     | `{ table, since }`                                                                                                | `{ events: [{ revision?, reset }] }`, possibly empty after a wait       |
-| `hatch.theme.get`       | `{}`                                                                                                              | `{ theme }` (NSH `cssVars`)                                             |
-| `hatch.nav.setTitle`    | `{ title }` (string up to 256, or null)                                                                           | `{}`                                                                    |
-| `hatch.nav.setRoute`    | `{ route }`: raw fragment without `#`                                                                             | `{}`                                                                    |
-| `hatch.nav.open`        | `{ slug, route? }`; Hatch's apps refuse one off screen (`not_in_front`)                                           | `{}`                                                                    |
-| `hatch.native.supports` | `{}`                                                                                                              | `{ capabilities, offered, granted, catalogVersion }` (empty on the web) |
+| Name                    | Arguments                                                                                                         | Answer (`ok: true`)                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `hatch.rpc`             | `{ service, method, message }`: a unary method of the App's own proto; `message` is Connect JSON (any JSON value) | `{ message, header }`                                                                           |
+| `hatch.data.query`      | `{ body }`: a Data API query                                                                                      | `{ result }`                                                                                    |
+| `hatch.data.mutate`     | `{ body }`: `{ operations }`                                                                                      | `{ result }`                                                                                    |
+| `hatch.data.events`     | `{ table, since }`                                                                                                | `{ events: [{ revision?, reset }] }`, possibly empty after a wait                               |
+| `hatch.theme.get`       | `{}`                                                                                                              | `{ theme }` (NSH `cssVars`)                                                                     |
+| `hatch.nav.setTitle`    | `{ title }` (string up to 256, or null)                                                                           | `{}`                                                                                            |
+| `hatch.nav.setRoute`    | `{ route }`: raw fragment without `#`                                                                             | `{}`                                                                                            |
+| `hatch.nav.open`        | `{ slug, route? }`; Hatch's apps refuse one off screen (`not_in_front`)                                           | `{}`                                                                                            |
+| `hatch.native.supports` | `{}`                                                                                                              | `{ capabilities, offered, granted, catalogVersion, device }` (the first three empty on the web) |
 
 An App with native widgets is also granted two widget reports
 (`NATIVE_WIDGET_HOST_CALLS`), sent with `host.post` by `@hatch/app/widget`;
@@ -566,7 +569,13 @@ so a shell without widgets never refuses a call from an App session.
   (an update notice, say) is delivered when the App subscribes; a navigation
   that arrives before the App starts becomes its start route instead.
 - Start parameters (`host.params`): `{ route, platform?, deviceOS?,
-  packageBuild?, surface?, units? }`. `surface` is `app` (or absent) for the App, or
+  packageBuild?, theme?, surface?, units? }`. `theme` is the theme the shell
+  has as it starts the App (what `hatch.theme.get` answers): `@hatch/ui` draws
+  the first frame in it, so a dark theme does not start light. A native shell
+  that has none yet, or an older one, leaves it out, and the App draws in its
+  built-in theme until `hatch.theme.get` answers; the web player always leaves
+  it out, because its page is written with the theme
+  ([Theme](#theme)). `surface` is `app` (or absent) for the App, or
   `widget:<id>` for one of its native widgets, which `@hatch/ui`'s `mount`
   then renders alone; an engine with no window has `glance-action`
   ([glance.md](glance.md#taps)), `background-task`
@@ -602,6 +611,178 @@ and `createAppDataClient` (the Data Table client over the bridge).
 `@hatch/app/native/rpc` provides `createAppTransport()`, a Connect transport
 using the JSON codec over `hatch.rpc`; its `stream` method fails with
 `unimplemented`.
+
+## Files, links, the clipboard and sharing
+
+Every native App can have the user pick files, give the user a file, open a
+link, copy a text and offer a text, a link or a file in the system's share
+sheet. It is part of the base every App has: no catalog entry,
+no declaration in the manifest, no grant, no consent and no dialog that asks.
+`@hatch/app/native` offers it as `device`; NSH's own file, clipboard, URL
+and share access stays off.
+
+The shell does the work, and the App gets no more than it needs. It holds an
+id of a file the user picked, never a path. It cannot name an address outside
+its own webhook, holds no token, and cannot read the clipboard.
+
+The calls (`NATIVE_DEVICE_CALLS`) are declared by every package and granted to
+an App's own session only. A widget, the engine a background task or a glance
+action starts, and any other engine without a window has none of them:
+`hatch.native.supports` answers `device: []` there, and `['files', 'links',
+'clipboard', 'share']` where the calls work, without `share` on a system that
+has no share sheet. "Screen" in the table: refused with
+`not_in_front` unless the user sees the App at that moment. Calls that wait
+for the user or the network are sent without a timeout.
+
+| Call                    | Arguments                                                                     | Answer (`ok: true`)                                                             | Screen |
+| ----------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------ |
+| `hatch.files.pick`      | `{ source: 'files' \| 'photos', types?, videos?, multiple? }`                 | `{ files: [{ id, name, size, type }] }`, empty when the user picks none         | yes    |
+| `hatch.files.read`      | `{ id }`                                                                      | `{ content }` (base64)                                                          | no     |
+| `hatch.files.upload`    | `{ transfer, id, path, method: 'POST' \| 'PUT' }`                             | `{ status, type, body }`                                                        | no     |
+| `hatch.files.save`      | `{ transfer, path, name? }` or `{ transfer, name, type?, content }` (base64)  | `{ result: 'saved' \| 'cancelled' }`, or the backend's `{ status, type, body }` | yes    |
+| `hatch.files.cancel`    | `{ transfer }`                                                                | `{}`, also for one that ended                                                   | no     |
+| `hatch.files.release`   | `{ ids }`                                                                     | `{}`, also for unknown ids                                                      | no     |
+| `hatch.links.open`      | `{ url }`                                                                     | `{}`                                                                            | yes    |
+| `hatch.clipboard.write` | `{ text }`                                                                    | `{}`                                                                            | yes    |
+| `hatch.share.open`      | `{ text?, url? }`, `{ transfer, id }`, or `transfer` and a file as for `save` | `{}` once the sheet shows, or the backend's `{ status, type, body }`            | yes    |
+
+`transfer` is an id the App makes, so that a cancel can overtake the answer.
+A cancel ends its transfer however soon it comes after the call, until a
+phone's system picker asks the user where a saved file goes: that file is theirs
+to place. The call then answers `saved` if they saved it, and `cancelled` as an
+error (the SDK rejects with the signal's reason) if they did not.
+The event `hatch.files.progress` `{ transfer, sent, total }` comes at most four
+times a second for each upload, and once more when all of it is sent.
+
+**On screen, and off it.** Picking, saving, opening a link, copying and sharing
+need the App on screen, and one that has not shown yet does not count. Reading
+and uploading what the user already picked does not: it goes on after the user
+turned to something else, for as long as the App's session lives. An upload does
+not keep a hidden App alive past the user's background minutes. So code that
+runs on while the App is hidden (a timer, a `watch`, a handler of an event) can
+send a picked file, but cannot save one, open a link, copy or share. A
+background task that runs in the open App
+([background-tasks.md](background-tasks.md)) is such code; one that runs in an
+engine of its own can do none of it.
+
+**Where a request goes.** `path` is a path of the App's own webhook, as with
+[media](media.md) ("Where the token goes"): checked as it is written and once
+more as the finished URL, which must be under `/api/app/<own id>/hook/`. No
+redirect is followed, wherever it leads (`not_allowed`). An upload carries
+`x-hatch-body: streamed` and the file's type
+([app-webhooks.md](app-webhooks.md)). The backend's status reaches the App,
+and the SDK rejects one outside 2xx with the code `refused`. A 401 ends no
+session by itself: the shell asks `AuthService.GetStatus`. The shells run the
+cases of `mobile/native/fixtures/media/addresses.json`.
+
+**Links** are `http:` and `https:` with a host and without a user name before
+it, `mailto:` and `tel:`, in printable ASCII and at most 8192 bytes; anything
+else is `not_allowed`. The shells run the cases of
+`mobile/native/fixtures/device/links.json`. They open in the system's browser
+or the application for them, also a link to the instance. `openApp` opens
+another App.
+
+**Sharing.** A text, a link, both, or one file; only `http:` and `https:`
+links by the same rules, anything else is `not_allowed`. The answer says that
+the sheet shows, and nothing more: systems differ in what they tell, so an App
+never hears whether or where the user shared. A file comes from what the user
+picked, from the App's webhook or from what the App made, never from a path.
+A file that comes from the backend is fetched first, and the App must still be
+on screen when it is there. The client writes such a file to a folder of its
+own among the system's temporary files, which no backup takes. One that never
+reached the sheet is deleted at once, any other an hour after it did or when the
+client next starts: whoever gets the file reads it when it likes.
+
+| What                                                 | Limit                | Beyond it     |
+| ---------------------------------------------------- | -------------------- | ------------- |
+| A file the App reads, or makes itself                | 8 MiB                | `too_large`   |
+| Files in one pick, and held by an App                | 50, 100              | `too_many`    |
+| Uploads, saves and shared files under way for an App | 4 (the SDK queues)   | `too_many`    |
+| The backend's answer to an upload, or its refusal    | 1 MiB                | `failed`      |
+| Text for the clipboard, or to share                  | 262,144 UTF-16 units | `too_large`   |
+| Text and link to share on Android                    | 100,000 UTF-16 units | `too_large`   |
+| An upload of which the network takes no more         | 2 minutes            | `unavailable` |
+| Silence of the backend                               | 6 minutes            | `unavailable` |
+
+A file sent to the backend, or fetched from it to be saved or shared, has no
+limit in the shell: the backend's
+`verifyUpload` has one, and the platform's rules for a webhook apply.
+
+A backend may refuse an upload before all of it is there. The platform takes
+the rest then, so the App has the answer once the file is sent, on the desktop
+at once. Someone in between who answers and takes no more, but keeps the
+connection, leaves an upload standing. On the desktop the App has that answer at
+once too. iOS tells the client of it only as the upload ends: the App gets the
+status of a refusal after the two minutes, with an empty body. Android never
+does: `unavailable`.
+
+Other codes: `needs_touch` (the web, below), `busy` (a picker, a share sheet or
+another dialog is open), `file_gone` (the file was released, belongs to another
+session or can no longer be read), `no_handler` (nothing opens this link),
+`cancelled` (the SDK rejects with the signal's reason), `invalid_argument` and
+`failed`.
+
+**Lifetime.** What the user picked belongs to one session of one App, and is
+gone as it closes; its uploads, saves and files on their way to a share sheet
+stop then. `release()` lets go of a
+file earlier; an upload of it that runs goes on.
+
+|                | iOS                     | Android                 | Mac and Windows                   | Web                                         |
+| -------------- | ----------------------- | ----------------------- | --------------------------------- | ------------------------------------------- |
+| Picking files  | the Files picker        | the system's documents  | the system's panel                | `<input type="file">`                       |
+| Picking photos | the photo picker        | the photo picker        | the same, for pictures and videos | the same                                    |
+| Saving         | the user picks a folder | the user picks a folder | the Downloads folder              | the browser's download                      |
+| A link         | the app for it          | the app for it          | the application for it            | a new tab                                   |
+| Sharing        | the share sheet         | the share sheet         | the system's share menu or window | `navigator.share`, where the browser has it |
+
+- **Phones.** Neither picker needs a permission: the App sees only what the user
+  picked. iOS gives a copy, and a photo that the camera keeps as HEIC comes as
+  JPEG where the system can make one. Android reads the file where it is,
+  copies only one whose size nobody knows, and gives a photo as it is kept,
+  but its photo picker names it by a number (`21.png`). While a system picker
+  is open the App counts as shown. An upload in the background goes on for as
+  long as the system lets Hatch run: iOS stops it after about half a minute,
+  Android may stop it with the app. It then ends with `unavailable`, or never
+  answers because the App is gone. The same holds for a file on its way from
+  the backend; one to save that is there waits for the user to come back. When Android ends Hatch while a picker is
+  open, what the user picks there reaches nobody.
+- **Desktop.** A picker goes away with its App, and when the App leaves the
+  UI's page. A file is saved as a download of the UI is
+  ([platform-ui-host.md](platform-ui-host.md), "Downloads"): under a number
+  when the name is taken, in the folder only once it is whole. The App hears
+  how it ended, not the user.
+- **Web.** Browsers let a page open a picker, open a tab, copy or share only
+  just after a press. `needs_touch` says that the press was missing or is too
+  long ago, usually because the App loaded something first. `saved` means that
+  the browser took the file; it does not say more. The browser holds the whole
+  file meanwhile. Fetching a file from the backend needs a page served over
+  https (or localhost): elsewhere saving with `path` answers
+  `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` and says why.
+- **Sharing.** On a phone a file goes to the share sheet as a copy, which
+  signing out of its instance deletes too. A name without an ending gets that
+  of the file's type, as for saving, where the system knows one for it: the `type` the App gave a file it made, or
+  the `Content-Type` of the backend's answer. So `report` of `application/pdf`
+  goes out as `report.pdf`. On Android the copy is readable for the app the
+  user picks and for no other. Android's share sheet takes less text than the
+  others, since the system hands it on in one message; a longer one goes as a
+  file. On the Mac the menu hangs where
+  the pointer is, and goes away with its App as a picker does. On Windows the
+  window is the system's, and it can outlast the App: Hatch does not close it.
+  In a browser `supports('share')` is true only where the page has
+  `navigator.share`: Safari, Chrome and Edge on most systems, over https (or
+  on localhost), not Firefox on a computer. Some browsers share no files, or
+  only some kinds (`ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`): Chrome and Edge
+  share common images, audio and video, PDF, CSV, plain text, HTML and CSS,
+  and no archive, office document or JSON file. They go by both the ending of
+  the name and the type; the player fills in a type that is missing. When
+  fetching a file took longer than the press lasts, `needs_touch` says so: the
+  App loads it first, and shares it at the next press.
+- `types` is a help in the picker, not a promise; the App checks what it got.
+  One type or ending that the device does not know makes it offer any file.
+  `type` is what the system says, and systems differ: Android calls a CSV
+  `text/comma-separated-values`.
+- An App deployed before these calls existed does not declare them. Deploy it
+  again to use them.
 
 ## Native capabilities
 
@@ -639,29 +820,42 @@ generic feature; no App ever needs a shell build of its own.
   and a grant that names param values none of which are declared (health
   granted `steps`, a deployment declaring only `sleep`) is `lapsed` and not
   in effect, so a shell never gets the capability with none of the values
-  the grant named. Deploys never change rows, so a rollback that declares a
+  the grant named. Where the catalog says that a capability without values is
+  the lesser access (`lessWithoutValues`: `device-http`, for who has the
+  link), the grant goes on without them instead. Deploys never change rows, so a rollback that declares a
   capability again restores its grant.
 - **Delivery.** `GetApp` reports the grants in effect as
   `frontend.nativeGrants` (`[{ capability, params }]`). Shells read it when
   they open the App and grant NSH the base calls plus the prefix of each
-  granted capability; NSH allows only what both the package and the grant
+  granted capability (`media` also brings NSH's own `audio`); NSH allows only what both the package and the grant
   name, so an ungranted capability's calls fail in NSH with
   `ERR_ACCESS_DENIED` before reaching the shell. NSH fixes a grant when an
   engine starts, and engines outlive the views that show them: a grant change
   applies when a shell next starts the App's engine (an open while the App is
   not running, a reload, or a start after the shell stopped it), and an App
-  already running keeps its grant until then. There is no pushed event. A
-  missing or malformed field is no grant; the open fails only when `GetApp`
+  already running keeps its grant until then. There is no pushed event, but
+  an App's [server](device-http.md) does not outlast its grant: Hatch for Mac
+  reads the grant again when the instance says that Apps changed, the iOS and
+  Android apps every 50 seconds while there is a server. A missing or malformed field is no grant; the open fails only when `GetApp`
   itself fails.
 - **Offering.** Each shell has the set of capabilities it implements: the
   native iOS client offers `background-task`
-  ([background-tasks.md](background-tasks.md)), and `widget` and
+  ([background-tasks.md](background-tasks.md)), `health`
+  ([health.md](health.md)), `media` ([media.md](media.md)), `widget` and
   `live-activity` on iOS 17 and later
-  ([glance.md](glance.md#the-ios-client)); the native Android client offers
-  `background-task`, `widget` and `live-activity`
-  ([glance.md](glance.md#android)) and `alarm` ([alarms.md](alarms.md));
-  Hatch for Mac offers `menu-bar` ([glance.md](glance.md#the-macos-menu-bar))
-  and `fullscreen` ([below](#full-screen)); the other shells offer none yet.
+  ([glance.md](glance.md#the-ios-client)), `actions` on iOS 17.2 and later
+  ([app-actions.md](app-actions.md#the-ios-client)), `alarm` on
+  iOS 26 and later ([alarms.md](alarms.md#ios)), and `device-http`
+  ([device-http.md](device-http.md#on-ios)); the native Android client offers
+  `background-task`, `media` ([media.md](media.md#on-android)), `widget` and
+  `live-activity` ([glance.md](glance.md#android)), `alarm`
+  ([alarms.md](alarms.md)), `actions`
+  ([app-actions.md](app-actions.md#the-android-client)), `fullscreen`
+  ([below](#full-screen)) and `device-http`
+  ([device-http.md](device-http.md#on-android)); Hatch for Mac offers
+  `menu-bar` ([glance.md](glance.md#the-macos-menu-bar)),
+  `media` ([media.md](media.md#on-macos)), `fullscreen` and `device-http`
+  ([device-http.md](device-http.md)); the other shells offer none yet.
   `hatch.native.supports` answers `capabilities` (offered and
   granted), `offered`, `granted` and `catalogVersion`; the web player offers
   none and answers no version. A capability call the shell does not offer
@@ -685,7 +879,8 @@ generic feature; no App ever needs a shell build of its own.
   to the device user of that account: signing out deletes it with the
   account's data, and after another account signs in the shell asks again.
   The consent scope is the capability's params (`media`: its `capture`
-  values); a wider scope asks again.
+  values; `health`: the types this client knows, on Android those its store
+  has, as the question names no other); a wider scope asks again.
   - `HostBridge` checks it before any handler of a sensitive capability; a
     handler names the methods that need none (`withoutConsent`). Without
     consent a call answers `not_consented`.
@@ -695,8 +890,12 @@ generic feature; no App ever needs a shell build of its own.
   - The user is asked only while the App itself is on screen. An App off
     screen (where it may run a background task) and a Desk widget's engine
     never ask: they may use what the user allowed before, and get
-    `not_in_front` otherwise. So does a call whose question went away
-    unanswered. An engine with no window holds no sensitive capability.
+    `not_in_front` otherwise, as does a call whose question went away
+    unanswered. A Desk widget has no `health` at all. An engine with no
+    window never asks either. It holds a
+    sensitive capability only where the grant and the user's consent on this
+    device exist already, and only for what it was started for: on a Mac to
+    start the App's [server](device-http.md#starting-again-with-hatch) again.
   - The App chooses the moment of the question and can draw over it, so an
     answer counts only once the question had the focus for a second without a
     break (`SteadyFocus`), counted anew each time something covered it; until
@@ -707,8 +906,10 @@ generic feature; no App ever needs a shell build of its own.
     again. A device that did not hear of the end before the App was granted
     it again knows of no end, and does not ask.
   - Every shell runs the cases of
-    `clients/phone-core/fixtures/native-consent/gate.json`. The Android client is
-    the first to ask, for [alarms](alarms.md). The user withdraws a consent
+    `mobile/native/fixtures/native-consent/gate.json`. The Android and
+    iOS clients ask for [alarms](alarms.md) and
+    [health data](health.md), naming each type, and Hatch for Mac and both
+    clients for the [server](device-http.md) an App has there. The user withdraws a consent
     in Me, "App permissions"
     ([platform-ui-host.md](platform-ui-host.md), `consents.list`).
 
@@ -737,7 +938,7 @@ called again while the App is full screen answers without an event.
   view, and the shell hears nothing. So while one runs no touch is needed,
   but the App may not enter in the five seconds after its full screen ended.
   Every shell that offers it runs the cases of
-  `clients/phone-core/fixtures/fullscreen/enter.json`.
+  `mobile/native/fixtures/fullscreen/enter.json`.
 - `not_in_front`: the App is not on screen, or a dialog is over it: one of the
   system's or the shell's, and on a phone any dialog, the App's own too. On a
   Mac a dialog of `@hatch/ui` is part of the App's view and stays with it.
@@ -753,8 +954,8 @@ not answer.
 
 It ends when the App calls `exit`, the user leaves, the App's session ends,
 the page the App was opened on goes away, or, on a phone, the client goes to
-the background, the device locks or the shell asks the user something (a
-consent, for example). It does not come back by itself.
+the background, the device locks, the shell shows a dialog of its own (a
+consent, for example) or a link or a tapped widget opens a page in Hatch. It does not come back by itself.
 
 On a desktop the platform UI under the App may lay itself out for the new
 width, and make the App's surface anew under another view id. So a session
@@ -789,6 +990,37 @@ does not offer it yet.
   keyboard and screen readers too. A dialog the host shows because of
   something the user did is over the App; one nobody asked for (an update) waits.
 - A window the user made full screen before the App did stays so.
+
+On Android:
+
+- A touch is a finger or a key that goes down in the App's view, and the same
+  one as it is released. One that went down elsewhere is not, nor are the
+  device's own keys (back, volume). A finger in a dialog of the App's or in a
+  system menu it opens counts too, from Android 10 on: they have windows of
+  their own, which the client tells by the context the App's engine was made
+  with (`AppWindows`).
+  A finger in the system's alert (NSH's `AlertDialog`, the confirmations of
+  `@hatch/ui`) does not: NSH makes it with the activity, as it makes the
+  platform UI's, and nothing says whose it is. An App that enters from one
+  gets `needs_touch` when it was open for more than five seconds.
+- An App that closes its dialog and enters at once is not refused: `enter`
+  waits up to a second for the dialog to go.
+- Back leaves it, by gesture, button or key, before the App hears of it; so
+  does swiping the system's bars back in. While the bars are hidden the
+  system takes the first swipe from an edge, a back gesture too, as asking
+  for them. The shell hides them in the system's default way
+  (`BEHAVIOR_DEFAULT`), in which it hears of that and leaves at once; in the
+  transient way it would not, and the user would have to go back twice.
+  With the on-screen keyboard up, a back button or key closes that first.
+- On each entry a note of the shell's own names the App and says how to
+  leave. Its time runs only while it can be read: the first time a client
+  hides the bars the system covers it with an explanation of its own.
+- NSH draws an App's dialogs and menus in windows of their own. In full
+  screen as outside it they get back first, and may be over the note. An App
+  that opens one again and again can keep the user from the page below, but
+  not from Home or the recent apps.
+- The platform UI's dialogs are such windows too and stay above the App;
+  what it draws in its own view is covered.
 
 NSH's own `statusBar` prop does nothing in an App: it needs a grant of NSH's
 that Hatch never gives, and a page that asks to hide the bar keeps it.
@@ -938,42 +1170,51 @@ theme after its first frame; and one deployed before themes became data follows
 only the accent the page passes, so it starts right but takes a later change of
 its App's theme on its next load. Deploying the App again removes both.
 
-### What the native hosts still have to do
+### Themes in the native hosts
 
-The hosts in `clients/` and the platform UI in `packages/hatch-platform-ui` do
-not know the theme of one App yet: they read `/api/theme/native` once, without
-`app`, and give every App that theme. They keep working and draw the user's
-platform theme. To follow the theme of an App:
+The hosts in `clients/` and the platform UI in `packages/hatch-platform-ui`
+draw each native App in its theme too. `clients/desktop/crates/core/src/host/themes.rs`
+and `EngineThemes` in the iOS and Android shells do the same:
 
-1. **Read it per App.** For each App session, and each engine that runs a
-   native Desk widget, read `/api/theme/native?app=<App id>` with the user's
-   token before the engine starts. Use the App's id, not its slug. An older
-   platform ignores the parameter and answers the user's theme, so no version
-   check is needed. Answer `hatch.theme.get` from it and send `hatch.theme`
-   only to that session. The platform UI's own engine keeps reading without
-   `app`.
-2. **First frame.** Paint what the App has not drawn yet (the view's ground,
-   the loading screen, on Windows the opaque widget view) in the answer's
-   `background`, not the platform's. Keep the last answer per instance, user and
-   App for the next start, and drop it with the user's other data at sign-out.
-3. **Around the App.** While an App is in front, its `appearance` decides the
-   status and navigation bars, the window's appearance on macOS and Windows and
-   what the platform UI draws around it (title bar, loading and error screens,
-   widget cards). Go back to the platform's when it leaves.
-4. **Changes.** `/api/events` sends `theme.updated { userId, accent, appId? }`.
-   With `appId`, read again for that App only; without it, or on
-   `themes.updated`, read the platform theme and every running App's, since an
-   App may follow the user's theme in part. The phone hosts follow no events:
-   `hatch.host.theme.changed` from the platform UI has to say which App changed,
-   or the host reads all of them. Also read again on return to the foreground,
-   and send `hatch.theme` only when `key` differs.
-5. **Glance widgets, Live Activities and other system surfaces** compute their
-   colors from `ThemeService.GetTheme` with `resolve`. For an App with an entry
-   in `ListAppThemes` use `GetAppTheme` with `resolve` instead. `GetAppTheme`
-   refuses (`CONFLICT`) an App that is not `native`: it takes the user's theme.
-6. **An App built as an iPhone app of its own** reads its one App's theme the
-   same way, including for its launch and sign-in screens once signed in.
-7. **The setting.** The platform UI's App page needs what the web's Manage page
-   has: `GetAppTheme`, `SetAppTheme`, `ResetAppTheme`. Deleting a theme is now
-   also refused (`CONFLICT`) while the user gave it to one of their Apps; the
-   message names them.
+- **Read per App.** An App's session, and each engine of its native Desk
+  widgets, is drawn in `/api/theme/native?app=<App id>`, read with the user's
+  token while the package is checked; widgets that start together share a read.
+  `hatch.theme.get` answers the theme kept last at once and waits only while
+  there is none; an App whose theme does not read gets the user's. The
+  platform UI's own engine reads without `app`. An older platform ignores the
+  parameter and answers the user's theme.
+- **First frame.** What an App has not drawn yet shows the theme's
+  `background`. The last answer is kept per App in the account's directory
+  (`.themes/<App id>.json`) for the next start, and goes with it at sign-out.
+  When the user's own theme changes, the answers kept for Apps that do not run
+  go: most Apps follow it, and none starts in the old one. After any other
+  change that names no App they are read again.
+- **Around the App.** Each bar goes by what lies under it. The platform UI says
+  when that is an App with a theme of its own (`hatch.host.theme.shown`,
+  `docs/platform-ui-host.md`): not beside its sidebar or list, nor under its
+  tabs or an announcement. Then the status bar, and a desktop window with its
+  title bar, go with that App's theme. Android's navigation bar lies on the
+  platform UI's own bottom bar and stays in the user's. The platform UI draws the App's title
+  bar, loading and error screens and widget cards in it
+  (`app/screens/app-themes-state.ts`). Menus, dialogs and messages, and the
+  list of Apps beside an open one, keep the user's.
+- **Changes.** The desktop follows `/api/events`: `theme.updated` with `appId`
+  reads that App's theme again; without it, and on `themes.updated`, the
+  user's and every running App's, since an App may follow the user's theme in
+  part. A phone follows no events of its own: on `hatch.host.theme.changed`,
+  which the platform UI posts when the events it follows say so, it reads all of
+  them. So does every host when it comes back to the foreground.
+  A session is sent `hatch.theme` only when its App's `key` changed.
+- **Glance widgets and Live Activities** take their colors from
+  `ThemeService.GetTheme` with `resolve`, and for an App listed in
+  `ListAppThemes` from `GetAppTheme`. That one refuses (`CONFLICT`) an App that
+  is not `native` any more: it takes the user's theme. A change shows with the
+  next read of the glances.
+- **The app made for one App** is drawn in that App's theme as a whole, the
+  platform UI's own screens included: its engine reads with `app`. Before a
+  sign-in it has the built-in theme.
+- **The browser** (`clients/web`): the player in each frame reads its App's
+  theme itself; the host tells it when to read again.
+
+The setting is on the App's page (`app/screens/AppTheme.tsx`), over
+`GetAppTheme`, `SetAppTheme` and `ResetAppTheme`.

@@ -17,14 +17,7 @@ import kotlin.test.assertTrue
  * under [grant], on a real engine that fills an empty screen, with [handlers]
  * answering its calls; done when [finished] counts down.
  */
-internal fun runFixture(name: String, grant: String, finished: CountDownLatch, handlers: (NshView) -> Unit) =
-    runFixture(name, finished) { view ->
-        assertTrue(view.setGrantedCapabilities(grant), "the grant parses")
-        handlers(view)
-    }
-
-/** Like the other [runFixture], on an engine that [configure] gives its grant too. */
-internal fun runFixture(name: String, finished: CountDownLatch, configure: (NshView) -> Unit) = withFixture(name) { pkg ->
+internal fun runFixture(name: String, grant: String, finished: CountDownLatch, handlers: (NshView) -> Unit) = withFixture(name) { pkg ->
     var failure: String? = null
     var engine: NshView? = null
     ActivityScenario.launch(EngineTestActivity::class.java).use { scenario ->
@@ -33,7 +26,8 @@ internal fun runFixture(name: String, finished: CountDownLatch, configure: (NshV
             engine = view
             activity.setContentView(FrameLayout(activity).apply { addView(view) })
             view.setErrorListener { failure = it }
-            configure(view)
+            assertTrue(view.setGrantedCapabilities(grant), "the grant parses")
+            handlers(view)
             view.runPackage(pkg)
         }
         try {

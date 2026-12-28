@@ -45,6 +45,8 @@
 	<string>$(HATCH_CENTRAL_SERVER_URL)</string>
 	<key>HatchCentralServerKeys</key>
 	<string>$(HATCH_CENTRAL_SERVER_KEYS)</string>
+	<key>HatchHealth</key>
+	<string>$(HATCH_HEALTH)</string>
 	<key>HatchReleaseChannel</key>
 	<string>$(HATCH_RELEASE_CHANNEL)</string>
 	<key>HatchApnsEnvironment</key>
@@ -60,12 +62,20 @@
 		<true/>
 	</dict>
 #endif
+	<key>NSAlarmKitUsageDescription</key>
+	<string>To ring the alarms you allow an App to set.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>To take a photo or video that you upload.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>To read the health data you allow an App to use.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>To add what you enter in an App to your health data.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>To connect to a Hatch instance on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>To record sound with a video that you upload.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>To save a picture or video that you share to your photos.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
@@ -89,6 +99,7 @@
 	</dict>
 	<key>UIBackgroundModes</key>
 	<array>
+		<string>audio</string>
 		<string>fetch</string>
 	</array>
 	<key>UILaunchScreen</key>

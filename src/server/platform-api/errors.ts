@@ -1,6 +1,9 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { create } from '@bufbuild/protobuf';
 import { PublicErrorSchema } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/error_pb';
+import { DashboardWidgetsUnavailableSchema } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/dashboard_pb';
+import { ProviderListRefusedSchema } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/provider_pb';
+import { DashboardWidgetsUnavailableError } from '~server/dashboard-errors';
 import { AppError } from '~server/errors';
 import { RunTokenError } from '~server/agent-runner/run-auth';
 import { DataMigrationApprovalRequired } from '~server/apps/data-table/migration-errors';
@@ -12,6 +15,22 @@ const definitions = {
   BAD_REQUEST: [Code.InvalidArgument, 400, 'Invalid request.'],
   APP_MANIFEST_INVALID: [Code.InvalidArgument, 400, 'App manifest is invalid.'],
   THEME_INVALID: [Code.InvalidArgument, 400, 'Theme is invalid.'],
+  THEME_NAME_TAKEN: [Code.AlreadyExists, 409, 'Another theme has this name.'],
+  THEME_LIBRARY_FULL: [
+    Code.Aborted,
+    409,
+    'The instance keeps no more custom themes. Delete one first.',
+  ],
+  THEME_ACTIVE: [
+    Code.Aborted,
+    409,
+    'This is your active theme. Activate another one first.',
+  ],
+  THEME_USED_BY_APP: [
+    Code.Aborted,
+    409,
+    'You gave this theme to an App. Give the App another one first.',
+  ],
   UNAUTHORIZED: [Code.Unauthenticated, 401, 'Authentication required.'],
   INVALID_TOKEN: [Code.Unauthenticated, 401, 'Invalid Run credential.'],
   RUN_ENDED: [Code.Unauthenticated, 401, 'Run is no longer live.'],
@@ -24,6 +43,11 @@ const definitions = {
     Code.Aborted,
     409,
     'The dashboard changed since this revision. Read it again and redo the change.',
+  ],
+  DASHBOARD_WIDGET_UNAVAILABLE: [
+    Code.Aborted,
+    409,
+    'A dashboard widget is no longer available. Leave it out and try again.',
   ],
   RESOURCE_GENERATION_CONFLICT: [
     Code.Aborted,
@@ -58,6 +82,16 @@ const definitions = {
     Code.Aborted,
     409,
     'The deployment does not accept a build package now.',
+  ],
+  DEPLOYMENT_APP_NAME_TOO_LONG: [
+    Code.Aborted,
+    409,
+    "The App's name in this version is longer than the platform takes now.",
+  ],
+  DEPLOYMENT_ARTIFACT_MISMATCH: [
+    Code.Aborted,
+    409,
+    'The files kept for this version are not the ones that were released.',
   ],
   COMMIT_NOT_ON_MASTER: [
     Code.Aborted,
@@ -149,6 +183,16 @@ const definitions = {
     409,
     'The current session cannot be signed out here.',
   ],
+  PASSWORD_INCORRECT: [
+    Code.FailedPrecondition,
+    409,
+    'The current password is not correct.',
+  ],
+  PASSWORD_NOT_SET: [
+    Code.FailedPrecondition,
+    409,
+    'This account has no password.',
+  ],
   DEVICE_NOT_REGISTERED: [
     Code.FailedPrecondition,
     409,
@@ -158,6 +202,51 @@ const definitions = {
     Code.FailedPrecondition,
     409,
     'The Live Activity has ended.',
+  ],
+  PROVIDER_MODEL_EXISTS: [
+    Code.Aborted,
+    409,
+    'The provider already has this model.',
+  ],
+  PROVIDER_HAS_IMAGE_MODELS: [
+    Code.Aborted,
+    409,
+    'This API type cannot generate images. Remove the provider’s image models first.',
+  ],
+  PROVIDER_NEEDS_CHAT_MODEL: [
+    Code.Aborted,
+    409,
+    'Add a chat model to this provider first.',
+  ],
+  PROVIDER_UNREACHABLE: [
+    Code.InvalidArgument,
+    400,
+    'The provider could not be reached.',
+  ],
+  PROVIDER_LIST_REFUSED: [
+    Code.InvalidArgument,
+    400,
+    'The provider refused to list its models.',
+  ],
+  PROVIDER_LIST_UNUSABLE: [
+    Code.InvalidArgument,
+    400,
+    'The provider did not answer with a model list. Check its base URL.',
+  ],
+  NOTIFICATION_DEVICE_PUSH_OFF: [
+    Code.Aborted,
+    409,
+    'Push was turned off on this device; turn it back on in the Hatch app.',
+  ],
+  NOTIFICATION_AGENT_NO_MODEL: [
+    Code.Aborted,
+    409,
+    'Add an AI provider with a model before sending answers to the Agent.',
+  ],
+  APNS_KEY_INVALID: [
+    Code.InvalidArgument,
+    400,
+    'The private key must be the .p8 file Apple gives for an APNs key.',
   ],
   GATEWAY_TIMEOUT: [
     Code.DeadlineExceeded,
@@ -170,6 +259,9 @@ export type PublicErrorCode = keyof typeof definitions;
 /** `AppError.code`s that are public codes too. */
 const DOMAIN_CODES = {
   'app.slug.taken': 'APP_SLUG_TAKEN',
+  'dashboard.widgetUnavailable': 'DASHBOARD_WIDGET_UNAVAILABLE',
+  'deployment.nameTooLong': 'DEPLOYMENT_APP_NAME_TOO_LONG',
+  'deployment.artifactMismatch': 'DEPLOYMENT_ARTIFACT_MISMATCH',
   'deployments.commitNotOnMaster': 'COMMIT_NOT_ON_MASTER',
   'ops.database.notProvisioned': 'APP_DATABASE_NOT_PROVISIONED',
   'nativePackages.appNotDeployed': 'APP_NOT_DEPLOYED',
@@ -187,7 +279,24 @@ const DOMAIN_CODES = {
   'appShortcut.off': 'APP_SHORTCUT_OFF',
   'homepage.unavailable': 'HOMEPAGE_UNAVAILABLE',
   'account.currentSessionRevoke': 'LOGIN_SESSION_CURRENT',
+  'account.INVALID_PASSWORD': 'PASSWORD_INCORRECT',
+  'account.CREDENTIAL_ACCOUNT_NOT_FOUND': 'PASSWORD_NOT_SET',
   'tailscale.unavailable': 'TAILSCALE_UNAVAILABLE',
+  'notifications.devicePushOff': 'NOTIFICATION_DEVICE_PUSH_OFF',
+  'notifications.agentNoModel': 'NOTIFICATION_AGENT_NO_MODEL',
+  'notifications.apnsPrivateKeyInvalid': 'APNS_KEY_INVALID',
+  'providers.duplicateModel': 'PROVIDER_MODEL_EXISTS',
+  'providers.apiTypeDropsImageModels': 'PROVIDER_HAS_IMAGE_MODELS',
+  'providers.noChatModel': 'PROVIDER_NEEDS_CHAT_MODEL',
+  'providers.unreachable': 'PROVIDER_UNREACHABLE',
+  'providers.remoteListRefused': 'PROVIDER_LIST_REFUSED',
+  'providers.remoteListNotJson': 'PROVIDER_LIST_UNUSABLE',
+  'providers.remoteListNoData': 'PROVIDER_LIST_UNUSABLE',
+  'providers.remoteListTooLarge': 'PROVIDER_LIST_UNUSABLE',
+  theme_name_taken: 'THEME_NAME_TAKEN',
+  theme_library_full: 'THEME_LIBRARY_FULL',
+  theme_active: 'THEME_ACTIVE',
+  theme_active_app: 'THEME_USED_BY_APP',
   DEVICE_NOT_REGISTERED: 'DEVICE_NOT_REGISTERED',
   GLANCE_ACTIVITY_ENDED: 'LIVE_ACTIVITY_ENDED',
 } as const satisfies Record<string, PublicErrorCode>;
@@ -234,6 +343,33 @@ export function publicError(
     return publicApiError(
       error.code === 'invalid_token' ? 'INVALID_TOKEN' : 'RUN_ENDED',
     );
+  if (error instanceof DashboardWidgetsUnavailableError && !redactDomain) {
+    const named = publicApiError('DASHBOARD_WIDGET_UNAVAILABLE', error.message);
+    named.details.push({
+      desc: DashboardWidgetsUnavailableSchema,
+      value: create(DashboardWidgetsUnavailableSchema, {
+        widgetIds: error.widgetIds,
+      }),
+    });
+    return named;
+  }
+  if (
+    error instanceof AppError &&
+    error.code === 'providers.remoteListRefused' &&
+    !redactDomain
+  ) {
+    const refused = publicApiError('PROVIDER_LIST_REFUSED', error.message);
+    const details = String(error.params?.details ?? '');
+    refused.details.push({
+      desc: ProviderListRefusedSchema,
+      value: create(ProviderListRefusedSchema, {
+        status: Number(error.params?.status ?? 0),
+        // `-` is what the Web UI shows for none.
+        details: details === '-' ? '' : details,
+      }),
+    });
+    return refused;
+  }
   // Domain errors with a stable code of their own keep it, as the Web UI
   // sees it, instead of collapsing into their HTTP status.
   if (error instanceof AppError && error.code && error.code in DOMAIN_CODES)

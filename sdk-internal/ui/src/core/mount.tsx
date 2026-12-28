@@ -4,10 +4,13 @@ import { Text } from '../display/Text';
 import { AlertDialogHost } from '../feedback/Dialog';
 import { ToastRegion } from '../feedback/Toast';
 import builtInTheme from '../theme.json';
+import { If } from './control';
 import { look } from './env';
 import { followLanguage } from './language';
+import { toastsOnPage } from './overlay';
 import { platformTheme } from './platform';
 import { followTitle } from './shell';
+import { keepTheme, scopedTokens } from './theme-scope';
 
 type ThemeVars = Record<string, string | number>;
 type ThemeDocument = { cssVars?: { theme?: ThemeVars; light?: ThemeVars } };
@@ -33,9 +36,38 @@ function themeIn(value: unknown): ThemeDocument | null {
   return isThemeDocument(message.theme) ? message.theme : null;
 }
 
-/** Sets `theme` with the platform's font where it names none of its own. */
-function applyTheme(theme: Theme & { cssVars: { theme: ThemeVars } }): void {
-  setTheme(platformTheme(theme, look));
+type EngineTheme = Theme & { cssVars: { theme: ThemeVars } };
+
+/** The engine's own theme, without the kept ones. */
+let shownTheme: EngineTheme = builtInTheme;
+
+/** Sets `theme` with the platform's font where it names none of its own, and
+ * with the colours of the themes kept for parts of the UI. */
+function applyTheme(theme: EngineTheme): void {
+  const { cssVars } = platformTheme(theme, look);
+  setTheme({
+    cssVars: { ...cssVars, light: { ...cssVars.light, ...scopedTokens() } },
+  });
+  shownTheme = theme;
+}
+
+/**
+ * Keeps `value`, a theme as a host sends one, under `name` for the parts of a
+ * shell UI drawn in it (`ThemeScope`); one kept before by that name changes
+ * where it is drawn. Whether NSH could read it.
+ */
+export function defineTheme(name: string, value: unknown): boolean {
+  const theme = themeIn(value);
+  if (!theme) return false;
+  const restore = keepTheme(name, theme.cssVars?.light ?? {});
+  try {
+    applyTheme(shownTheme);
+    return true;
+  } catch (error) {
+    restore();
+    console.warn(`@hatch/ui: a theme was not kept: ${String(error)}`);
+    return false;
+  }
 }
 
 /**
@@ -61,9 +93,15 @@ export function applyHostTheme(value: unknown): void {
   }
 }
 
-/** Follows the shell's theme: `hatch.theme.get` once, then `hatch.theme`. */
+/**
+ * Follows the shell's theme: the one it started the App with, which the
+ * first frame draws in, then `hatch.theme.get` once and `hatch.theme`. An
+ * older host starts the App with none; its first frames are the built-in
+ * theme's.
+ */
 function followHostTheme(): void {
   if (!host.available()) return;
+  applyHostTheme(host.params.theme);
   host.on('hatch.theme', applyHostTheme);
   host.call('hatch.theme.get').then(applyHostTheme, () => {
     // A host without the call keeps the built-in theme.
@@ -76,7 +114,9 @@ function Root(props: { app: Component }): JSX.Element {
   return (
     <View class="flex-1 bg-surface-window text-foreground font-sans">
       <App />
-      <ToastRegion />
+      <If when={toastsOnPage()}>
+        <ToastRegion />
+      </If>
       <AlertDialogHost />
     </View>
   );
@@ -186,7 +226,9 @@ function WidgetRoot(props: { id: string }): JSX.Element {
       >
         <Widget />
       </View>
-      <ToastRegion />
+      <If when={toastsOnPage()}>
+        <ToastRegion />
+      </If>
       <AlertDialogHost />
     </View>
   );

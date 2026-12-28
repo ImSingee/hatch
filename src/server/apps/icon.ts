@@ -18,6 +18,7 @@ import {
   removeSquareImageKey,
   writeSquareImage,
 } from '~server/images/square-image';
+import { publishPlatformEvent } from '~server/platform-events';
 import { isValidAppId } from './manifest';
 
 export const APP_ICON_SIZES = [64, 128, 256] as const;
@@ -110,6 +111,7 @@ export async function setAppIcon(
     await removeIconKeyFiles(app.id, key);
     throw new AppError('App not found.', 404, { code: 'app.notFound' });
   }
+  publishPlatformEvent({ type: 'apps.updated' });
   await removeIconKeyFiles(app.id, previous);
   return appIconView(app.id, key);
 }
@@ -128,6 +130,7 @@ export async function clearAppIcon(id: string): Promise<AppIconView> {
   const previous = await swapIconKey(app.id, null);
   if (previous === undefined)
     throw new AppError('App not found.', 404, { code: 'app.notFound' });
+  if (previous !== null) publishPlatformEvent({ type: 'apps.updated' });
   await removeIconKeyFiles(app.id, previous);
   return appIconView(app.id, null);
 }

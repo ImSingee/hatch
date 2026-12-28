@@ -40,6 +40,7 @@ import dev.hatch.shell.AppSessions
 import dev.hatch.shell.DownloadFile
 import dev.hatch.shell.FileFetch
 import dev.hatch.shell.InstancePages
+import dev.hatch.shell.NativeTheme
 import dev.hatch.shell.WebHandoff
 import dev.hatch.shell.WebProfileDirectories
 import dev.hatch.shell.WebSurface
@@ -168,6 +169,7 @@ class WebAppRunner(
     /** Asks the user for files with the system's picker; the answer comes once, null for none. False when no picker opened. */
     private val pickFiles: (Intent, (List<Uri>?) -> Unit) -> Boolean,
     private val downloads: Downloads,
+    override val userCloses: () -> Unit,
 ) : ShownRunner, Downloads.Page {
     /** It shows the instance's own pages, not an App's. */
     private val pages = scope == WebSurface.Scope.Pages
@@ -310,7 +312,7 @@ class WebAppRunner(
     }
 
     // The App's web player takes the instance's theme itself.
-    override fun theme(theme: Any) {}
+    override fun theme(theme: NativeTheme) {}
 
     /** A dialog the App showed goes, answered as cancelled, once the App leaves the screen. */
     override fun visibilityChanged(visible: Boolean) {
@@ -635,7 +637,7 @@ class WebAppRunner(
         override fun onShowFileChooser(view: WebView, picked: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
             if (stopped || !isOnScreen) return false
             val intent = params.createIntent()
-            val types = AcceptedFiles.types(params.acceptTypes.orEmpty().toList(), MimeTypeMap.getSingleton()::getMimeTypeFromExtension)
+            val types = AcceptedFiles.types(params.acceptTypes.orEmpty().toList(), MimeTypeMap.getSingleton()::getMimeTypeFromExtension, MimeTypeMap.getSingleton()::hasMimeType)
             intent.type = types.singleOrNull() ?: "*/*"
             if (types.size > 1) intent.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
             if (params.mode == FileChooserParams.MODE_OPEN_MULTIPLE) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)

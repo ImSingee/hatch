@@ -45,7 +45,8 @@ struct HatchPushReply: Decodable {
 }
 
 /// Reply actions on notifications. Keep the identifiers in sync with
-/// `PushReply` in clients/ios/HatchShellCore.
+/// `PushReply` in clients/ios/HatchShellCore, and with `HatchReplyDelegate`
+/// in mobile/modules/hatch-push-keys and mobile/src/core/push.ts.
 enum HatchReplyActions {
   static let categoryPrefix = "hatch.reply."
   static let optionPrefix = "hatch.reply.option."
@@ -250,8 +251,8 @@ final class NotificationService: UNNotificationServiceExtension {
     return SymmetricKey(data: data)
   }
 
-  /// Keep in sync with `PushSignatures` in clients/ios/HatchShellCore, which
-  /// verifies it.
+  /// Keep in sync with `PushSignatures` in clients/ios/HatchShellCore and
+  /// `HatchPushTap` in mobile/modules/hatch-push-keys, which verify it.
   static func tapSignature(origin: String, id: String, url: String, key: SymmetricKey) -> String {
     let tapKey = HKDF<SHA256>.deriveKey(
       inputKeyMaterial: key, info: Data("hatch-tap-v1".utf8), outputByteCount: 32)
@@ -269,8 +270,9 @@ final class NotificationService: UNNotificationServiceExtension {
     return Data(HMAC<SHA256>.authenticationCode(for: Data(message.utf8), using: openKey)).base64EncodedString()
   }
 
-  /// Keep in sync with `PushSignatures` in clients/ios/HatchShellCore, which
-  /// verifies it before sending an answer to `origin`.
+  /// Keep in sync with `PushSignatures` in clients/ios/HatchShellCore and
+  /// `HatchReplyTap` in mobile/modules/hatch-push-keys, which verify it
+  /// before sending an answer to `origin`.
   static func replySignature(origin: String, id: String, field: String, key: SymmetricKey) -> String {
     let replyKey = HKDF<SHA256>.deriveKey(
       inputKeyMaterial: key, info: Data("hatch-reply-tap-v1".utf8), outputByteCount: 32)
@@ -304,7 +306,8 @@ final class NotificationService: UNNotificationServiceExtension {
     content.sound = original.sound
     content.interruptionLevel = original.interruptionLevel
     content.threadIdentifier = "\(message.o)|\(message.g)"
-    // Kept as the push's `body`, which the app reads as `PushTap`.
+    // expo-notifications exposes a remote push's `body` dictionary as
+    // `data`; the iOS client reads it as `PushTap`.
     var data: [String: Any] = ["hatchNotificationId": message.id, "hatchOrigin": message.o]
     // A push that skips this extension can name any instance: the iOS
     // client switches to it without asking only with this signature.

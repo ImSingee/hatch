@@ -256,11 +256,21 @@ describe.runIf(Boolean(process.env.HATCH_BUILT_SERVER_TEST))(
       const gone = await get('/api/platform-ui/app.0123456789.js', { cookie });
       expect(gone.status).toBe(404);
       expect(gone.body.toString()).toBe('Not found');
+      // How a page asks whether they are (`isOutdated`).
+      const head = async (file: string) =>
+        (await get(file, undefined, 'HEAD')).status;
+      expect(await head([...files][0])).toBe(200);
+      expect(await head('/api/platform-ui/app.0123456789.js')).toBe(404);
 
-      // Only React has Settings; its page then leads back to the NSH UI.
-      const settings = await get('/settings', { cookie });
-      expect(settings.headers['content-security-policy']).toBeUndefined();
-      expect(settings.body.toString()).toContain('<html data-web-ui="nsh"');
+      // The CLI's sign-in page is React's in both; it leads back to the NSH UI.
+      const authorize = await get('/cli/authorize', { cookie });
+      expect(authorize.headers['content-security-policy']).toBeUndefined();
+      const marked = /<html data-web-ui="nsh" data-nsh-files="([^"]+)"/.exec(
+        authorize.body.toString(),
+      );
+      const ahead = marked![1].split(' ');
+      expect(ahead.length).toBeGreaterThan(4);
+      for (const file of ahead) expect(files).toContain(file);
     });
   },
 );

@@ -19,6 +19,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import dev.hatch.app.core.AppRequest
+import dev.hatch.app.core.AppRequestOutcome
 import dev.hatch.app.core.GlanceActionRequest
 import dev.hatch.app.core.GlanceActionResult
 import dev.hatch.app.glance.GlanceActionCenter
@@ -29,10 +31,13 @@ import dev.hatch.shell.GlanceNotification
 import dev.hatch.shell.GlanceSurface
 import dev.hatch.shell.GlanceSync
 import dev.hatch.shell.GlanceSystem
+import dev.hatch.shell.GlanceTapApps
 import dev.hatch.shell.GlanceTaps
+import dev.hatch.shell.InstanceAppSource
 import dev.hatch.shell.InstanceGlanceSource
 import dev.hatch.shell.LatestSetting
 import dev.hatch.shell.NotificationAsk
+import dev.hatch.shell.StandaloneGlanceSource
 import dev.hatch.shell.WantedByAny
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -51,20 +56,24 @@ import kotlinx.coroutines.withContext
  * 15 minutes at best while the app is closed ([GlanceRefreshWorker]).
  * On the main thread, but for [appCalled].
  */
-class Glances(private val app: HatchApplication, private val shell: Shell) : GlanceSystem {
+class Glances(private val app: HatchApplication, private val shell: Shell) : GlanceSystem, GlanceTapApps {
     private val notifications = GlanceNotifications(app)
     val headless = HeadlessApps(app, shell)
-    val taps = GlanceTaps(headless::act)
+    val taps = GlanceTaps(this, own = shell.own)
 
     val host =
         GlanceHost(
             GlanceFiles(BuiltInPlatformUi.glances(app)),
             shell.scope,
             shell.instances::session,
-            { origin, token -> InstanceGlanceSource(origin, token, shell.transport, shell.network) },
+            { origin, token ->
+                val source = InstanceGlanceSource(origin, token, shell.transport, shell.network)
+                shell.standalone?.let { StandaloneGlanceSource(source, it.links) } ?: source
+            },
             this,
             shell::sessionRefused,
             failed = { _, error -> Log.i(TAG, "a glance refresh did not finish: $error") },
+            own = shell.own,
         )
 
     private var polling: Job? = null
@@ -135,17 +144,39 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
     /** A button of a glance of [origin] that [account] was shown was tapped at [tappedAt]: runs its App, then reads what that changed. */
     suspend fun tapped(origin: String, account: String, request: GlanceActionRequest, tappedAt: Long): GlanceActionResult {
         host.loaded()
-        // The user goes first: the App's task ends where it would keep the tap waiting.
-        if (taps.waitsForTask(origin, request.appId)) shell.tasks.host.userOpens(origin, request.appId)
-        val result = taps.run(origin, account, request, tappedAt)
+        val outcome = run(origin, account, request.appRequest, tappedAt)
         sync(origin)
-        return result
+        return GlanceActionResult.of(request, outcome)
+    }
+
+    /** Runs what the user has the App do, a tap or an action, from [at] on. */
+    suspend fun run(origin: String, account: String, request: AppRequest, at: Long): AppRequestOutcome {
+        // The user goes first: the App's task ends where it would keep this waiting.
+        if (taps.waitsForTask(origin, request.appId)) shell.tasks.host.userOpens(origin, request.appId)
+        return taps.run(origin, account, request, at)
     }
 
     fun expired(origin: String) {
         headless.stop(origin)
         host.expired(origin)
     }
+
+    // GlanceTapApps
+
+    override fun session(origin: String) = shell.instances.session(origin)
+
+    override fun engine(origin: String, appId: String) = shell.appEngine(origin, appId)
+
+    override suspend fun started(origin: String, appId: String) = shell.appStarted(origin, appId)
+
+    override suspend fun describe(origin: String, token: String, appId: String) =
+        InstanceAppSource(origin, token, shell.transport, shell.network).describe(appId)
+
+    override fun refused(origin: String, token: String) = shell.sessionRefused(origin, token)
+
+    override fun locked() = locked(app)
+
+    override suspend fun windowless(origin: String, account: String, request: AppRequest) = headless.act(origin, account, request)
 
     // GlanceSystem
 

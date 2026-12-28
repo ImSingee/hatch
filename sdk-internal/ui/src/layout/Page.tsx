@@ -14,6 +14,7 @@ import { byLook, currentPane, look, mobileLook, pageInsets } from '../core/env';
 import { HostedViewContext } from '../core/hosted-view';
 import { BarActionsContext } from '../core/overlay';
 import { SurfaceContext } from '../core/surface';
+import { usePaint } from '../core/theme-scope';
 import { ShellScopeContext, claimTitle } from '../core/shell';
 import { BAR_TEXT, FOCUS_RING, GAP } from '../core/styles';
 import { HeadingText } from '../display/Text';
@@ -148,6 +149,7 @@ export function Page(props: PageProps): JSX.Element {
   const own = { ...scope, depth: scope.depth + 1 };
   claimTitle(own, () => props.title);
   const insets = pageInsets(currentPane());
+  const paint = usePaint();
   if (mobileLook) {
     effect(() => nav?.nameTitle?.(() => props.title));
     return (
@@ -167,7 +169,9 @@ export function Page(props: PageProps): JSX.Element {
     return (
       <ShellScopeContext.Provider value={own}>
         <View
-          class={`flex-1 self-stretch bg-surface-window ${insets.topClass()}`}
+          class={paint(
+            `flex-1 self-stretch bg-surface-window ${insets.topClass()}`,
+          )}
           style={insets.topStyle()}
           // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- NSH has no fieldset; the role is its group.
           role="group"
@@ -182,7 +186,7 @@ export function Page(props: PageProps): JSX.Element {
               nav?.canGoBack() === true
             }
           >
-            <View class="self-stretch border-b border-hairline">
+            <View class={paint('self-stretch border-b border-hairline')}>
               <View
                 class={`${(DESK_PAGE as DeskPage).frame} ${WIDTH[props.width ?? 'default']}`}
               >
@@ -198,7 +202,7 @@ export function Page(props: PageProps): JSX.Element {
   return (
     <ShellScopeContext.Provider value={own}>
       <Scroll
-        class="flex-1 self-stretch bg-surface-window"
+        class={paint('flex-1 self-stretch bg-surface-window')}
         contentClass={`grow ${insets.topClass()} ${insets.bottomClass()}`}
         contentStyle={{ ...insets.topStyle(), ...insets.bottomStyle() }}
         keyboardShouldPersistTaps="handled"
@@ -243,6 +247,7 @@ function DeskBack(props: { nav: PageNav | null }): JSX.Element {
  * the title and its description, and the actions. */
 function DeskTitleRow(props: PageProps & { nav: PageNav | null }): JSX.Element {
   const style = DESK_PAGE as DeskPage;
+  const paint = usePaint();
   const sidebar = SidebarToggleContext();
   return (
     <>
@@ -262,7 +267,7 @@ function DeskTitleRow(props: PageProps & { nav: PageNav | null }): JSX.Element {
               {props.title}
             </HeadingText>
             {props.description ? (
-              <Text class={style.description}>{props.description}</Text>
+              <Text class={paint(style.description)}>{props.description}</Text>
             ) : null}
           </View>
           {props.actions ? (
@@ -409,6 +414,7 @@ export function iosBackWidth(
 
 /** iOS's back button: a chevron and the title of the page it leads to. */
 function IosBack(props: { nav: PageNav; maxWidth: number }): JSX.Element {
+  const paint = usePaint();
   const text = () => props.nav.backLabel?.() ?? label('back');
   return (
     <BaseButton
@@ -418,12 +424,16 @@ function IosBack(props: { nav: PageNav; maxWidth: number }): JSX.Element {
       accessibilityHint={text()}
       // A long label truncates where it would run under the title.
       style={{ maxWidth: props.maxWidth }}
-      class={`h-11 flex-row items-center gap-0.5 rounded-(--radius-md) pr-2 active:opacity-50 ${FOCUS_RING}`}
+      class={paint(
+        `h-11 flex-row items-center gap-0.5 rounded-(--radius-md) pr-2 active:opacity-50 ${FOCUS_RING}`,
+      )}
     >
       <Glyph icon={IconChevronLeft} size="2xl" color="primary-strong" />
       <Text
         maxFontSizeMultiplier={BAR_TEXT}
-        class="shrink truncate text-ios-body font-regular text-primary-strong"
+        class={paint(
+          'shrink truncate text-ios-body font-regular text-primary-strong',
+        )}
       >
         {text()}
       </Text>
@@ -432,6 +442,7 @@ function IosBack(props: { nav: PageNav; maxWidth: number }): JSX.Element {
 }
 
 function IosPage(props: PlatformPageProps): JSX.Element {
+  const paint = usePaint();
   const pushed = () => props.nav?.canGoBack() === true;
   // A page that does not scroll has no large title to scroll away: it
   // names itself in the bar, as a pushed page does.
@@ -452,7 +463,7 @@ function IosPage(props: PlatformPageProps): JSX.Element {
       : IOS_BACK_MAX;
   return (
     <View
-      class="flex-1 self-stretch bg-background"
+      class={paint('flex-1 self-stretch bg-background')}
       role={props.hideTitle ? 'group' : undefined}
       accessibilityLabel={props.hideTitle ? props.title : undefined}
     >
@@ -509,7 +520,11 @@ function IosPage(props: PlatformPageProps): JSX.Element {
       {fill ? (
         <>
           {props.description ? (
-            <Text class="px-5 pb-2 text-ios-subhead font-regular text-muted-foreground text-pretty">
+            <Text
+              class={paint(
+                'px-5 pb-2 text-ios-subhead font-regular text-muted-foreground text-pretty',
+              )}
+            >
               {props.description}
             </Text>
           ) : null}
@@ -526,14 +541,22 @@ function IosPage(props: PlatformPageProps): JSX.Element {
                 {props.title}
               </HeadingText>
               {props.description ? (
-                <Text class="text-ios-subhead font-regular text-muted-foreground text-pretty">
+                <Text
+                  class={paint(
+                    'text-ios-subhead font-regular text-muted-foreground text-pretty',
+                  )}
+                >
                   {props.description}
                 </Text>
               ) : null}
             </View>
           )}
           {pushed() && props.description ? (
-            <Text class="pt-2 text-ios-subhead font-regular text-muted-foreground text-pretty">
+            <Text
+              class={paint(
+                'pt-2 text-ios-subhead font-regular text-muted-foreground text-pretty',
+              )}
+            >
               {props.description}
             </Text>
           ) : null}
@@ -545,11 +568,12 @@ function IosPage(props: PlatformPageProps): JSX.Element {
 }
 
 function AndroidPage(props: PlatformPageProps): JSX.Element {
+  const paint = usePaint();
   const insets = pageInsets(currentPane());
   const pushed = () => props.nav?.canGoBack() === true;
   return (
     <View
-      class="flex-1 self-stretch bg-background"
+      class={paint('flex-1 self-stretch bg-background')}
       role={props.hideTitle ? 'group' : undefined}
       accessibilityLabel={props.hideTitle ? props.title : undefined}
     >
@@ -580,7 +604,11 @@ function AndroidPage(props: PlatformPageProps): JSX.Element {
       {props.scroll === false ? (
         <>
           {props.description ? (
-            <Text class="px-5 pb-2 text-m3-body-md font-regular text-muted-foreground text-pretty">
+            <Text
+              class={paint(
+                'px-5 pb-2 text-m3-body-md font-regular text-muted-foreground text-pretty',
+              )}
+            >
               {props.description}
             </Text>
           ) : null}
@@ -589,7 +617,11 @@ function AndroidPage(props: PlatformPageProps): JSX.Element {
       ) : (
         <PlatformBody page={props}>
           {props.description ? (
-            <Text class="text-m3-body-md font-regular text-muted-foreground text-pretty">
+            <Text
+              class={paint(
+                'text-m3-body-md font-regular text-muted-foreground text-pretty',
+              )}
+            >
               {props.description}
             </Text>
           ) : null}

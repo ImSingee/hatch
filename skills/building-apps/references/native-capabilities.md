@@ -23,42 +23,53 @@ app: {
   native: [
     'widget',
     'background-task',
-    { id: 'health', params: { types: ['steps', 'sleep'] } },
-    { id: 'media', params: { capture: ['camera'] } },
+    { id: 'health', params: { read: ['steps', 'weight'], write: ['weight'] } },
+    'media',
   ],
 },
 ```
 
-| Id                | What it is                                                      | Params                                                                                                                                                                                    | Sensitive         |
-| ----------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `background-task` | Work the device runs while the App is not open                  |                                                                                                                                                                                           | no                |
-| `menu-bar`        | An item in the macOS menu bar                                   |                                                                                                                                                                                           | no                |
-| `live-activity`   | A Live Activity on the lock screen, or its Android notification |                                                                                                                                                                                           | no                |
-| `media`           | Native audio and video; `capture` records                       | `capture`: `camera`, `microphone`                                                                                                                                                         | only with capture |
-| `fullscreen`      | The App fills the screen without the shell's chrome             |                                                                                                                                                                                           | no                |
-| `widget`          | Home-screen and desktop widgets                                 |                                                                                                                                                                                           | no                |
-| `device-http`     | HTTP requests other devices make to this device                 |                                                                                                                                                                                           | yes               |
-| `actions`         | Actions in Siri, Shortcuts and behind the icon                  |                                                                                                                                                                                           | no                |
-| `alarm`           | Alarms that ring when the device is silenced                    |                                                                                                                                                                                           | yes               |
-| `health`          | Health data of the declared `types`                             | `types`: `steps`, `distance`, `active-energy`, `heart-rate`, `resting-heart-rate`, `blood-oxygen`, `respiratory-rate`, `sleep`, `mindfulness`, `workouts`, `weight`, `height`, `body-fat` | yes               |
+| Id                | What it is                                                      | Params                                                                             | Sensitive         |
+| ----------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----------------- |
+| `background-task` | Work the device runs while the App is not open                  |                                                                                    | no                |
+| `menu-bar`        | An item in the macOS menu bar                                   |                                                                                    | no                |
+| `live-activity`   | A Live Activity on the lock screen, or its Android notification |                                                                                    | no                |
+| `media`           | Native audio and video; `capture` records                       | `capture`: `camera`, `microphone`                                                  | only with capture |
+| `fullscreen`      | The App fills the screen without the shell's chrome             |                                                                                    | no                |
+| `widget`          | Home-screen and desktop widgets                                 |                                                                                    | no                |
+| `device-http`     | HTTP requests other devices make to this device                 | `access`: `open`                                                                   | yes               |
+| `actions`         | Actions in Siri, Shortcuts and behind the icon                  |                                                                                    | no                |
+| `alarm`           | Alarms that ring when the device is silenced                    |                                                                                    | yes               |
+| `health`          | Reads and adds the user's health data, of the declared types    | `read`, `write`: the types, listed in [Health data](health.md). At least one value | yes               |
 
 - Declare only what the App uses, and the fewest param values. A deploy
   rejects an unknown id, a repeated id, a param or value outside this table,
   and `app.native` in a web App.
 - Declaring never blocks a deploy and needs no compatibility change. It only
   asks: the declaration does nothing until the capability is granted.
-- Hatch's native iOS app offers `background-task`, and `widget` and
-  `live-activity` on iOS 17 and later. Its Android app offers
-  `background-task`, `widget`, `live-activity` and `alarm`, and Hatch for Mac
-  offers `menu-bar` and `fullscreen` ([below](#full-screen)). No shell offers
-  any other capability yet. Declare one only when the user asks for it, and
-  build the App so it works without it (below).
+- Hatch's native iOS app offers `background-task`, `health`, `media` and
+  `device-http`; on iOS 17 and later also `widget` and `live-activity`, from
+  iOS 17.2 `actions`, and on iOS 26 and later `alarm`. Its Android app offers
+  `background-task`, `media`, `widget`, `live-activity`, `alarm`, `actions`,
+  `device-http`, `fullscreen` ([below](#full-screen)) and, on Android 14 and
+  later, `health`. Hatch for Mac offers `menu-bar`, `media`, `fullscreen` and
+  `device-http`, and `actions` only in a build signed with a developer
+  certificate ([Actions](app-actions.md)). No shell offers any other capability
+  yet. Declare one only when the user asks for it, and build the App so it works
+  without it (below).
 - `widget`, `live-activity` and `menu-bar` are used from the backend:
   [Home-screen widgets, Live Activities and the menu bar](glance.md).
 - `alarm` rings on the phone with the App closed: [Alarms](alarms.md).
+- `health` reads and adds what the phone's Health app or Health Connect keeps:
+  [Health data](health.md).
+- `device-http` lets other devices on the user's network ask the App
+  directly: [A server on the device](device-server.md). Add `access: ['open']`
+  only for devices that cannot send a key.
+- `media` plays sound and video: [Sound and video](media.md). Recording
+  (`capture`) has no calls yet, so do not declare it.
 - `actions` goes with a list of them, `app.actions`: a deploy with that list
-  but without the capability is refused. No client offers actions yet:
-  [Actions in Siri and Shortcuts](app-actions.md).
+  but without the capability is refused. Hatch for iPhone and Android offer
+  them: [Actions in Siri, Shortcuts and behind the icon](app-actions.md).
 - `background-task` is for work that lives on the device: sending what was
   saved offline, or fetching ahead. The phone decides when it runs. Work that
   can run on the server belongs in an App task:
@@ -76,14 +87,15 @@ or you do with the CLI when the user asks you to:
 ```sh
 hatch app native list <app> --json
 hatch app native grant <app> health --json
-hatch app native grant <app> health --param types=steps --json
+hatch app native grant <app> health --param read=steps --json
 hatch app native revoke <app> health --json
 ```
 
 - `list` shows each declared capability with its state: `granted`,
   `ungranted`, `lapsed` (granted, but the live deployment declares none of
-  the param values the grant names; not in effect, so grant again) or
-  `undeclared` (a grant kept from a deployment that declared it; not in
+  the param values the grant names; not in effect, so grant again;
+  `device-http` stays `granted` then, with empty `effectiveParams`, for who has
+  the server's link) or `undeclared` (a grant kept from a deployment that declared it; not in
   effect). A grant applies only to what the live deployment
   declares, so deploy the declaration first, then grant.
 - `grant` without `--param` grants every declared value; `--param` grants a
@@ -92,7 +104,18 @@ hatch app native revoke <app> health --json
   conversation. Never grant to get past an error.
 - A shell applies a grant or revoke when it next starts the App: when the
   user opens it while it is not running, or reloads it. An App already
-  running keeps the grant it started with.
+  running keeps the grant it started with. `device-http` is the exception: a
+  revoke stops the App's server on every Mac that is online, and within a minute
+  on a phone or tablet where it is on, and deletes the user's consent and the
+  server's key there, so links given away before do not work again, also after a
+  new grant. Say so before you revoke it. Do not promise it for a device that
+  cannot follow: one that cannot read the grant lets others in for up to two
+  minutes more; a Mac that is offline follows when it is back, a phone or
+  tablet whose server is off when Hatch is next opened there, and an Android
+  device that sleeps with its server on when it wakes or a request comes, unless
+  the capability is granted again by then, and its links go on working (for a
+  link that leaked, `renewLink` in the App on that device); one whose disk
+  refuses to delete the key has it again if Hatch restarts before a write works.
 
 ## Using a capability
 
@@ -125,8 +148,9 @@ of the App is not asked again: only one that starts anew is, after the user
 closed or reloaded the App, not when they come back to one that still runs.
 The user is asked only while the App is on screen, so make the first call
 when they do something that needs it; not from a
-background task. A Desk widget fails with `not_in_front` until they allowed it
-in the App. The platform grant and the device consent are separate: neither
+background task. A Desk widget cannot ask: a capability it has fails there with
+`not_in_front` until they allowed it in the App. It has no `health` at all, also
+after they did ([Health data](health.md)). The platform grant and the device consent are separate: neither
 replaces the other, and you cannot grant consent from the CLI.
 
 ## Full screen
@@ -166,7 +190,9 @@ async function present() {
 
 - Call `enter()` as the user presses something. It fails with `needs_touch`
   more than five seconds after their last touch, or when they left full
-  screen and touched nothing since: never go back in from `onChange`. It
+  screen and touched nothing since: never go back in from `onChange`. While
+  a screen reader runs no touch is needed, except in the five seconds after
+  the App left full screen. It
   fails with `not_in_front` while the App is not on screen or a dialog of the
   system is open, on a phone any dialog (close the App's own first), and with
   `failed` when the system does not make the change.

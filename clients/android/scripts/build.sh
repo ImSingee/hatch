@@ -7,21 +7,33 @@
 #
 # HATCH_ANDROID_VARIANT picks debug (the default) or release.
 #
+# HATCH_APP_CONFIG=<folder> makes `prepare` prepare an app of its own for one
+# App instead of Hatch, from the hatch-app.json and icon that
+# `hatch app standalone` wrote there (docs/standalone-android.md).
+#
 # Needs a JDK (17 or newer; CI uses 21), the Android SDK (platform 37), Node
 # and the repository's dependencies (`pnpm install`). The built-in platform
-# UI is built with the NSH release the app links (clients/phone-core/nsh-sdk.json),
+# UI is built with the NSH release the app links (mobile/native/nsh-sdk.json),
 # so its bytecode matches the engine. Writes only under clients/android
-# (build/ and the Gradle outputs) and the SDK folders of clients/phone-core.
+# (build/ and the Gradle outputs) and the SDK folders of mobile/native.
 set -eu
 android="$(cd "$(dirname "$0")/.." && pwd)"
 repo="$(cd "$android/../.." && pwd)"
-native="$repo/clients/phone-core"
+native="$repo/mobile/native"
 case "${1:-}" in "" | prepare | build) ;; *) echo "usage: $0 [prepare|build]" >&2; exit 2 ;; esac
+# Read from where the caller stands, before anything changes the folder.
+app_config="${HATCH_APP_CONFIG:-}"
+[ -z "$app_config" ] || app_config="$(cd "$app_config" && pwd)"
 case "${HATCH_ANDROID_VARIANT:-debug}" in debug) task=assembleDebug ;; release) task=assembleRelease ;; *)
   echo "HATCH_ANDROID_VARIANT must be debug or release" >&2; exit 2 ;;
 esac
 
 if [ "${1:-}" != build ]; then
+  # First, so a mistake in it costs no download. Without it an earlier app's
+  # files go, and Hatch is never built from them.
+  rm -rf "$android/build/app"
+  [ -z "$app_config" ] || node "$android/scripts/prepare-app.ts" "$app_config"
+
   node "$native/scripts/fetch-nsh-sdk.mjs" android
   node "$native/scripts/fetch-nsh-sdk.mjs" cli
 

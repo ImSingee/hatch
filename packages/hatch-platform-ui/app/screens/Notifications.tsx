@@ -4,7 +4,8 @@
  * What was unread when the section showed is marked, with a jump back to
  * it, and reaching the newest marks everything read on every device. A
  * notification opens its detail (its answers, deliveries and source), its
- * versions, and the section's settings (this device's push) on a stack.
+ * versions, the delivery log and the section's settings (this device's
+ * push) on a stack.
  */
 import { View, effect, lifecycle, untracked } from 'nsh';
 import type { JSX } from 'nsh';
@@ -25,6 +26,7 @@ import {
   IconChevronUp,
   IconExternalLink,
   IconHistory,
+  IconListCheck,
   IconMessage,
   IconPencil,
   IconSettings,
@@ -55,10 +57,11 @@ import { buildTimelineRows } from '../core/shared/timeline.gen';
 import type { TimelineRow } from '../core/shared/timeline.gen';
 import type { ReplyAnswers } from '../core/shared/reply.gen';
 import type { Ctx } from './context';
+import { titleSearch } from './Search';
 import { errorText } from './context';
 import { NotificationDetail } from './NotificationDetail';
 import { NotificationHistory } from './NotificationHistory';
-import { NotificationSettings } from './NotificationSettings';
+import { NotificationLog } from './NotificationLog';
 import {
   NotificationBody,
   answerText,
@@ -70,6 +73,7 @@ import {
 } from './notification-parts';
 import type { CardDraft } from './notification-parts';
 import type { NotificationsState } from './notifications-state';
+import type { Screens } from './screens';
 
 /** How long the newest must stay on screen before it counts as read. */
 const READ_AFTER_MS = 600;
@@ -80,6 +84,7 @@ type Route =
   | { name: 'stream' }
   | { name: 'detail'; id: string }
   | { name: 'history'; id: string }
+  | { name: 'log' }
   | { name: 'settings' };
 
 /** What every page of the section does with a notification. */
@@ -105,17 +110,20 @@ export type NotificationActions = {
 
 export function Notifications(props: {
   ctx: Ctx;
+  /** The notification settings. */
+  Settings: Screens['DeliverySettings'];
   state: NotificationsState;
   /** Opens an App in the Apps section, at its route. */
   openApp: (target: AppTarget) => void;
   /** A notification to show, from an opened push or a link: kept until
    * the section shows it, which may be the first thing it does. `null`: the
-   * stream, with no page over it (a link to the section). */
-  opening?: () => { notificationId: string | null } | null;
+   * stream, with no page over it (a link to the section), or its delivery
+   * log (`log`). */
+  opening?: () => { notificationId: string | null; log?: true } | null;
   /** The notification was shown. */
   onOpening?: () => void;
 }) {
-  const { ctx, state } = props;
+  const { ctx, state, Settings } = props;
   const nav = createNavStack<Route>([{ name: 'stream' }]);
   /** The section shows (whichever of its pages is on top). */
   const section = onScreen();
@@ -128,7 +136,10 @@ export function Notifications(props: {
     untracked(() => {
       const top = nav.routes().at(-1);
       const id = request.notificationId;
-      if (id === null) nav.popToRoot();
+      if (request.log) {
+        if (top?.name !== 'log')
+          nav.setRoutes([{ name: 'stream' }, { name: 'log' }]);
+      } else if (id === null) nav.popToRoot();
       else if (top?.name !== 'detail' || top.id !== id)
         nav.push({ name: 'detail', id });
       props.onOpening?.();
@@ -268,14 +279,24 @@ export function Notifications(props: {
             return (
               <NotificationHistory ctx={ctx} id={route.id} actions={actions} />
             );
+          case 'log':
+            return (
+              <NotificationLog
+                ctx={ctx}
+                actions={actions}
+                onSettings={() => nav.push({ name: 'settings' })}
+              />
+            );
           case 'settings':
-            return <NotificationSettings ctx={ctx} />;
+            ctx.showsAt(() => '/settings/notifications');
+            return <Settings ctx={ctx} />;
           default:
             return (
               <Stream
                 actions={actions}
                 section={section}
                 covered={ctx.host.covered}
+                onLog={() => nav.push({ name: 'log' })}
                 onSettings={() => nav.push({ name: 'settings' })}
               />
             );
@@ -296,6 +317,7 @@ function Stream(props: {
   section: () => boolean;
   /** An App fills the screen over the UI. */
   covered: () => boolean;
+  onLog: () => void;
   onSettings: () => void;
 }) {
   const { actions } = props;
@@ -433,16 +455,25 @@ function Stream(props: {
 
   const unreadCount = () => marker()?.unreadCount ?? 0;
 
+  const findButton = titleSearch();
   return (
     <Page
       title={t('notifications.title')}
       scroll={false}
       actions={
-        <IconButton
-          icon={IconSettings}
-          label={t('notifications.settings.title')}
-          onPress={props.onSettings}
-        />
+        <>
+          {findButton()}
+          <IconButton
+            icon={IconListCheck}
+            label={t('notifications.log.title')}
+            onPress={props.onLog}
+          />
+          <IconButton
+            icon={IconSettings}
+            label={t('notifications.settings.title')}
+            onPress={props.onSettings}
+          />
+        </>
       }
     >
       <If when={unreadCount() > 0 && !jumped() && firstUnread() !== null}>

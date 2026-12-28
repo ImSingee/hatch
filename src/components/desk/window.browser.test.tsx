@@ -87,12 +87,12 @@ test('inside a Hatch client a window leads back to pages that show there only', 
   expect(settings.router.state.location.pathname).toBe('/settings');
   await settings.unmount();
 
-  const tasks = await renderWindow('page', {
-    link: { to: '/app/notes/manage' } as never,
-    label: 'Notes',
+  const beyond = await renderWindow('page', {
+    link: { to: '/passkeys/add' } as never,
+    label: 'Passkeys',
   });
   await expect
-    .element(tasks.getByRole('link', { name: 'Back to Notes' }))
+    .element(beyond.getByRole('link', { name: 'Back to Passkeys' }))
     .toBeVisible();
 });
 

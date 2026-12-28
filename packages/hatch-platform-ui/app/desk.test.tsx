@@ -42,7 +42,10 @@ const DASHBOARDS: Record<string, unknown> = {
     },
     revision: 2,
     widgets: [
-      widget('p1', 'counter', 'Counter', 'native'),
+      {
+        ...widget('p1', 'counter', 'Counter', 'native'),
+        reservedShortcuts: ['mod+k'],
+      },
       widget('p2', 'harvest', 'Harvest', 'web'),
     ],
     layouts: {
@@ -73,6 +76,21 @@ const DASHBOARDS: Record<string, unknown> = {
   },
 };
 
+/** The second dashboard with two widgets of its own. */
+const SECOND = {
+  ...(DASHBOARDS.d2 as object),
+  widgets: [
+    widget('p4', 'sprouts', 'Sprouts', 'web'),
+    widget('p5', 'seeds', 'Seeds', 'web'),
+  ],
+  layouts: {
+    mobile: [
+      { id: 'p4', x: 0, y: 2, w: 4, h: 2 },
+      { id: 'p5', x: 0, y: 0, w: 4, h: 2 },
+    ],
+  },
+};
+
 const APPS = [
   {
     id: 'a1',
@@ -80,7 +98,7 @@ const APPS = [
     name: 'Garden desk',
     status: 'deployed',
     updatedAt: '2026-12-07T09:00:00.000Z',
-    view: { currentVersion: 1 },
+    view: { currentVersion: 1, capabilities: ['frontend'] },
   },
   {
     id: 'a2',
@@ -88,7 +106,7 @@ const APPS = [
     name: 'Seed swap',
     status: 'deployed',
     updatedAt: '2026-12-07T08:00:00.000Z',
-    view: { currentVersion: 4 },
+    view: { currentVersion: 4, capabilities: ['frontend'] },
   },
 ];
 
@@ -106,6 +124,8 @@ type Instance = {
   harvestRuntime?: string | null;
   /** The second dashboard's name. */
   secondName: string;
+  /** The second dashboard has two widgets of its own. */
+  secondWidgets: boolean;
   /** The counter widget's name, and its App's. */
   counterName: string;
   appName: string;
@@ -123,6 +143,27 @@ type Instance = {
   /** Listing the pins fails, and takes this long, in milliseconds. */
   pinsFail: boolean;
   pinsDelay: number;
+  pins: Pin[];
+  /** What the event stream sends next. */
+  events: string;
+};
+
+type Pin = {
+  id: string;
+  appId: string;
+  appSlug: string;
+  label: string;
+  entryHash?: string;
+  appStatus: string;
+};
+
+const BEDS: Pin = {
+  id: 'n1',
+  appId: 'a1',
+  appSlug: 'garden-desk',
+  label: 'Garden beds',
+  entryHash: '/beds',
+  appStatus: 'deployed',
 };
 
 function instance(settings: Partial<Instance> = {}) {
@@ -132,6 +173,7 @@ function instance(settings: Partial<Instance> = {}) {
     one: false,
     harvestNative: false,
     secondName: 'Greenhouse',
+    secondWidgets: false,
     counterName: 'Counter',
     appName: 'Garden desk',
     firstFails: false,
@@ -142,6 +184,8 @@ function instance(settings: Partial<Instance> = {}) {
     appsFail: false,
     pinsFail: false,
     pinsDelay: 0,
+    pins: [BEDS],
+    events: '',
     ...settings,
   };
   const summary = (id: string) => ({
@@ -162,9 +206,9 @@ function instance(settings: Partial<Instance> = {}) {
           (id === 'd2' && state.secondFails)
         )
           return { status: 503, body: { code: 'unavailable' } };
-        const detail = DASHBOARDS[id] as
-          | { widgets: { id: string; runtime: string }[] }
-          | undefined;
+        const detail = (
+          id === 'd2' && state.secondWidgets ? SECOND : DASHBOARDS[id]
+        ) as { widgets: { id: string; runtime: string }[] } | undefined;
         return detail
           ? {
               detail: {
@@ -191,21 +235,32 @@ function instance(settings: Partial<Instance> = {}) {
       case 'ListPins':
         if (state.pinsFail)
           return { status: 503, body: { code: 'unavailable' } };
-        return {
-          appPins: [
-            {
-              id: 'n1',
-              appId: 'a1',
-              appSlug: 'garden-desk',
-              label: 'Garden beds',
-              entryHash: '#/beds',
-              appStatus: 'deployed',
-            },
-          ],
+        return { appPins: state.pins };
+      case 'PinApp': {
+        const app = APPS.find((entry) => entry.id === body.app);
+        const pin: Pin = {
+          id: `n${state.pins.length + 1}`,
+          appId: app?.id ?? '',
+          appSlug: app?.slug ?? '',
+          label: app?.name ?? '',
+          appStatus: 'deployed',
         };
-      case 'PinApp':
-        return { pin: { id: 'n2' } };
+        state.pins = [...state.pins, pin];
+        return { pin, created: true };
+      }
+      case 'UpdateAppPin': {
+        state.pins = state.pins.map((pin) =>
+          pin.id === body.id ? { ...pin, ...(body as Partial<Pin>) } : pin,
+        );
+        return { pin: state.pins.find((pin) => pin.id === body.id) };
+      }
+      case 'ReorderAppPins':
+        state.pins = (body.pinIds as string[]).flatMap((id) =>
+          state.pins.filter((pin) => pin.id === id),
+        );
+        return { appPins: state.pins };
       case 'UnpinApp':
+        state.pins = state.pins.filter((pin) => pin.id !== body.pinId);
         return {};
       case 'ListApps':
         return { resources: APPS };
@@ -266,6 +321,11 @@ function instance(settings: Partial<Instance> = {}) {
         ? { ...(answer as StubResponse), delay }
         : { body: answer, delay };
     },
+    [`GET ${ORIGIN}/api/events`]: (): StubResponse => {
+      const body = state.events;
+      state.events = '';
+      return { headers: { 'content-type': 'text/event-stream' }, body };
+    },
     [`GET ${ORIGIN}/*`]: (): StubResponse => ({
       status: 404,
       body: 'Not found',
@@ -317,6 +377,9 @@ const widgetOpens = (app: App) =>
     .map((call) => call.data as Record<string, unknown>)
     .filter((data) => String(data.surface).startsWith('widget:'));
 
+/** The Desk's tile of a pin: the sidebar, which comes first, has it too. */
+const tile = (name: string) => `label:${name} >> nth=1`;
+
 async function openDesk(options: OpenOptions): Promise<App> {
   const app = await open('./main.tsx', {
     platform: 'macos',
@@ -340,6 +403,7 @@ test('runs native widgets as host sessions at their units, refreshes them, and s
       runtime: 'native',
       surface: 'widget:counter',
       route: '',
+      reserved: ['mod+k'],
       widget: { instanceId: 'p1', units: { w: 6, h: 3 } },
     },
   ]);
@@ -416,9 +480,9 @@ test("stops native widgets while an App's details cover the Desk, and runs them 
   const { network } = instance();
   const app = await openDesk({ network, host: host(), clock: {} });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
-  await app.rightClick('label:Garden beds');
+  await app.rightClick(tile('Garden beds'));
   await app.press('label:App details');
-  await app.waitFor('text:garden-desk · a1');
+  await app.waitFor('text:a1');
   await app.clock?.runFor(1600);
   expect(calls(app, 'apps.close').map((call) => call.data)).toEqual([
     { sessionId: 'w1' },
@@ -564,9 +628,11 @@ test('offers no App to pin while the pins are read', async () => {
   expect(sheet()).not.toContain('Garden desk');
   expect(app.count('label:Loading') > 0).toBe(true);
   await app.clock?.runFor(2000);
-  // Garden desk is pinned: the sheet offers only Seed swap.
-  expect(sheet()).toContain('Seed swap');
-  expect(sheet()).not.toContain('Garden desk');
+  // Garden desk is pinned: only once more.
+  const offered = sheet();
+  const again = offered.indexOf('Pin once more');
+  expect(offered.indexOf('Seed swap')).toBeLessThan(again);
+  expect(offered.indexOf('Garden desk')).toBeGreaterThan(again);
 });
 
 test('lists the Apps to pin once they are read, or why they are not', async () => {
@@ -595,9 +661,11 @@ test('offers no App to pin until the pins are read', async () => {
   state.pinsFail = false;
   await app.press('text:Try again >> nth=0');
   await app.waitFor('text:Seed swap');
-  // Garden desk is pinned: the sheet offers only Seed swap.
+  // Garden desk is pinned: only once more.
   const texts = app.texts();
-  expect(texts.slice(texts.indexOf('Pin an App'))).not.toContain('Garden desk');
+  expect(texts.lastIndexOf('Garden desk')).toBeGreaterThan(
+    texts.indexOf('Pin once more'),
+  );
 });
 
 test('shows why a widget stopped, and starts it again', async () => {
@@ -631,7 +699,7 @@ test('says that too many widgets run when the host refuses one more', async () =
     }),
   });
   await app.waitFor(
-    'text:Too many widgets for this device. Remove one on the Web Desk to see this.',
+    'text:Too many widgets for this device. Remove one to see this.',
   );
   expect(app.shows('text:Try again')).toBe(true);
 });
@@ -652,6 +720,10 @@ test('gives native widgets the units of the width on show', async () => {
     // A tablet's pane beside its sidebar.
     ['ios', 1024, { w: 5, h: 3 }],
     ['macos', 1400, { w: 6, h: 3 }],
+    // The column beside the widgets comes once they keep their desktop
+    // layout with it: not here yet, and there from the next width on.
+    ['macos', 1600, { w: 6, h: 3 }],
+    ['macos', 1680, { w: 6, h: 3 }],
   ] as const) {
     const { network } = instance();
     const app = await openDesk({
@@ -731,7 +803,7 @@ test('opens an App the Desk asks for when the Apps list is filtered', async () =
   await app.type('label:Search Apps', 'seed');
   await app.waitUntil(() => !app.shows('text:Garden desk'));
   await app.press('label:Desk');
-  await app.press('text:Garden beds');
+  await app.press(tile('Garden beds'));
   await app.waitUntil(() =>
     calls(app, 'apps.attach').some((call) =>
       (call.data as { sessionId: string }).sessionId.startsWith('s'),
@@ -856,11 +928,11 @@ test('brings a pinned App that runs in a window of its own to the front', async 
       (call) => (call.data as { surface: string }).surface === 'app',
     );
   await app.waitFor('text:Garden beds');
-  await app.press('text:Garden beds');
+  await app.press(tile('Garden beds'));
   await app.waitUntil(() => appOpens().length === 1);
   await app.waitFor('text:Show again');
   await app.press('label:Desk');
-  await app.press('text:Garden beds');
+  await app.press(tile('Garden beds'));
   await app.waitUntil(() => appOpens().length === 2);
 });
 
@@ -868,7 +940,7 @@ test('opens a pinned App, an App a widget asked for, and pins another', async ()
   const { network } = instance();
   const app = await openDesk({ network, host: host() });
   await app.waitFor('text:Garden beds');
-  await app.press('text:Garden beds');
+  await app.press(tile('Garden beds'));
   await app.waitUntil(() =>
     calls(app, 'apps.open').some(
       (call) => (call.data as { surface: string }).surface === 'app',
@@ -911,14 +983,157 @@ test('opens a pinned App, an App a widget asked for, and pins another', async ()
   });
 });
 
+const bodies = (app: App, method: string) =>
+  rpcs(app, method).map((request) => JSON.parse(request.body ?? '{}'));
+
+/** The pins' names in the order they show: in the sidebar as on the Desk. */
+const pinNames = (app: App, names: string[]) => {
+  const shown = app.texts().filter((text) => names.includes(text));
+  const tiles = shown.slice(names.length);
+  expect(shown.slice(0, names.length)).toEqual(tiles);
+  return tiles;
+};
+
+test('orders the pins from their menus and by dragging a tile', async () => {
+  const names = ['Garden beds', 'Swaps', 'Tools'];
+  const { network } = instance({
+    pins: names.map((label, at) => ({
+      ...BEDS,
+      id: `n${at + 1}`,
+      appId: `x${at + 1}`,
+      label,
+    })),
+  });
+  const app = await openDesk({ network, host: host() });
+  await app.waitFor('text:Tools');
+  await app.rightClick(tile('Tools'));
+  expect(app.layout('label:Move forward')).toBeTruthy();
+  await app.press('label:Move back');
+  expect(pinNames(app, names)).toEqual(['Garden beds', 'Tools', 'Swaps']);
+  const from = app.layout(tile('Garden beds'));
+  const to = app.layout(tile('Swaps'));
+  const across = (to?.x ?? 0) - (from?.x ?? 0);
+  await app.drag(tile('Garden beds'), { x: across + 8 });
+  expect(pinNames(app, names)).toEqual(['Tools', 'Swaps', 'Garden beds']);
+  // On the near half of a tile: before it.
+  await app.drag(tile('Garden beds'), { x: -across - 8 });
+  expect(pinNames(app, names)).toEqual(['Garden beds', 'Tools', 'Swaps']);
+  // Between two tiles, and past the last one of the row.
+  await app.drag(tile('Garden beds'), { x: 0.75 * across });
+  expect(pinNames(app, names)).toEqual(['Tools', 'Garden beds', 'Swaps']);
+  await app.drag(tile('Tools'), { x: 1.75 * across });
+  expect(pinNames(app, names)).toEqual(['Garden beds', 'Swaps', 'Tools']);
+  // Beside itself it stays.
+  await app.drag(tile('Swaps'), { x: across / 4 });
+  expect(pinNames(app, names)).toEqual(['Garden beds', 'Swaps', 'Tools']);
+  await app.waitUntil(() => rpcs(app, 'ReorderAppPins').length === 5);
+  expect(bodies(app, 'ReorderAppPins')).toEqual([
+    { pinIds: ['n1', 'n3', 'n2'] },
+    { pinIds: ['n3', 'n2', 'n1'] },
+    { pinIds: ['n1', 'n3', 'n2'] },
+    { pinIds: ['n3', 'n1', 'n2'] },
+    { pinIds: ['n1', 'n2', 'n3'] },
+  ]);
+});
+
+test('pins an App once more, with a name and a page of its own', async () => {
+  const { network } = instance();
+  const app = await openDesk({ network, host: host() });
+  await app.press('label:Pin an App');
+  await app.waitFor('text:Pin once more');
+  await app.press('label:Garden desk');
+  await app.waitFor('text:Edit pin');
+  expect(bodies(app, 'PinApp')).toEqual([{ app: 'a1' }]);
+  await app.type('label:Name', ' tools');
+  await app.type('label:Page', ' #/tools ');
+  await app.press('text:Save');
+  await app.waitUntil(() => !app.shows('text:Edit pin'));
+  // Its page again, and nothing else.
+  await app.rightClick(tile('Garden desk tools'));
+  await app.press('label:Edit pin');
+  await app.waitFor('text:Save');
+  await app.clear('label:Page');
+  await app.press('text:Save');
+  await app.waitUntil(() => rpcs(app, 'UpdateAppPin').length === 2);
+  expect(bodies(app, 'UpdateAppPin')).toEqual([
+    { id: 'n2', label: 'Garden desk tools', entryHash: '/tools' },
+    { id: 'n2', entryHash: '' },
+  ]);
+});
+
+test('takes an App that runs to the page of one of its pins, and leaves it where it is for its only one', async () => {
+  const home: Pin = { ...BEDS, id: 'n2', label: 'Garden home' };
+  delete home.entryHash;
+  const { state, network } = instance({ pins: [BEDS] });
+  const app = await openDesk({
+    network,
+    clock: {},
+    host: host([...ALL, 'apps.route'], { 'hatch.host.apps.navigate': null }),
+  });
+  const opened = () =>
+    calls(app, 'apps.open')
+      .map((call) => call.data as { surface: string; route: string })
+      .filter((data) => data.surface === 'app')
+      .map((data) => data.route);
+  await app.press(tile('Garden beds'));
+  await app.waitUntil(() => opened().length === 1);
+  await app.waitUntil(() =>
+    calls(app, 'apps.attach').some((call) =>
+      (call.data as { sessionId: string }).sessionId.startsWith('s'),
+    ),
+  );
+  // The App went on to another page by itself.
+  const session = calls(app, 'apps.attach').at(-1)?.data as
+    | { sessionId: string }
+    | undefined;
+  await app.host.send('hatch.host.apps.route', {
+    sessionId: session?.sessionId,
+    route: '/tools',
+  });
+  await app.press('label:Desk');
+  await app.press(tile('Garden beds'));
+  await app.waitUntil(() => !app.shows('text:Counter'));
+  expect(opened()).toEqual(['/beds']);
+  // With a second pin, each is a page of the App.
+  state.pins = [BEDS, home];
+  state.events = `event: platform\ndata: ${JSON.stringify({ type: 'pins.updated' })}\n\n`;
+  await app.press('label:Desk');
+  await app.waitFor('label:Garden home');
+  await app.press(tile('Garden beds'));
+  await app.waitUntil(() => opened().length === 2);
+  await app.press('label:Desk');
+  await app.press(tile('Garden home'));
+  await app.waitUntil(() => opened().length === 3);
+  expect(opened()).toEqual(['/beds', '/beds', '']);
+});
+
+test('follows pins that change elsewhere, also the one being edited', async () => {
+  const { state, network } = instance();
+  const app = await openDesk({ network, clock: {}, host: host() });
+  const changed = () => {
+    state.events = `event: platform\ndata: ${JSON.stringify({ type: 'pins.updated' })}\n\n`;
+  };
+  await app.waitFor('text:Garden beds');
+  state.pins = [{ ...BEDS, label: 'Beds' }];
+  changed();
+  await app.waitUntil(() => !app.shows('text:Garden beds'));
+  await app.rightClick(tile('Beds'));
+  await app.press('label:Edit pin');
+  await app.waitFor('text:Save');
+  state.pins = [];
+  changed();
+  await app.waitFor('text:This pin was removed somewhere else.');
+  expect(app.shows('label:Page')).toBe(false);
+});
+
 test("takes the Desk back to its home for a link to it, from an App's details", async () => {
   const { network } = instance();
   const app = await openDesk({ network, host: host([...ALL, 'links']) });
-  await app.rightClick('label:Garden beds');
+  await app.rightClick(tile('Garden beds'));
   await app.press('label:App details');
-  await app.waitFor('text:garden-desk · a1');
+  await app.waitFor('text:a1');
   await app.host.send('hatch.host.link.open', { path: '/' });
-  await app.waitUntil(() => !app.shows('text:garden-desk · a1'));
+  await app.waitUntil(() => !app.shows('text:a1'));
   expect(app.shows('text:Counter')).toBe(true);
 });
 
@@ -934,4 +1149,89 @@ test('shows the dashboard a link names', async () => {
       (request.body ?? '').includes('"d2"'),
     ),
   ).toBe(true);
+});
+
+test("draws a native widget's card in its App's own theme, not a web one's", async () => {
+  const { network } = instance();
+  const usual = network as Record<
+    string,
+    (request: StubRequest) => StubResponse
+  >;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    host: host([...ALL, 'theme', 'appThemes'], {
+      'hatch.host.theme.shown': null,
+    }),
+    network: {
+      [`GET ${ORIGIN}/api/theme/native*`]: {
+        body: { theme: { cssVars: { light: { foreground: '#F0E0D0' } } } },
+      },
+      ...usual,
+      [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse =>
+        request.url.endsWith('/ListAppThemes')
+          ? { body: { themes: [{ appId: 'a1' }] } }
+          : usual[`POST ${ORIGIN}/*`](request),
+    },
+  });
+  const ink = (text: string) =>
+    app.spanStyle(text).color.slice(0, 7).toUpperCase();
+  await app.waitFor('text:Counter');
+  await app.waitUntil(() => ink('text:Counter') === '#F0E0D0');
+  expect(ink('text:Harvest')).not.toBe('#F0E0D0');
+});
+
+test('shows a widget a page on a phone in a browser, and all when asked', async () => {
+  const { network } = instance({ secondWidgets: true });
+  const phone = { network, platform: 'web', width: 390, height: 844 } as const;
+  const app = await openDesk({ ...phone, host: host() });
+  const left = (name: string) => app.layout(`text:${name}`)!.x;
+  const onShow = (name: string) => left(name) >= 0 && left(name) < 390;
+  const page = (index: number, name: string) =>
+    `label:Widget ${index} of 2: ${name} from Garden desk`;
+  await app.waitFor(`${page(2, 'Harvest')} >> nth=0`);
+  expect([onShow('Counter'), onShow('Harvest')]).toEqual([true, false]);
+  // One row of dots: the title's menu has the dashboards.
+  expect(app.shows('label:Greenhouse')).toBe(false);
+  await app.press(`${page(2, 'Harvest')} >> nth=1`);
+  await app.waitUntil(() => onShow('Harvest') && !onShow('Counter'));
+  // The keyboard goes on into the next widget: its page is the one on show.
+  const current = (index: number, name: string) =>
+    app.accessibility(`${page(index, name)} >> nth=1`)?.selected;
+  await app.press(`${page(1, 'Counter')} >> nth=1`);
+  await app.waitUntil(() => onShow('Counter') && !onShow('Harvest'));
+  for (let step = 0; step < 20 && !current(2, 'Harvest'); step += 1)
+    await app.keyboard.press('tab');
+  expect(current(2, 'Harvest')).toBe(true);
+  await app.waitUntil(() => onShow('Harvest') && !onShow('Counter'));
+  // Widgets are not made again as the pages go by.
+  expect(widgetOpens(app)).toHaveLength(1);
+
+  // Another dashboard starts at its first widget, the one at the top.
+  await app.press('label:Garden >> nth=0');
+  await app.press('text:Greenhouse');
+  await app.waitFor('text:Seeds');
+  await app.waitFor(`${page(1, 'Seeds')} >> nth=0`);
+  await app.waitUntil(() => onShow('Seeds'));
+  expect(onShow('Sprouts')).toBe(false);
+
+  await app.press('label:All widgets');
+  await app.waitUntil(() => onShow('Sprouts') && onShow('Seeds'));
+  // This device keeps it.
+  const again = await openDesk({
+    ...phone,
+    host: host(),
+    storage: app.storage(),
+  });
+  await again.waitFor('label:One at a time');
+  // Its widgets started once, in the column.
+  expect(widgetOpens(again)).toHaveLength(1);
+  await again.press('label:One at a time');
+  await again.waitFor('label:All widgets');
+
+  // A native client's phone has them in one column.
+  const native = await openDesk({ ...phone, platform: 'ios', host: host() });
+  expect(native.shows('label:All widgets')).toBe(false);
+  expect(native.shows('label:Greenhouse')).toBe(true);
 });

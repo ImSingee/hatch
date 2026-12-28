@@ -103,6 +103,21 @@ export function refreshFirstPage(
 }
 
 /**
+ * The chats of `list` that are gone, as a fresh first page tells: it carries
+ * every chat down to its last row, and all of them when none follows. Of an
+ * older chat it says nothing.
+ */
+export function goneFrom(list: SessionList, page: SessionList): string[] {
+  const carried = new Set(page.sessions.map((row) => row.id));
+  const oldest = page.nextCursor === null ? null : page.sessions.at(-1);
+  return list.sessions
+    .filter(
+      (row) => !carried.has(row.id) && (!oldest || order(row, oldest) < 0),
+    )
+    .map((row) => row.id);
+}
+
+/**
  * Lists a chat this device created before a read of the list carries it
  * (the read after creating it failed), so it can be opened. It goes first,
  * at the newest change listed so far, in the instance's clock; the next

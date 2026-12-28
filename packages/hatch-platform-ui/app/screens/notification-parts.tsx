@@ -4,10 +4,10 @@
  * title and text otherwise), its answer, and the words for its states, in
  * the user's language.
  */
-import { View, locale, untracked } from 'nsh';
+import { locale, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
-import { Button, Card, Each, Heading, Row, Stack, Text, memo } from '@hatch/ui';
+import { Card, Each, Heading, Stack, Text, memo } from '@hatch/ui';
 import type { BadgeProps } from '@hatch/ui';
 import * as CardUi from '@hatch/ui/card';
 import type { CardLabels } from '@hatch/ui/card';
@@ -23,32 +23,6 @@ import type {
 } from '../core/shared/content.gen';
 import { describeAnswers } from '../core/shared/reply.gen';
 import type { ReplyAnswers, ReplyForm } from '../core/shared/reply.gen';
-
-/** A read that failed over what is still shown (an older read, or the
- * rest of the page): what failed, why, and Retry. */
-export function RetryNote(props: {
-  title: string;
-  description: string;
-  onRetry: () => void;
-}) {
-  return (
-    <Card padding="sm">
-      <Row gap="sm" justify="between" wrap>
-        {/* The words take what the button leaves and wrap; too narrow for
-            them, the button goes under. */}
-        <View class="min-w-48 flex-1">
-          <Text size="sm" weight="strong">
-            {props.title}
-          </Text>
-          <Text size="sm" tone="muted">
-            {props.description}
-          </Text>
-        </View>
-        <Button size="sm" label={t('app.retry')} onPress={props.onRetry} />
-      </Row>
-    </Card>
-  );
-}
 
 /** The card's own words in the user's language. */
 export function cardLabels(): Partial<CardLabels> {
@@ -87,6 +61,20 @@ export function notificationTime(iso: string): string {
     day: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
+  }).format(date);
+}
+
+/** A time to the second, with its year: for the facts of a notification. */
+export function exactTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat(locale(), {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
   }).format(date);
 }
 
@@ -249,6 +237,34 @@ export function contentKey(item: {
     item.respondedAt ?? '',
     item.recalledAt ?? '',
   ].join(' ');
+}
+
+/** What sent it; `''` for the platform itself, whose name says it. */
+export function sourceTypeLabel(type: string): string {
+  switch (type) {
+    case 'app':
+      return t('notifications.destination.app');
+    case 'channel':
+      return t('notifications.sourceType.channel');
+    case 'user':
+      return t('notifications.sourceType.user');
+    default:
+      return '';
+  }
+}
+
+/** A notification's kind: the sender's name for it, or Hatch's own for what
+ * people and the platform send. */
+export function kindName(item: {
+  sourceType: string;
+  kind: string;
+  kindName: string;
+}): string {
+  if (item.sourceType === 'user' || item.sourceType === 'platform') {
+    if (item.kind === 'message') return t('notifications.kind.message');
+    if (item.kind === 'test') return t('notifications.kind.test');
+  }
+  return item.kindName || item.kind;
 }
 
 /** Who sent it, said once when the kind is named like its source. */

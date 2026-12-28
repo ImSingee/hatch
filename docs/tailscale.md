@@ -9,6 +9,9 @@ in your Tailscale admin console. If your browser blocks the window or you close
 it, use **Continue authorization** to resume. **Cancel connection** stops a
 pending connection.
 
+The NSH UI's page opens no window by itself: once Tailscale asks for a sign-in,
+it shows a button that leads there.
+
 Alternatively, choose **Auth key**, paste a Tailscale auth key, and connect.
 This does not open an authorization window. Hatch clears the input after
 submission and does not save the key. If sign-in fails, enter a valid key and
@@ -34,6 +37,12 @@ Platform restarts; an enabled connection starts again automatically. To revoke
 the device entirely, remove it from the Tailscale admin console after
 disconnecting it in Hatch.
 
+If the device is removed while Hatch is connected, or its key expires, Hatch
+stops trusting the private address and shows **Continue authorization** to sign
+in again. A connection started with an auth key asks you to select
+**Reconnect** with interactive sign-in instead, because Hatch does not keep the
+key.
+
 Your original Hatch address stays available. `APP_URL` remains the canonical
 origin used by the Agent and external integrations; connecting Tailscale adds
 an access address without changing that deployment contract. App and Workflow
@@ -45,7 +54,17 @@ links copied from the browser use the address you are currently visiting.
 `TailscaleService`. `connect` prints the status at once; repeat `status` until
 it settles. When it says `needs-login`, open its `loginUrl`, or connect with
 `--auth-key-file <path|->`. A command that itself uses the Tailscale address is
-refused unless `--yes` is given, because the address closes first.
+refused unless `--yes` is given, because the address closes first. In `error`,
+`problem` names what `message` tells of, for a script or a UI to act on. It is
+left out for a problem without a name:
+
+- signing in: `auth-key-unreadable`, `auth-key-rejected`, `signed-out`
+- the connection: `start-failed`, `status-unreadable`, `listener-stopped`,
+  `unavailable`, `settings-not-sent`, `invalid-status`, `helper-not-started`,
+  `stopped`, `not-responding`
+- the certificate: `certificate-delayed`, `rate-limited`, `listener-error`
+- the network's DNS settings: `magic-dns-unknown`, `dns-settings-disabled`,
+  `magic-dns-disabled`, `https-certificates-disabled`
 
 ## Passkeys
 
@@ -89,7 +108,7 @@ The Docker image includes a small Go executable using the official
 service, Tailscale client on the host, TUN device, elevated container capability,
 or inbound port forwarding is required. The feature starts disconnected.
 
-For a source installation, use Go 1.27.4 or newer and run:
+For a source installation, use Go 1.27.5 or newer and run:
 
 ```bash
 pnpm tailscale:build

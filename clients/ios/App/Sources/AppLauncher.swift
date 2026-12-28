@@ -18,9 +18,10 @@ final class AppLauncher: AppSessionLauncher {
     private let transport: HTTPTransport
     private let client: PlatformClient
     private let packages: AppPackages
-    private let accountDirectory: URL
+    let accountDirectory: URL
     private let cacheRoot: URL
     private let unauthorized: () -> Void
+    private let isSignedIn: () -> Bool
     /// Opens a `hatch:` link in the app; false for any other URL.
     private let openLink: (URL) -> Bool
     private let downloads: Downloads
@@ -29,8 +30,25 @@ final class AppLauncher: AppSessionLauncher {
     /// An App that holds `widget` or `live-activity` called its backend.
     private let glanceActed: (String) -> Void
     private let tasks: BackgroundTaskCenter
+    private let media: AppMedia
     private let taps: GlanceTaps
-    weak var sessions: AppSessions?
+    private let questions: ConsentQuestions
+    private let consents: NativeConsentStore
+    /// The Apps' alarms, where the system has them.
+    private let alarms: AlarmHost?
+    /// The device's health data, where it has any.
+    private let health: (any HealthStore)?
+    /// The Apps' servers on this device; nil under a platform UI that does
+    /// not show them.
+    private let servers: () -> DeviceHttpHost?
+    private let account: DeviceAccount
+    /// The App as the instance described it, as it opens.
+    private let described: (AppDescription) async -> Void
+    /// The user opens the App; a Desk widget of it is none.
+    private let opened: (_ appId: String) -> Void
+    weak var themes: EngineThemes?
+    /// How long a page may take to load.
+    var pageLimit = WebAppRunner.startLimit
 
     struct Source: AppPackageSource {
         let client: PlatformClient
@@ -43,15 +61,31 @@ final class AppLauncher: AppSessionLauncher {
         }
     }
 
-    /// `unauthorized` runs when the instance refused the session's token.
+    /// `unauthorized` runs when the instance refused the session's token;
+    /// `isSignedIn`: whether that token is still the session's.
     init(
         apps: HatchHost.Apps, transport: HTTPTransport, unauthorized: @escaping () -> Void,
+        isSignedIn: @escaping () -> Bool,
         openLink: @escaping (URL) -> Bool, downloads: Downloads, offered: @escaping () -> Set<String>,
-        glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, taps: GlanceTaps
+        glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, media: AppMedia,
+        taps: GlanceTaps,
+        questions: ConsentQuestions, consents: NativeConsentStore, alarms: AlarmHost?,
+        health: (any HealthStore)?, servers: @escaping () -> DeviceHttpHost?,
+        described: @escaping (AppDescription) async -> Void,
+        opened: @escaping (_ appId: String) -> Void
     ) {
         self.downloads = downloads
         self.taps = taps
         self.tasks = tasks
+        self.media = media
+        self.questions = questions
+        self.consents = consents
+        self.alarms = alarms
+        self.health = health
+        self.servers = servers
+        account = apps.account
+        self.described = described
+        self.opened = opened
         self.offered = offered
         self.glanceActed = glanceActed
         self.openLink = openLink
@@ -64,6 +98,7 @@ final class AppLauncher: AppSessionLauncher {
         accountDirectory = apps.accountDirectory
         cacheRoot = apps.cacheRoot
         self.unauthorized = unauthorized
+        self.isSignedIn = isSignedIn
     }
 
     /// The user's background minutes (`GetDeskPreferences`), nil without an
@@ -118,6 +153,7 @@ final class AppLauncher: AppSessionLauncher {
         guard app.appId == request.appId else {
             throw AppOpenFailure(AppOpenFailure.notFound, "The instance described another App.")
         }
+        await described(app)
         let runtime = try AppOpenFailure.runtime(of: app)
         if let widget = request.widget {
             // The platform UI shows a web App's widgets itself: the host
@@ -129,6 +165,7 @@ final class AppLauncher: AppSessionLauncher {
             else { throw AppOpenFailure(AppOpenFailure.unsupportedRuntime, "The platform UI shows a web App's widget itself.") }
             return try await native(request.appId, app, route: "", widget: surface, events: events)
         }
+        opened(app.appId)
         switch runtime {
         case "native": return try await native(request.appId, app, route: request.route, events: events)
         default: return try await web(app, route: request.route, end: events.end)
@@ -138,23 +175,45 @@ final class AppLauncher: AppSessionLauncher {
     private func native(
         _ appId: String, _ app: AppDescription, route: String, widget: WidgetSurface? = nil, events: AppSessionEvents
     ) async throws -> AppSessionRunner {
+        themes?.startsApp(appId)
         let opened = try await packages.open(appId, app, source: Source(client: client))
         guard let package = opened.package.handle as? NshPackage else {
             throw AppOpenFailure(AppOpenFailure.untrustedPackage, "The package was not opened by NSH.")
         }
+        // Deployed anew since it was described: another grant, maybe.
+        if opened.app != app { await described(opened.app) }
         try Task.checkCancellation()
         let client = client
         let shell = NativeAppRunner.Shell(
-            themeJSON: { [weak self] in self?.themeJSON },
+            themeJSON: { [weak themes] in await themes?.theme(of: appId)?.json },
             unauthorized: { [weak self] in self?.unauthorized() },
             describe: { try? await client.describeApp(appId) },
             navigate: events.navigate)
+        // A Desk widget sets alarms by what the user allowed before: nobody
+        // is asked for it.
+        let questions = widget == nil ? questions.run(origin) : nil
+        let alarms = alarms.map {
+            AlarmCalls(host: $0, account: account, slug: opened.app.slug) { questions?.onScreen() ?? false }
+        }
+        let health = questions.flatMap { questions in
+            health.map { [consents, isSignedIn] store in
+                HealthCalls(
+                    store: store, isConsented: { Health.isConsented($0, consents) }, isSignedIn: { isSignedIn() },
+                    asking: { questions.mayAsk }, isRunning: { !questions.ended })
+            }
+        }
+        let servers = widget == nil ? servers() : nil
         do {
             return try NativeAppRunner(
                 package: package, running: opened.running, app: opened.app, route: route, widget: widget, instance: origin,
                 origin: url, token: token, transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot,
-                offered: offered(), shell: shell, report: events.widget,
-                acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil)
+                offered: offered(), theme: themes?.starting(appId), consents: consents, shell: shell, report: events.widget,
+                acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil,
+                questions: questions, alarms: alarms, health: health, media: media,
+                servers: servers.map { [account] servers in
+                    { servers.run(account, $0, session: events.session, onScreen: $1, send: $2) }
+                },
+                inFront: events.inFront, downloads: widget == nil ? downloads : nil)
         } catch let failure as AppOpenFailure {
             throw failure
         } catch {
@@ -168,13 +227,17 @@ final class AppLauncher: AppSessionLauncher {
         guard let page = WebSurface.appPage(origin: origin, slug: app.slug, route: route) else {
             throw AppOpenFailure(AppOpenFailure.notFound, "The App's address is not a plain one.")
         }
-        return try await signedIn(.app(target: page.target), page: page.address, end: end)
+        // It may have run natively until now, and its sound goes on.
+        return try await signedIn(
+            .app(target: page.target), page: page.address, end: end,
+            userCloses: media.center.closes(origin, token: token, appId: app.appId))
     }
 
     /// A web view of its own on `page`, signed in with a handoff of its own.
-    private func signedIn(_ scope: WebSurface.Scope, page: String, end: @escaping @MainActor (String) -> Void)
-        async throws -> AppSessionRunner
-    {
+    private func signedIn(
+        _ scope: WebSurface.Scope, page: String, end: @escaping @MainActor (String) -> Void,
+        userCloses: @escaping @MainActor () -> Void = {}
+    ) async throws -> AppSessionRunner {
         let answer: [String: Any]
         do {
             answer = try await client.unary("hatch.platform.v1.AuthService", "CreateHandoff")
@@ -191,7 +254,7 @@ final class AppLauncher: AppSessionLauncher {
         let runner = WebAppRunner(
             origin: origin, handoff: handoff, scope: scope, page: page, end: end,
             openOutside: { UIApplication.shared.open($0) }, openLink: { [openLink] url in _ = openLink(url) },
-            downloads: downloads)
+            downloads: downloads, userCloses: userCloses, startLimit: pageLimit)
         do {
             try await runner.start()
         } catch {
@@ -199,13 +262,5 @@ final class AppLauncher: AppSessionLauncher {
             throw error
         }
         return runner
-    }
-
-    /// The NSH theme native Apps read (`hatch.theme.get`).
-    private var themeJSON: String? {
-        guard let theme = sessions?.theme, JSONSerialization.isValidJSONObject(theme),
-            let data = try? JSONSerialization.data(withJSONObject: theme)
-        else { return nil }
-        return String(data: data, encoding: .utf8)
     }
 }

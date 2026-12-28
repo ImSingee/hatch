@@ -45,6 +45,8 @@ const WEATHER: DeskWidget = {
   name: 'Forecast',
   runtime: 'native',
   runtimeNamed: true,
+  defaultSize: { w: 4, h: 3 },
+  supportedSizes: [],
 };
 const HARVEST: DeskWidget = {
   ...WEATHER,
@@ -73,7 +75,10 @@ function wanted(
   ...entries: [DeskWidget, WidgetUnits][]
 ): Map<string, WantedWidget> {
   return new Map(
-    entries.map(([widget, units]) => [widget.id, { widget, units }]),
+    entries.map(([widget, units]) => [
+      widget.id,
+      { widget, units, dashboardId: 'd1' },
+    ]),
   );
 }
 
@@ -121,9 +126,11 @@ function widgetHost() {
       return () => undefined;
     },
     onNavigate: () => () => undefined,
+    onRoute: null,
     Surface: () => null,
   };
   const widgets: HostWidgets = {
+    web: false,
     units(sessionId, units) {
       unitPosts.push([sessionId, units]);
     },
@@ -191,6 +198,73 @@ describe('Desk widgets', () => {
     await settle();
     expect(host.closes.sort()).toEqual(['s1', 's2']);
     expect(host.state.view('p1')).toEqual({ kind: 'idle' });
+  });
+
+  it('opens a widget anew when it is of another runtime now', async () => {
+    const host = widgetHost();
+    const units = { w: 4, h: 2 };
+    host.state.sync(wanted([WEATHER, units]));
+    await settle();
+    host.state.sync(wanted([{ ...WEATHER, runtime: 'web' }, units]));
+    await drain();
+    expect(host.closes).toEqual(['s1']);
+    expect(host.opens.map(({ runtime }) => runtime)).toEqual(['native', 'web']);
+    expect(host.state.view('p1')).toMatchObject({ sessionId: 's2' });
+
+    // While the open is out: its answer is of the old runtime.
+    const answer = held<AppsOpenResponse>();
+    host.answers.push(answer.promise);
+    host.state.sync(wanted([WEATHER, units]));
+    await drain();
+    host.state.sync(wanted([{ ...WEATHER, runtime: 'web' }, units]));
+    answer.resolve({ sessionId: 's9', presentation: 'embedded' });
+    await drain();
+    expect(host.closes).toEqual(['s1', 's2', 's9']);
+    expect(host.state.view('p1')).toMatchObject({ sessionId: 's3' });
+  });
+
+  it('tells the host the keys a running widget keeps since it opened', async () => {
+    const host = widgetHost();
+    const units = { w: 4, h: 2 };
+    const at = (reserved?: readonly string[]) =>
+      wanted([{ ...WEATHER, reserved }, units]);
+    const told = () => host.opens.map(({ reserved }) => reserved);
+    // They change while the open is out.
+    const answer = held<AppsOpenResponse>();
+    host.answers.push(answer.promise);
+    host.state.sync(at());
+    await settle();
+    host.state.sync(at(['mod+k']));
+    const same = { sessionId: 's9', presentation: 'embedded' } as const;
+    host.answers.push(Promise.resolve(same));
+    answer.resolve(same);
+    await drain();
+    expect(told()).toEqual([undefined, ['mod+k']]);
+    // Once each, and while it runs.
+    host.state.sync(at(['mod+k']));
+    host.answers.push(Promise.resolve(same));
+    host.state.sync(at());
+    await drain();
+    expect(told()).toEqual([undefined, ['mod+k'], undefined]);
+    expect(host.closes).toEqual([]);
+
+    // What did not reach the host is told again.
+    host.answers.push(Promise.reject(new Error('Offline.')));
+    host.state.sync(at(['mod+p']));
+    await drain();
+    host.answers.push(Promise.resolve(same));
+    host.state.sync(at(['mod+p']));
+    await drain();
+    expect(told().slice(3)).toEqual([['mod+p'], ['mod+p']]);
+
+    // It ended as the host was told: the one it started instead is nobody's.
+    host.answers.push(
+      Promise.resolve({ sessionId: 's10', presentation: 'embedded' }),
+    );
+    host.state.sync(at(['mod+j']));
+    await drain();
+    expect(host.closes).toEqual(['s10']);
+    expect(host.state.view('p1')).toMatchObject({ sessionId: 's9' });
   });
 
   it('closes the session an open the Desk no longer wants answers with', async () => {

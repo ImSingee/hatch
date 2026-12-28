@@ -4,15 +4,18 @@
 //! The same events say when the user's theme changed, and the Apps' items in
 //! the menu bar.
 
-use super::{Checks, EngineId, FIRST_RETRY, Host, LONGEST_RETRY, Role, Shell, State, menu_bar};
+use super::{
+    Checks, EngineId, FIRST_RETRY, Host, LONGEST_RETRY, Role, Shell, State, Tell, menu_bar,
+};
 use crate::contract::{MAX_URL, OPENABLE_SCHEMES};
 use crate::instance::StatusError;
 use crate::links::{self, Link};
 use crate::notices::{
-    Changes, EventLines, Followed, LISTED, Reader, Tag, Withdraw, changes_menu_bar, changes_theme,
-    read_position,
+    Changes, EventLines, Followed, LISTED, Reader, Tag, ThemeChange, Withdraw, changes_grants,
+    changes_menu_bar, changes_theme, read_position,
 };
 use crate::store::Session;
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -42,7 +45,11 @@ impl<S: Shell> Host<S> {
         engine: EngineId,
         origin: &str,
     ) {
-        if !self.info.notifications && self.menu_bar.get().is_none() {
+        let followed = self.info.notifications
+            || self.menu_bar.get().is_some()
+            || self.has_servers()
+            || self.locale.get().is_some();
+        if !followed {
             return;
         }
         let checks = Arc::new(Checks::default());
@@ -84,7 +91,7 @@ impl<S: Shell> Host<S> {
                 // What the old connection would have said comes with the
                 // new one, as "anything may have changed".
                 _ = checks.network.notified() => continue,
-                ended = self.follow_once(engine, &session, &mut changes) => ended,
+                ended = self.follow_once(engine, origin, &session, &mut changes) => ended,
             };
             match ended {
                 // Without the session, the next round is the last.
@@ -112,6 +119,7 @@ impl<S: Shell> Host<S> {
     async fn follow_once(
         self: &Arc<Self>,
         engine: EngineId,
+        origin: &str,
         session: &Session,
         changes: &mut Changes,
     ) -> Result<(), StatusError> {
@@ -167,8 +175,19 @@ impl<S: Shell> Host<S> {
                         let soon = heard + bar_settle;
                         bar_due = Some(bar_due.map_or(soon, |due| due.min(soon)));
                     }
-                    if new.iter().any(|event| changes_theme(event, &session.user.id)) {
-                        self.refresh_theme();
+                    if new.iter().any(changes_grants) {
+                        self.check_grants(engine, origin);
+                        self.app_actions_changed(session);
+                    }
+                    let mut themes: HashSet<_> = new
+                        .iter()
+                        .filter_map(|event| changes_theme(event, &session.user.id))
+                        .collect();
+                    if themes.contains(&ThemeChange::All) {
+                        themes.retain(|change| *change == ThemeChange::All);
+                    }
+                    for change in &themes {
+                        self.refresh_themes(change, Tell::IfChanged);
                     }
                     if due.is_none() && !changes.is_empty() {
                         due = Some(heard + settle);
@@ -279,9 +298,9 @@ enum Press {
     Outside(String),
 }
 
-/// What pressing `tag`'s notice opens, as on the phones (`TapAction` in
-/// `clients/ios/HatchShellCore`), except that only the schemes the platform UI
-/// opens leave the app: the link is its sender's.
+/// What pressing `tag`'s notice opens (`notificationUrlAction` in
+/// `mobile/src/core/deep-link.ts`), except that only the schemes the platform
+/// UI opens leave the app: the link is its sender's.
 fn press(tag: &Tag) -> Press {
     let on_instance = |path: String| {
         Press::Page(

@@ -12,10 +12,16 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
@@ -23,7 +29,7 @@ import kotlinx.coroutines.test.runTest
 class AppSessionsTest {
     class Runner(val appId: String) : AppSessionRunner {
         var stopped = false
-        val themes = mutableListOf<Any>()
+        val themes = mutableListOf<NativeTheme>()
         val visibility = mutableListOf<Boolean>()
         override var isOnScreen = false
         override var isPicking = false
@@ -34,7 +40,10 @@ class AppSessionsTest {
             stopped = true
         }
 
-        override fun theme(theme: Any) {
+        var userClosed = false
+        override val userCloses = { userClosed = true }
+
+        override fun theme(theme: NativeTheme) {
             themes += theme
         }
 
@@ -113,12 +122,36 @@ class AppSessionsTest {
     private val sent = mutableListOf<Pair<String, Map<String, Any?>>>()
     private var clock = 1_000_000L
 
-    private fun TestScope.sessions(limit: Int = 3) =
-        AppSessions(launcher, limit, backgroundScope, { id, reason -> closed += id to reason }, { event, data -> sent += event to data }, now = { clock })
+    private fun TestScope.sessions(limit: Int = 3, stays: Boolean = false, leaves: (String, String) -> Boolean = { _, _ -> false }) =
+        AppSessions(launcher, limit, backgroundScope, { id, reason -> closed += id to reason }, { event, data -> sent += event to data }, now = { clock }, stays = stays, leaves = leaves)
 
     private fun id(answer: Map<String, Any?>) = answer["sessionId"] as? String
 
     private fun code(answer: Map<String, Any?>) = (answer["error"] as? Map<*, *>)?.get("code") as? String
+
+    /**
+     * An App that others reach is held: it neither gives its place to another
+     * App nor ends after the background minutes, which begin as it is let go.
+     */
+    @Test
+    fun aHeldAppStaysOffScreenUntilItIsLetGo() = runTest {
+        val sessions = sessions(limit = 1)
+        val served = id(sessions.open(AppOpenRequest("served")))!!
+        val hold = launcher.events.single().hold
+        assertEquals(served, launcher.events.single().session)
+        assertTrue(hold.may() && hold.hold(true))
+        clock += 24 * 60 * 60_000L
+        advanceTimeBy(24 * 60 * 60_000L)
+        sessions.open(AppOpenRequest("other"))
+        assertFalse(launcher.runners[0].stopped, "it gave its place away, or its minutes ran out")
+        assertTrue(hold.hold(false))
+        sessions.open(AppOpenRequest("third"))
+        assertEquals(served to "evicted", closed.first())
+        assertFalse(hold.hold(true), "it ended")
+        val widget = sessions.open(widget("served", "p1"))
+        assertNotNull(id(widget))
+        assertFalse(launcher.events.last().hold.may(), "a Desk widget has no server")
+    }
 
     /**
      * A release key revoked while its App runs ends that App, and only it:
@@ -156,6 +189,54 @@ class AppSessionsTest {
             assertEquals(if (refused) AppOpenFailure.PACKAGE_UNAVAILABLE else null, code(opening.await()))
             assertEquals(refused, launcher.runners.last().stopped)
         }
+    }
+
+    /** What an App may start only while the user sees it, by the same rule as to open another. */
+    @Test
+    fun anAppIsInFrontWhileTheUserSeesIt() = runTest {
+        val sessions = sessions()
+        sessions.open(AppOpenRequest("a1"))
+        sessions.open(widget("a1", "p1"))
+        val (app, placed) = launcher.events
+        assertTrue(app.inFront(), "they just opened it")
+        assertFalse(placed.inFront())
+        launcher.runners[0].isOnScreen = true
+        assertTrue(app.inFront())
+        sessions.setAppActive(false)
+        assertFalse(app.inFront())
+        // Past its background minutes it ends as it asks.
+        sessions.setBackgroundMinutes(1)
+        clock += 120_000
+        assertEquals(OpenAppResult.Unavailable, app.navigate("notes", ""))
+        assertTrue(launcher.runners[0].stopped)
+        assertFalse(app.inFront())
+    }
+
+    /** Only that ends what the App plays. */
+    @Test
+    fun onlyACloseByTheUserIsTheirs() = runTest {
+        val sessions = sessions(limit = 1)
+        sessions.open(AppOpenRequest("a1"))
+        sessions.close(id(sessions.open(AppOpenRequest("a2")))!!)
+        sessions.close(id(sessions.open(AppOpenRequest("a2")))!!, byUser = true)
+        assertEquals(listOf(true, true, true), launcher.runners.map { it.stopped })
+        assertEquals(listOf(false, false, true), launcher.runners.map { it.userClosed })
+    }
+
+    /** Closed to start again, an App plays on: until it runs again, the user may still close it. */
+    @Test
+    fun theUserClosesAnAppThatIsAboutToStartAgain() = runTest {
+        val sessions = sessions()
+        val first = id(sessions.open(AppOpenRequest("a1")))!!
+        sessions.close(first)
+        sessions.close(first, byUser = true)
+        assertEquals(listOf(true), launcher.runners.map { it.userClosed })
+
+        val second = id(sessions.open(AppOpenRequest("a1")))!!
+        sessions.close(second)
+        sessions.open(AppOpenRequest("a1"))
+        sessions.close(second, byUser = true)
+        assertEquals(listOf(true, false, false), launcher.runners.map { it.userClosed }, "it runs again")
     }
 
     /** An attach that is still waiting once everything else ran. */
@@ -204,22 +285,38 @@ class AppSessionsTest {
 
     /** Only one engine of an App runs: a background task goes to the open one. */
     @Test
-    fun aBackgroundTaskRunsInTheOpenApp() = runTest {
+    fun whatRunsAnApp() = runTest {
         val sessions = sessions()
-        assertEquals(TaskEngine.Own, sessions.taskEngine("a1"))
+        assertEquals(AppEngine.None, sessions.engine("a1"))
         launcher.gate = CompletableDeferred()
-        val open = backgroundScope.async { sessions.open(AppOpenRequest("a1")) }
+        // Its caller hears of its end after whoever else waits for it.
+        val late =
+            object : CoroutineDispatcher() {
+                override fun dispatch(context: CoroutineContext, block: Runnable) {
+                    backgroundScope.launch { delay(100).also { block.run() } }
+                }
+            }
+        val open = backgroundScope.async(late) { sessions.open(AppOpenRequest("a1")) }
+        advanceTimeBy(101)
+        assertEquals(AppEngine.Starting, sessions.engine("a1"))
+        // Whoever waits for the App may give up before it runs, and the App goes on.
+        val impatient = backgroundScope.async { sessions.started("a1") }
+        val patient = backgroundScope.async { sessions.started("a1").let { sessions.engine("a1") } }
         runCurrent()
-        assertEquals(TaskEngine.Busy, sessions.taskEngine("a1"))
+        impatient.cancel()
+        runCurrent()
+        assertEquals(AppEngine.Starting, sessions.engine("a1"))
         launcher.gate!!.complete(Unit)
+        val found = patient.await()
+        assertEquals(AppEngine.Open(launcher.runners[0]), found)
         open.await()
-        assertEquals(TaskEngine.Open(launcher.runners[0]), sessions.taskEngine("a1"))
-        // A Desk widget's engine runs no tasks.
+        assertEquals(AppEngine.Open(launcher.runners[0]), sessions.engine("a1"))
+        // A Desk widget's engine is not the App's.
         assertNotNull(id(sessions.open(widget("a2", "p1"))))
-        assertEquals(TaskEngine.Own, sessions.taskEngine("a2"))
+        assertEquals(AppEngine.None, sessions.engine("a2"))
         // Its background minutes passed while nothing looked: it is not open any more.
         clock += 24 * 3_600_000
-        assertEquals(TaskEngine.Own, sessions.taskEngine("a1"))
+        assertEquals(AppEngine.None, sessions.engine("a1"))
         assertTrue(launcher.runners[0].stopped)
     }
 
@@ -350,6 +447,30 @@ class AppSessionsTest {
         sessions.refreshVisibility()
         assertEquals(listOf("closed"), closed.map { it.second })
         assertTrue(launcher.runners[0].stopped)
+    }
+
+    /** The app made for one App: it is the App, whatever the user's background minutes, and what it opens leaves for Hatch. */
+    @Test
+    fun theOneAppOfItsAppStaysAndOpensNoOtherHere() = runTest {
+        val asked = mutableListOf<String>()
+        val sessions = sessions(stays = true) { slug, route -> (slug == "notes").also { asked += "$slug $route" } }
+        sessions.setBackgroundMinutes(1)
+        val a = id(sessions.open(AppOpenRequest("a1")))!!
+        sessions.register(Slot(), "v1")
+        sessions.attach(a, "v1")
+        assertEquals(OpenAppResult.Opened, launcher.events[0].navigate("notes", "/n/1"))
+        assertTrue(sent.isEmpty())
+        assertEquals(OpenAppResult.Opened, launcher.events[0].navigate("todo", "/x"))
+        assertEquals(1, sent.size)
+        sessions.setAppActive(false)
+        // Nothing leaves this app for one the user does not see.
+        assertEquals(OpenAppResult.NotInFront, launcher.events[0].navigate("notes", ""))
+        assertEquals(listOf("notes /n/1", "todo /x"), asked)
+        clock += 60 * 60_000
+        sessions.refreshVisibility()
+        sessions.setAppActive(true)
+        assertTrue(closed.isEmpty())
+        assertFalse(launcher.runners[0].stopped)
     }
 
     /** Back from the background past the deadline, a session ends before it is shown again: the process may not have run meanwhile. */
@@ -492,15 +613,6 @@ class AppSessionsTest {
         assertTrue(sessions.attach(a, "v2"))
         sessions.end(a, null)
         assertFalse(old.await())
-    }
-
-    @Test
-    fun everySessionGetsTheHostsTheme() = runTest {
-        val sessions = sessions()
-        sessions.setTheme("dark")
-        sessions.open(AppOpenRequest("a1"))
-        sessions.setTheme("light")
-        assertEquals(listOf<Any>("dark", "light"), launcher.runners[0].themes)
     }
 
     private fun widget(appId: String, placement: String, w: Int = 4, h: Int = 3) =

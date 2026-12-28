@@ -1,6 +1,9 @@
 package dev.hatch.shell
 
 import dev.hatch.app.core.AppDescription
+import dev.hatch.app.core.AppAnswer
+import dev.hatch.app.core.AppRequest
+import dev.hatch.app.core.AppRequestOutcome
 import dev.hatch.app.core.GlanceActionRequest
 import dev.hatch.app.core.GlanceActionResult
 import dev.hatch.app.core.GlanceActionSource
@@ -82,6 +85,9 @@ class BackgroundTaskHostTest {
             override suspend fun behindFailure(account: DeviceAccount, token: String, appId: String, millis: Long) = behind[appId]?.invoke()
         }
 
+    /** The one App this app is made for; null in Hatch. */
+    private var only: String? = null
+
     /** Thrown as the device is asked for time. */
     private var unasked: Exception? = null
 
@@ -107,6 +113,7 @@ class BackgroundTaskHostTest {
             { clock + currentTime },
             io,
             failures::add,
+            own = { _, app -> only.let { it == null || it == app } },
         )
 
     private fun tasks(vararg tasks: Pair<String, Int>) =
@@ -117,6 +124,25 @@ class BackgroundTaskHostTest {
 
     private suspend fun BackgroundTaskHost.of(appId: String): Map<String, Any?> =
         (status(avery, "token-1", appId)["tasks"] as List<*>).firstOrNull().let { (it as? Map<*, *>)?.entries?.associate { (key, value) -> key as String to value } ?: emptyMap() }
+
+    @Test
+    fun `the app made for one App runs no task of the App an earlier build was for`() = runTest {
+        host().register("notes", "outbox" to 60)
+        only = "todo"
+        val host = host()
+        // Nothing of its own yet: the device is asked for no time.
+        host.schedule()
+        assertEquals(null, wakes.last())
+        // Gone for good, also for a later build for the first App: it was not opened since.
+        only = null
+        assertEquals(emptyMap(), host().of("notes"))
+        only = "todo"
+        host.register("todo", "sync" to 120)
+        assertEquals(clock + currentTime + 2 * HOUR, wakes.last())
+        clock += 3 * HOUR
+        host.runDue(WINDOW)
+        assertEquals(listOf("todo.sync"), ran)
+    }
 
     @Test
     fun `a due task runs once, and the device is asked for time when the next is due`() = runTest {
@@ -506,9 +532,17 @@ class BackgroundTaskHostTest {
     fun `no task starts beside its App's tap, and a tap ends only one in an engine of its own`() = runTest {
         val gate = CompletableDeferred<Unit>()
         val order = mutableListOf<String>()
-        val taps = GlanceTaps({ _, _, _ -> gate.await().let { order.add("tap") }.let { GlanceActionResult.Ok } }, { currentTime })
+        val apps =
+            object : PlayedTapApps() {
+                override suspend fun windowless(origin: String, account: String, request: AppRequest): AppRequestOutcome {
+                    gate.await()
+                    order += "tap"
+                    return AppRequestOutcome.Answered(AppAnswer(true), open = false)
+                }
+            }
+        val taps = GlanceTaps(apps, { currentTime })
         suspend fun task(open: Boolean, app: String = "notes", body: suspend () -> Unit = {}) = taps.unlessTapped(ORIGIN, app, open) { body().also { order += "task" } }
-        fun tap() = async { taps.run(ORIGIN, "u1", GlanceActionRequest("notes", "add", GlanceActionSource.Widget("w")), currentTime) }
+        fun tap() = async { taps.tapped(GlanceActionRequest("notes", "add", GlanceActionSource.Widget("w")), currentTime, ORIGIN) }
 
         val first = tap()
         runCurrent()
@@ -541,5 +575,15 @@ class BackgroundTaskHostTest {
         const val OTHER = "https://other.example.test"
         const val HOUR = 3_600_000L
         const val WINDOW = 120_000L
+    }
+
+    /** The read of the glances that would follow ends a session that is refused, which a task never does. */
+    @Test
+    fun aCallRefusedForItsSessionHasNoGlancesReadAgain() {
+        for (call in listOf("hatch.rpc", "hatch.files.upload")) assertTrue(OpenAppCall.mayHaveActed(call, mapOf("ok" to true)))
+        assertTrue(OpenAppCall.mayHaveActed("hatch.files.upload", mapOf("ok" to true, "status" to 500)))
+        assertFalse(OpenAppCall.mayHaveActed("hatch.rpc", mapOf("ok" to false, "code" to "unauthenticated")))
+        assertFalse(OpenAppCall.mayHaveActed("hatch.files.upload", mapOf("ok" to true, "status" to 401)))
+        assertFalse(OpenAppCall.mayHaveActed("hatch.files.save", mapOf("ok" to true)))
     }
 }

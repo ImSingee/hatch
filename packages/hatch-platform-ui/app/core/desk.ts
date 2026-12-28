@@ -5,12 +5,26 @@
  * Apps. Pure readers and rules, so they are unit-tested.
  */
 import type { AppsOpenRequest, WidgetUnits } from '../host/contract';
+import { readReserved } from './apps';
+import type { AppTarget } from './apps';
 import { UiError } from './errors';
+import {
+  DASHBOARD_COLUMNS,
+  DASHBOARD_MAX_HEIGHT,
+  compactDashboardLayout,
+  dashboardBreakpointForWidth,
+} from './shared/dashboard-layout.gen';
+import type {
+  DashboardBreakpoint,
+  GridSize,
+} from './shared/dashboard-layout.gen';
 import { record } from './types';
 
 export type DashboardSummary = {
   id: string;
   name: string;
+  /** `null` when it has none. */
+  description: string | null;
   pinned: boolean;
   /** Seconds between automatic refreshes; 0 is off. */
   autoRefreshSeconds: number;
@@ -36,12 +50,26 @@ export type DeskWidget = {
   /** Whether the instance says how the widget runs; one too old for that
    * leaves it out. */
   runtimeNamed: boolean;
+  /** The keyboard chords its App keeps for itself, when there are any. */
+  reserved?: readonly string[];
+  /** The size it is added at, in grid units. */
+  defaultSize: GridSize;
+  /** The only sizes it takes; empty for any. */
+  supportedSizes: readonly GridSize[];
 };
+
+/** A widget an App offers, to put on a dashboard. */
+export type AvailableWidget = Omit<DeskWidget, 'id'>;
+
+/** Tells an App's widget from others: a dashboard has each once. */
+export const widgetKey = (
+  widget: Pick<DeskWidget, 'appId' | 'widgetId'>,
+): string => JSON.stringify([widget.appId, widget.widgetId]);
 
 export type TilePlace = { x: number; y: number; w: number; h: number };
 
 /** Grid widths of the Web Desk and the Mobile app. */
-export type Breakpoint = 'desktop' | 'tablet' | 'mobile';
+export type Breakpoint = DashboardBreakpoint;
 
 export type DashboardDetail = {
   dashboard: DashboardSummary;
@@ -64,16 +92,10 @@ export type PinnedApp = {
 };
 
 /** The columns of each breakpoint, as the Web Desk lays them out. */
-export const COLUMNS: Readonly<Record<Breakpoint, number>> = {
-  desktop: 12,
-  tablet: 8,
-  mobile: 4,
-};
+export const COLUMNS: Readonly<Record<Breakpoint, number>> = DASHBOARD_COLUMNS;
 
 /** The breakpoint of a pane `width` points wide. */
-export function breakpointOf(width: number): Breakpoint {
-  return width >= 960 ? 'desktop' : width >= 600 ? 'tablet' : 'mobile';
-}
+export const breakpointOf = dashboardBreakpointForWidth;
 
 /** The intervals the refresh menu offers, as the Web and Mobile do. */
 export const REFRESH_PRESETS: readonly number[] = [
@@ -81,9 +103,9 @@ export const REFRESH_PRESETS: readonly number[] = [
 ];
 
 const ID = /^[A-Za-z0-9_-]{1,191}$/;
-/** A widget id, as an App manifest allows one (`widgetSchema`). */
-const WIDGET_ID = /^[A-Za-z0-9_-]{1,191}$/;
-const MAX_ROWS = 100;
+/** A widget id, as an App manifest allows one (`widgetSchema`), and no longer
+ * than one that can be saved (`DashboardDraftWidget.widget_id`). */
+const WIDGET_ID = /^[A-Za-z0-9_-]{1,200}$/;
 
 function string(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
@@ -102,6 +124,7 @@ function readDashboard(value: unknown): DashboardSummary | null {
   return {
     id,
     name: string(value.name) ?? '',
+    description: string(value.description)?.trim() || null,
     pinned: value.pinned === true,
     autoRefreshSeconds: count(value.autoRefreshSeconds, 3600),
   };
@@ -118,7 +141,7 @@ export function readDashboardList(value: unknown): DashboardSummary[] {
   });
 }
 
-/** Reads `UpdateDashboard`'s answer. */
+/** Reads the dashboard `CreateDashboard` and `UpdateDashboard` answer. */
 export function readDashboardUpdate(value: unknown): DashboardSummary {
   const dashboard = record(value) ? readDashboard(value.dashboard) : null;
   if (!dashboard)
@@ -126,15 +149,19 @@ export function readDashboardUpdate(value: unknown): DashboardSummary {
   return dashboard;
 }
 
-function readWidget(value: unknown): DeskWidget | null {
+function readSize(value: unknown): GridSize | null {
   if (!record(value)) return null;
-  const id = string(value.id);
+  const w = count(value.w, COLUMNS.desktop);
+  const h = count(value.h, DASHBOARD_MAX_HEIGHT);
+  return w > 0 && h > 0 ? { w, h } : null;
+}
+
+function readOffered(value: unknown): AvailableWidget | null {
+  if (!record(value)) return null;
   const appId = string(value.appId);
   const appSlug = string(value.appSlug);
   const widgetId = string(value.widgetId);
   if (
-    !id ||
-    !ID.test(id) ||
     !appId ||
     !ID.test(appId) ||
     !appSlug ||
@@ -143,8 +170,8 @@ function readWidget(value: unknown): DeskWidget | null {
     !WIDGET_ID.test(widgetId)
   )
     return null;
+  const reserved = readReserved(value.reservedShortcuts);
   return {
-    id,
     appId,
     appSlug,
     appName: string(value.appName) || appSlug,
@@ -155,7 +182,27 @@ function readWidget(value: unknown): DeskWidget | null {
         ? value.runtime
         : null,
     runtimeNamed: Boolean(string(value.runtime)),
+    defaultSize: readSize(value.defaultSize) ?? { w: 3, h: 2 },
+    supportedSizes: (Array.isArray(value.supportedSizes)
+      ? value.supportedSizes
+      : []
+    ).flatMap((entry) => readSize(entry) ?? []),
+    ...(reserved.length > 0 ? { reserved } : {}),
   };
+}
+
+function readWidget(value: unknown): DeskWidget | null {
+  const widget = readOffered(value);
+  const id = record(value) ? string(value.id) : null;
+  return widget && id && ID.test(id) ? { id, ...widget } : null;
+}
+
+/** Reads `ListAvailableWidgets`' answer. */
+export function readAvailableWidgets(value: unknown): AvailableWidget[] {
+  const list = record(value) ? (value.widgets ?? []) : null;
+  if (!Array.isArray(list))
+    throw new UiError('invalid_response', 'The instance sent no widgets.');
+  return list.flatMap((entry) => readOffered(entry) ?? []);
 }
 
 function readPlaces(
@@ -173,7 +220,7 @@ function readPlaces(
       x: Math.min(count(entry.x, columns), columns - w),
       y: count(entry.y, 10_000),
       w,
-      h: Math.max(1, count(entry.h, MAX_ROWS)),
+      h: Math.max(1, count(entry.h, DASHBOARD_MAX_HEIGHT)),
     };
   }
   return places;
@@ -209,9 +256,8 @@ export function readDashboardDetail(value: unknown): DashboardDetail {
  * Where each widget sits at `breakpoint`. The instance lays every widget
  * out at every breakpoint; one it did not is put below the others, a
  * column wide on a phone and a third of the width elsewhere, so no widget
- * goes missing. Then the gaps close as on the Web (`compactDashboardLayout`
- * in `src/lib/dashboard-layout.ts`, which the Web and Mobile grids follow):
- * a stored layout keeps the rows of widgets it no longer shows.
+ * goes missing. Then the gaps close as on the Web: a stored layout keeps the
+ * rows of widgets it no longer shows.
  */
 export function placesAt(
   detail: DashboardDetail,
@@ -240,39 +286,15 @@ export function placesAt(
       bottom += place.h;
       return { widget, place };
     });
-  return compact([...laid, ...unlaid]);
-}
-
-type Placed = { widget: DeskWidget; place: TilePlace };
-
-const overlaps = (a: TilePlace, b: TilePlace) =>
-  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-
-/** Moves every widget up until it meets the top or another widget, in
- * order of row, column and id; the entries keep their order. */
-function compact(entries: Placed[]): Placed[] {
-  const order = [...entries].sort(
-    (a, b) =>
-      a.place.y - b.place.y ||
-      a.place.x - b.place.x ||
-      a.widget.id.localeCompare(b.widget.id),
+  const entries = [...laid, ...unlaid];
+  const places = new Map(
+    compactDashboardLayout(
+      entries.map(({ widget, place }) => ({ id: widget.id, ...place })),
+    ).map(({ id, ...place }) => [id, place]),
   );
-  const done: TilePlace[] = [];
-  const moved = new Map<string, TilePlace>();
-  for (const { widget, place } of order) {
-    let y = place.y;
-    while (
-      y > 0 &&
-      !done.some((other) => overlaps({ ...place, y: y - 1 }, other))
-    )
-      y -= 1;
-    const next = { ...place, y };
-    done.push(next);
-    moved.set(widget.id, next);
-  }
   return entries.map(({ widget, place }) => ({
     widget,
-    place: moved.get(widget.id) ?? place,
+    place: places.get(widget.id) ?? place,
   }));
 }
 
@@ -316,18 +338,76 @@ function readPin(value: unknown): PinnedApp | null {
 }
 
 /** Reads `ListPins`' answer: the pinned Apps in the user's order, those of
- * archived Apps left out as every client does. */
+ * archived Apps too (`shownPins`). */
 export function readPins(value: unknown): PinnedApp[] {
   const list = record(value) ? (value.appPins ?? []) : null;
   if (!Array.isArray(list))
     throw new UiError('invalid_response', 'The instance sent no pins.');
   return list.flatMap((entry) => {
     const pin = readPin(entry);
-    return pin && pin.appStatus !== 'archived' ? [pin] : [];
+    return pin ? [pin] : [];
   });
 }
 
-/** Reads `PinApp`'s answer. */
+/** The pins to show: every client leaves out those of archived Apps, which
+ * keep their place for when the App is restored. */
+export const shownPins = (pins: readonly PinnedApp[]): PinnedApp[] =>
+  pins.filter((pin) => pin.appStatus !== 'archived');
+
+/** The page a typed entry point names, as the instance stores it. */
+export const pinRoute = (typed: string): string =>
+  typed.trim().replace(/^#/, '').trim();
+
+/** The App a pin opens. An App's only pin stands for the App: one that runs
+ * shows where it is. One of several is a page of the App, its home too. */
+export function pinTarget(
+  pin: PinnedApp,
+  pins: readonly PinnedApp[],
+): AppTarget {
+  const only = !pins.some(
+    (other) => other.id !== pin.id && other.appId === pin.appId,
+  );
+  // Hash routers name their home `/`.
+  const route = pin.route === '/' ? '' : pin.route;
+  return {
+    appId: pin.appId,
+    slug: pin.appSlug,
+    route,
+    ...(only ? { resume: true } : route === '' ? { home: true } : {}),
+  };
+}
+
+/** What an event of `/api/events` says may have changed of what the Desk
+ * lists. */
+export type DeskChange = 'pins' | 'dashboards' | 'apps' | 'all';
+
+/** Reads that from one event's data; `null` when it says none did. */
+export function deskChange(data: string): DeskChange | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(data);
+  } catch {
+    return null;
+  }
+  if (!record(value)) return null;
+  switch (value.type) {
+    // The resync event's data is an empty object.
+    case undefined:
+      return 'all';
+    // The order and the pins of the dashboards too.
+    case 'pins.updated':
+      return 'pins';
+    case 'dashboards.updated':
+      return 'dashboards';
+    case 'apps.updated':
+    case 'app.deployment.activated':
+      return 'apps';
+    default:
+      return null;
+  }
+}
+
+/** Reads `PinApp`'s and `UpdateAppPin`'s answer. */
 export function readPinned(value: unknown): PinnedApp {
   const pin = record(value) ? readPin(value.pin) : null;
   if (!pin) throw new UiError('invalid_response', 'The instance sent no pin.');
@@ -338,14 +418,20 @@ export function readPinned(value: unknown): PinnedApp {
 export function widgetOpenRequest(
   widget: DeskWidget,
   units: WidgetUnits,
+  dashboardId: string,
 ): AppsOpenRequest {
   return {
     appId: widget.appId,
     slug: widget.appSlug,
     name: widget.appName,
-    runtime: 'native',
+    runtime: widget.runtime ?? 'native',
     surface: `widget:${widget.widgetId}`,
     route: '',
-    widget: { instanceId: widget.id, units },
+    ...(widget.reserved ? { reserved: widget.reserved } : {}),
+    widget: {
+      instanceId: widget.id,
+      units,
+      ...(widget.runtime === 'web' ? { dashboardId } : {}),
+    },
   };
 }

@@ -15,6 +15,8 @@ import androidx.work.WorkerParameters
 import com.longbridge.nsh.NshPackage
 import com.longbridge.nsh.NshView
 import dev.hatch.app.core.AppDescription
+import dev.hatch.app.core.AppRequest
+import dev.hatch.app.core.AppRequestOutcome
 import dev.hatch.app.core.AppScope
 import dev.hatch.app.core.AppStorage
 import dev.hatch.app.core.BridgeShell
@@ -27,11 +29,11 @@ import dev.hatch.app.core.HeadlessEngineLauncher
 import dev.hatch.app.core.HeadlessEngineSpec
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.HostCalls
+import dev.hatch.app.core.Media
 import dev.hatch.app.core.NativeGrants
 import dev.hatch.app.core.OpenAppResult
 import dev.hatch.app.core.PlatformException
 import dev.hatch.app.core.whileUnlocked
-import dev.hatch.app.glance.await
 import dev.hatch.app.core.BackgroundSchedule
 import dev.hatch.app.core.BackgroundTasks
 import dev.hatch.app.core.HeadlessRuns
@@ -45,6 +47,7 @@ import dev.hatch.shell.HeadlessPackages
 import dev.hatch.shell.await
 import dev.hatch.shell.headless
 import dev.hatch.shell.InstanceAppSource
+import dev.hatch.shell.MediaCalls
 import dev.hatch.shell.RunningPackage
 import dev.hatch.shell.hostCallExecutor
 import java.util.concurrent.RejectedExecutionException
@@ -115,14 +118,14 @@ class GlanceTapWorker(context: Context, parameters: WorkerParameters) : Coroutin
 }
 
 /**
- * Apps run with no window, for a tap or a background task: an engine of
+ * Apps run with no window, for a tap, an action or a background task: an engine of
  * their own on the instance's session, with the App's storage and its
  * verified package, and of the native calls only those of the capability it
  * runs for. The App must hold that when it starts, not only when the glance
  * was drawn or the task registered.
  */
 class HeadlessApps(private val app: HatchApplication, private val shell: Shell) {
-    /** What sets a tap's and a task's engine apart. */
+    /** What sets the engine of a tap or an action and that of a task apart. */
     private class Purpose(
         val origin: String,
         val account: String,
@@ -184,18 +187,28 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
     private val running = mutableSetOf<Engine>()
     private val packages = mutableMapOf<String, HeadlessPackages>()
 
-    /** Runs the App of [request] for [account]'s tap, until it answered. */
-    suspend fun act(origin: String, account: String, request: GlanceActionRequest): GlanceActionResult {
-        val tap =
+    /** Runs the App of [request] for [account], until it answered. Returns once its engine is stopped. */
+    suspend fun act(origin: String, account: String, request: AppRequest): AppRequestOutcome {
+        var refused: Exception? = null
+        var engine: Engine? = null
+        val purpose =
             Purpose(
                 origin,
                 account,
                 { token -> InstanceAppSource(origin, token, shell.transport, shell.network) },
-                Glances.offered(app),
+                Glances.offered(app) + Media.CAPABILITY,
+                mapOf(Media.CAPABILITY to media(origin, request.appId) { engine }),
                 endsSession = true,
+                refused = { refused = it },
+                started = { engine = it },
             )
-        // Only while the device is unlocked.
-        return GlanceActionDispatcher(launcher(tap).whileUnlocked { Glances.locked(app) }).await(request)
+        try {
+            // Only while the device is unlocked.
+            val launcher = launcher(purpose).whileUnlocked { Glances.locked(app) }
+            return AppRequestOutcome.of(HeadlessRuns(launcher).await(request.run, GlanceActionDispatcher.TIMEOUT_MILLIS), refused)
+        } finally {
+            withContext(NonCancellable) { engine?.gone?.await() }
+        }
     }
 
     /**
@@ -211,8 +224,8 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
                 account.origin,
                 account.user,
                 { InstanceAppSource(account.origin, it, shell.transport, shell.network, answerMillis = BackgroundSchedule.ANSWER_LIMIT) },
-                setOf(BackgroundTasks.CAPABILITY),
-                mapOf(BackgroundTasks.CAPABILITY to shell.tasks.calls(account, token)),
+                setOf(BackgroundTasks.CAPABILITY, Media.CAPABILITY),
+                mapOf(BackgroundTasks.CAPABILITY to shell.tasks.calls(account, token), Media.CAPABILITY to media(account.origin, request.appId) { engine }),
                 endsSession = false,
                 refused = { refused = it },
                 started = { engine = it },
@@ -223,6 +236,10 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
             withContext(NonCancellable) { engine?.gone?.await() }
         }
     }
+
+    /** What the App plays, which an engine with no window may only read. */
+    private fun media(origin: String, appId: String, engine: () -> Engine?) =
+        shell.media.calls(origin, shell.instances.session(origin)?.first ?: "", appId, MediaCalls.Surface.Headless, { state -> engine()?.view?.send(Media.EVENT, state) })
 
     private fun launcher(purpose: Purpose) = HeadlessEngineLauncher { spec, runApp, failed -> start(purpose, spec, runApp, failed) }
 

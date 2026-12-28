@@ -17,7 +17,10 @@ import {
   readAppsClosed,
   readAppsNavigate,
   readAppsOpen,
+  readAppsRoute,
   readCameraCapture,
+  readActionsList,
+  readActionsPin,
   readConsentsList,
   readConsentsWithdraw,
   readHello,
@@ -25,9 +28,11 @@ import {
   readInstancesList,
   readInstancesRemove,
   readInstancesSelect,
+  readClipboardWrite,
   readLicensesShow,
   readCommand,
   readCovered,
+  readServersChanged,
   readLinkOpen,
   readMenuBar,
   readMenuBarOpenAtLogin,
@@ -49,13 +54,18 @@ import {
   readWidgetRefreshed,
   readWidgetStarted,
   readWindowChanged,
+  ThemeShownPost,
 } from './contract';
 import type {
+  ClipboardWriteRequest,
   PageOpenRequest,
   AppsAttachRequest,
   AppsCloseRequest,
+  ActionsListRequest,
+  ActionsPinRequest,
   ConsentsWithdrawRequest,
   HelloRequest,
+  HostServer,
   InstanceRequest,
   InstancesAddRequest,
   LanguageChangedPost,
@@ -63,6 +73,7 @@ import type {
   MenuBarSetRequest,
   NotificationsDeletedPost,
   PushSetRequest,
+  ServersStopRequest,
   SessionExpired,
   SignInBeginRequest,
   SignInCancelPost,
@@ -72,8 +83,9 @@ import type {
   WidgetsUnitsPost,
 } from './contract';
 import { base64Bytes, streamOf } from '../core/bytes';
+import { browser } from './browser';
 import { pickFiles, pickPhotos } from './picker';
-import { NativeSurface } from './surface';
+import { NativeChatText, NativeSurface } from './surface';
 
 /** The UI bundle's version, sent with `hello`. */
 export const UI_VERSION = '0.1.0';
@@ -161,10 +173,13 @@ export async function connectHost(): Promise<HostApi> {
                   ),
                 ).attached
             : null,
-          async close(sessionId) {
+          async close(sessionId, byUser = false) {
             await host.call(
               HOST_CALLS.appsClose,
-              { sessionId } satisfies AppsCloseRequest,
+              {
+                sessionId,
+                ...(byUser && { byUser }),
+              } satisfies AppsCloseRequest,
               { timeout: CALL_TIMEOUT_MS },
             );
           },
@@ -172,6 +187,10 @@ export async function connectHost(): Promise<HostApi> {
             listen(HOST_EVENTS.appsClosed, readAppsClosed, listener),
           onNavigate: (listener) =>
             listen(HOST_EVENTS.appsNavigate, readAppsNavigate, listener),
+          onRoute: can('apps.route')
+            ? (listener) =>
+                listen(HOST_EVENTS.appsRoute, readAppsRoute, listener)
+            : null,
           Surface: NativeSurface,
         }
       : null;
@@ -179,6 +198,7 @@ export async function connectHost(): Promise<HostApi> {
   const widgets: HostApi['widgets'] =
     apps?.attach && can('widgets')
       ? {
+          web: can('widgets.web'),
           units(sessionId, units) {
             host.post(HOST_CALLS.widgetsUnits, {
               sessionId,
@@ -427,10 +447,27 @@ export async function connectHost(): Promise<HostApi> {
   listen(HOST_EVENTS.covered, readCovered, (event) =>
     covered.set(event.covered),
   );
+  const running = signal<readonly HostServer[]>([]);
+  listen(HOST_EVENTS.serversChanged, readServersChanged, (event) =>
+    running.set(event.servers),
+  );
+  const servers: HostApi['servers'] = can('servers')
+    ? {
+        running,
+        async stop(sessionId) {
+          await host.call(
+            HOST_CALLS.serversStop,
+            { sessionId } satisfies ServersStopRequest,
+            { timeout: CALL_TIMEOUT_MS },
+          );
+        },
+      }
+    : null;
   return {
     hello,
     covered,
     apps,
+    servers,
     standalone,
     menuBar,
     widgets,
@@ -456,8 +493,13 @@ export async function connectHost(): Promise<HostApi> {
             }),
           )
       : null,
+    ChatText: can('chat.text') ? NativeChatText : null,
     themeChanged: can('theme')
       ? () => host.post(HOST_CALLS.themeChanged, null)
+      : null,
+    themeShown: can('appThemes')
+      ? (appId) =>
+          host.post(HOST_CALLS.themeShown, { appId } satisfies ThemeShownPost)
       : null,
     notificationsDeleted: can('notifications.deleted')
       ? (ids) => {
@@ -481,6 +523,20 @@ export async function connectHost(): Promise<HostApi> {
             }),
           ).opened
       : null,
+    copy:
+      browser?.copy ??
+      (can('clipboard.write')
+        ? async (text) => {
+            const { copied } = readClipboardWrite(
+              await host.call(
+                HOST_CALLS.clipboardWrite,
+                { text } satisfies ClipboardWriteRequest,
+                { timeout: CALL_TIMEOUT_MS },
+              ),
+            );
+            if (!copied) throw new Error('not copied');
+          }
+        : null),
     consents: can('consents')
       ? {
           async list() {
@@ -498,6 +554,28 @@ export async function connectHost(): Promise<HostApi> {
                 { timeout: CALL_TIMEOUT_MS },
               ),
             ).withdrawn;
+          },
+        }
+      : null,
+    actions: can('actions')
+      ? {
+          async list(appId) {
+            return readActionsList(
+              await host.call(
+                HOST_CALLS.actionsList,
+                { appId } satisfies ActionsListRequest,
+                { timeout: CALL_TIMEOUT_MS },
+              ),
+            );
+          },
+          async pin({ appId, name }) {
+            return readActionsPin(
+              await host.call(
+                HOST_CALLS.actionsPin,
+                { appId, name } satisfies ActionsPinRequest,
+                { timeout: CALL_TIMEOUT_MS },
+              ),
+            ).asked;
           },
         }
       : null,

@@ -118,13 +118,13 @@ private fun Widget(id: Int, view: GlanceWidgetView?) {
         is GlanceWidgetView.SignedOut ->
             Message(HostText.get(context, R.string.widget_signed_out, InstanceOrigin.displayName(view.origin)), null, GlanceOpenActivity.intent(context, view.origin, null, "sign-in"))
         is GlanceWidgetView.Empty ->
-            Message(HostText.get(context, R.string.widget_empty), view.name, open(context, id, view.origin, view.slug, null))
+            Message(HostText.get(context, R.string.widget_empty), view.name, open(context, id, view.origin, view.appId, view.slug, null))
         is GlanceWidgetView.Shown -> {
             val document = remember(view.document) { GlanceHost.document(view.document) }
             val size = LocalSize.current
             val family = GlanceWidgetFamily.forSize(size.width.value, size.height.value)
             val source = GlanceActionSource.of(GlanceActionSource.KIND_WIDGET, view.widgetId)
-            val intent = open(context, id, view.origin, view.slug, document?.route)
+            val intent = open(context, id, view.origin, view.appId, view.slug, document?.route)
             if (document?.widgetLayout(family) == null || source == null) {
                 Message(HostText.get(context, R.string.widget_empty), view.name, intent)
             } else {
@@ -134,8 +134,8 @@ private fun Widget(id: Int, view: GlanceWidgetView?) {
     }
 }
 
-private fun open(context: Context, id: Int, origin: String, slug: String, route: String?): Intent =
-    GlanceOpenActivity.intent(context, origin, GlanceHost.appPath(slug, route), "widget/$id")
+private fun open(context: Context, id: Int, origin: String, appId: String, slug: String, route: String?): Intent =
+    GlanceOpenActivity.intent(context, origin, GlanceHost.appPath(appId, slug, route), "widget/$id")
 
 /** The card behind a widget, in the theme its colors are checked on; a tap on it that no button takes runs [intent]. */
 @Composable
@@ -223,6 +223,9 @@ class GlanceConfigActivity : ComponentActivity() {
     private lateinit var list: LinearLayout
     private var loading: Job? = null
 
+    /** Whether a widget was chosen already, and did not hold. */
+    private var chosen = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         // The bars' icons follow the device's appearance, like the theme.
         enableEdgeToEdge()
@@ -257,7 +260,10 @@ class GlanceConfigActivity : ComponentActivity() {
             scope.launch {
                 heading()
                 list.addView(ProgressBar(this@GlanceConfigActivity), LinearLayout.LayoutParams(WRAP, WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(24) })
-                show(shell.glances.host.choices(shell.instances.origins))
+                val found = shell.glances.host.choices(shell.instances.origins)
+                // The app made for one App asks only between two widgets. Once: a choice that did not hold shows the list.
+                val only = found.flatMap { it.choices }.singleOrNull()?.takeIf { shell.standalone != null && !chosen }
+                if (only != null) choose(only) else show(found)
             }
     }
 
@@ -269,8 +275,8 @@ class GlanceConfigActivity : ComponentActivity() {
     private fun show(instances: List<GlanceChoices>) {
         heading()
         if (instances.isEmpty()) {
-            note(HostText.get(this, R.string.widget_config_signed_out))
-            button(R.string.widget_open_hatch) {
+            note(HostText.get(this, R.string.widget_config_signed_out, HostText.appName(this)))
+            button(HostText.get(this, R.string.widget_open_app, HostText.appName(this))) {
                 startActivity(GlanceOpenActivity.intent(this, null, null, "sign-in"))
                 finish()
             }
@@ -289,7 +295,7 @@ class GlanceConfigActivity : ComponentActivity() {
             }
             for (choice in instance.choices) row(choice, instance.detail(choice))
         }
-        if (instances.any { it.failed }) button(R.string.retry, ::load)
+        if (instances.any { it.failed }) button(HostText.get(this, R.string.retry), ::load)
     }
 
     private fun row(choice: GlanceChoice, detail: String) {
@@ -307,6 +313,7 @@ class GlanceConfigActivity : ComponentActivity() {
     }
 
     private fun choose(choice: GlanceChoice) {
+        chosen = true
         scope.launch {
             val placed =
                 try {
@@ -324,9 +331,9 @@ class GlanceConfigActivity : ComponentActivity() {
 
     private fun note(message: String) = list.addView(text(message, 15f, android.R.attr.textColorSecondary))
 
-    private fun button(label: Int, action: () -> Unit) {
+    private fun button(label: String, action: () -> Unit) {
         val button = Button(this).apply {
-            text = HostText.get(context, label)
+            text = label
             setOnClickListener { action() }
         }
         list.addView(button, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(16); topMargin = dp(8) })

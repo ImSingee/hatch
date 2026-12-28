@@ -2,4 +2,14 @@
 <resources>
     <!-- Only the system's own surfaces beside the platform UI follow the device's appearance. -->
     <style name="Theme.Hatch.Widget" parent="android:Theme.Material.NoActionBar" />
+
+    <style name="Theme.Hatch.Action" parent="android:Theme.DeviceDefault.Dialog.MinWidth">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsFloating">false</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
+
+    <style name="Theme.Hatch.Action.Card" parent="android:Theme.DeviceDefault.Dialog.MinWidth" />
 </resources>

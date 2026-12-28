@@ -203,7 +203,7 @@ fn answer(mut stream: TcpStream, log: &Mutex<Vec<(String, String, String)>>) {
         }
         "/app/plants/embed/missing" => ("404 Not Found", "", "none"),
         "/app/plants/embed/away" => ("302 Found", "Location: /apps\r\n", ""),
-        "/app/plants/embed/leaves" | "/executions/leaves" => ("302 Found", &leaves, ""),
+        "/app/plants/embed/leaves" | "/passkeys/leaves" => ("302 Found", &leaves, ""),
         _ => ("200 OK", "", "<body style='background:#ff0000'>"),
     };
     let _ = write!(
@@ -304,6 +304,7 @@ fn host_in(folder: &Path, origin: &str, io: &tokio::runtime::Runtime) -> Arc<Des
     host.serve_downloads(Folders {
         downloads: folder.join("Downloads"),
         staging: folder.join("staging"),
+        shared: folder.join("shared"),
     });
     host
 }
@@ -677,7 +678,8 @@ fn a_page_is_dark_on_a_dark_ground() {
         let _desk = Desk::new();
         let ground = |color: &str| {
             let theme = json!({ "cssVars": { "light": { "background": color } } });
-            show_ground(Ground::of(&theme));
+            let ground = Ground::of(&theme);
+            show_ground(ground, ground);
         };
         let dark = |app: &WebApp| script(app, "matchMedia('(prefers-color-scheme: dark)').matches");
         ground("#101820");
@@ -713,37 +715,37 @@ fn a_page_of_the_instance_moves_between_pages() {
         };
         LEFT.take();
         ENDED.take();
-        let (app, outcome) = open(instance.page("/settings"));
+        let (app, outcome) = open(instance.page("/passkeys"));
         assert_eq!(*outcome.lock().unwrap(), Some(Ok(())));
         shows(&app);
         assert!(script(&app, "navigator.userAgent").ends_with(" HatchPage/1\""));
         // Nothing white shows before the page's first frame.
         assert_eq!(ground(&app).A, 0);
-        script(&app, "history.pushState(0,'','/settings/users');0");
+        script(&app, "history.pushState(0,'','/passkeys/add');0");
         // Another page takes this one's place, a new window's too.
-        script(&app, "open('/executions');0");
-        at(&app, "/executions");
-        assert_eq!(instance.asked("/executions"), 1);
+        script(&app, "open('/passkeys/more');0");
+        at(&app, "/passkeys/more");
+        assert_eq!(instance.asked("/passkeys/more"), 1);
         nothing_left();
         script(&app, "history.pushState(0,'','/app/plants#/a');0");
         until("the link opens", || LEFT.with_borrow(|l| !l.is_empty()));
         assert_eq!(LEFT.take(), ["hatch:app/plants#/a"]);
-        at(&app, "/executions");
+        at(&app, "/passkeys/more");
         // A redirect there opens it once, and the page stays.
-        script(&app, "location.href='/executions/leaves?/app/plants';0");
+        script(&app, "location.href='/passkeys/leaves?/app/plants';0");
         until("the link opens", || LEFT.with_borrow(|l| !l.is_empty()));
         pump(500);
         assert_eq!(LEFT.take(), ["hatch:app/plants"]);
-        at(&app, "/executions");
+        at(&app, "/passkeys/more");
         assert!(ENDED.take().is_empty());
         script(&app, "history.pushState(0,'','/login');0");
         ends();
 
         // Nothing to go back to, the sign-in neither.
-        let (app, _) = open(instance.page("/settings"));
+        let (app, _) = open(instance.page("/passkeys"));
         // Until the page adds an entry itself, its first one too.
         script(&app, "history.pushState(0,'','/cli/authorize');0");
-        at(&app, "/settings");
+        at(&app, "/passkeys");
         assert!(ENDED.take().is_empty());
         script(&app, "history.replaceState(0,'','/cli/authorize');0");
         ends();
@@ -874,14 +876,7 @@ fn a_page_is_read_out() {
 const READS: &str = "window.r='';navigator.clipboard.readText()\
     .then((text)=>{r='read '+text},(e)=>{r=e.name+': '+e.message});0";
 
-/// Puts what [`has_read`] expects in the clipboard.
-fn copy() {
-    let copies = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-Command", "Set-Clipboard copied"])
-        .status();
-    assert!(copies.unwrap().success());
-}
-
+/// Whether the page could read; the clipboard has `copied` in it.
 #[track_caller]
 fn has_read(app: &WebApp) -> bool {
     let mut said = String::new();
@@ -899,9 +894,9 @@ fn has_read(app: &WebApp) -> bool {
 /// however long they took. A key that was meant for the page allows nothing.
 #[test]
 fn a_page_reads_the_clipboard_once_allowed() {
-    copy();
     on_ui(|| {
         let desk = Desk::new();
+        desk.copies("copied");
         let instance = Instance::new();
         let (app, _) = open(instance.start(""));
         super::super::win_apps::attach("web", "v1");
@@ -993,7 +988,6 @@ fn a_press_meant_for_the_page_allows_nothing() {
             mouse(MOUSEEVENTF_LEFTUP, 0);
         }
     };
-    copy();
     // SAFETY: a plain call.
     unsafe { InitializeTouchInjection(1, TOUCH_FEEDBACK_NONE) }.unwrap();
     let tap = |button| finger(button, Duration::ZERO);
@@ -1009,6 +1003,7 @@ fn a_press_meant_for_the_page_allows_nothing() {
     ] {
         on_ui(move || {
             let desk = Desk::new();
+            desk.copies("copied");
             let instance = Instance::new();
             let (app, _) = open(instance.start(""));
             super::super::win_apps::attach("web", "v1");

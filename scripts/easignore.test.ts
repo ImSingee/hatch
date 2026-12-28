@@ -28,15 +28,15 @@ it('uploads what the iOS client is built from, and no more', () => {
     'pnpm-lock.yaml',
     'clients/ios/project.yml',
     'clients/ios/NotificationService/NotificationService.swift',
-    'clients/phone-core/nsh-sdk.json',
-    'clients/phone-core/ios/HatchAppCore/Package.swift',
+    'mobile/native/nsh-sdk.json',
+    'mobile/native/ios/HatchAppCore/Package.swift',
     'packages/hatch-platform-ui/app/main.tsx',
     'sdk-internal/ui/src/index.ts',
   ];
   const others = [
     'src/router.tsx',
     'clients/android/README.md',
-    'clients/phone-core/android/core/build.gradle',
+    'mobile/native/android/core/build.gradle',
     'clients/ios/credentials.json',
     'clients/ios/AuthKey.p8',
   ];

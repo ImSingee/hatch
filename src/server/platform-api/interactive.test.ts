@@ -34,7 +34,10 @@ import {
 } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { LATEST_APP_COMPATIBILITY_VERSION } from '~/app-compatibility';
-import { THEME_STORAGE_KEY } from '~/ui/theme/theme-cache';
+import {
+  FIRST_PAINT_STORAGE_KEY,
+  THEME_STORAGE_KEY,
+} from '~/ui/theme/theme-cache';
 import { cliClient } from '../../../packages/hatch-cli/src/client';
 
 const fixture = vi.hoisted(() => ({
@@ -362,6 +365,33 @@ describe('interactive Platform API contracts and authority', () => {
         .catch((error) => error as ConnectError);
       expect(sql).toBeInstanceOf(ConnectError);
       expect(String(sql)).not.toContain('private_fixture_value');
+      // What is wrong with a key or value, never the value.
+      const long = await api
+        .queryAppKv(
+          request({
+            action: 'set',
+            key: 'entry',
+            value: 'private_fixture_value'.repeat(4_000),
+          }),
+        )
+        .catch((error) => error as ConnectError);
+      expect(long).toMatchObject({
+        rawMessage: 'KV value too large (max 65536 bytes).',
+      });
+      await expect(
+        api.queryAppKv(request({ action: 'set', key: ' ', value: 'x' })),
+      ).rejects.toMatchObject({ rawMessage: 'KV key is required.' });
+      // A structured operation says what is wrong; SQL's own text stays out.
+      for (const [input, message] of [
+        [{ action: 'inspect' }, 'Data Table is not available.'],
+        [{ action: 'raw_sql', sql: 'select 1' }, 'Resource not found.'],
+      ] as const)
+        await expect(
+          api.queryAppDataTable(request(input)),
+        ).rejects.toMatchObject({
+          code: Code.NotFound,
+          rawMessage: message,
+        });
       const spoofed = await call('AppService/AssociateAppSession', {
         body: { id: 'app-one', sessionId: 'spoofed-session' },
       });
@@ -1023,6 +1053,104 @@ describe('interactive Platform API contracts and authority', () => {
     },
   );
 
+  it('prints the webhook secret of an App only when asked for it', async () => {
+    const secretOf = async (id: string, headers = {}) => {
+      const response = await call('AppService/GetAppWebhookSecret', {
+        body: { id },
+        headers,
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    // Kept on the row, but no webhook takes it.
+    expect(await secretOf('app-one')).toEqual({
+      status: 200,
+      body: { appId: 'app-one', state: 'unused' },
+    });
+    const app = await db.query.apps.findFirst({ where: { id: 'app-one' } });
+    await db
+      .update(schema.apps)
+      .set({ capabilities: { ...app!.capabilities!, tasks: true } })
+      .where(eq(schema.apps.id, 'app-one'));
+    await db
+      .update(schema.deployments)
+      .set({
+        manifestNormalized: {
+          rpc: { url: '', service: 'app.v1.Svc' },
+          tasks: {
+            concurrency: 1,
+            definitions: [
+              { name: 'digest', method: 'RunDigest', cron: [], webhook: true },
+            ],
+          },
+        } as never,
+      })
+      .where(eq(schema.deployments.id, 'deployment-one'));
+    const key = await authCall(
+      'api-key/create',
+      { name: 'Webhook secret test' },
+      { cookie },
+    );
+    const runId = randomUUID();
+    const runnerId = 'webhook-secret-runner';
+    await db.insert(schema.agentSessions).values({ id: 'chat-secret' });
+    await db.insert(schema.agentRuns).values({
+      id: runId,
+      sessionId: 'chat-secret',
+      runnerId,
+      providerId: 'fixture',
+      modelId: 'fixture',
+      input: { text: 'fixture' },
+      leaseExpiresAt: new Date(Date.now() + 90_000),
+    });
+    const now = Math.floor(Date.now() / 1000);
+    const jwt = await auth.api.signJWT({
+      body: {
+        payload: {
+          sub: runId,
+          sid: 'chat-secret',
+          rnr: runnerId,
+          iat: now,
+          exp: now + 90,
+          jti: randomUUID(),
+        },
+      },
+    });
+    // A session, an API key and an Agent Run read it alike, by ID or slug.
+    for (const headers of [
+      {},
+      { 'x-api-key': ((await key.json()) as { key: string }).key, cookie },
+      { authorization: `Bearer ${jwt.token}` },
+    ])
+      for (const id of ['app-one', 'example-app'])
+        expect(await secretOf(id, headers)).toEqual({
+          status: 200,
+          body: {
+            appId: 'app-one',
+            state: 'set',
+            secret: 'never-return-webhook-secret',
+          },
+        });
+    expect(
+      await client(true).cli.apps.task.webhookSecret({ id: 'app-one' }),
+    ).toEqual({
+      appId: 'app-one',
+      state: 'set',
+      secret: 'never-return-webhook-secret',
+    });
+    expect((await secretOf('missing')).status).toBe(404);
+    const anonymous = await call('AppService/GetAppWebhookSecret', {
+      body: { id: 'app-one' },
+      headers: { authorization: 'Bearer invalid' },
+    });
+    expect(anonymous.status).toBe(401);
+    const tasks = await call('AppService/ListAppTasks', {
+      body: { id: 'app-one' },
+    });
+    const text = await tasks.text();
+    expect(text).toContain('webhookPath');
+    expect(text).not.toContain('never-return');
+  });
+
   it('returns safe App projections, real session snapshots, and enabled model defaults', async () => {
     for (const [method, body] of [
       ['AppService/ListApps', {}],
@@ -1505,12 +1633,14 @@ describe('resource-independent session handoff', () => {
     expect(completed.headers.get('content-security-policy')).toContain(
       `script-src 'nonce-${nonce}'`,
     );
-    const stored = new Map<string, string>();
+    const stored = new Map([[FIRST_PAINT_STORAGE_KEY, 'of an older visit']]);
     runInNewContext(script, {
       localStorage: {
         setItem: (key: string, value: string) => stored.set(key, value),
+        removeItem: (key: string) => stored.delete(key),
       },
     });
+    expect([...stored.keys()]).toEqual([THEME_STORAGE_KEY]);
     const { theme, resolved } = await getTheme(sessionUserId, {
       resolve: true,
     });
@@ -2719,5 +2849,70 @@ describe('notification content over the RPC', () => {
     });
     // The card's summary named the card, so the text has none.
     expect(await get(card)).not.toHaveProperty('summary');
+  });
+});
+
+describe('the session that changes the password', () => {
+  const email = `${randomUUID()}@mobile.test`;
+  let password = 'Mobile-test-password-93';
+  const signedIn = async (credential: Record<string, string>) =>
+    (await auth.api.getSession({ headers: new Headers(credential) }))?.session
+      .id;
+  const change = async (credential: Record<string, string>, next: string) => {
+    const response = await call('AccountService/ChangePassword', {
+      cookieOnly: true,
+      headers: { origin, ...credential },
+      body: { currentPassword: password, newPassword: next },
+    });
+    if (response.ok) password = next;
+    return response;
+  };
+  const signIn = async () => {
+    const response = await authCall('sign-in/email', { email, password });
+    expect(response.status).toBe(200);
+    const { token: bearer } = (await response.json()) as { token: string };
+    return { cookie: cookies(response), bearer };
+  };
+  beforeAll(async () => {
+    const response = await authCall('sign-up/email', {
+      name: 'Browser',
+      email,
+      password,
+    });
+    if (!response.ok) throw new Error('Test sign-up failed');
+  });
+
+  it('gets a new cookie in a browser, so a copy of the old one is worthless', async () => {
+    const { cookie: old, bearer } = await signIn();
+    const id = (await signedIn({ cookie: old }))!;
+    const refused = await change({ cookie: old }, 'short');
+    expect(refused.status).toBe(400);
+    expect(refused.headers.has('set-cookie')).toBe(false);
+    expect(await signedIn({ cookie: old })).toBe(id);
+
+    const response = await change({ cookie: old }, 'Browser-password-94');
+    expect(response.status).toBe(200);
+    const renewed = cookies(response);
+    // It replaces the one the sign-in set: the same name, path and flags.
+    expect(renewed.split('=')[0]).toBe(old.split('=')[0]);
+    expect(response.headers.get('set-cookie')).toMatch(
+      /; Path=\/; HttpOnly; SameSite=Lax; Max-Age=\d+; Secure$/,
+    );
+    // The same session, with what is registered for it.
+    expect(await signedIn({ cookie: renewed })).toBe(id);
+    expect(await signedIn({ cookie: old })).toBeUndefined();
+    expect(await signedIn({ authorization: `Bearer ${bearer}` })).toBe(
+      undefined,
+    );
+  });
+
+  it('keeps its token in an app and the CLI, which have no cookie', async () => {
+    const { bearer } = await signIn();
+    const credential = { authorization: `Bearer ${bearer}` };
+    const id = await signedIn(credential);
+    const response = await change(credential, 'Native-password-95');
+    expect(response.status).toBe(200);
+    expect(response.headers.has('set-cookie')).toBe(false);
+    expect(await signedIn(credential)).toBe(id);
   });
 });

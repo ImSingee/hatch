@@ -1,4 +1,13 @@
-import { Text, View, platform, signal, windowSize } from 'nsh';
+import {
+  Scroll,
+  Text,
+  View,
+  computed,
+  effect,
+  platform,
+  signal,
+  windowSize,
+} from 'nsh';
 import type { JSX } from 'nsh';
 import {
   AlertDialog as NativeAlertDialog,
@@ -12,6 +21,7 @@ import {
   InOverlayContext,
   StackedActionsContext,
   countOverlay,
+  holdToasts,
 } from '../core/overlay';
 import { BACKDROP, BAR_TEXT, FOCUS_RING, sheetSides } from '../core/styles';
 import { SurfaceContext } from '../core/surface';
@@ -19,6 +29,8 @@ import { BODY, HeadingText, TITLE } from '../display/Text';
 import { IconX } from '../icons/icons.gen';
 import { Button, IconButton } from '../input/Button';
 import { label } from '../core/labels';
+import { If } from '../core/control';
+import { ToastRegion } from './Toast';
 
 type OverlayProps = {
   /** Shown while true. */
@@ -33,11 +45,15 @@ type OverlayProps = {
   children?: JSX.Element;
   /** Buttons at the bottom: the main action last, at most one primary. */
   actions?: JSX.Element;
+  /** Only the App closes it, with a button of its own: for work that must
+   * end first, or a secret shown once. */
+  locked?: boolean;
 };
 
 function OverlayHeader(props: {
   title: string;
   description?: string;
+  locked?: boolean;
   onClose: () => void;
 }): JSX.Element {
   return (
@@ -55,14 +71,16 @@ function OverlayHeader(props: {
           </Text>
         ) : null}
       </View>
-      <View class="-mr-2 -mt-1">
-        <IconButton
-          icon={IconX}
-          label={label('close')}
-          size="sm"
-          onPress={props.onClose}
-        />
-      </View>
+      {props.locked ? null : (
+        <View class="-mr-2 -mt-1">
+          <IconButton
+            icon={IconX}
+            label={label('close')}
+            size="sm"
+            onPress={props.onClose}
+          />
+        </View>
+      )}
     </View>
   );
 }
@@ -74,49 +92,112 @@ function OverlayHeader(props: {
 const WINDOW = byLook({
   web: {
     window:
-      'overflow-hidden rounded-(--radius-window) bg-card shadow-window max-sm:m-0 max-sm:h-full max-sm:max-w-none max-sm:rounded-none',
-    body: 'gap-4 px-6 pb-6 pt-5 max-sm:flex-1 max-sm:pt-[env(safe-area-inset-top)]',
+      'overflow-hidden rounded-(--radius-window) bg-card shadow-window max-h-[92%] max-sm:m-0 max-sm:h-full max-sm:max-h-full max-sm:max-w-none max-sm:rounded-none',
+    safe: 'max-sm:pt-[env(safe-area-inset-top)]',
+    head: 'px-6 pt-5',
+    body: 'gap-4 px-6 pb-6 pt-4',
     footer:
       'border-t border-hairline bg-muted pb-[env(safe-area-inset-bottom)]',
     footerRow: 'flex-row flex-wrap items-center justify-end gap-2 px-6 py-3',
   },
   ios: {
     window:
-      'overflow-hidden rounded-(--radius-window) bg-card shadow-window max-sm:m-0 max-sm:h-full max-sm:max-w-none max-sm:rounded-none',
-    body: 'gap-4 px-6 pb-6 pt-5 max-sm:flex-1 max-sm:pt-[env(safe-area-inset-top)]',
+      'overflow-hidden rounded-(--radius-window) bg-card shadow-window max-h-[92%] max-sm:m-0 max-sm:h-full max-sm:max-h-full max-sm:max-w-none max-sm:rounded-none',
+    safe: 'max-sm:pt-[env(safe-area-inset-top)]',
+    head: 'px-6 pt-5',
+    body: 'gap-4 px-6 pb-6 pt-4',
     footer:
       'border-t border-hairline bg-muted pb-[env(safe-area-inset-bottom)]',
     footerRow: 'flex-row flex-wrap items-center justify-end gap-2 px-6 py-3',
   },
   android: {
     window:
-      'overflow-hidden rounded-(--radius-window) bg-card shadow-window max-sm:m-0 max-sm:h-full max-sm:max-w-none max-sm:rounded-none',
-    body: 'gap-4 px-6 pb-6 pt-5 max-sm:flex-1 max-sm:pt-[env(safe-area-inset-top)]',
+      'overflow-hidden rounded-(--radius-window) bg-card shadow-window max-h-[92%] max-sm:m-0 max-sm:h-full max-sm:max-h-full max-sm:max-w-none max-sm:rounded-none',
+    safe: 'max-sm:pt-[env(safe-area-inset-top)]',
+    head: 'px-6 pt-5',
+    body: 'gap-4 px-6 pb-6 pt-4',
     footer:
       'border-t border-hairline bg-muted pb-[env(safe-area-inset-bottom)]',
     footerRow: 'flex-row flex-wrap items-center justify-end gap-2 px-6 py-3',
   },
   macos: {
     window:
-      'overflow-hidden rounded-(--radius-lg) border border-hairline bg-card shadow-window max-sm:m-0 max-sm:h-full max-sm:max-w-none max-sm:rounded-none',
-    body: 'gap-3 px-5 pb-4 pt-4 max-sm:flex-1',
+      'overflow-hidden rounded-(--radius-lg) border border-hairline bg-card shadow-window max-h-[92%] max-sm:m-0 max-sm:h-full max-sm:max-h-full max-sm:max-w-none max-sm:rounded-none',
+    safe: '',
+    head: 'px-5 pt-4',
+    body: 'gap-3 px-5 pb-4 pt-3',
     footer: '',
     footerRow: 'flex-row flex-wrap items-center justify-end gap-2 px-5 pb-5',
   },
   windows: {
     window:
-      'overflow-hidden rounded-(--radius-sm) border border-hairline bg-card shadow-window max-sm:m-0 max-sm:h-full max-sm:max-w-none max-sm:rounded-none',
-    body: 'gap-4 px-6 pb-6 pt-6 max-sm:flex-1',
+      'overflow-hidden rounded-(--radius-sm) border border-hairline bg-card shadow-window max-h-[92%] max-sm:m-0 max-sm:h-full max-sm:max-h-full max-sm:max-w-none max-sm:rounded-none',
+    safe: '',
+    head: 'px-6 pt-6',
+    body: 'gap-4 px-6 pb-6 pt-4',
     footer: 'border-t border-hairline bg-muted',
     footerRow: 'flex-row flex-wrap items-center justify-end gap-2 p-6',
   },
 });
 
-function Footer(props: { children?: JSX.Element }): JSX.Element {
+/**
+ * What an overlay holds: its head stays at the top, and what is longer than
+ * the room under it scrolls, over the actions. `fills`: it is as tall as its
+ * window rather than as its content, and so is what it holds.
+ */
+function OverlayBody(props: {
+  head: JSX.Element;
+  children?: JSX.Element;
+  class: string;
+  fills: string;
+}): JSX.Element {
+  const room = signal(0);
+  const content = signal(0);
+  // Firefox stops at a box that scrolls, whatever NSH knows of it, and NSH
+  // sends Tab from a place it does not know back to the first control. So it
+  // is a stop NSH knows, in every browser: the arrow keys scroll it.
+  const stop = () => platform.os === 'web' && content() > room() + 1;
   return (
-    <View class={WINDOW.footer}>
+    <>
+      {props.head}
+      <Scroll
+        class={`min-h-0 shrink self-stretch ${props.fills} ${FOCUS_RING}`}
+        contentClass="grow"
+        keyboardShouldPersistTaps="handled"
+        focusable={stop()}
+        onLayout={(event) => room.set(event.bounds.size.height)}
+      >
+        <View
+          class={`grow ${props.class}`}
+          onLayout={(event) => content.set(event.bounds.size.height)}
+        >
+          {props.children}
+        </View>
+      </Scroll>
+    </>
+  );
+}
+
+function Footer(props: {
+  children?: JSX.Element;
+  onHeight?: (height: number) => void;
+}): JSX.Element {
+  return (
+    <View
+      class={WINDOW.footer}
+      onLayout={(event) => props.onHeight?.(event.bounds.size.height)}
+    >
       <View class={WINDOW.footerRow}>{props.children}</View>
     </View>
+  );
+}
+
+/** The toasts, over the dialog or sheet on top and clear of its actions. */
+function Toasts(props: { here: boolean; above: number }): JSX.Element {
+  return (
+    <If when={props.here}>
+      <ToastRegion above={props.above} />
+    </If>
   );
 }
 
@@ -128,6 +209,11 @@ export type DialogProps = OverlayProps & {
   size?: 'sm' | 'md' | 'lg';
 };
 
+/** `open` as it last was: the web player opens an overlay anew, over the one
+ * that leaves, each time `open` is worked out again
+ * (`open={item() !== null}`), even to the same answer. */
+const staysOpen = (props: { open: boolean }) => computed(() => props.open);
+
 const DIALOG_WIDTH: Record<NonNullable<DialogProps['size']>, string> = {
   sm: 'max-w-sm',
   md: 'max-w-lg',
@@ -136,7 +222,9 @@ const DIALOG_WIDTH: Record<NonNullable<DialogProps['size']>, string> = {
 
 /**
  * A modal window over the App for a short task: a centred window on
- * desktops, a sheet from the bottom on phones.
+ * desktops, a sheet from the bottom on phones. Content longer than the window
+ * scrolls by itself. What scrolls on its own (`ChatThread`, `Page`,
+ * `NavStack`) belongs in a page.
  */
 export function Dialog(props: DialogProps): JSX.Element {
   if (phone) {
@@ -147,39 +235,65 @@ export function Dialog(props: DialogProps): JSX.Element {
         title={props.title}
         description={props.description}
         actions={props.actions}
+        locked={props.locked}
       >
         {props.children}
       </Sheet>
     );
   }
-  countOverlay(() => props.open);
+  const open = staysOpen(props);
+  countOverlay(open);
+  const toasts = holdToasts(open);
+  const footer = signal(0);
   const close = () => props.onOpenChange(false);
-  /** Filling a narrow iPad window, the dialog starts below its controls. */
-  const clear = () => {
-    const corner = windowSize().width < DIALOG_FILLS ? windowCorner() : null;
-    return corner ? { paddingTop: corner.bottom } : undefined;
-  };
+  /** Filling a narrow iPad window, the dialog starts below its controls,
+   * which are below the safe area already. */
+  const corner = () =>
+    windowSize().width < DIALOG_FILLS ? windowCorner() : null;
+  const below = (top: number | undefined) =>
+    top === undefined ? undefined : { paddingTop: top };
   return (
     <BaseDialog
-      open={props.open}
+      open={open()}
       animation="fade"
       accessibilityLabel={props.title}
       accessibilityDescription={props.description}
       onOpenChange={(event) => props.onOpenChange(event.open)}
+      closeOnEscape={props.locked !== true}
+      closeOnBackdropPress={props.locked !== true}
       backdropClass={BACKDROP}
       class={`m-auto w-full ${DIALOG_WIDTH[props.size ?? 'md']} ${WINDOW.window}`}
     >
       <InOverlayContext.Provider value>
-        <View class={WINDOW.body} style={clear()}>
-          <OverlayHeader
-            title={props.title}
-            description={props.description}
-            onClose={close}
-          />
+        <OverlayBody
+          head={
+            <View class={WINDOW.safe} style={below(corner() ? 0 : undefined)}>
+              <View class={WINDOW.head} style={below(corner()?.bottom)}>
+                <OverlayHeader
+                  title={props.title}
+                  description={props.description}
+                  locked={props.locked}
+                  onClose={close}
+                />
+              </View>
+            </View>
+          }
+          class={WINDOW.body}
+          fills="grow-0 max-sm:flex-1"
+        >
           {props.children}
-        </View>
-        {props.actions ? <Footer>{props.actions}</Footer> : null}
+        </OverlayBody>
+        {props.actions ? (
+          <Footer onHeight={footer.set}>{props.actions}</Footer>
+        ) : null}
       </InOverlayContext.Provider>
+      <Toasts
+        here={toasts()}
+        above={
+          // A window in the middle has its actions away from the edge.
+          props.actions && windowSize().width < DIALOG_FILLS ? footer() : 0
+        }
+      />
     </BaseDialog>
   );
 }
@@ -217,13 +331,25 @@ function PlatformSheetHeader(props: {
  */
 function PlatformSheet(props: SheetProps): JSX.Element {
   const ios = look === 'ios';
+  const open = staysOpen(props);
+  const toasts = holdToasts(open);
+  const footer = signal(0);
   const close = () => props.onOpenChange(false);
+  /** Its Cancel showed since it opened: the row stays when it is locked
+   * later, or all under it would move while the user types. */
+  const cancelled = signal(false);
+  effect(() => {
+    if (!open()) cancelled.set(false);
+    else if (!props.locked) cancelled.set(true);
+  });
   return (
     <BaseSheet
-      open={props.open}
+      open={open()}
       onOpenChange={(event) => props.onOpenChange(event.open)}
       side="bottom"
-      closeOnSwipe
+      closeOnEscape={props.locked !== true}
+      closeOnBackdropPress={props.locked !== true}
+      closeOnSwipe={props.locked !== true}
       grabber
       grabberClass={
         ios
@@ -239,7 +365,10 @@ function PlatformSheet(props: SheetProps): JSX.Element {
         props.actions ? (
           <InOverlayContext.Provider value>
             <StackedActionsContext.Provider value>
-              <View class="px-5 pb-[env(safe-area-inset-bottom)]">
+              <View
+                class="px-5 pb-[env(safe-area-inset-bottom)]"
+                onLayout={(event) => footer.set(event.bounds.size.height)}
+              >
                 <View class="flex-col-reverse gap-3 pb-4 pt-2">
                   {props.actions}
                 </View>
@@ -251,50 +380,66 @@ function PlatformSheet(props: SheetProps): JSX.Element {
     >
       <InOverlayContext.Provider value>
         <SurfaceContext.Provider value={ios ? 'background' : 'card'}>
-          <View class={`flex-1 gap-4 pb-6 ${ios ? 'px-5' : 'px-6 pt-1'}`}>
-            {ios ? (
-              <View class="h-11 flex-row items-center">
-                <BaseButton
-                  onPress={close}
-                  accessibilityLabel={label('cancel')}
-                  class={`h-11 flex-row items-center rounded-(--radius-sm) active:opacity-50 ${FOCUS_RING}`}
-                >
-                  <Text
-                    maxFontSizeMultiplier={BAR_TEXT}
-                    class="text-ios-body font-regular text-primary-strong"
-                  >
-                    {label('cancel')}
-                  </Text>
-                </BaseButton>
+          <OverlayBody
+            head={
+              <View class={`gap-4 ${ios ? 'px-5' : 'px-6 pt-1'}`}>
+                {ios && (!props.locked || cancelled()) ? (
+                  <View class="h-11 flex-row items-center">
+                    {props.locked ? null : (
+                      <BaseButton
+                        onPress={close}
+                        accessibilityLabel={label('cancel')}
+                        class={`h-11 flex-row items-center rounded-(--radius-sm) active:opacity-50 ${FOCUS_RING}`}
+                      >
+                        <Text
+                          maxFontSizeMultiplier={BAR_TEXT}
+                          class="text-ios-body font-regular text-primary-strong"
+                        >
+                          {label('cancel')}
+                        </Text>
+                      </BaseButton>
+                    )}
+                  </View>
+                ) : null}
+                <PlatformSheetHeader
+                  title={props.title}
+                  description={props.description}
+                />
               </View>
-            ) : null}
-            <PlatformSheetHeader
-              title={props.title}
-              description={props.description}
-            />
+            }
+            class={`gap-4 pb-6 pt-4 ${ios ? 'px-5' : 'px-6'}`}
+            fills="grow-0"
+          >
             {props.children}
-          </View>
+          </OverlayBody>
         </SurfaceContext.Provider>
       </InOverlayContext.Provider>
+      <Toasts here={toasts()} above={props.actions ? footer() : 0} />
     </BaseSheet>
   );
 }
 
 /**
  * A panel for a longer side task: from the bottom on touch screens and in
- * compact panes, from the end edge on desktops.
+ * compact panes, from the end edge on desktops. Its content scrolls by itself,
+ * as a `Dialog`'s, with the same exceptions.
  */
 export function Sheet(props: SheetProps): JSX.Element {
-  countOverlay(() => props.open);
+  const open = staysOpen(props);
+  countOverlay(open);
   if (mobileLook && touch) return <PlatformSheet {...props} />;
+  const toasts = holdToasts(open);
+  const footer = signal(0);
   const bottom = touch;
   const close = () => props.onOpenChange(false);
   return (
     <BaseSheet
-      open={props.open}
+      open={open()}
       onOpenChange={(event) => props.onOpenChange(event.open)}
       side={bottom ? 'bottom' : 'right'}
-      closeOnSwipe
+      closeOnEscape={props.locked !== true}
+      closeOnBackdropPress={props.locked !== true}
+      closeOnSwipe={props.locked !== true}
       grabber={bottom}
       grabberClass="mt-2 h-1.5 w-9 self-center rounded-full bg-track"
       grabberAccessibilityLabel={label('resize')}
@@ -309,21 +454,30 @@ export function Sheet(props: SheetProps): JSX.Element {
       footer={
         props.actions ? (
           <InOverlayContext.Provider value>
-            <Footer>{props.actions}</Footer>
+            <Footer onHeight={footer.set}>{props.actions}</Footer>
           </InOverlayContext.Provider>
         ) : undefined
       }
     >
       <InOverlayContext.Provider value>
-        <View class="flex-1 gap-4 px-6 pb-6 pt-4">
-          <OverlayHeader
-            title={props.title}
-            description={props.description}
-            onClose={close}
-          />
+        <OverlayBody
+          head={
+            <View class="px-6 pt-4">
+              <OverlayHeader
+                title={props.title}
+                description={props.description}
+                locked={props.locked}
+                onClose={close}
+              />
+            </View>
+          }
+          class="gap-4 px-6 pb-6 pt-4"
+          fills={bottom ? 'grow-0' : 'flex-1'}
+        >
           {props.children}
-        </View>
+        </OverlayBody>
       </InOverlayContext.Provider>
+      <Toasts here={toasts()} above={props.actions ? footer() : 0} />
     </BaseSheet>
   );
 }

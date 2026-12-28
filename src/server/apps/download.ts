@@ -10,6 +10,7 @@ import {
   deploymentArtifactDir,
   deploymentBuildDir,
 } from '~agent/paths';
+import { db } from '~/db';
 import { APP_SOURCE_BRANCH, appMasterCommit, ensureAppRepo } from './git';
 
 async function pathExists(p: string): Promise<boolean> {
@@ -131,36 +132,36 @@ export async function buildAppRepoArchive(id: string): Promise<AppArchive> {
 }
 
 /**
- * A single deployment's built artifact as a gzipped tarball. The artifact is a
- * plain directory snapshot (the exact files that were served), so we tar it
- * directly — unlike source/repo it has no Git ref to `git archive`. Falls back
- * to the legacy per-deployment snapshot dir for pre-artifact deployments.
+ * What a version of the App was built into, or null when the App has no such
+ * version or its files are gone.
  */
-export async function buildDeploymentArtifactArchive(
-  id: string,
+export async function releaseArtifact(
+  appId: string,
   deploymentId: string,
-  version: number,
-): Promise<AppArchive> {
-  const useArtifact = await pathExists(deploymentArtifactDir(id, deploymentId));
-  const parent = useArtifact ? appArtifactsDir(id) : appVersionsDir(id);
-  const dir = useArtifact
-    ? deploymentArtifactDir(id, deploymentId)
-    : deploymentBuildDir(id, deploymentId);
-  if (!(await pathExists(dir))) {
-    throw new Error(`No artifact exists for v${version}.`);
-  }
+): Promise<(AppArchive & { version: number }) | null> {
+  // Resolved against this App, so the id is neither another App's nor a path.
+  const deployment = await db.query.deployments.findFirst({
+    where: { id: deploymentId, appId },
+    columns: { id: true, version: true },
+  });
+  if (!deployment) return null;
+  const { id, version } = deployment;
+  const useArtifact = await pathExists(deploymentArtifactDir(appId, id));
+  if (!useArtifact && !(await pathExists(deploymentBuildDir(appId, id))))
+    return null;
   const tar = await spawnCapture('tar', [
     '-czf',
     '-',
     '-C',
-    parent,
-    deploymentId,
+    useArtifact ? appArtifactsDir(appId) : appVersionsDir(appId),
+    id,
   ]);
   if (tar.code !== 0) {
     throw new Error(`Failed to package artifact: ${tar.stderr.trim()}`);
   }
   return {
-    filename: `${id}-v${version}-artifact.tar.gz`,
+    version,
+    filename: `${appId}-v${version}-artifact.tar.gz`,
     contentType: 'application/gzip',
     body: tar.stdout,
   };

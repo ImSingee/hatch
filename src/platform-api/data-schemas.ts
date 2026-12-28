@@ -106,12 +106,25 @@ const queryAppDataTableWhereSchema = z
   })
   .strict();
 
+/**
+ * Cuts longer text and JSON values of the answer to their start, so that wide
+ * rows fit it; `shortened` in the answer names each one with its whole length,
+ * and `get` reads it. Values are never cut without this.
+ */
+const maxValueCharsSchema = z.number().int().min(16).max(10_000).optional();
+
 const queryAppDataTableInspectRequestSchema = z
   .object({
     action: z.literal('inspect'),
     table: z.string().optional(),
+    /** Only the tables' names and row estimates, whatever their fields take. */
+    namesOnly: z.boolean().optional(),
   })
   .strict()
+  .refine((input) => !(input.table && input.namesOnly), {
+    message: 'Name a table or ask for the names only, not both.',
+    path: ['namesOnly'],
+  })
   .transform(({ table, ...input }) => ({
     ...input,
     ...(table === undefined || table === '' ? {} : { table }),
@@ -130,6 +143,33 @@ const queryAppDataTableQueryRequestSchema = z
       .strict()
       .optional(),
     cursor: queryAppDataTableCursorSchema.optional(),
+    limit: z.number().int().min(1).max(200).default(50),
+    maxValueChars: maxValueCharsSchema,
+  })
+  .strict()
+  .transform(({ cursor, ...input }) => ({
+    ...input,
+    ...(cursor === undefined || cursor === '' ? {} : { cursor }),
+  }));
+
+/** One row whole, or its `id` and one field. */
+const queryAppDataTableGetRequestSchema = z
+  .object({
+    action: z.literal('get'),
+    table: z.string().min(1),
+    id: z.string().min(1),
+    field: z.string().min(1).optional(),
+  })
+  .strict();
+
+/** The applied schema changes, newest first. */
+const queryAppDataTableMigrationsRequestSchema = z
+  .object({
+    action: z.literal('migrations'),
+    cursor: z
+      .string()
+      .regex(/^\d{0,18}$/, 'Must be a nextCursor of this list.')
+      .optional(),
     limit: z.number().int().min(1).max(200).default(50),
   })
   .strict()
@@ -177,6 +217,7 @@ const queryAppDataTableMutateRequestSchema = z
   .object({
     action: z.literal('mutate'),
     operations: z.array(queryAppDataTableMutationSchema).min(1).max(100),
+    maxValueChars: maxValueCharsSchema,
   })
   .strict();
 
@@ -194,6 +235,8 @@ const queryAppDataTableRawSqlRequestSchema = z
 export const queryAppDataTableRequestSchema = z.discriminatedUnion('action', [
   queryAppDataTableInspectRequestSchema,
   queryAppDataTableQueryRequestSchema,
+  queryAppDataTableGetRequestSchema,
+  queryAppDataTableMigrationsRequestSchema,
   queryAppDataTableMutateRequestSchema,
   queryAppDataTableRawSqlRequestSchema,
 ]);
@@ -240,6 +283,13 @@ type QueryAppDataTableSchema = {
   >;
 };
 
+/** A value cut to its start: the row, the field, and its whole length. */
+export type QueryAppDataTableShortened = {
+  id: string;
+  field: string;
+  length: number;
+};
+
 export type QueryAppDataTableResponse =
   | {
       action: 'inspect';
@@ -256,11 +306,29 @@ export type QueryAppDataTableResponse =
       cursor: string | null;
       revision: number;
       truncated: boolean;
+      shortened?: QueryAppDataTableShortened[];
+    }
+  | {
+      action: 'get';
+      record: Record<string, QueryAppDataTableJsonValue> | null;
+    }
+  | {
+      action: 'migrations';
+      items: Array<{
+        id: number;
+        deploymentId: string;
+        schemaHash: string;
+        destructive: boolean;
+        sql: string;
+        appliedAt: string;
+      }>;
+      nextCursor: string | null;
     }
   | {
       action: 'mutate';
       results: Array<Record<string, QueryAppDataTableJsonValue> | null>;
       revision: number;
+      shortened?: QueryAppDataTableShortened[];
     }
   | {
       action: 'raw_sql';
@@ -336,6 +404,13 @@ const dataSchema = z
   })
   .strict();
 const record = z.record(z.string(), queryAppDataTableJsonValueSchema);
+const shortened = z
+  .array(
+    z
+      .object({ id: z.string(), field: z.string(), length: z.number() })
+      .strict(),
+  )
+  .optional();
 export const queryAppDataTableResponseSchema = z.discriminatedUnion('action', [
   z
     .object({
@@ -360,6 +435,26 @@ export const queryAppDataTableResponseSchema = z.discriminatedUnion('action', [
       cursor: z.string().nullable(),
       revision: z.number(),
       truncated: z.boolean(),
+      shortened,
+    })
+    .strict(),
+  z.object({ action: z.literal('get'), record: record.nullable() }).strict(),
+  z
+    .object({
+      action: z.literal('migrations'),
+      items: z.array(
+        z
+          .object({
+            id: z.number(),
+            deploymentId: z.string(),
+            schemaHash: z.string(),
+            destructive: z.boolean(),
+            sql: z.string(),
+            appliedAt: z.iso.datetime(),
+          })
+          .strict(),
+      ),
+      nextCursor: z.string().nullable(),
     })
     .strict(),
   z
@@ -367,6 +462,7 @@ export const queryAppDataTableResponseSchema = z.discriminatedUnion('action', [
       action: z.literal('mutate'),
       results: z.array(record.nullable()),
       revision: z.number(),
+      shortened,
     })
     .strict(),
   z

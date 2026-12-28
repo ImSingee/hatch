@@ -10,16 +10,16 @@ needs the `widget`, `live-activity` or `menu-bar` native capability, declared
 in `app.native` and granted on the platform
 ([native capabilities](app-native-runtime.md)).
 
-| Piece                  | Where                                                                                                   |
-| ---------------------- | ------------------------------------------------------------------------------------------------------- |
-| Format and validator   | `packages/hatch-platform-api/glance.ts`                                                                 |
-| Shared fixtures        | `clients/phone-core/fixtures/glance/`                                                                   |
-| TSX components and API | `@hatch/app/glance` (`sdk-internal/app/src/glance*.ts`), for App backends                               |
-| Platform               | `src/server/glance/`, routes under `/api/app/<appId>/glance/`                                           |
-| iOS interpreter        | `clients/phone-core/ios/HatchGlance` (SwiftUI; no NSH, no JS)                                           |
-| iOS client             | `clients/ios`: the `Widgets` extension, `GlanceCenter`, `HeadlessApps` (below)                          |
-| Android interpreter    | `clients/phone-core/android/core` (`dev.hatch.app.core.glance`) and `clients/phone-core/android/glance` |
-| Generated assets       | `pnpm glance:generate` (icon paths, built-in theme colors)                                              |
+| Piece                  | Where                                                                                         |
+| ---------------------- | --------------------------------------------------------------------------------------------- |
+| Format and validator   | `packages/hatch-platform-api/glance.ts`                                                       |
+| Shared fixtures        | `mobile/native/fixtures/glance/`                                                              |
+| TSX components and API | `@hatch/app/glance` (`sdk-internal/app/src/glance*.ts`), for App backends                     |
+| Platform               | `src/server/glance/`, routes under `/api/app/<appId>/glance/`                                 |
+| iOS interpreter        | `mobile/native/ios/HatchGlance` (SwiftUI; no NSH, no JS)                                      |
+| iOS client             | `clients/ios`: the `Widgets` extension, `GlanceCenter`, `HeadlessApps` (below)                |
+| Android interpreter    | `mobile/native/android/core` (`dev.hatch.app.core.glance`) and `mobile/native/android/glance` |
+| Generated assets       | `pnpm glance:generate` (icon paths, built-in theme colors)                                    |
 
 ## The document
 
@@ -105,7 +105,9 @@ unknown fields, and use the default for an unknown value.
 - **Defaults.** Text: `body`, `regular`, `foreground`, 2 lines, `start`.
   Stack: spacing `sm`, no padding, `start` (`center` for `z`). Image: `md`,
   `foreground`. Progress, gauge and button: `primary`.
-- **Colors** come from the device's current Hatch theme, light or dark:
+- **Colors** come from the user's current Hatch theme, or the one they gave
+  the App (`docs/app-native-runtime.md`, "Themes in the native hosts"), light
+  or dark:
   `foreground` and `muted` are its text colors, `destructive` its error
   text, and `primary` and the hues the first of the ramp's text shades
   (7, then 8 and 9) that reads at 4.5:1 or better on its background, card
@@ -337,11 +339,10 @@ widget's tap came from, where `source` is
   still run when the next comes: the next does not wait for it, or a handler
   that never ends would block every later tap. Before it sends the event the
   shell reads the App's grant again (an open App keeps the one it started
-  with), and it takes `actionDone` only for a request it waits for. The iOS
-  client does so for each tap of an App that is open, on screen or off, and
-  the desktop host for the menu bar. The Android client starts an engine for
-  every tap.
-- In the iOS client an open App gets its taps one after the other, each once
+  with), and it takes `actionDone` only for a request it waits for. The iOS and
+  Android clients do so for each tap of an App that is open, on screen or off,
+  and the desktop host for the menu bar.
+- On the phones an open App gets its taps one after the other, each once
   the one before it was answered or ran out of time, on the
   deployment it was opened with, also when a newer one is live. A tap while
   the App opens waits for it. An App the user opens while a tap runs with no
@@ -350,6 +351,8 @@ widget's tap came from, where `source` is
   time, also when the App closes before it answers. Two kinds of open App
   could not answer, so their taps still get an engine: one opened before it
   was granted the capability, and one whose page is still a `web` frontend.
+  Android checks the lock again just before it sends the event, as before an
+  App starts.
 - In the App, `onGlanceAction(handler)` from `@hatch/app/native` does all of
   this: it runs the handler for the action the engine was started for (and
   returns `true`) or for each event in the App's own engine (and returns
@@ -404,12 +407,14 @@ widget's tap came from, where `source` is
 - Signing out of an instance ends the taps on it whose engines are running
   or loading, at once, on both platforms. In the iOS client it also ends
   those still waiting for their turn, and so does any other end of the
-  session: a tap never runs with the session that follows. The iOS
+  session: a tap never runs with the session that follows. A shell that is signed in to one
+  instance at a time (the Expo app) ends them on a switch too; the iOS
   client stays signed in to all of its instances, so a switch ends none. On
   Android too a tap runs on for its own instance after a switch.
-- On Android a tap runs only for the account whose glance was tapped: if that
-  account's session ended or another account signed in while the tap waited,
-  its App does not start.
+- On Android a tap runs only for the account whose glance was tapped, and
+  with the session it was made under: if that ended while the tap waited, its
+  App does not start and gets no event, also when the same account signed in
+  again. Signing out while an open App runs a tap ends both.
 
 On iOS the tap is a `LiveActivityIntent` (`GlanceActionIntent`), compiled
 into the app and its widget extension, so iOS runs it in the app process,
@@ -473,7 +478,7 @@ device whose app has no key counts as failed:
   `ListAppLiveActivities` gives the push time as `pushAt`: a device that
   updates or ends the activity itself dates it so, or iOS would drop the
   newer content as older than the last push.
-- `clients/phone-core/fixtures/glance/activity-push-*.json` are payloads exactly
+- `mobile/native/fixtures/glance/activity-push-*.json` are payloads exactly
   as the platform builds them; the interpreter's tests decode them.
 
 Tokens rotate: a device registers its push-to-start token whenever iOS
@@ -519,8 +524,8 @@ data holds the instance's session, which belongs in the Keychain, and the
 group's name starts with the signing team's own prefix, so whoever signs the
 app with their own team registers nothing. It holds, per signed-in instance:
 its origin and session token, the granted Apps with their widget ids, the
-theme's glance colors, whose each activity is, and the last document of each
-widget. Items are `AfterFirstUnlockThisDeviceOnly`: a widget can reload on a
+glance colors of the user's theme and of each App with one of its own, whose
+each activity is, and the last document of each widget. Items are `AfterFirstUnlockThisDeviceOnly`: a widget can reload on a
 locked device, and nothing is backed up or synced.
 
 A build signed without the group cannot share them. The app writes and reads
@@ -550,7 +555,7 @@ user to sign in.
   and drops the document.
 - A tap outside a button opens
   `<scheme>://app/<slug>?instance=<origin>#<route>`, like any other Hatch
-  link. In an iPhone app made for one App it has `&appId=<id>` too, so it opens
+  link. In a phone app made for one App it has `&appId=<id>` too, so it opens
   there also when iOS drew it before the App was renamed.
 
 ### Lock Screen widgets
@@ -564,11 +569,13 @@ line. They have no buttons: a tap opens the App.
 
 ### Colors
 
-The app reads the user's theme with the instance's (`GetTheme`) and computes
-its glance colors as `glanceThemeColors` does (`GlanceUserTheme`, checked
-against `clients/phone-core/fixtures/glance-themes/resolved-themes.json`). Widgets and the
-Lock Screen use them on the theme's own background, whatever the system's
-appearance is. The Dynamic Island is always black, so it uses the built-in
+The app reads the user's theme (`GetTheme`), which Apps have one of their own
+(`ListAppThemes`) and the theme of each of those that may show a widget or an
+activity (`GetAppTheme`). It computes the glance colors of each as
+`glanceThemeColors` does (`GlanceUserTheme`, checked against
+`mobile/native/fixtures/glance-themes/resolved-themes.json`). Widgets and the
+Lock Screen use their App's on that theme's own background, whatever the
+system's appearance is. The Dynamic Island is always black, so it uses the built-in
 dark colors. So do widgets where iOS takes their background away: in StandBy,
 CarPlay and on the iPad's Lock Screen.
 
@@ -638,12 +645,12 @@ runs nothing: the shell asks the instance again before it starts the App.
 ## Android
 
 The native Android client (`clients/android`) offers `widget` (where the
-device has app widgets) and `live-activity`.
+device has app widgets) and `live-activity`. The Expo app offers neither.
 
 **Fetched, never pushed.** The platform has no push to Android, so the client
 reads what to show with the public RPCs: `ListApps`, `ListNativeGrants`,
-`ListAppGlanceWidgets`, `ListAppLiveActivities` and the user's theme. It
-does so for every instance the user is signed in to (`GlanceHost` in
+`ListAppGlanceWidgets`, `ListAppLiveActivities`, and for the colors `GetTheme`,
+`ListAppThemes` and `GetAppTheme`. It does so for every instance the user is signed in to (`GlanceHost` in
 `shell-core`):
 
 - while the app is in front: at once when it comes to the front, then every
@@ -674,8 +681,8 @@ that lists the widgets of the user's Apps by App and widget id (and by the
 App's slug where two Apps share a name), and its settings change the choice.
 A widget appears there once its App has sent it. It draws the layout for its
 size with Jetpack Glance in the app process from the copy on the device, so
-drawing asks nobody. Its card and its texts are both in the user's Hatch
-theme: the device's dark mode and Material You colors change neither, so it
+drawing asks nobody. Its card and its texts are both in its App's theme, which
+is the user's until they give the App another: the device's dark mode and Material You colors change neither, so it
 stays readable. Resizing it picks another family: narrower than 250 dp is
 `small`, wider is `medium`, and `large` from 250 dp of height. On API 26-30
 Glance cannot round a view's corners or tint a progress bar, so a button is a
@@ -714,6 +721,9 @@ not answer changes nothing, and neither does a proxy in front of it: only the
 instance's own error code in the answer's body counts, not a bare HTTP 404 or 401. A grant that was read counts even when what the App sent cannot be read:
 a revoked capability clears then too, and the other keeps what it showed. Android lets no app take its widgets off the home screen, so the cleared
 ones stay there, with the text above.
+
+The runtime of the Expo app has a headless launcher of its own
+(`AppEngineManager`), which nothing uses.
 
 Glance drops a container's children past its tenth, and shares a row's or
 column's free room equally among the children that spread along it (it has

@@ -1,7 +1,9 @@
 import { Text, View, cleanup, computed, effect, signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { TextView } from 'nsh/base';
+import { linkAction } from '../card/form';
 import { If } from '../core/control';
+import { askLinks } from '../core/shell';
 import { readableMarkdown } from '../markdown';
 
 type Block = ReturnType<typeof TextView.parse>['blocks'][number];
@@ -49,6 +51,47 @@ export function markdownText(
   }
 }
 
+/** The blocks with the marks their lists show, as text: `plainText` leaves
+ * them out. */
+function withMarks(blocks: Block[], depth = 0): Block[] {
+  return blocks.map((block) => {
+    if (block.type === 'blockquote' || block.type === 'details')
+      return { ...block, children: withMarks(block.children, depth) };
+    if (block.type !== 'list') return block;
+    const items = block.items.map((item, at) => {
+      const mark =
+        item.checked !== undefined
+          ? item.checked && '✓'
+          : block.ordered
+            ? `${(block.start ?? 1) + at}.`
+            : (['•', '◦'][depth] ?? '▪');
+      const children = withMarks(item.children, depth + 1);
+      if (!mark) return { ...item, children };
+      const text = { type: 'text' as const, text: `${mark} ` };
+      const [first, ...rest] = children;
+      return {
+        ...item,
+        children:
+          first?.type === 'paragraph' || first?.type === 'heading'
+            ? [{ ...first, content: [text, ...first.content] }, ...rest]
+            : [{ type: 'paragraph' as const, content: [text] }, ...children],
+      };
+    });
+    return { ...block, items };
+  });
+}
+
+/** `markdown` as a copy of the shown text has it, its lists' marks with it;
+ * its source where it cannot be shown as Markdown. */
+export function markdownAsCopied(markdown: string): string {
+  if (markdownText(markdown) === null) return markdown;
+  const document = TextView.parse(readableMarkdown(markdown), {});
+  return TextView.plainText({
+    ...document,
+    blocks: withMarks(document.blocks),
+  });
+}
+
 /** How often a text that streams in is looked at, in milliseconds. */
 const LOOK = 500;
 
@@ -91,6 +134,7 @@ export function ChatMarkdown(props: {
   selectable?: boolean;
   onLinkPress?: (url: string) => void;
 }): JSX.Element {
+  if (!props.onLinkPress) askLinks();
   const readable = readableAsMarkdown(
     () => props.markdown,
     () => props.streaming === true,
@@ -111,7 +155,7 @@ export function ChatMarkdown(props: {
         classes={{ root: props.root }}
         selectable={props.selectable}
         streamingCaret={props.streamingCaret}
-        onLinkPress={(event) => props.onLinkPress?.(event.url)}
+        onLinkPress={(event) => linkAction(event.url, props.onLinkPress)?.()}
       />
     </If>
   );

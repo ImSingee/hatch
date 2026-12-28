@@ -10,18 +10,21 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
+  readAppFolder,
+  requireSection,
+} from '../../../packages/hatch-platform-api/standalone-app-folder.ts';
+import {
   APP_CONFIG_FILE,
-  AppConfigError,
   type AppConfig,
   isDevelopmentOrigin,
-  parseAppConfig,
-  pngSize,
 } from '../../../packages/hatch-platform-api/standalone-app.ts';
 
 const CONFIGURATIONS = ['Release', 'Debug'] as const;
 type Configuration = (typeof CONFIGURATIONS)[number];
 const FOLDER = 'build/app';
 const ICON_SIZE = 1024;
+const ENTITLEMENTS = 'Hatch.entitlements';
+const INFO = `${FOLDER}/Info.plist`;
 
 const per = <T>(value: (configuration: Configuration) => T) =>
   Object.fromEntries(CONFIGURATIONS.map((name) => [name, value(name)]));
@@ -30,10 +33,33 @@ const per = <T>(value: (configuration: Configuration) => T) =>
 export const buildNumber = (now: Date) =>
   now.toISOString().replace(/\D/g, '').slice(0, 12);
 
+/** Hatch's entitlements without HealthKit, which the App ID of an app that
+ * has no use for it need not have. */
+export function withoutHealth(entitlements: string): string {
+  const out = entitlements.replace(
+    /\s*<key>com\.apple\.developer\.healthkit<\/key>\s*<true\/>/,
+    '',
+  );
+  if (out === entitlements || out.includes('healthkit'))
+    throw new Error(`App/${ENTITLEMENTS} names HealthKit in another way.`);
+  return out;
+}
+
+/** `App/Info.plist` for an App with these capabilities: only one that plays
+ * may ask iOS to play on off screen. */
+export function appInfo(plist: string, native: readonly string[]): string {
+  if (native.includes('media')) return plist;
+  const [before, after, more] = plist.split(/\s*<string>audio<\/string>/);
+  if (after === undefined || more !== undefined)
+    throw new Error('App/Info.plist must declare the audio mode once.');
+  return before + after;
+}
+
 /** The XcodeGen spec, beside `project.yml` in everything but its ids. */
 export function appProject(config: AppConfig, build: string) {
+  const { bundleId } = requireSection(config.ios, '--ios-bundle-id');
   const id = (configuration: Configuration) =>
-    config.ios.bundleId + (configuration === 'Debug' ? '.dev' : '');
+    bundleId + (configuration === 'Debug' ? '.dev' : '');
   // Xcode reads `$(…)` in a setting, so a `$` of the name comes from one.
   const name = (configuration: Configuration) =>
     config.name.replaceAll('$', '$(HATCH_DOLLAR)') +
@@ -75,7 +101,18 @@ export function appProject(config: AppConfig, build: string) {
             }
           : {}),
         settings: {
-          base: { ASSETCATALOG_COMPILER_APPICON_NAME: 'AppMade' },
+          base: {
+            ASSETCATALOG_COMPILER_APPICON_NAME: 'AppMade',
+            INFOPLIST_FILE: INFO,
+            // The phrases for Siri are fixed as the app is built.
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS: '$(inherited) HATCH_ONE_APP',
+            ...(config.native.includes('health')
+              ? {}
+              : {
+                  HATCH_HEALTH: 'NO',
+                  CODE_SIGN_ENTITLEMENTS: `${FOLDER}/${ENTITLEMENTS}`,
+                }),
+          },
           configs: per((c) => named(c)),
         },
       },
@@ -98,16 +135,11 @@ export function appProject(config: AppConfig, build: string) {
 }
 
 function prepare(ios: string, folder: string) {
-  const config = parseAppConfig(
-    readFileSync(path.join(folder, APP_CONFIG_FILE), 'utf8'),
-  );
-  const icon = path.join(folder, config.icon);
-  const size = pngSize(readFileSync(icon));
-  if (!size || size.width !== size.height)
-    throw new AppConfigError(`${icon} must be a square PNG.`);
-  if (size.width < ICON_SIZE)
+  const { config, icon, iconSize } = readAppFolder(folder);
+  const project = appProject(config, buildNumber(new Date()));
+  if (iconSize < ICON_SIZE)
     console.warn(
-      `warning: ${icon} is ${size.width} px and is enlarged to ${ICON_SIZE} px, so the icon looks soft.`,
+      `warning: ${icon} is ${iconSize} px and is enlarged to ${ICON_SIZE} px, so the icon looks soft.`,
     );
 
   const out = path.join(ios, FOLDER);
@@ -157,13 +189,22 @@ function prepare(ios: string, folder: string) {
     path.join(set, 'AppIcon.png'),
   );
   rmSync(flat);
-  json(path.join(out, APP_CONFIG_FILE), config);
-  json(
-    path.join(out, 'project.json'),
-    appProject(config, buildNumber(new Date())),
+  if (!config.native.includes('health'))
+    writeFileSync(
+      path.join(out, ENTITLEMENTS),
+      withoutHealth(readFileSync(path.join(ios, 'App', ENTITLEMENTS), 'utf8')),
+    );
+  writeFileSync(
+    path.join(ios, INFO),
+    appInfo(
+      readFileSync(path.join(ios, 'App/Info.plist'), 'utf8'),
+      config.native,
+    ),
   );
+  json(path.join(out, APP_CONFIG_FILE), config);
+  json(path.join(out, 'project.json'), project);
   console.log(
-    `Prepared ${config.name} (${config.ios.bundleId}) for ${config.app.origin}`,
+    `Prepared ${config.name} (${config.ios?.bundleId}) for ${config.app.origin}`,
   );
 }
 

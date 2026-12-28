@@ -40,7 +40,7 @@ const APPS = [
     name: 'Harvest log',
     status: 'deployed',
     updatedAt: '2026-12-07T08:00:00.000Z',
-    view: { currentVersion: 2 },
+    view: { currentVersion: 2, currentSourceCommit: 'c0ffee' },
   },
   {
     id: 'a3',
@@ -292,10 +292,16 @@ test('opens an App in the host view, shows it running, and closes it', async () 
       'hatch.host.apps.close': null,
     }),
   });
-  // Live Apps by name, an undeployed one marked, archived ones left out.
+  // Live Apps by name, an undeployed one marked, archived ones last.
   expect(app.shows('text:Harvest log')).toBe(true);
   expect(app.shows('text:Building')).toBe(true);
-  expect(app.shows('text:Old plot')).toBe(false);
+  const names = ['Archived', 'Compost timer', 'Old plot', 'Seed swap'];
+  expect(app.texts().filter((text) => names.includes(text))).toEqual([
+    'Compost timer',
+    'Seed swap',
+    'Archived',
+    'Old plot',
+  ]);
   // The icon is read with the token, at twice the avatar's size.
   await app.waitUntil(() =>
     app
@@ -333,7 +339,7 @@ test('opens an App in the host view, shows it running, and closes it', async () 
   await app.press('text:Close');
   await app.waitFor('text:Seed swap is closed');
   expect(calls(app, 'apps.close').map((call) => call.data)).toEqual([
-    { sessionId: 's1' },
+    { sessionId: 's1', byUser: true },
   ]);
   // An App that is not deployed has nothing to open.
   await app.press('text:Compost timer');
@@ -447,7 +453,7 @@ test('tells an App an old instance cannot show here from one without a page', as
   );
   expect(app.shows('label:Open in browser')).toBe(true);
   await app.press('text:Harvest log');
-  await app.waitFor('text:This App has no screen to open.');
+  await app.waitFor('text:Harvest log has no screen');
 });
 
 test('asks nothing more of an App closed while Show again reads it', async () => {
@@ -469,7 +475,7 @@ test('asks nothing more of an App closed while Show again reads it', async () =>
   await app.clock?.runFor(5_000);
   expect(calls(app, 'apps.open').length).toBe(1);
   expect(calls(app, 'apps.close').map((call) => call.data)).toEqual([
-    { sessionId: 's1' },
+    { sessionId: 's1', byUser: true },
   ]);
 });
 
@@ -556,7 +562,7 @@ test('keeps a running App that left the list, and says when the list could not b
   await app.waitUntil(() => !app.shows('label:Seed swap, Running'));
   expect(app.shows('text:Seed swap')).toBe(false);
   expect(calls(app, 'apps.close').map((call) => call.data)).toEqual([
-    { sessionId: 's1' },
+    { sessionId: 's1', byUser: true },
   ]);
 });
 
@@ -649,7 +655,7 @@ test('shows the details a link names by slug, and opens other pages outside', as
   await app.host.send('hatch.host.link.open', {
     path: '/app/harvest-log/manage',
   });
-  await app.waitFor('text:Manage on the web');
+  await app.waitFor('text:Versions and deployments');
   expect(app.shows('text:Harvest log')).toBe(true);
   expect(app.shows('text:Deployed')).toBe(true);
   // A page this UI has no screen for opens on the instance, outside.
@@ -667,10 +673,10 @@ test('shows the details a link names by slug, and opens other pages outside', as
   });
   await app.wait(500);
   expect(calls(app, 'url.open')).toHaveLength(1);
-  expect(app.shows('text:Manage on the web')).toBe(true);
+  expect(app.shows('text:Versions and deployments')).toBe(true);
   // The section's own page: the list, with the details gone from over it.
   await app.host.send('hatch.host.link.open', { path: '/apps' });
-  await app.waitUntil(() => !app.shows('text:Manage on the web'));
+  await app.waitUntil(() => !app.shows('text:Versions and deployments'));
   expect(app.shows('text:Seed swap')).toBe(true);
   // And with no App shown beside it.
   await app.press('text:Seed swap');
@@ -913,7 +919,10 @@ test('runs an App beside the sections with another App, and keeps it while there
   // Close ends it, and only it.
   await app.press('label:Close Harvest log');
   await app.waitUntil(() => calls(app, 'apps.close').length === 1);
-  expect(calls(app, 'apps.close')[0].data).toEqual({ sessionId: 's1' });
+  expect(calls(app, 'apps.close')[0].data).toEqual({
+    sessionId: 's1',
+    byUser: true,
+  });
   expect(app.shows('label:Seed swap, Running')).toBe(true);
   // Shown in Apps, an App beside leaves the side for Apps.
   let views = attached(app, 's2').length;
@@ -973,7 +982,10 @@ test('opens an App beside on either side of a fold, and keeps it until the user 
   await app.longPress('text:Harvest log');
   await app.press('label:Close');
   await app.waitUntil(() => calls(app, 'apps.close').length === 1);
-  expect(calls(app, 'apps.close')[0].data).toEqual({ sessionId: 's2' });
+  expect(calls(app, 'apps.close')[0].data).toEqual({
+    sessionId: 's2',
+    byUser: true,
+  });
   await app.waitUntil(() => !app.shows('label:Hide Harvest log'));
   // A phone's width holds no App beside the sections: no Open beside.
   await app.host.send('hatch.host.window.changed', { folds: [] });
@@ -1237,6 +1249,98 @@ test("downloads an App's source and repository where the host saves files", asyn
   ]);
 });
 
+test("puts an App's action on the home screen where the launcher takes it", async () => {
+  let offered: unknown = {
+    actions: [
+      { name: 'log-water', title: 'Log water' },
+      { name: 'next', title: 'When next?' },
+    ],
+  };
+  let asked = true;
+  const app = await openApps({
+    width: 390,
+    height: 1400,
+    host: host(['links', 'actions'], {
+      'hatch.host.actions.list': () => offered,
+      'hatch.host.actions.pin': () => ({ asked }),
+    }),
+  });
+  await app.host.send('hatch.host.link.open', {
+    path: '/app/harvest-log/manage',
+  });
+  await app.waitFor('text:Log water');
+  await app.press('text:Log water');
+  await app.waitUntil(() => calls(app, 'actions.pin').length === 1);
+  expect(calls(app, 'actions.pin')[0].data).toEqual({
+    appId: 'a2',
+    name: 'log-water',
+  });
+  expect(app.shows('text:Your home screen did not take the action')).toBe(
+    false,
+  );
+  asked = false;
+  await app.press('text:When next?');
+  await app.waitFor('text:Your home screen did not take the action');
+  // It offers none now.
+  offered = { actions: [] };
+  await app.press('label:Refresh');
+  await app.waitUntil(() => !app.shows('text:Log water'));
+});
+
+test("says why an App's action is not on the home screen", async () => {
+  const water = { name: 'log-water', title: 'Log water' };
+  const next = { name: 'next', title: 'When next?' };
+  let list: () => unknown = () => {
+    throw new Error('The App\u2019s actions cannot be read.');
+  };
+  let pin: () => unknown = () => ({ asked: false });
+  const app = await openApps({
+    width: 390,
+    height: 1400,
+    host: host(['links', 'actions'], {
+      'hatch.host.actions.list': () => list(),
+      'hatch.host.actions.pin': () => pin(),
+    }),
+  });
+  await app.host.send('hatch.host.link.open', {
+    path: '/app/harvest-log/manage',
+  });
+  // Not the same as an App without actions.
+  await app.waitFor('text:The actions could not be read');
+  list = () => ({ actions: [water, next] });
+  await app.press('label:Try again');
+  await app.waitFor('text:Log water');
+  expect(app.shows('text:The actions could not be read')).toBe(false);
+  // Not the home screen's doing.
+  pin = () => {
+    throw new Error('The home screen is busy.');
+  };
+  await app.press('text:Log water');
+  await app.waitFor('text:Could not add the action');
+  // A deployment since took it away.
+  pin = () => ({ asked: false });
+  list = () => ({ actions: [next] });
+  await app.press('text:Log water');
+  await app.waitFor('text:Harvest log no longer offers \u201cLog water\u201d');
+  await app.waitUntil(() => !app.shows('text:Log water'));
+  // The answer of an earlier read comes last.
+  let late: (answer: unknown) => void = () => undefined;
+  const before = calls(app, 'actions.list').length;
+  list = () => new Promise((resolve) => (late = resolve));
+  await app.press('label:Refresh');
+  await app.waitUntil(() => calls(app, 'actions.list').length === before + 1);
+  list = () => ({ actions: [water] });
+  await app.press('label:Refresh');
+  await app.waitFor('text:Log water');
+  late({ actions: [next] });
+  // By the time another read is out, that answer was taken.
+  list = () => new Promise(() => undefined);
+  await app.press('label:Refresh');
+  await app.waitUntil(() => calls(app, 'actions.list').length === before + 3);
+  expect(app.shows('text:When next?')).toBe(false);
+  expect(app.shows('text:Log water')).toBe(true);
+});
+
 const ANNOUNCED = {
   announcements: [
     {
@@ -1381,6 +1485,155 @@ test('starts a running App again on the page a link names, and from its menu', a
   expect(calls(app, 'apps.open')[2].data).toMatchObject({ route: '' });
 });
 
+test('shows which Apps have a server on this device, and stops one', async () => {
+  let failing = true;
+  const app = await openApps({
+    host: host(['apps.open', 'apps.attach', 'apps.close', 'servers'], {
+      'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+      'hatch.host.apps.attach': { attached: true },
+      'hatch.host.servers.stop': () => {
+        if (failing) throw new Error('It cannot be stopped.');
+        return null;
+      },
+    }),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('label:Seed swap, Running');
+
+  const servers = (entries: unknown[]) =>
+    app.host.send('hatch.host.servers.changed', { servers: entries });
+  // Another's, by a session the UI does not have, changes nothing here.
+  await servers([
+    { sessionId: 's1', reachable: true },
+    { sessionId: 's9', reachable: true },
+  ]);
+  await app.waitFor('label:Seed swap, Running, Reachable on the network');
+  // In words, not only by the colour of a dot.
+  expect(app.shows('text:Reachable on the network')).toBe(true);
+  // A reason of a later host is not made up into one the UI knows.
+  for (const [reason, words] of [
+    ['network-changed', 'Server paused. Open the App to go on'],
+    ['later', 'Server paused'],
+    ['no-network', 'Server waits for a network'],
+  ]) {
+    await servers([{ sessionId: 's1', reachable: false, reason }]);
+    await app.waitFor(`label:Seed swap, Running, ${words}`);
+  }
+
+  await app.rightClick('label:Seed swap, Running, Server waits for a network');
+  await app.press('text:Stop server');
+  await app.waitFor('text:Could not stop the server');
+  failing = false;
+  await app.rightClick('label:Seed swap, Running, Server waits for a network');
+  await app.press('text:Stop server');
+  await app.waitUntil(() => calls(app, 'servers.stop').length === 2);
+  expect(calls(app, 'servers.stop')[1].data).toEqual({ sessionId: 's1' });
+  // Only the host says that it ended.
+  expect(app.shows('label:Seed swap, Running')).toBe(false);
+  await servers([]);
+  await app.waitFor('label:Seed swap, Running');
+  await app.rightClick('label:Seed swap, Running');
+  await app.waitFor('text:Reload');
+  expect(app.shows('text:Stop server')).toBe(false);
+});
+
+test('shows an App that Hatch started again for its server', async () => {
+  let close: (() => void) | undefined;
+  const app = await openApps({
+    host: host(['apps.open', 'apps.attach', 'apps.close', 'servers'], {
+      'hatch.host.apps.open': { sessionId: 's2', presentation: 'embedded' },
+      'hatch.host.apps.attach': { attached: true },
+      'hatch.host.apps.close': () =>
+        new Promise((resolve) => {
+          close = () => resolve(null);
+        }),
+    }),
+  });
+  await app.waitFor('text:Seed swap');
+  const server = { sessionId: 's1', appId: 'a1', reachable: true };
+  const servers = (entries: unknown[]) =>
+    app.host.send('hatch.host.servers.changed', { servers: entries });
+  await servers([server]);
+  await app.waitFor('label:Seed swap, Running, Reachable on the network');
+
+  // It shows the session that runs, and opens no other.
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => attached(app, 's1').length === 1);
+  expect(calls(app, 'apps.open')).toEqual([]);
+
+  // Closed, it does not come back by what the host said before it heard.
+  await app.rightClick('label:Seed swap, Running, Reachable on the network');
+  await app.press('text:Close >> nth=1');
+  await app.waitUntil(() => close !== undefined);
+  expect(calls(app, 'apps.close')[0].data).toEqual({
+    sessionId: 's1',
+    byUser: true,
+  });
+  await servers([{ ...server, reachable: false }]);
+  close?.();
+  await servers([]);
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => attached(app, 's2').length === 1);
+  // Nor does another session take the place of the one that runs.
+  await servers([server]);
+  await app.waitFor('label:Seed swap, Running');
+  expect(attached(app, 's1').length).toBe(1);
+});
+
+test('shows an App that runs for its server though the user gave up opening it', async () => {
+  let answer: (() => void) | undefined;
+  const app = await openApps({
+    host: host(['apps.open', 'apps.attach', 'apps.close', 'servers'], {
+      'hatch.host.apps.open': () =>
+        new Promise((resolve) => {
+          answer = () => resolve({ sessionId: 's1', presentation: 'embedded' });
+        }),
+      'hatch.host.apps.attach': { attached: true },
+      'hatch.host.apps.close': null,
+    }),
+  });
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => answer !== undefined);
+  // Hatch started it again meanwhile.
+  await app.host.send('hatch.host.servers.changed', {
+    servers: [{ sessionId: 's1', appId: 'a1', reachable: true }],
+  });
+  await app.rightClick('label:Seed swap, Opening');
+  await app.press('text:Cancel >> nth=1');
+  await app.waitFor('label:Seed swap, Running, Reachable on the network');
+  // The open answers with the session that shows, which goes on.
+  answer?.();
+  await app.rightClick('label:Seed swap, Running, Reachable on the network');
+  await app.waitFor('text:Stop server');
+  expect(calls(app, 'apps.close')).toEqual([]);
+
+  // Closed by the user, it stays so while the host still names it.
+  await app.press('text:Close >> nth=1');
+  await app.waitUntil(() => calls(app, 'apps.close').length === 1);
+  await app.waitUntil(() => app.shows('label:Seed swap'));
+});
+
+test('shows an App that runs for its server though its open failed', async () => {
+  let fail: (() => void) | undefined;
+  const app = await openApps({
+    host: host(['apps.open', 'apps.attach', 'apps.close', 'servers'], {
+      'hatch.host.apps.open': () =>
+        new Promise((resolve) => {
+          fail = () => resolve({ error: { code: 'failed', message: 'No.' } });
+        }),
+      'hatch.host.apps.attach': { attached: true },
+      'hatch.host.apps.close': null,
+    }),
+  });
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => fail !== undefined);
+  await app.host.send('hatch.host.servers.changed', {
+    servers: [{ sessionId: 's1', appId: 'a1', reachable: true }],
+  });
+  fail?.();
+  await app.waitFor('label:Seed swap, Running, Reachable on the network');
+});
+
 test('keeps a running App as it is when a link names the page it was opened at', async () => {
   let sessions = 0;
   let listDelay = 0;
@@ -1417,6 +1670,55 @@ test('keeps a running App as it is when a link names the page it was opened at',
   await app.wait(800);
   expect(calls(app, 'apps.open')).toHaveLength(2);
 });
+
+for (const down of ['the list', 'an App by its old name'])
+  test(`opens the App a link names once ${down} can be read again`, async () => {
+    let failing = true;
+    const usual = (
+      network(undefined, () =>
+        failing && down === 'the list' ? null : APPS,
+      ) as Record<string, (request: StubRequest) => StubResponse>
+    )[`POST ${ORIGIN}/*`];
+    const app = await open('./main.tsx', {
+      platform: 'macos',
+      width: 1100,
+      height: 760,
+      clock: {},
+      host: host(['apps.open', 'apps.attach', 'apps.close', 'links'], {
+        'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+        'hatch.host.apps.attach': { attached: true },
+      }),
+      network: {
+        ...(network() as object),
+        [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
+          if (!request.url.endsWith('/GetApp')) return usual(request);
+          if (failing) return { status: 503, body: { code: 'unavailable' } };
+          return usual(
+            (request.body ?? '').includes('seed-exchange')
+              ? { ...request, body: JSON.stringify({ id: 'a1' }) }
+              : request,
+          );
+        },
+      },
+    });
+    await app.waitFor('label:Apps');
+    const slug = down === 'the list' ? 'seed-swap' : 'seed-exchange';
+    await app.host.send('hatch.host.link.open', {
+      path: `/app/${slug}#beds/3`,
+    });
+    // That it was not reached does not say that there is none.
+    await app.waitFor(`text:Could not open ${slug}`);
+    expect(
+      app.shows('text:This App no longer exists, or you cannot open it.'),
+    ).toBe(false);
+    failing = false;
+    await app.clock?.runFor(31_000);
+    await app.waitUntil(() => calls(app, 'apps.open').length === 1);
+    expect(calls(app, 'apps.open')[0].data).toMatchObject({
+      appId: 'a1',
+      route: 'beds/3',
+    });
+  });
 
 test('opens an App that was deployed since the list was read', async () => {
   let listed: readonly unknown[] = [
@@ -1485,4 +1787,243 @@ test('reads the details of an App again when they are pulled down on a phone', a
     await app.drag('text:Deployed', { y: 300 });
     await app.waitUntil(() => reads() > before);
   }
+});
+
+/** `/api/theme/native`'s answer, with the colours the tests look at. */
+const nativeTheme = (background: string, foreground: string) => ({
+  appearance: 'dark',
+  key: '0123456789abcdef',
+  theme: {
+    cssVars: {
+      light: { background, 'surface-window': background, foreground },
+    },
+  },
+});
+
+/** An instance whose user gave some Apps (`themed`, by id) a theme. */
+function themedNetwork(themed: () => Record<string, unknown>) {
+  const usual = network() as Record<
+    string,
+    (request: StubRequest) => StubResponse
+  >;
+  return {
+    [`GET ${ORIGIN}/api/theme/native*`]: (
+      request: StubRequest,
+    ): StubResponse => ({
+      body: themed()[
+        new URL(request.url).searchParams.get('app') ?? ''
+      ] as StubResponse['body'],
+    }),
+    ...usual,
+    [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse =>
+      request.url.endsWith('/hatch.platform.v1.ThemeService/ListAppThemes')
+        ? {
+            body: { themes: Object.keys(themed()).map((appId) => ({ appId })) },
+          }
+        : usual[`POST ${ORIGIN}/*`](request),
+  };
+}
+
+const RUNS = {
+  'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+  'hatch.host.apps.attach': { attached: true },
+  'hatch.host.apps.close': null,
+  'hatch.host.theme.changed': null,
+  'hatch.host.theme.shown': null,
+};
+const THEMED_HOST = [
+  'apps.open',
+  'apps.attach',
+  'apps.close',
+  'theme',
+  'appThemes',
+];
+const shownThemes = (app: App) =>
+  app.host
+    .posts()
+    .filter((post) => post.name === 'hatch.host.theme.shown')
+    .map((post) => (post.data as { appId: string | null }).appId);
+const ink = (app: App, text: string) =>
+  app.spanStyle(text).color.slice(0, 7).toUpperCase();
+
+test("draws a phone's App page in the App's own theme, and tells the host", async () => {
+  let theme = nativeTheme('#101820', '#F0E0D0');
+  let sent = '';
+  const app = await openApps({
+    platform: 'ios',
+    width: 390,
+    height: 844,
+    host: host(THEMED_HOST, RUNS),
+    network: {
+      [`GET ${ORIGIN}/api/events`]: (): StubResponse => {
+        const body = sent;
+        sent = '';
+        return { headers: { 'content-type': 'text/event-stream' }, body };
+      },
+      ...(themedNetwork(() => ({ a1: theme })) as object),
+    },
+  });
+  // The list is Hatch's, in the user's theme.
+  const own = ink(app, 'text:Seed swap');
+  expect(own).not.toBe('#F0E0D0');
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => ink(app, 'text:Seed swap') === '#F0E0D0');
+  expect(shownThemes(app)).toEqual(['a1']);
+  // Another theme for it while it is open.
+  theme = nativeTheme('#203040', '#A0F0B0');
+  sent = `event: platform\ndata: ${JSON.stringify({ type: 'theme.updated', appId: 'a1' })}\n\n`;
+  await app.waitUntil(() => ink(app, 'text:Seed swap') === '#A0F0B0');
+  await app.press('label:Back');
+  await app.waitFor('text:Harvest log');
+  expect(shownThemes(app)).toEqual(['a1', null]);
+  expect(ink(app, 'text:Seed swap')).toBe(own);
+  // One without a theme of its own is Hatch's all over.
+  await app.press('text:Harvest log');
+  await app.waitFor('label:Back');
+  expect(ink(app, 'text:Harvest log')).toBe(own);
+  expect(shownThemes(app)).toEqual(['a1', null]);
+});
+
+test("keeps the title of an App beside the list in Hatch's theme", async () => {
+  const app = await openApps({
+    host: host(THEMED_HOST, {
+      ...RUNS,
+      'hatch.host.apps.open': {
+        error: { code: 'not_deployed', message: 'Gone.' },
+      },
+    }),
+    network: themedNetwork(() => ({ a1: nativeTheme('#101820', '#F0E0D0') })),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Could not open Seed swap');
+  // What the UI says in the App's place is in the App's.
+  expect(ink(app, 'text:Could not open Seed swap')).toBe('#F0E0D0');
+  expect(shownThemes(app)).toEqual([]);
+});
+
+test("leaves the bars in Hatch's theme while its sections are beside or above the App", async () => {
+  const network = themedNetwork(() => ({
+    a1: nativeTheme('#101820', '#F0E0D0'),
+  }));
+  const own = '#F0E0D0';
+  // A tablet upright: the page has the width beside the sidebar.
+  const tablet = await openApps({
+    platform: 'ios',
+    width: 820,
+    height: 1180,
+    host: host(THEMED_HOST, RUNS),
+    network,
+  });
+  await tablet.press('text:Seed swap');
+  await tablet.waitFor('label:Back');
+  expect(ink(tablet, 'text:Seed swap')).not.toBe(own);
+  expect(shownThemes(tablet)).toEqual([]);
+  await tablet.setViewport(390, 844);
+  await tablet.waitUntil(() => ink(tablet, 'text:Seed swap') === own);
+  expect(shownThemes(tablet)).toEqual(['a1']);
+  await tablet.setViewport(820, 1180);
+  await tablet.waitUntil(() => ink(tablet, 'text:Seed swap') !== own);
+  expect(shownThemes(tablet)).toEqual(['a1', null]);
+
+  // A desktop window may do without its sidebar.
+  const desktop = await openApps({
+    width: 820,
+    host: host(THEMED_HOST, RUNS),
+    network,
+  });
+  await desktop.press('text:Seed swap');
+  await desktop.waitFor('label:Back');
+  expect(shownThemes(desktop)).toEqual([]);
+  await desktop.press('label:Hide sidebar');
+  await desktop.waitUntil(() => shownThemes(desktop).length === 1);
+  expect(ink(desktop, 'text:Seed swap')).toBe(own);
+  await desktop.press('label:Show sidebar');
+  await desktop.waitUntil(() => shownThemes(desktop).length === 2);
+  // A narrow one has them in tabs under its title bar.
+  await desktop.setViewport(600, 760);
+  await desktop.waitUntil(() => ink(desktop, 'text:Seed swap') === own);
+  expect(shownThemes(desktop)).toEqual(['a1', null]);
+});
+
+test("draws the bars in the App's theme while the one beside it has no room", async () => {
+  let sessions = 0;
+  const app = await openApps({
+    platform: 'ios',
+    width: 1180,
+    height: 820,
+    host: host(THEMED_HOST, {
+      ...RUNS,
+      'hatch.host.apps.open': () => ({
+        sessionId: `s${++sessions}`,
+        presentation: 'embedded',
+      }),
+    }),
+    network: themedNetwork(() => ({ a1: nativeTheme('#101820', '#F0E0D0') })),
+  });
+  await app.longPress('text:Harvest log');
+  await app.press('label:Open beside');
+  await app.waitUntil(() => attached(app, 's1').length === 1);
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => attached(app, 's2').length === 1);
+  expect(shownThemes(app)).toEqual([]);
+  await app.setViewport(390, 844);
+  await app.waitUntil(() => shownThemes(app).length === 1);
+  expect(shownThemes(app)).toEqual(['a1']);
+  expect(ink(app, 'text:Seed swap')).toBe('#F0E0D0');
+});
+
+test("draws an App beside the sections in the App's theme", async () => {
+  const app = await openApps({
+    platform: 'ios',
+    width: 1180,
+    height: 820,
+    host: host(THEMED_HOST, {
+      ...RUNS,
+      'hatch.host.apps.open': {
+        error: { code: 'not_deployed', message: 'Gone.' },
+      },
+    }),
+    network: themedNetwork(() => ({ a1: nativeTheme('#101820', '#F0E0D0') })),
+  });
+  await app.longPress('text:Seed swap');
+  await app.press('label:Open beside');
+  await app.waitFor('text:Could not open Seed swap');
+  expect(ink(app, 'text:Could not open Seed swap')).toBe('#F0E0D0');
+});
+
+test("leaves the bars in Hatch's theme while an announcement is under them", async () => {
+  let opened: unknown = {
+    error: { code: 'not_deployed', message: 'Gone.' },
+  };
+  const app = await openApps({
+    platform: 'ios',
+    width: 390,
+    height: 844,
+    host: host([...THEMED_HOST, 'announcements'], {
+      ...RUNS,
+      'hatch.host.apps.open': () => opened,
+    }),
+    network: themedNetwork(() => ({ a1: nativeTheme('#101820', '#F0E0D0') })),
+  });
+  await announce(app);
+  await app.waitFor(STRIP);
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Could not open Seed swap');
+  expect(app.shows(STRIP)).toBe(true);
+  expect(ink(app, 'text:Could not open Seed swap')).toBe('#F0E0D0');
+  expect(shownThemes(app)).toEqual([]);
+  opened = RUNS['hatch.host.apps.open'];
+  await app.press('text:Try again');
+  await app.waitUntil(() => !app.shows(STRIP));
+  expect(shownThemes(app)).toEqual(['a1']);
+});
+
+test('asks for no themes of Apps where the host draws none', async () => {
+  const app = await openApps({
+    host: host(['apps.open', 'theme'], RUNS),
+    network: themedNetwork(() => ({ a1: nativeTheme('#101820', '#F0E0D0') })),
+  });
+  expect(
+    app.requests().filter((request) => request.url.endsWith('ListAppThemes')),
+  ).toEqual([]);
 });

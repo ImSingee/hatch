@@ -38,8 +38,12 @@ class InstancePagesTest {
                 }
             assertEquals(entry["place"], name, address)
             assertEquals(entry["link"], link, address)
-            // The app opens the link: the platform UI has its screen.
-            if (link != null) assertTrue(HatchLinks.hasScreen(HatchLinks.parse(link)!!.path), link)
+            // The app opens the link, with all it asks for: the platform UI has its screen.
+            if (link != null) {
+                val path = HatchLinks.parse(link)!!.path
+                assertTrue(HatchLinks.hasScreen(path), link)
+                assertEquals("/" + link.removePrefix("hatch:"), path)
+            }
         }
         for (vector in json["paths"] as List<*>) {
             val entry = vector as Map<*, *>
@@ -64,9 +68,16 @@ class InstancePagesTest {
     @Test
     fun aPageMovesBetweenTheInstancesPagesOnly() {
         val page = surface()
-        assertEquals(Decision.Load, page.decideLoad("$origin/app/notes/manage", true, NavigationType.Click))
-        assertEquals(Decision.Load, page.decideNewWindow("$origin/settings/users"))
-        assertEquals(Decision.Load, page.decideLanded("$origin/settings/users"))
+        val add = "$origin/passkeys/add"
+        assertEquals(Decision.Load, page.decideLoad(add, true, NavigationType.Click))
+        assertEquals(Decision.Load, page.decideNewWindow(add))
+        assertEquals(Decision.Load, page.decideLanded(add))
+        // The platform UI has these itself.
+        assertEquals(
+            Decision.Link("hatch:settings/users"),
+            page.decideLoad("$origin/settings/users", true, NavigationType.Click),
+        )
+        assertEquals(Decision.Link("hatch:app/notes/manage#api"), page.decideLanded("$origin/app/notes/manage#api"))
         for (url in listOf("$origin/login", "$origin/login?redirect=%2Fsettings")) {
             assertEquals(Decision.Expired, page.decideLoad(url, true, NavigationType.Other))
             assertEquals(Decision.Expired, page.decideLanded(url))

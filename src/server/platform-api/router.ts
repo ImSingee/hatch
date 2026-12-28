@@ -7,6 +7,7 @@ import {
   listAllTaskRuns,
   listAppTasks,
   listTaskRuns,
+  appWebhookSecret,
   rotateAppWebhookSecret,
   startTaskRun,
 } from '~server/apps/tasks/service';
@@ -248,6 +249,7 @@ async function dashboardDetail(
       defaultSize: widget.defaultSize,
       supportedSizes: widget.supportedSizes,
       runtime: widget.runtime,
+      reservedShortcuts: widget.reservedShortcuts,
     })),
     layouts: current.layouts,
     revision: current.revision,
@@ -416,11 +418,16 @@ async function backendOperation(
     throw publicError(error);
   }
 }
-async function dataOperation<T>(operation: () => Promise<T>) {
+/** Database text can quote stored values, so it stays out of the answer.
+ * `declared`: the operation's own errors name tables, fields and rules only. */
+async function dataOperation<T>(
+  operation: () => Promise<T>,
+  declared: () => boolean = () => false,
+) {
   try {
     return await operation();
   } catch (error) {
-    throw publicError(error, true);
+    throw publicError(error, !declared());
   }
 }
 function project(row: {
@@ -795,36 +802,46 @@ export function registerPlatformApi(
   router.rpc(
     AppService.method.queryAppKv,
     async (input) =>
-      dataOperation(async () => {
-        const parsed = queryAppKvRequestSchema.safeParse(
-          dataInput(input.input),
-        );
-        if (!parsed.success) throw publicApiError('BAD_REQUEST');
-        return {
-          result: jsonValue(
-            await queryAppKv((await find(input.id)).id, parsed.data),
-          ),
-        };
-      }),
+      dataOperation(
+        async () => {
+          const parsed = queryAppKvRequestSchema.safeParse(
+            dataInput(input.input),
+          );
+          if (!parsed.success) throw publicApiError('BAD_REQUEST');
+          return {
+            result: jsonValue(
+              await queryAppKv((await find(input.id)).id, parsed.data),
+            ),
+          };
+        },
+        // Its errors name limits, never a key's value.
+        () => true,
+      ),
     { readMaxBytes: deployBodyLimit },
   );
   router.rpc(
     AppService.method.queryAppDataTable,
-    async (input, context) =>
-      dataOperation(async () => {
-        context.signal.throwIfAborted();
-        const parsed = queryAppDataTableRequestSchema.safeParse(
-          dataInput(input.input),
-        );
-        if (!parsed.success) throw publicApiError('BAD_REQUEST');
-        const row = await find(input.id);
-        context.signal.throwIfAborted();
-        return {
-          result: jsonValue(
-            await queryAppDataTable(row.id, parsed.data, context.signal),
-          ),
-        };
-      }),
+    async (input, context) => {
+      let structured = false;
+      return dataOperation(
+        async () => {
+          context.signal.throwIfAborted();
+          const parsed = queryAppDataTableRequestSchema.safeParse(
+            dataInput(input.input),
+          );
+          if (!parsed.success) throw publicApiError('BAD_REQUEST');
+          structured = parsed.data.action !== 'raw_sql';
+          const row = await find(input.id);
+          context.signal.throwIfAborted();
+          return {
+            result: jsonValue(
+              await queryAppDataTable(row.id, parsed.data, context.signal),
+            ),
+          };
+        },
+        () => structured,
+      );
+    },
     { readMaxBytes: deployBodyLimit },
   );
   router.rpc(
@@ -1017,6 +1034,14 @@ export function registerPlatformApi(
     try {
       const { id } = await find(input.id);
       return await cancelTaskRun(id, input.runId);
+    } catch (error) {
+      throw publicError(error);
+    }
+  });
+  router.rpc(AppService.method.getAppWebhookSecret, async (input) => {
+    try {
+      const { id } = await find(input.id);
+      return { appId: id, ...(await appWebhookSecret(id)) };
     } catch (error) {
       throw publicError(error);
     }
@@ -1501,6 +1526,7 @@ export function registerPlatformApi(
             defaultSize: widget.defaultSize,
             supportedSizes: widget.supportedSizes,
             runtime: widget.runtime,
+            reservedShortcuts: widget.reservedShortcuts,
           })),
           nextCursor: page.nextCursor,
         };

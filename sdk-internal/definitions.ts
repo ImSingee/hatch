@@ -88,9 +88,18 @@ export const APP_SDK: SdkDefinition = {
     './native/rpc': { source: 'native-rpc.ts', runtime: 'native' },
     // Alarms on the user's phone.
     './native/alarm': { source: 'native-alarm.ts', runtime: 'native' },
+    // Health data of who holds the phone.
+    './native/health': { source: 'native-health.ts', runtime: 'native' },
+    // Sound and video, played by the device or from the App's own files.
+    './native/media': { source: 'native-media.ts', runtime: 'native' },
     // The whole screen for the App.
     './native/fullscreen': {
       source: 'native-fullscreen.ts',
+      runtime: 'native',
+    },
+    // An HTTP server on the user's device.
+    './native/http-server': {
+      source: 'native-http-server.ts',
       runtime: 'native',
     },
     // Hooks of a native widget: its size, grid units and refresh.

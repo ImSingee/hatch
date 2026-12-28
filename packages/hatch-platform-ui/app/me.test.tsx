@@ -2,8 +2,7 @@
  * The Me section of the built-in bundle (`main.tsx`) on a host that plays
  * the contract and an instance stubbed here: who is signed in and where,
  * the user's language (which the whole UI and the host follow), how
- * messages reach a working Agent, the theme (picked only where the host
- * draws it), the host's licenses, and signing out through the host. Also
+ * messages reach a working Agent, the theme, the host's licenses, and signing out through the host. Also
  * an App's details, from a Desk pin and from the Apps list, giving up
  * on an App that is still opening, and the web's pages that show inside the
  * app where the host shows pages.
@@ -23,7 +22,7 @@ const APPS = [
     status: 'deployed',
     createdAt: '2026-11-02T09:00:00.000Z',
     updatedAt: '2026-12-07T09:00:00.000Z',
-    view: { currentVersion: 1 },
+    view: { currentVersion: 1, capabilities: ['frontend'] },
   },
   {
     id: 'a2',
@@ -33,7 +32,7 @@ const APPS = [
     iconPath: '/api/app/a2/icon?v=1',
     createdAt: '2026-11-03T09:00:00.000Z',
     updatedAt: '2026-12-07T08:00:00.000Z',
-    view: { currentVersion: 4 },
+    view: { currentVersion: 4, capabilities: ['frontend'] },
   },
   {
     id: 'a3',
@@ -94,6 +93,9 @@ type Instance = {
   slowIcon: number | null;
   /** The instance's Apps. */
   apps: typeof APPS;
+  /** What the user gave the App: a theme's id and an accent, if any. */
+  appTheme: string;
+  appAccent: string;
 };
 
 function instance(settings: Partial<Instance> = {}) {
@@ -114,6 +116,8 @@ function instance(settings: Partial<Instance> = {}) {
     iconVersion: 1,
     slowIcon: null,
     apps: APPS,
+    appTheme: '',
+    appAccent: '',
     ...settings,
   };
   const themeState = () => ({
@@ -127,8 +131,32 @@ function instance(settings: Partial<Instance> = {}) {
       theme: THEMES.find((theme) => theme.id === state.theme),
     },
   });
+  const appThemeState = () => {
+    const chosen = THEMES.find((theme) => theme.id === state.appTheme);
+    return {
+      theme: {
+        appId: 'a1',
+        appSlug: 'garden-desk',
+        ...(chosen ? { chosenTheme: chosen } : {}),
+        ...(state.appAccent ? { chosenAccent: state.appAccent } : {}),
+        theme: chosen ?? THEMES.find((theme) => theme.id === state.theme),
+        accent: state.appAccent || state.accent,
+      },
+    };
+  };
   const rpc = (method: string, body: Record<string, unknown>) => {
     switch (method) {
+      case 'GetAppTheme':
+        return appThemeState();
+      case 'SetAppTheme':
+        if (typeof body.theme === 'string') state.appTheme = body.theme;
+        if (typeof body.accent === 'string') state.appAccent = body.accent;
+        if (body.clearTheme) state.appTheme = '';
+        if (body.clearAccent) state.appAccent = '';
+        return appThemeState();
+      case 'ResetAppTheme':
+        state.appTheme = state.appAccent = '';
+        return appThemeState();
       case 'GetStatus':
         return {
           session: {
@@ -304,6 +332,9 @@ const rpcs = (app: App, method: string) =>
 const body = (app: App, method: string) =>
   JSON.parse(rpcs(app, method).at(-1)?.body ?? '{}') as unknown;
 
+/** The Desk's tile of the pin: the sidebar, which comes first, has it too. */
+const BEDS_TILE = 'label:Garden beds >> nth=1';
+
 async function openMe(options: OpenOptions): Promise<App> {
   const app = await open('./main.tsx', {
     platform: 'macos',
@@ -327,12 +358,6 @@ test('shows who is signed in, where, and this app', async () => {
     '2.4.0',
   ])
     await app.waitFor(`text:${text}`);
-  await app.press('text:Account settings');
-  await app.waitUntil(() => calls(app, 'url.open').length === 1);
-  expect(calls(app, 'url.open')[0].data).toEqual({
-    url: `${ORIGIN}/settings`,
-    mode: 'browser',
-  });
   await app.press('text:Open source licenses');
   await app.waitUntil(() => calls(app, 'licenses.show').length === 1);
 });
@@ -383,13 +408,13 @@ test("shows the user's language, and makes another theirs everywhere", async () 
   await app.press('label:App');
   await app.rightClick('text:Seed swap');
   await app.press('label:App 详情');
-  await app.waitFor('text:seed-swap · a2');
+  await app.waitFor('text:a2');
   await app.press('label:我');
   await app.press('text:语言');
   await app.press('text:English');
   await app.waitFor('label:Me');
   await app.press('label:Apps');
-  await app.waitFor('text:seed-swap · a2');
+  await app.waitFor('text:a2');
   expect(state.language).toBe('en');
   expect(body(app, 'UpdateInterfacePreferences')).toEqual({ language: 'en' });
   expect(posts(app, 'language.changed').at(-1)?.data).toEqual({
@@ -491,14 +516,13 @@ test('offers to read the theme again on Appearance', async () => {
   await app.waitFor('text:Teal');
 });
 
-test('shows the theme only, and signs out only in the host, without their capabilities', async () => {
+test('signs out only in the host without the capability', async () => {
   const { network } = instance();
   const app = await openMe({
     network,
     host: host(['url.open', 'apps.open', 'apps.close']),
   });
   await app.waitFor('text:Paper');
-  await app.waitFor('text:Change it on the web');
   await app.waitFor("text:Sign out from the app's menu.");
   expect(app.shows('text:Open source licenses')).toBe(false);
   expect(app.shows('label:Sign out')).toBe(false);
@@ -533,8 +557,16 @@ test('shows what Apps were allowed here, and takes it back', async () => {
   expect(older.shows('text:App permissions')).toBe(false);
 
   let readable = true;
+  const at = '2026-12-20T09:00:00.000Z';
   let consents = [
-    { appId: 'a2', capability: 'alarm', at: '2026-12-20T09:00:00.000Z' },
+    { appId: 'a2', capability: 'alarm', at },
+    {
+      appId: 'a1',
+      capability: 'health',
+      params: { read: ['steps', 'sleep', 'aura'], write: ['weight'] },
+      at: null,
+    },
+    { appId: 'a3', capability: 'device-http', at: null },
     // An App the instance no longer lists, and what a newer host may ask.
     { appId: 'gone', capability: 'telepathy', at: null },
   ];
@@ -556,30 +588,40 @@ test('shows what Apps were allowed here, and takes it back', async () => {
   await app.press('text:App permissions');
   await app.waitFor('text:Seed swap');
   await app.waitFor('text:Alarms · allowed on Dec 20, 2026');
+  // What of it, in full: more than the row's line has room for.
+  await app.press('text:Health data');
+  await app.waitFor('text:Can read: Steps, Sleep, aura');
+  await app.waitFor('text:Can add: Weight');
+  await app.press('label:Close');
+  await app.waitUntil(() => !app.shows('text:Can add: Weight'));
   await app.waitFor('text:Unknown App');
   await app.waitFor('text:telepathy');
 
-  await app.press('label:Withdraw >> nth=0');
-  await app.waitFor('text:Withdraw “Alarms” from Seed swap?');
-  await app.press('label:Cancel');
-  await app.waitUntil(
-    () => !app.shows('text:Withdraw “Alarms” from Seed swap?'),
-  );
+  await app.press('text:Seed swap');
+  const lost =
+    'text:Withdrawing this removes the alarms it set on this device, including any that is ringing now. It can ask you again.';
+  await app.waitFor(lost);
+  await app.press('label:Close');
+  await app.waitUntil(() => !app.shows(lost));
   expect(calls(app, 'consents.withdraw')).toHaveLength(0);
 
-  await app.press('label:Withdraw >> nth=0');
-  await app.waitFor('text:Withdraw “Alarms” from Seed swap?');
-  // The dialog's button, over the rows'.
-  await app.press('label:Withdraw >> nth=0');
-  await app.waitUntil(() => !app.shows('text:Seed swap'));
+  await app.press('text:Seed swap');
+  await app.press('label:Withdraw');
+  await app.waitUntil(() => !app.shows('text:Alarms'));
   expect(calls(app, 'consents.withdraw')[0].data).toEqual({
     appId: 'a2',
     capability: 'alarm',
   });
 
+  await app.press('text:Answering other devices on the network');
+  await app.waitFor(
+    'text:Withdrawing this stops its server, and the links it gave away no longer work. It can ask you again.',
+  );
+  await app.press('label:Close');
+  await app.waitUntil(() => !app.shows('label:Withdraw'));
+
+  await app.press('text:telepathy');
   await app.press('label:Withdraw');
-  await app.waitFor('text:Withdraw “telepathy” from Unknown App?');
-  await app.press('label:Withdraw >> nth=0');
   await app.waitFor('text:Could not withdraw the permission');
   expect(app.shows('text:Unknown App')).toBe(true);
 
@@ -714,19 +756,13 @@ test("shows a pinned App's details from the Desk, and opens it", async () => {
     host: host(),
   });
   await app.waitFor('label:Garden beds');
-  await app.rightClick('label:Garden beds');
+  await app.rightClick(BEDS_TILE);
   await app.press('label:App details');
   await app.waitFor('text:Beds, sowing dates and what to water.');
   await app.waitFor('text:Pinned');
-  await app.waitFor('text:garden-desk · a1');
+  await app.waitFor('text:a1');
   // The pin's menu closes as the page shows.
   await app.waitUntil(() => !app.shows('text:Unpin'));
-  await app.press('text:Manage on the web');
-  await app.waitUntil(() => calls(app, 'url.open').length === 1);
-  expect(calls(app, 'url.open')[0].data).toEqual({
-    url: `${ORIGIN}/app/garden-desk/manage`,
-    mode: 'browser',
-  });
   await app.press('label:Open');
   await app.waitUntil(() => calls(app, 'apps.open').length === 1);
   expect(calls(app, 'apps.open')[0].data).toMatchObject({
@@ -736,7 +772,7 @@ test("shows a pinned App's details from the Desk, and opens it", async () => {
   // Back on the Desk, the Desk shows, not the details.
   await app.press('label:Desk');
   await app.waitFor('label:Garden beds');
-  expect(app.shows('text:garden-desk · a1')).toBe(false);
+  expect(app.shows('text:a1')).toBe(false);
 });
 
 test("shows an App's details from the Apps list", async () => {
@@ -752,7 +788,7 @@ test("shows an App's details from the Apps list", async () => {
   await app.waitFor('text:Seed swap');
   await app.rightClick('text:Seed swap');
   await app.press('label:App details');
-  await app.waitFor('text:seed-swap · a2');
+  await app.waitFor('text:a2');
   // The row's menu closes as the page shows.
   await app.waitUntil(() => !app.shows('text:Open in browser'));
   await app.waitFor('text:An App on your Hatch instance.');
@@ -867,7 +903,7 @@ test('offers no application of an App that does not open', async () => {
   await app.press('label:Apps');
   await app.rightClick('text:Plot planner');
   await app.press('label:App details');
-  await app.waitFor('text:plot-planner · a3');
+  await app.waitFor('text:a3');
   await app.waitUntil(() => calls(app, 'standalone.get').length === 1);
   expect(app.shows('text:On this Mac')).toBe(false);
 });
@@ -1020,7 +1056,7 @@ test('opens an App with nothing deployed from its details, where Apps says why',
   await app.press('label:Apps');
   await app.rightClick('text:Plot planner');
   await app.press('label:App details');
-  await app.waitFor('text:plot-planner · a3');
+  await app.waitFor('text:a3');
   await app.press('label:Open');
   await app.waitFor('text:Plot planner is not deployed yet');
   expect(calls(app, 'apps.open')).toHaveLength(0);
@@ -1038,13 +1074,13 @@ test("refreshes an App's details, and keeps them when a refresh fails", async ()
   await app.press('label:Apps');
   await app.rightClick('text:Seed swap');
   await app.press('label:App details');
-  await app.waitFor('text:seed-swap · a2');
+  await app.waitFor('text:a2');
   state.appFails = true;
   await app.press('label:Refresh');
   await app.waitFor("text:Couldn't refresh this App");
-  expect(app.shows('text:seed-swap · a2')).toBe(true);
+  expect(app.shows('text:a2')).toBe(true);
   state.appFails = false;
-  await app.press('label:Try again');
+  await app.press('label:Try again >> nth=0');
   await app.waitUntil(() => !app.shows("text:Couldn't refresh this App"));
   expect(rpcs(app, 'GetApp')).toHaveLength(3);
 });
@@ -1066,7 +1102,7 @@ test("reads an App's icon again on Refresh when it could not", async () => {
   await app.press('label:Apps');
   await app.rightClick('text:Seed swap');
   await app.press('label:App details');
-  await app.waitFor('text:seed-swap · a2');
+  await app.waitFor('text:a2');
   await app.waitUntil(() => icons().length > 0);
   const before = icons().length;
   state.iconFails = false;
@@ -1099,7 +1135,7 @@ test("reads an App's icon once, and shows the newest one", async () => {
   await app.press('label:Apps');
   await app.rightClick('text:Seed swap');
   await app.press('label:App details');
-  await app.waitFor('text:seed-swap · a2');
+  await app.waitFor('text:a2');
   await app.waitUntil(() => icons(1).length === 1);
   // A refresh while the icon is still on its way does not ask again.
   await app.press('label:Refresh');
@@ -1182,7 +1218,7 @@ function pagesHost(
   capabilities: string[] = [],
 ): OpenOptions['host'] {
   let sessions = 0;
-  return host([...ALL, 'apps.attach', 'pages', ...capabilities], {
+  return host([...ALL, 'apps.attach', 'pages', 'links', ...capabilities], {
     'hatch.host.apps.open': () => ({
       sessionId: `s${++sessions}`,
       presentation: 'embedded',
@@ -1192,15 +1228,19 @@ function pagesHost(
   });
 }
 
+/** Shows a page only the web has. */
+const openWebPage = (app: App) =>
+  app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
+
 const ANDROID: OpenOptions = { platform: 'android', width: 412, height: 892 };
 
-test('shows account settings inside the app, and Back leaves them', async () => {
+test('shows a settings page of the web inside the app, and Back leaves them', async () => {
   const { network } = instance();
   const app = await openMe({ ...ANDROID, network, host: pagesHost() });
-  await app.press('text:Account settings');
+  await openWebPage(app);
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   expect(calls(app, 'apps.open').map((call) => call.data)).toEqual([
-    { surface: 'page', path: '/settings' },
+    { surface: 'page', path: '/passkeys/add' },
   ]);
   expect(calls(app, 'apps.attach')[0].data).toMatchObject({ sessionId: 's1' });
   // The page alone: the sections and their tab bar are out of the way.
@@ -1220,11 +1260,11 @@ test('follows what the user changed on a page: the language, the theme', async (
     network,
     host: pagesHost({}, ['theme']),
   });
-  await app.press('text:Account settings');
+  await openWebPage(app);
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   state.language = 'zh-CN';
   await app.press('label:Back');
-  await app.waitFor('text:账户设置');
+  await app.waitFor('text:账户');
   // The host reads the theme again and draws it.
   expect(posts(app, 'theme.changed')).toHaveLength(1);
 });
@@ -1237,7 +1277,7 @@ test('shows the theme a page changed, though a read was still out', async () => 
     host: pagesHost(),
     clock: {},
   });
-  await app.press('text:Account settings');
+  await openWebPage(app);
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   state.theme = 'night-garden';
   state.themeDelay = 0;
@@ -1252,20 +1292,20 @@ test('knows the Apps as a page left them: one renamed opens, one deleted goes', 
   const app = await openMe({
     ...ANDROID,
     network,
-    host: pagesHost({}, ['links']),
+    host: pagesHost(),
     clock: {},
   });
   const link = (path: string) =>
     app.host.send('hatch.host.link.open', { path });
   await link('/apps');
   await app.waitFor('text:Seed swap');
-  await link('/executions');
+  await link('/passkeys/add');
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   state.apps = APPS.filter((one) => one.id === 'a1');
   await app.press('label:Back');
   await app.waitUntil(() => !app.shows('text:Seed swap'));
   // The page's own Open App, at the address the App has now.
-  await link('/executions');
+  await link('/passkeys/add');
   await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
   state.apps = state.apps.map((one) => ({ ...one, slug: 'garden-beds' }));
   await link('/app/garden-beds');
@@ -1284,18 +1324,19 @@ test('reads an App a link named by its slug again after a page renamed it', asyn
   const app = await openMe({
     ...ANDROID,
     network,
-    host: pagesHost({}, ['links']),
+    host: pagesHost(),
   });
   await app.host.send('hatch.host.link.open', {
     path: '/app/garden-desk/manage',
   });
-  await app.press('text:Manage on the web');
+  await app.waitFor('text:a1');
+  await app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   state.apps = state.apps.map((one) =>
     one.id === 'a1' ? { ...one, slug: 'garden-beds' } : one,
   );
   await app.press('label:Back');
-  await app.waitFor('text:garden-beds · a1');
+  await app.waitFor('text:/^.app.garden-beds$/');
 });
 
 test('reads an App again after its page, though a refresh was still out', async () => {
@@ -1303,22 +1344,22 @@ test('reads an App again after its page, though a refresh was still out', async 
   const app = await openMe({
     ...ANDROID,
     network,
-    host: pagesHost({}, ['links']),
+    host: pagesHost(),
   });
   await app.host.send('hatch.host.link.open', {
     path: '/app/garden-desk/manage',
   });
-  await app.waitFor('text:garden-desk · a1');
+  await app.waitFor('text:a1');
   state.appDelay = 3_000;
   await app.press('label:Refresh');
   state.appDelay = 0;
-  await app.press('text:Manage on the web');
+  await app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   await app.press('label:Back');
   await app.waitUntil(() => rpcs(app, 'GetApp').length === 3);
 });
 
-test("manages an App inside the app, back on the App's details after", async () => {
+test("shows a page of the web inside the app, back on the App's details after", async () => {
   const { network } = instance();
   const app = await open('./main.tsx', {
     platform: 'macos',
@@ -1328,16 +1369,17 @@ test("manages an App inside the app, back on the App's details after", async () 
     host: pagesHost(),
   });
   await app.waitFor('label:Garden beds');
-  await app.rightClick('label:Garden beds');
+  await app.rightClick(BEDS_TILE);
   await app.press('label:App details');
-  await app.press('text:Manage on the web');
+  await app.waitFor('text:a1');
+  await app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   expect(calls(app, 'apps.open')[0].data).toEqual({
     surface: 'page',
-    path: '/app/garden-desk/manage',
+    path: '/passkeys/add',
   });
   await app.press('label:Back');
-  await app.waitFor('text:garden-desk · a1');
+  await app.waitFor('text:a1');
 });
 
 test('says why a page did not open, tries again, and offers the browser', async () => {
@@ -1355,7 +1397,7 @@ test('says why a page did not open, tries again, and offers the browser', async 
       },
     }),
   });
-  await app.press('text:Account settings');
+  await openWebPage(app);
   await app.waitFor('text:Could not open the page');
   await app.press('label:Open again');
   await app.waitUntil(() => calls(app, 'apps.open').length === 2);
@@ -1363,10 +1405,10 @@ test('says why a page did not open, tries again, and offers the browser', async 
   await app.press('label:Open in browser');
   await app.waitFor('text:Avery Example');
   expect(calls(app, 'url.open')[0].data).toEqual({
-    url: `${ORIGIN}/settings`,
+    url: `${ORIGIN}/passkeys/add`,
     mode: 'browser',
   });
-  await app.press('text:Account settings');
+  await openWebPage(app);
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
 });
 
@@ -1381,7 +1423,7 @@ test('opens the browser where this device cannot show pages', async () => {
       },
     }),
   });
-  await app.press('text:Account settings');
+  await openWebPage(app);
   await app.waitUntil(() => calls(app, 'url.open').length === 1);
   await app.waitFor('text:Avery Example');
   expect(app.shows('text:Could not open the page')).toBe(false);
@@ -1390,7 +1432,7 @@ test('opens the browser where this device cannot show pages', async () => {
 test('opens a page the host closed again', async () => {
   const { network } = instance();
   const app = await openMe({ ...ANDROID, network, host: pagesHost() });
-  await app.press('text:Account settings');
+  await openWebPage(app);
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   await app.host.send('hatch.host.apps.closed', {
     sessionId: 's1',
@@ -1415,7 +1457,7 @@ for (const how of ['closes', 'is left'])
       host: pagesHost(),
       clock: {},
     });
-    await app.press('text:Account settings');
+    await openWebPage(app);
     await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
     state.signedOut = true;
     if (how === 'closes')
@@ -1433,26 +1475,71 @@ test('a link to a screen takes the place of the page, and one to a page shows it
   const app = await openMe({
     ...ANDROID,
     network,
-    host: pagesHost({}, ['links']),
+    host: pagesHost(),
   });
-  await app.press('text:Account settings');
+  await openWebPage(app);
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   await app.host.send('hatch.host.link.open', { path: '/apps' });
   await app.waitFor('text:Seed swap');
   await app.waitUntil(() => calls(app, 'apps.close').length === 1);
-  await app.host.send('hatch.host.link.open', { path: '/settings/users' });
+  await app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
   expect(calls(app, 'apps.open')[1].data).toEqual({
     surface: 'page',
-    path: '/settings/users',
+    path: '/passkeys/add',
   });
   // Another page replaces it: one session at a time.
-  await app.host.send('hatch.host.link.open', { path: '/executions' });
+  await app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 3);
   expect(calls(app, 'apps.close').map((call) => call.data)).toEqual([
     { sessionId: 's1' },
     { sessionId: 's2' },
   ]);
+});
+
+// The host sends the link for an address the page went to.
+test('a page that leads to the settings or to an App closes, and Back passes it by', async () => {
+  const { network } = instance();
+  const app = await open('./main.tsx', {
+    ...ANDROID,
+    network,
+    host: pagesHost({}, ['links']),
+  });
+  const link = (path: string) =>
+    app.host.send('hatch.host.link.open', { path });
+  await app.waitFor('label:Garden beds');
+  await app.longPress('label:Garden beds');
+  await app.press('label:App details');
+  await app.waitFor('text:a1');
+  for (const [index, there] of [
+    {
+      path: '/settings/users',
+      shows:
+        'text:Who has an account on this instance, and whether others can make one.',
+      under: 'Avery Example',
+    },
+    {
+      path: '/app/seed-swap/manage',
+      shows: 'text:Versions and deployments',
+      under: 'Seed swap',
+    },
+  ].entries()) {
+    await openWebPage(app);
+    await app.waitUntil(() => calls(app, 'apps.attach').length === index + 1);
+    await link(there.path);
+    await app.waitFor(there.shows);
+    await app.waitUntil(() => calls(app, 'apps.close').length === index + 1);
+    expect(calls(app, 'apps.close')[index].data).toEqual({
+      sessionId: `s${index + 1}`,
+    });
+    await app.press('label:Back');
+    await app.waitUntil(() => !app.shows(there.shows));
+    expect(app.shows(`text:${there.under}`)).toBe(true);
+    expect(calls(app, 'apps.attach')).toHaveLength(index + 1);
+    // What the page had been over is as the user left it.
+    await app.press('label:Desk');
+    await app.waitFor('text:a1');
+  }
 });
 
 test("does what the app's menu asks about the page on screen", async () => {
@@ -1484,12 +1571,12 @@ test("does what the app's menu asks about the page on screen", async () => {
   await choose('back');
   await choose('zoomIn');
   expect(app.shows('label:Garden beds')).toBe(true);
-  await app.rightClick('label:Garden beds');
+  await app.rightClick(BEDS_TILE);
   await app.press('label:App details');
-  await app.waitFor('text:garden-desk · a1');
+  await app.waitFor('text:a1');
   expect(await browser()).toBe('/app/garden-desk/manage');
   await choose('back');
-  await app.waitUntil(() => !app.shows('text:garden-desk · a1'));
+  await app.waitUntil(() => !app.shows('text:a1'));
   await link('/apps');
   await app.waitFor('text:Seed swap');
   expect(await browser()).toBe('/apps');
@@ -1502,9 +1589,9 @@ test("does what the app's menu asks about the page on screen", async () => {
   await app.waitFor('text:Avery Example');
   expect(await browser()).toBe('/settings');
   // A page of the instance, over Me: the browser gets it, not the app.
-  await link('/executions');
+  await link('/passkeys/add');
   await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
-  expect(await browser()).toBe('/executions');
+  expect(await browser()).toBe('/passkeys/add');
   await choose('back');
   await app.waitFor('text:Avery Example');
   expect(calls(app, 'apps.close').at(-1)?.data).toEqual({ sessionId: 's2' });
@@ -1514,6 +1601,53 @@ test("does what the app's menu asks about the page on screen", async () => {
   expect(app.shows('label:Desk')).toBe(false);
   await choose('toggleSidebar');
   await app.waitFor('label:Hide sidebar');
+});
+
+test('opens an App in the browser from the menu, also one that failed or is looked for', async () => {
+  const { network } = instance();
+  let looking = false;
+  const usual = network as Record<
+    string,
+    (request: StubRequest) => StubResponse
+  >;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    network: {
+      ...usual,
+      [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => ({
+        ...usual[`POST ${ORIGIN}/*`](request),
+        ...(looking && request.url.endsWith('/ListApps') && { delay: 5000 }),
+      }),
+    },
+    host: pagesHost(
+      {
+        'hatch.host.apps.open': {
+          error: { code: 'package_unavailable', message: '' },
+        },
+      },
+      ['links', 'commands'],
+    ),
+  });
+  const opened = () =>
+    calls(app, 'url.open').map((call) => (call.data as { url: string }).url);
+  const browser = async () => {
+    const before = opened().length;
+    await app.host.send('hatch.host.command', { command: 'openInBrowser' });
+    await app.waitUntil(() => opened().length > before);
+    return opened().at(-1)?.slice(ORIGIN.length);
+  };
+  await app.waitFor('label:Garden beds');
+  await app.host.send('hatch.host.link.open', {
+    path: '/app/seed-swap#beds/3',
+  });
+  await app.waitFor('text:Could not open Seed swap');
+  expect(await browser()).toBe('/app/seed-swap#beds/3');
+  looking = true;
+  await app.host.send('hatch.host.link.open', { path: '/app/new-app#/3' });
+  expect(await browser()).toBe('/app/new-app#/3');
+  expect(app.shows('text:Could not open new-app')).toBe(false);
 });
 
 test('goes back from the page that covers a screen, not from the screen', async () => {
@@ -1529,20 +1663,21 @@ test('goes back from the page that covers a screen, not from the screen', async 
   const closed = (count: number) =>
     app.waitUntil(() => calls(app, 'apps.close').length === count);
   await app.waitFor('label:Garden beds');
-  await app.rightClick('label:Garden beds');
+  await app.rightClick(BEDS_TILE);
   await app.press('label:App details');
-  await app.press('text:Manage on the web');
+  await app.waitFor('text:a1');
+  await app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   await back();
   await closed(1);
-  await app.waitFor('text:garden-desk · a1');
+  await app.waitFor('text:a1');
   await back();
-  await app.waitUntil(() => !app.shows('text:garden-desk · a1'));
+  await app.waitUntil(() => !app.shows('text:a1'));
 
   await app.press('label:Me');
   await app.press('text:Appearance');
   await app.waitFor('text:Accent');
-  await app.host.send('hatch.host.link.open', { path: '/executions' });
+  await app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
   // Nor does it hide the sidebar the page covers.
   await app.host.send('hatch.host.command', { command: 'toggleSidebar' });
@@ -1557,4 +1692,35 @@ test('goes back from the page that covers a screen, not from the screen', async 
   await back();
   await app.waitFor('text:Garden desk');
   expect(app.shows('text:Seed swap')).toBe(true);
+});
+
+test('gives an App a theme and an accent of its own, and takes them back', async () => {
+  const { network, state } = instance();
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    network,
+    host: host(),
+  });
+  await app.waitFor('label:Garden beds');
+  await app.rightClick(BEDS_TILE);
+  await app.press('label:App details');
+  await app.press('text:Theme');
+  await app.waitFor('text:Theme of Garden desk');
+  await app.press('text:Night garden');
+  await app.waitUntil(() => state.appTheme === 'night-garden');
+  expect(body(app, 'SetAppTheme')).toEqual({
+    app: 'a1',
+    theme: 'night-garden',
+  });
+  // The host reads it again, and the user's own theme stays.
+  await app.waitUntil(() => posts(app, 'theme.changed').length === 1);
+  expect(state.theme).toBe('paper');
+  await app.press('text:Teal');
+  await app.waitUntil(() => state.appAccent === 'teal');
+  await app.waitFor('text:Night garden · Teal');
+  await app.press('text:Look the same as Hatch');
+  await app.waitUntil(() => state.appTheme === '');
+  expect(body(app, 'ResetAppTheme')).toEqual({ app: 'a1' });
 });

@@ -4,6 +4,7 @@
  */
 import { mount } from '@hatch/ui';
 import { connectHost } from './host/bridge';
+import { allScreens } from './screens/all-screens';
 import { Root } from './screens/Root';
 
-mount(() => <Root connect={connectHost} />);
+mount(() => <Root connect={connectHost} screens={allScreens} />);

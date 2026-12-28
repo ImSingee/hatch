@@ -15,11 +15,21 @@ const FORGOTTEN: &str = "accounts-forgotten-";
 /// takes ([`super::is_app_id`]).
 pub const CACHE: &str = ".cache";
 
+/// The theme each App was drawn in last, `<App id>.json`, which its next
+/// start is drawn on until the instance answered. A name no App id takes, as
+/// [`CACHE`].
+pub const THEMES: &str = ".themes";
+
 /// Where the Desk's widgets keep what they save, `<App id>/<placement>/`
 /// each, so what one placement saves does not show in another. Whether two
 /// engines on one directory would lose entries was measured on iOS only (they
 /// do not). A name no App id takes, as [`CACHE`].
 pub const WIDGETS: &str = ".widgets";
+
+/// The Apps' icons for the system's Shortcuts, `<App id>.png`, beside the list
+/// that names them (`host/app_actions.rs`). A name no App id takes, as
+/// [`CACHE`].
+pub const ICONS: &str = ".icons";
 
 /// The directory of the account `user_id` signs in as on the instance
 /// whose storage name is `storage`: its Apps' storage, `<App id>/` each,

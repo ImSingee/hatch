@@ -1,9 +1,10 @@
 /**
- * The Agent's chats: a paged list (unread and status marks, rename and
- * delete from a swipe or the context menu) beside the open chat on wide
- * panes, before it on narrow ones (`ListDetailPage`).
+ * The Agent's chats: a paged list by days, with a search over all of them
+ * (unread and status marks, rename and delete from a swipe or the context
+ * menu), beside the open chat on wide panes, before it on narrow ones
+ * (`ListDetailPage`).
  */
-import { Storage, cleanup, computed, effect, untracked } from 'nsh';
+import { Storage, cleanup, computed, effect, locale, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
@@ -22,13 +23,14 @@ import {
   onScreen,
   signal,
 } from '@hatch/ui';
-import type { ListItemProps } from '@hatch/ui';
+import { SectionsContext } from '@hatch/ui/surfaces';
 import { UiError } from '../core/errors';
 import { oneAtATime } from '../core/promises';
 import {
   EMPTY_LIST,
   EMPTY_READ_STATE,
   appendPage,
+  goneFrom,
   isUnread,
   markSeen,
   readReadState,
@@ -41,14 +43,27 @@ import {
 import type { AppTarget } from '../core/apps';
 import type { ReadState, SessionList } from '../core/sessions';
 import type { SessionSummary } from '../core/types';
-import { Chat } from './Chat';
 import { createChat, createDraft } from './chat-state';
 import type { ChatDraft, ChatState } from './chat-state';
+import { createNewChat } from './new-chat-state';
+import type { NewChatSeed } from './new-chat-state';
+import { chatName, chatStatus } from './chat-row';
+import type { Screens } from './screens';
 import type { Ctx } from './context';
-import { chatErrorText, errorText, isCancelled, shortTime } from './context';
+import { titleSearch } from './Search';
+import {
+  chatErrorText,
+  clockTime,
+  dayTitle,
+  errorText,
+  isCancelled,
+} from './context';
 
 /** Chats per page. */
 const PAGE = 30;
+/** Chats per page while a search reads the rest: the most the instance
+ * gives. */
+const SEARCH_PAGE = 100;
 /** How often the first page is read again: the list follows runs and
  * other devices. */
 const REFRESH_MS = 10_000;
@@ -57,52 +72,66 @@ const MAX_TITLE = 200;
 
 type Row = SessionSummary & { unread: boolean };
 
-function status(row: Row): ListItemProps['status'] {
-  switch (row.activity) {
-    case 'working':
-      return { tone: 'accent', label: t('agent.working') };
-    case 'needs_input':
-      return { tone: 'warning', label: t('agent.needsInput') };
-    case 'failed':
-      return { tone: 'danger', label: t('agent.failed') };
-    default:
-      return undefined;
-  }
-}
+const calendarDay = () => new Date().toDateString();
 
-/** A chat to show: by its id, or `null` for the list; `create` starts a new
- * one. `at` tells one request from the next. */
+/** A chat to show: by its id, or `null` for the list; `create`: the page a
+ * new one starts on, with these words in its message. `at` tells one request
+ * from the next. */
 export type ChatRequest = {
   chatId: string | null;
-  create?: boolean;
+  create?: NewChatSeed;
   at: number;
 };
 
 export function Agent(props: {
   ctx: Ctx;
+  Chat: Screens['Chat'];
+  NewChat: Screens['NewChat'];
   /** Opens an App a chat built. */
   openApp: (target: AppTarget) => void;
   /** A chat to open, from a link or New App: kept until the Agent takes it. */
   opening?: () => ChatRequest | null;
+  /** The Agent cannot run: no Runner is connected. */
+  runnerOffline: () => boolean;
+  /** Shows the page about the Runner. */
+  openRunner: () => void;
   onOpening?: () => void;
+  /** The user opened the chat `id`, or deleted it. */
+  onTaken?: (id: string) => void;
 }) {
   const { ctx } = props;
   const list = signal<SessionList>(EMPTY_LIST);
   const loading = signal(true);
   const loadingMore = signal(false);
   const loadFailed = signal<unknown>(null);
+  /** Why the search does not go on through the older chats. */
+  const olderFailed = signal<unknown>(null);
+  const query = signal('');
+  const needle = computed(() => query().trim().toLocaleLowerCase(locale()));
+  /** Whether some chats are not there yet for the search. */
+  const searchingOn = computed(
+    () =>
+      needle() !== '' && list().nextCursor !== null && olderFailed() === null,
+  );
+  /** Follows the calendar: the headings name days from today. */
+  const today = signal(calendarDay());
   const read = signal<ReadState>(EMPTY_READ_STATE);
   const selected = signal<string | null>(null);
   const renaming = signal<Row | null>(null);
   const title = signal('');
   const saving = signal(false);
-  const creating = signal(false);
+  /** In one column, the page a new chat starts on covers the list. */
+  const starting = signal(false);
+  /** Counts the times the user asked for it. */
+  const asked = signal(0);
   const storageKey = readStateKey(ctx.instance.origin, ctx.user.id);
   /** False while another section (Apps) shows: the Agent stays mounted and
    * refreshes, but nobody sees the open chat. */
   const shown = onScreen();
   ctx.showsAt(() => {
     const id = openId();
+    if (seeking() !== null || (id === null && unread() !== null))
+      return undefined;
     return id === null ? null : `/agent/${encodeURIComponent(id)}`;
   });
   let readLoaded = false;
@@ -132,14 +161,47 @@ export function Agent(props: {
     if (row) saveRead(markSeen(read(), row.id, row.updatedAt));
   };
 
+  /** What is not sent yet in each chat, kept while the user is in another:
+   * its text, files and picks. */
+  const drafts = new Map<string, ChatDraft>();
+  /** The opened chats that a list read to its end does not have. One that
+   * goes on may have them further down. */
+  const missing = ({ sessions, nextCursor }: SessionList) =>
+    nextCursor === null
+      ? [...drafts.keys()].filter(
+          (id) => !sessions.some((row) => row.id === id),
+        )
+      : [];
+  /** Chats known to be gone, deleted elsewhere: what was typed in one can
+   * neither be sent nor cleared any more. */
+  const gone = signal<ReadonlySet<string>>(new Set());
+  const sawGone = (
+    ids: readonly string[],
+    listed: readonly SessionSummary[] = [],
+  ) => {
+    const next = new Set([...untracked(gone), ...ids]);
+    for (const row of listed) next.delete(row.id);
+    gone.set(next);
+  };
+
+  /** How often the list was read. */
+  const listReads = signal(0);
   const refresh = oneAtATime(() =>
     ctx.instance
       .listSessions({ limit: PAGE })
       .then((page) => {
+        sawGone([...goneFrom(list(), page), ...missing(page)], page.sessions);
         list.set(refreshFirstPage(list(), page, selected()));
         saveRead(withBaseline(read(), page.sessions));
         markOpenSeen();
+        // A chat whose first message has not gone has nothing to read.
+        const waiting = page.sessions.find(
+          (row) => row.messageCount === 0 && newChat.waitsIn(row.id),
+        );
+        if (waiting) saveRead(markSeen(read(), waiting.id, waiting.updatedAt));
         loadFailed.set(null);
+        olderFailed.set(null);
+        listReads.set(untracked(listReads) + 1);
       })
       .catch((error) => {
         if (!isCancelled(error)) loadFailed.set(error);
@@ -149,27 +211,46 @@ export function Agent(props: {
       }),
   );
 
-  const more = () => {
+  /** `quiet`: nobody asked, so nobody is told that it failed. A search says
+   * so itself. */
+  const more = (quiet = false) => {
     const cursor = list().nextCursor;
     if (!cursor || loadingMore() || loading()) return;
     loadingMore.set(true);
     let stale = false;
     ctx.instance
-      .listSessions({ limit: PAGE, cursor })
+      .listSessions({
+        limit: untracked(needle) ? SEARCH_PAGE : PAGE,
+        cursor,
+      })
       .then((page) => {
         const next = appendPage(list(), page, cursor);
-        if (next) list.set(next);
-        else stale = true;
+        if (next) {
+          list.set(next);
+          sawGone(missing(next), page.sessions);
+        } else stale = true;
       })
       .catch((error) => {
-        if (!isCancelled(error))
+        // A cancelled read too: the search would ask again at once.
+        olderFailed.set(error);
+        if (!quiet && !untracked(needle) && !isCancelled(error))
           Toast.error(t('agent.loadFailed'), errorText(error));
       })
       .finally(() => {
         loadingMore.set(false);
         // A refresh moved the list's end meanwhile: read on from there.
-        if (stale) more();
+        if (stale) more(quiet);
       });
+  };
+
+  // The instance has no search: the list is read on until it has every chat.
+  effect(() => {
+    if (searchingOn() && !loading() && !loadingMore())
+      untracked(() => more(true));
+  });
+  const searchFor = (value: string) => {
+    olderFailed.set(null);
+    query.set(value);
   };
 
   Storage.getItem(storageKey)
@@ -182,7 +263,13 @@ export function Agent(props: {
       readLoaded = true;
       void refresh();
     });
-  const timer = setInterval(() => void refresh(), REFRESH_MS);
+  const loadModels = () => void ctx.models.load().catch(() => undefined);
+  const timer = setInterval(() => {
+    today.set(calendarDay());
+    void refresh();
+    // One added elsewhere: nothing can be sent before it is there.
+    if (untracked(ctx.models.catalog)?.models.length === 0) loadModels();
+  }, REFRESH_MS);
   cleanup(() => clearInterval(timer));
   // Back to the Agent: what the open chat shows now is seen.
   effect(() => {
@@ -193,63 +280,93 @@ export function Agent(props: {
    * the last page the first page is read again, for a chat made since the
    * list was read. A chat on no page (gone, or never this user's) shows the
    * list, with the chat open before closed; so does a page that fails,
-   * once. Any chat the user opens or starts meanwhile ends the search. */
+   * until the list can be read again. Any chat the user opens or starts
+   * meanwhile ends the search. */
   const seeking = signal<string | null>(null);
+  /** The chat that was not found while part of the list could not be read. */
+  const unread = signal<string | null>(null);
   /** Shows a chat, or none. */
   const show = (id: string | null) => {
     // Leaving a chat marks what it showed as read.
     markOpenSeen();
     selected.set(id);
     markOpenSeen();
+    if (id === null) return;
+    starting.set(false);
+    // The user takes a chat whose first message did not go from here on.
+    newChat.forget(id);
+    props.onTaken?.(id);
   };
   /** The user's pick, which wins over a link still looking for its chat. */
   const select = (id: string | null) => {
     seeking.set(null);
+    unread.set(null);
     show(id);
   };
 
-  let askedFrom: string | null = null;
-  /** Which link's search runs: a read again ends only its own search. */
-  let search = 0;
+  /** The search that runs. `askedFrom`: the page it last asked for;
+   * `quiet`: it looks again, which nobody asked for. A read again ends only
+   * its own search. */
+  let search: { askedFrom: string | null; quiet: boolean } = {
+    askedFrom: null,
+    quiet: false,
+  };
   /** Whether this search read the first page again: not yet, reading, or
    * read. */
   const reread = signal<'no' | 'reading' | 'read'>('no');
+  // The list was read: looks again for the chat a failure hid.
+  effect(() => {
+    listReads();
+    const id = untracked(unread);
+    if (id === null) return;
+    search = { askedFrom: null, quiet: true };
+    untracked(() => {
+      reread.set('read');
+      unread.set(null);
+      seeking.set(id);
+    });
+  });
   effect(() => {
     const request = props.opening?.();
     if (!request) return;
     untracked(() => {
-      askedFrom = null;
-      search += 1;
+      search = { askedFrom: null, quiet: false };
       reread.set('no');
+      unread.set(null);
       seeking.set(request.chatId);
       // The Agent's own page, or a chat to start: the list, with no chat
       // open over it. What is typed would go to that one.
-      if (request.chatId === null) show(null);
-      if (request.create) void create();
+      if (request.chatId === null) {
+        show(null);
+        starting.set(false);
+      }
+      if (request.create) create(request.create);
       props.onOpening?.();
     });
   });
   effect(() => {
     const id = seeking();
-    const again = reread();
-    if (id === null || loading() || loadingMore() || again === 'reading')
+    const first = reread();
+    if (id === null || loading() || loadingMore() || first === 'reading')
       return;
     const { sessions, nextCursor } = list();
     untracked(() => {
       if (sessions.some((row) => row.id === id)) {
         seeking.set(null);
         show(id);
-      } else if (nextCursor !== null && nextCursor !== askedFrom) {
-        askedFrom = nextCursor;
-        more();
-      } else if (again === 'no') {
+      } else if (nextCursor !== null && nextCursor !== search.askedFrom) {
+        search.askedFrom = nextCursor;
+        more(search.quiet);
+      } else if (first === 'no') {
         reread.set('reading');
         const mine = search;
         void refresh().finally(() => {
           if (mine === search) reread.set('read');
         });
       } else {
-        // Not on any page: the list, not the chat open before.
+        // Not on any page: the list, not the chat open before. A list that
+        // goes on was asked for its next page, which did not come.
+        unread.set(nextCursor !== null || loadFailed() !== null ? id : null);
         seeking.set(null);
         show(null);
       }
@@ -292,9 +409,7 @@ export function Agent(props: {
 
   const remove = async (row: Row) => {
     const confirmed = await AlertDialog.confirm({
-      title: t('agent.deleteTitle', {
-        title: row.title || t('agent.untitled'),
-      }),
+      title: t('agent.deleteTitle', { title: chatName(row) }),
       description: t('agent.deleteDescription'),
       confirmLabel: t('agent.delete'),
       cancelLabel: t('agent.cancel'),
@@ -324,6 +439,8 @@ export function Agent(props: {
     }
     if (selected() === row.id) selected.set(null);
     drafts.delete(row.id);
+    newChat.forget(row.id);
+    props.onTaken?.(row.id);
     list.set(removeSession(list(), row.id));
     Toast.success(t('agent.deleted'));
     // A read of the list may have been out since before the deletion:
@@ -332,22 +449,40 @@ export function Agent(props: {
     list.set(removeSession(list(), row.id));
   };
 
-  const create = async () => {
-    if (creating()) return;
-    creating.set(true);
-    try {
-      const model = await ctx.models.forNewChat();
-      if (!model) throw new UiError('no_model', 'The instance has no model.');
-      const id = await ctx.instance.createSession(model);
+  /** Outside its page as an open chat's state is, and for the same
+   * reasons; the message goes on being sent when the user leaves it. */
+  const newChat = createNewChat(ctx, {
+    // The page may show because no chat is open.
+    onSending: () => starting.set(true),
+    async onStarted(id, model) {
       await refresh();
       // Listed even when that read failed, so the new chat opens.
       list.set(withCreated(list(), id, model));
+      // Elsewhere by now: the chat waits in the list.
+      if (!untracked(starting) || untracked(openId) !== null) return;
+      query.set('');
       select(id);
-    } catch (error) {
-      Toast.error(t('agent.createFailed'), errorText(error));
-    } finally {
-      creating.set(false);
-    }
+    },
+  });
+  // The user writes a new chat: the one of a link, looked for again meanwhile,
+  // would open over it.
+  effect(() => {
+    newChat.text();
+    newChat.uploads();
+    untracked(() => {
+      unread.set(null);
+      if (search.quiet) seeking.set(null);
+    });
+  });
+  /** Shows the page a new chat starts on, with what was typed there before
+   * unless something else is asked for. */
+  const create = (seed: NewChatSeed = {}) => {
+    select(null);
+    starting.set(true);
+    asked.set(untracked(asked) + 1);
+    loadModels();
+    if (seed.prompt !== undefined || seed.appId !== undefined)
+      void newChat.seed(seed);
   };
 
   /** The open chat's state lives here, beside the layout: `ListDetailPage`
@@ -360,15 +495,31 @@ export function Agent(props: {
       ? id
       : null;
   });
-  /** What is not sent yet in each chat, kept while the user is in another:
-   * its text, files and picks. */
-  const drafts = new Map<string, ChatDraft>();
   const draftOf = (id: string) => {
     const kept = drafts.get(id) ?? createDraft();
     drafts.set(id, kept);
     return kept;
   };
   const opened = signal<{ id: string; chat: ChatState } | null>(null);
+  effect(() => {
+    const open = opened();
+    const error = open?.chat.loadError();
+    if (open && error instanceof UiError && error.code === 'not_found')
+      untracked(() => sawGone([open.id]));
+  });
+  ctx.holdsUnsaved(() => {
+    // A chat's draft is made as it opens, and goes with the chat.
+    opened();
+    list();
+    return (
+      newChat.unsent() ||
+      [...drafts].some(
+        ([id, draft]) =>
+          (draft.text().trim() !== '' || draft.uploads().length > 0) &&
+          !gone().has(id),
+      )
+    );
+  });
   effect(() => {
     const id = openId();
     untracked(() => {
@@ -398,23 +549,63 @@ export function Agent(props: {
       unread: row.id !== selected() && isUnread(read(), row),
     }));
 
+  const findButton = titleSearch();
+  const sections = SectionsContext();
   return (
     <>
       <ListDetailPage
         title={t('agent.title')}
         actions={
-          <IconButton
-            icon={IconPlus}
-            label={t('agent.newChat')}
-            disabled={creating()}
-            onPress={() => void create()}
-          />
+          <>
+            {findButton()}
+            <IconButton
+              icon={IconPlus}
+              label={t('agent.newChat')}
+              onPress={() => create()}
+            />
+          </>
         }
         items={rows()}
         getKey={(row) => row.id}
+        group={(row) => {
+          today();
+          return dayTitle(row.updatedAt);
+        }}
+        search={{
+          value: query(),
+          onChange: searchFor,
+          label: t('agent.search'),
+          matches: (row) =>
+            chatName(row).toLocaleLowerCase(locale()).includes(needle()),
+        }}
+        notice={
+          needle() && olderFailed()
+            ? {
+                title: t('agent.searchIncomplete'),
+                description: errorText(olderFailed()),
+                action: {
+                  label: t('app.retry'),
+                  onPress: () => olderFailed.set(null),
+                },
+              }
+            : // Elsewhere it shows by the sections, which have no room for it
+              // at the bottom.
+              sections() === null && props.runnerOffline()
+              ? {
+                  title: t('runner.offlineTitle'),
+                  description: t('runner.offlineDescription'),
+                  action: {
+                    label: t('runner.openStatus'),
+                    onPress: props.openRunner,
+                  },
+                }
+              : undefined
+        }
         loading={loading()}
-        loadingMore={loadingMore()}
-        onEndReached={more}
+        loadingMore={loadingMore() || searchingOn()}
+        onEndReached={() => {
+          if (!needle()) more();
+        }}
         selectedKey={selected()}
         onSelect={select}
         empty={
@@ -428,20 +619,27 @@ export function Agent(props: {
                   onPress: () => void refresh(),
                 },
               }
-            : {
-                icon: IconMessages,
-                title: t('agent.emptyTitle'),
-                description: t('agent.emptyDescription'),
-                action: {
-                  label: t('agent.newChat'),
-                  onPress: () => void create(),
-                },
-              }
+            : needle() && list().sessions.length > 0
+              ? {
+                  icon: IconMessages,
+                  title: t('agent.noMatchTitle'),
+                  description: t('agent.noMatchDescription'),
+                  compact: true,
+                }
+              : {
+                  icon: IconMessages,
+                  title: t('agent.emptyTitle'),
+                  description: t('agent.emptyDescription'),
+                  action: {
+                    label: t('agent.newChat'),
+                    onPress: () => create(),
+                  },
+                }
         }
         renderItem={(row) => ({
-          title: row.title || t('agent.untitled'),
-          value: shortTime(row.updatedAt),
-          status: status(row),
+          title: chatName(row),
+          value: clockTime(row.updatedAt),
+          status: chatStatus(row),
           badge: row.unread
             ? { label: t('agent.unread'), tone: 'accent' }
             : undefined,
@@ -473,11 +671,23 @@ export function Agent(props: {
             },
           ],
         })}
-        detailTitle={(row) => row.title || t('agent.untitled')}
+        start={{
+          title: t('agent.newChat'),
+          open: starting(),
+          onClose: () => starting.set(false),
+          render: () => (
+            <props.NewChat ctx={ctx} chat={newChat} asked={asked} />
+          ),
+        }}
+        // Looking again leaves what shows: the user may be writing there.
+        detailLoading={seeking() !== null && !search.quiet}
+        detailTitle={chatName}
         detailScroll={false}
         renderDetail={(row) => (
           <Each of={chatOf(row().id)}>
-            {(chat) => <Chat ctx={ctx} chat={chat()} openApp={props.openApp} />}
+            {(chat) => (
+              <props.Chat ctx={ctx} chat={chat()} openApp={props.openApp} />
+            )}
           </Each>
         )}
       />

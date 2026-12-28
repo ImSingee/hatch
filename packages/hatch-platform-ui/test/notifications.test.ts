@@ -24,6 +24,7 @@ import { UiError } from '../app/core/errors';
 import {
   answersFromJson,
   answersToJson,
+  contentRevision,
   replyFromJson,
 } from '../app/core/notifications';
 import type {
@@ -169,12 +170,35 @@ const ITEM: NotificationSummary = {
   respondedAt: null,
   response: null,
   activityAt: '2026-12-07T09:00:00.000Z',
+  createdAt: '2026-12-07T09:00:00.000Z',
+  autoOpenUrl: false,
 };
 
 const item = (id: string, changes: Partial<NotificationSummary> = {}) => ({
   ...ITEM,
   id,
   ...changes,
+});
+
+describe('the revision of the content', () => {
+  it('leaves out the one an answer adds, while that is the latest change', () => {
+    const at = (minute: number) => `2026-12-07T09:0${minute}:00.000Z`;
+    const revision = (changes: Partial<NotificationSummary>) =>
+      contentRevision(item('n1', changes));
+    expect(revision({})).toBe(1);
+    expect(revision({ revision: 2, respondedAt: at(1) })).toBe(1);
+    const edited = { revision: 3, editedAt: at(1), activityAt: at(1) };
+    expect(revision({ ...edited, revision: 2 })).toBe(2);
+    expect(revision({ ...edited, respondedAt: at(2) })).toBe(2);
+    // Answered, then sent again as it was: a revision, but no edit.
+    expect(
+      revision({ revision: 3, respondedAt: at(1), activityAt: at(2) }),
+    ).toBe(3);
+    // Nothing answers a recalled one, whatever the times say: a recall that
+    // waited for an answer is dated before it.
+    for (const recalledAt of [at(3), at(1)])
+      expect(revision({ ...edited, respondedAt: at(2), recalledAt })).toBe(3);
+  });
 });
 
 describe('a reloaded stream', () => {

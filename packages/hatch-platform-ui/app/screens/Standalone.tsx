@@ -38,11 +38,13 @@ import type {
   InstancesListResponse,
   StandaloneApp,
 } from '../host/contract';
-import { Detail, appActions, viewOf } from './Apps';
+import { appActions } from './app-actions';
+import { Detail, viewOf } from './Apps';
 import { createApps } from './apps-state';
 import { errorText } from './context';
 import { SignIn } from './Instances';
 import { createLanguage } from './language-state';
+import { followPlatform } from './platform-events';
 import { WithSettings } from './StandaloneSettings';
 
 /** The sign-in of an engine without a session: the instance is the App's. */
@@ -198,7 +200,7 @@ function createStandalone(
     const now = untracked(app);
     if (offer) Toast.dismiss(offer);
     if (!now) return state.refresh();
-    if (await actions.close(now)) await open();
+    if (await actions.close(now, false)) await open();
     // It runs as before, where it was.
     else asked = null;
   };
@@ -261,10 +263,10 @@ function createStandalone(
 export function Standalone(props: {
   host: HostApi;
   session: NonNullable<HostSession>;
-  token: () => string;
+  token: () => string | null;
   app: StandaloneApp;
   /** The host's `session.expired`, once per token. */
-  expired: (token: string) => void;
+  expired: (token: string | null) => void;
   showIn: (language: Language | null) => void;
   /** The language shown already, when the host kept one. */
   kept: Language | null | undefined;
@@ -280,6 +282,16 @@ export function Standalone(props: {
   const language = createLanguage(ctx, props.showIn, props.kept);
   void language.load();
   cleanup(language.dispose);
+  // Picked on another device, or on the web: the App and what the host draws
+  // around it change at once. The desktop host follows it by itself.
+  const { themeChanged } = host;
+  if (themeChanged && !platform.desktop)
+    cleanup(
+      followPlatform(
+        { instance, token: props.token },
+        { onThemeChanged: themeChanged },
+      ),
+    );
 
   const settings = signal(false);
   const { state, actions, app, running } = createStandalone(ctx, own, () =>

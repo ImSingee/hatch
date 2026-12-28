@@ -62,7 +62,8 @@ subcommand selects it.
 
 - `hatch app data-table inspect <id> [--table <name>] --json` reports the live
   schema, defaults, indexes, schema hash, and row estimates. Omit `--table` to
-  inspect the whole schema. Inspect before querying when the live schema is
+  inspect the whole schema, or list only the tables with `--names-only` when
+  the answer says `truncated`. Inspect before querying when the live schema is
   unknown.
 - `hatch app data-table query <id> --file <path|-> --json` supports up to 16
   AND-combined filters, ordering, and cursor pagination, returning at most 200
@@ -78,7 +79,15 @@ subcommand selects it.
   ```
 
   `op` is one of `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `in`. Omit `cursor` for
-  the first page; continue with the exact returned nonempty cursor.
+  the first page; continue with the exact returned nonempty cursor. A row
+  longer than 60,000 characters is refused: add `--max-value-chars 200` to get
+  long values as their start. `shortened` in the answer names each of them.
+
+- `hatch app data-table get <id> --table <name> --id <row-id> [--field <name>]
+  --json` prints one row, or one field of it, whole. Read a shortened value
+  this way before you change it; never write the shortened text back. A row or
+  field over 256 KiB is refused: read it in parts with
+  `hatch app data-table sql` and `substr`.
 
 - `hatch app data-table mutate <id> --file <path|-> --json` atomically applies
   up to 100 operations. One failed operation rolls back the batch:
@@ -106,6 +115,14 @@ subcommand selects it.
   }
   ```
 
+  The answer has the resulting rows. When they are longer than 60,000
+  characters the batch is refused and nothing changes; `--max-value-chars`
+  shortens them in the answer only.
+
+- `hatch app data-table migrations <id> --json` lists the applied schema
+  changes with their SQL, newest first, up to 50 a page and fewer when the SQL
+  is long. While `nextCursor` is not `null`, pass it as `--cursor` for the
+  older ones.
 - `hatch app data-table sql <id> --file <query.sql|-> --json` is only for joins, aggregates, or complex repair that structured
   operations cannot express. It may use data-oriented SELECT, INSERT, UPDATE,
   DELETE, MERGE, CTE, join, aggregate, and upsert statements against existing

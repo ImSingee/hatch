@@ -1,0 +1,4 @@
+"Run ${action} in ${applicationName}" = "在${applicationName}中运行${action}";
+"Open ${target} in ${applicationName}" = "在${applicationName}中打开${target}";
+/* The app made for one App. */
+"${action} in ${applicationName}" = "在${applicationName}中${action}";

@@ -48,7 +48,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['server', 'tailscale', 'status'],
     usage: 'server tailscale status',
     description:
-      "Read-only. Show the instance's own device in a Tailscale network (Settings → Tailscale): {enabled, hostname, available, state, loginUrl, origin, message, magicDnsEnabled, httpsCertificatesEnabled, https: {phase, retryAt}}, null where nothing is known. state is disconnected, starting, preparing-https, needs-login (a person opens loginUrl), needs-approval (approve the device in the Tailscale admin console), connected (origin is the private HTTPS address) or error (message says why, and whether it retries by itself).",
+      "Read-only. Show the instance's own device in a Tailscale network (Settings → Tailscale): {enabled, hostname, available, state, loginUrl, origin, message, problem, magicDnsEnabled, httpsCertificatesEnabled, https: {phase, retryAt}}, null where nothing is known. state is disconnected, starting, preparing-https, needs-login (a person opens loginUrl), needs-approval (approve the device in the Tailscale admin console), connected (origin is the private HTTPS address) or error (message says why, and whether it retries by itself; problem names it for a script, such as magic-dns-disabled).",
   },
   {
     path: ['server', 'tailscale', 'connect'],
@@ -145,6 +145,49 @@ const definitions: readonly CliCommandDefinition[] = [
       "Sign out one of the caller's login sessions: that browser, app or CLI must sign in again. Prints {id, revoked}; revoked is false when the caller has no active session with that id, so repeating it is harmless. The session this command signs in with is refused with LOGIN_SESSION_CURRENT (exit 6): use auth logout. With an API key or a Run credential any session of the user can be signed out, also the browser they are using.",
   },
   {
+    path: ['account', 'password', 'set'],
+    usage: 'account password set --file <path|-> --yes',
+    description:
+      'Replace the caller\'s password. --file is a JSON object {"currentPassword", "newPassword"} (- reads stdin), so neither lands in the shell history; the new one has 8 to 128 characters. Signs every other browser, Hatch app and CLI of the caller out; the session this command signs in with stays with its token (sign out of it if that token may have leaked), and API keys keep working. With an API key or a Run credential every session is signed out, also the browser the user is in. Prints {signedOutSessions}, never a password. A wrong current password is refused with PASSWORD_INCORRECT (exit 6).',
+  },
+  {
+    path: ['account', 'api-key', 'list'],
+    usage: 'account api-key list [--limit <1-100>] [--cursor <cursor>]',
+    description:
+      'List the API keys of the caller, newest first: id, name, start (its first characters), createdAt, expiresAt (null when it never expires), lastUsedAt and current, which marks the key this command uses. The keys themselves are never printed.',
+  },
+  {
+    path: ['account', 'api-key', 'create'],
+    usage:
+      'account api-key create <name> (--expires-in-days <1-3650> | --never-expires)',
+    description:
+      'Create an API key with the full authority of the caller. Prints the key once, as key: the platform keeps only its hash, and no other command shows it again.',
+  },
+  {
+    path: ['account', 'api-key', 'revoke'],
+    usage: 'account api-key revoke <api-key-id> --yes',
+    description:
+      'Revoke one API key of the caller, at once and for good, also the one this command uses. Prints {id, revoked}; revoked is false when the caller has no key with that id.',
+  },
+  {
+    path: ['account', 'passkey', 'list'],
+    usage: 'account passkey list [--limit <1-100>] [--cursor <cursor>]',
+    description:
+      'List the passkeys the caller can sign in with, newest first: id, name (null until it is given one), authenticator (what keeps it, null when unknown) and createdAt. Only a browser can add one, in Settings, Account.',
+  },
+  {
+    path: ['account', 'passkey', 'rename'],
+    usage: 'account passkey rename <passkey-id> <name>',
+    description:
+      'Rename one passkey of the caller. Quote a name with spaces. Prints the passkey as stored.',
+  },
+  {
+    path: ['account', 'passkey', 'delete'],
+    usage: 'account passkey delete <passkey-id> --yes',
+    description:
+      'Delete one passkey of the caller: it no longer signs in. The browser or password manager may still offer it. Prints {id, deleted}; deleted is false when the caller has no passkey with that id.',
+  },
+  {
     path: ['homepage', 'get'],
     usage: 'homepage get',
     description:
@@ -166,7 +209,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['app', 'get'],
     usage: 'app get <id-or-slug> [--by-address] [--json]',
     description:
-      'Inspect an App. --by-address also finds the App by a slug it had before a rename, as an old /app/<slug> link does.',
+      'Inspect an App. --by-address also finds the App by a slug it had before a rename, as an old /app/<slug> link does. With --json, deployments[] is its version history, newest first: version, message, status, isCurrent, canRollback (app rollback takes that version; else rollbackBlockedReason may say why not), dataSchemaMismatch (a rollback would keep a different Data Table schema), sourceCommit and sourceOnMaster (true: app deploy --commit builds it again), hasArtifact and hasBuildLog (app deployments artifact / build-log read them).',
   },
   {
     path: ['app', 'package'],
@@ -177,9 +220,9 @@ const definitions: readonly CliCommandDefinition[] = [
   {
     path: ['app', 'standalone'],
     usage:
-      'app standalone <id-or-slug> --ios-bundle-id <id> --out <dir> [--name <name>] [--icon <file>] [--origin <url>] [--force] [--json]',
+      'app standalone <id-or-slug> [--ios-bundle-id <id>] [--android-app-id <id>] --out <dir> [--name <name>] [--icon <file>] [--origin <url>] [--force] [--json]',
     description:
-      "Changes nothing on the platform. Write the folder an iPhone app of its own for this App is built from: hatch-app.json (the instance, the App, the name and the bundle id; no secret) and icon.png. Building, signing and distributing it is yours, on a Mac with your own Apple account (docs/standalone-ios.md); the platform signs nothing. --ios-bundle-id is a reverse-DNS id of your own, not under app.hatch. --name is the name on the Home Screen (default: the App's). --icon is a square PNG, best 1024 px; without it the App's own icon is used, which is at most 256 px, and an App without an icon is refused. --origin is the address the app opens (default: the one this command uses; needed in an Agent Run that reaches the platform at an internal address); http:// is taken on localhost only and works only in a Debug build. Existing files are refused with output_exists (exit 6) unless --force replaces those two. Prints {config, files, iconSize, warnings, build}; build.ios is the command that prepares the iPhone app.",
+      "Changes nothing on the platform. Write the folder an iPhone app or an Android app of its own for this App is built from, or both: hatch-app.json (the instance, the App, the name, the native capabilities it declares and the ids; no secret) and icon.png. Building, signing and distributing them is yours: the iPhone app on a Mac with your own Apple account (docs/standalone-ios.md), the Android app with a key of your own (docs/standalone-android.md); the platform signs nothing. Supply --ios-bundle-id, --android-app-id or both: reverse-DNS ids of your own, not under app.hatch. An Android id has lower-case letters, digits and dots only, each part starting with a letter; such an id can serve both. --name is the name on the Home Screen (default: the App's). --icon is a square PNG, best 1024 px (Android shows 288 px); without it the App's own icon is used, which is at most 256 px, and an App without an icon is refused. --origin is the address the app opens (default: the one this command uses; needed in an Agent Run that reaches the platform at an internal address); http:// is taken on localhost only and works only in a Debug build. Existing files are refused with output_exists (exit 6) unless --force replaces those two: it keeps nothing of them, so name both ids again. Prints {config, files, iconSize, warnings, build}; build.ios and build.android are the commands that prepare each app, for the ids given.",
   },
   {
     path: ['app', 'runtime-trust'],
@@ -264,6 +307,13 @@ const definitions: readonly CliCommandDefinition[] = [
       'Print the build log stored with a version in the history app get --json lists (deployments[].id), with its version, status and error; log is null when none was stored. It is the only log of a version released before deployments had a record of their own, which app deployments logs answers with NOT_FOUND; for newer ones logs has more (release steps, line numbers, --follow). Deployments that never became a version have no build-log.',
   },
   {
+    path: ['app', 'deployments', 'artifact'],
+    usage:
+      'app deployments artifact <id-or-slug> <deployment-id> --out <path|-> [--force] [--json]',
+    description:
+      "Read-only. Download what a version was built into, as a .tar.gz, to --out (- writes the bytes to stdout and cannot be combined with --json). <deployment-id> is a version of the history app get --json lists (deployments[].id), and its hasArtifact says whether the files are still kept; a version without them answers NOT_FOUND. An existing file is refused with output_exists (exit 6) unless --force. Prints the written path, version, size and SHA-256; a download that does not match what the platform announced writes nothing and fails with package_incomplete (exit 7). For a version's source, check out its sourceTag in a clone.",
+  },
+  {
     path: ['app', 'deployments', 'cancel'],
     usage: 'app deployments cancel <id-or-slug> <deployment-id> --yes [--json]',
     description:
@@ -272,7 +322,8 @@ const definitions: readonly CliCommandDefinition[] = [
   {
     path: ['app', 'rollback'],
     usage: 'app rollback <id> --version <number>',
-    description: 'Activate a previous App deployment.',
+    description:
+      "Make a previous version live again: its code, not the App's data. Data Tables keep their present schema and contents (dataSchemaMismatch in the answer says that they differ from the version's). A version whose App name is longer than the platform takes now is refused with DEPLOYMENT_APP_NAME_TOO_LONG, one whose kept files are not the released ones with DEPLOYMENT_ARTIFACT_MISMATCH (both exit 6).",
   },
   {
     path: ['app', 'rename'],
@@ -364,13 +415,19 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['app', 'task', 'list'],
     usage: 'app task list <id-or-slug> [--json]',
     description:
-      'List the tasks of the active deployment: runnable backend RPC methods, each run in its own backend instance. Each task prints its name, method, input type and generated input JSON Schema, schedules with fixed input and next run time, webhook path (when enabled), queued/running counts, own concurrency cap and latest run. The App prints its concurrency cap and totals; available is false when it cannot run tasks (not deployed, archived or none declared). The webhook path accepts native credentials or the App webhook secret, which only task rotate-webhook-secret prints.',
+      'List the tasks of the active deployment: runnable backend RPC methods, each run in its own backend instance. Each task prints its name, method, input type and generated input JSON Schema, schedules with fixed input and next run time, webhook path (when enabled), queued/running counts, own concurrency cap and latest run. The App prints its concurrency cap and totals; available is false when it cannot run tasks (not deployed, archived or none declared). The webhook path accepts native credentials or the App webhook secret, which task webhook-secret prints.',
+  },
+  {
+    path: ['app', 'task', 'webhook-secret'],
+    usage: 'app task webhook-secret <id-or-slug> [--json]',
+    description:
+      "Print the App's shared webhook secret as it is now, which the App webhook and every task webhook accept (x-hatch-secret or ?secret=). Side effect: none, but the secret goes to stdout, and whoever has it can call these webhooks. state is set, missing (a webhook asks for a secret and the App has none yet; task rotate-webhook-secret makes one) or unused (no webhook is enabled, or the App checks the requests itself); secret is null unless it is set.",
   },
   {
     path: ['app', 'task', 'rotate-webhook-secret'],
     usage: 'app task rotate-webhook-secret <id-or-slug> [--json]',
     description:
-      "Replace the App's shared webhook secret, which the App webhook and every task webhook accept (x-hatch-secret or ?secret=), and print the new secret once. Side effect: callers using the previous secret are rejected from now on. Refused with CONFLICT when the App has neither the App webhook nor a task webhook enabled.",
+      "Replace the App's shared webhook secret, which the App webhook and every task webhook accept (x-hatch-secret or ?secret=), and print the new secret. Side effect: callers using the previous secret are rejected from now on. Refused with CONFLICT when the App has neither the App webhook nor a task webhook enabled.",
   },
   {
     path: ['app', 'task', 'run'],
@@ -429,20 +486,20 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['app', 'native', 'list'],
     usage: 'app native list <id-or-slug> [--json]',
     description:
-      "List the native capabilities (device features such as health, widget or media) the App's live deployment declares in app.native, with the platform's catalog version. Each carries state granted (declared and granted: native shells let the App use it), ungranted (declared, not granted), lapsed (granted, but none of the granted param values is declared any more; not in effect) or undeclared (a grant kept from a deployment that declared it; not in effect), sensitive (each device also asks its user before the App uses it), the declared params, and for a grant its params, the params in effect (granted and declared), grantedAt and grantedBy (a user id, or agent for the platform Agent). native is false when the live deployment has no native frontend.",
+      "List the native capabilities (device features such as health, widget or media) the App's live deployment declares in app.native, with the platform's catalog version. Each carries state granted (declared and granted: native shells let the App use it), ungranted (declared, not granted), lapsed (granted, but none of the granted param values is declared any more; not in effect; device-http goes on without them instead, for who has the server's link) or undeclared (a grant kept from a deployment that declared it; not in effect), sensitive (each device also asks its user before the App uses it), the declared params, and for a grant its params, the params in effect (granted and declared), grantedAt and grantedBy (a user id, or agent for the platform Agent). native is false when the live deployment has no native frontend.",
   },
   {
     path: ['app', 'native', 'grant'],
     usage:
       'app native grant <id-or-slug> <capability> [--param <name>=<value>[,<value>...]]... [--no-params] [--json]',
     description:
-      "Grant a native capability the App's live deployment declares. Without --param it grants every declared param value; --param replaces the granted params with exactly the given ones (repeat it per param, list all of a param's values in one), --no-params grants none (media without capture). Granting again replaces the previous grant and records you, or the platform Agent inside an Agent Run, as the grantor. Side effect: native shells give the App the capability the next time they start it (open it while it is not running, or reload it); an App already running keeps its old grant until then. Refused with NATIVE_CAPABILITY_NOT_DECLARED when the live deployment does not declare it, NATIVE_CAPABILITY_PARAMS_NOT_DECLARED for params beyond the declared ones, APP_NOT_DEPLOYED or APP_NOT_NATIVE without a live native frontend. Prints the App's capabilities.",
+      "Grant a native capability the App's live deployment declares. Without --param it grants every declared param value; --param replaces the granted params with exactly the given ones (repeat it per param, list all of a param's values in one), --no-params grants none (media without capture) and is refused for a capability that needs a value (health). Granting again replaces the previous grant and records you, or the platform Agent inside an Agent Run, as the grantor. Side effect: native shells give the App the capability the next time they start it (open it while it is not running, or reload it); an App already running keeps its old grant until then. Except device-http: Hatch for Mac follows a change at once, and a phone or tablet within a minute while the App's server is on, so granting it without access=open stops a running server that is open to everyone. Refused with NATIVE_CAPABILITY_NOT_DECLARED when the live deployment does not declare it, NATIVE_CAPABILITY_PARAMS_NOT_DECLARED for params beyond the declared ones, APP_NOT_DEPLOYED or APP_NOT_NATIVE without a live native frontend. Prints the App's capabilities.",
   },
   {
     path: ['app', 'native', 'revoke'],
     usage: 'app native revoke <id-or-slug> <capability> [--json]',
     description:
-      "Revoke a native capability's grant; a capability without one is left as it is. Side effect: native shells stop giving the App the capability the next time they start it (open it while it is not running, or reload it); an App already running keeps it until then. Prints the App's capabilities.",
+      "Revoke a native capability's grant; a capability without one is left as it is. Side effect: native shells stop giving the App the capability the next time they start it (open it while it is not running, or reload it); an App already running keeps it until then. Except device-http: the App's server stops at once on every Mac that is online, and within a minute on a phone or tablet where it is on, and the user's consent and the server's key are deleted there, so links given away before never work again, also after a new grant. A Mac that is offline does so when it is back, a phone or tablet whose server is off when Hatch is next opened there, and an Android device that sleeps with its server on when it wakes or a request comes; granted again before that, none of them hears of the revoke and its links go on working. For a link that leaked, have the App call renewLink on that device. Prints the App's capabilities.",
   },
   {
     path: ['app', 'actions'],
@@ -514,20 +571,36 @@ const definitions: readonly CliCommandDefinition[] = [
   },
   {
     path: ['app', 'data-table', 'inspect'],
-    usage: 'app data-table inspect <app-id> [--table <name>]',
-    description: 'Inspect App Data Table metadata.',
+    usage: 'app data-table inspect <app-id> [--table <name> | --names-only]',
+    description:
+      "Print the live schema of the App's Data Tables, its hash, and each table's estimated row count; --table limits it to one table. A schema longer than 60,000 characters comes without its tables and with truncated true: list them with --names-only, which leaves the fields out, then read them one by one with --table. data is null while no schema is deployed.",
   },
   {
     path: ['app', 'data-table', 'query'],
-    usage: 'app data-table query <app-id> --file <path|->',
+    usage:
+      'app data-table query <app-id> --file <path|-> [--max-value-chars <n>]',
     description:
-      'Execute the App data operation with domain limits and complete results.',
+      'Read rows of one table: the input file is JSON with table and optional where, orderBy, cursor, limit (1-200, default 50) and maxValueChars. A page ends at about 60,000 characters (truncated true; go on with the cursor), and one row longer than that is refused. For such rows pass --max-value-chars (16-10000): text longer than that comes as its start, a longer JSON value as the start of its JSON text, and shortened in the output lists each one as {id, field, length} with its whole length. Read one of them whole with app data-table get; do not write a shortened value back.',
+  },
+  {
+    path: ['app', 'data-table', 'get'],
+    usage:
+      'app data-table get <app-id> --table <name> --id <row-id> [--field <name>]',
+    description:
+      'Print one row with every value whole, at most 256 KiB; with --field only its id and that field. Prints {action, record}; record is null when the table has no such row.',
   },
   {
     path: ['app', 'data-table', 'mutate'],
-    usage: 'app data-table mutate <app-id> --file <path|->',
+    usage:
+      'app data-table mutate <app-id> --file <path|-> [--max-value-chars <n>]',
     description:
-      'Execute the App data operation with domain limits and complete results.',
+      'Insert, patch, increment or delete rows, all or none: the input file is JSON with operations (1-100) and optional maxValueChars. The output has the resulting rows; when they are longer than 60,000 characters nothing is changed. For such rows pass --max-value-chars (16-10000), which shortens long values in the output only, as in app data-table query; what is stored stays whole.',
+  },
+  {
+    path: ['app', 'data-table', 'migrations'],
+    usage: 'app data-table migrations <app-id> [--limit <n>] [--cursor <c>]',
+    description:
+      "List the applied changes of the Data Tables' schema, newest first, each with its deployment, schema hash, SQL, time, and destructive when it removed or converted data. 50 per page by default (1-200); a page ends earlier at about 60,000 characters, and one change longer than that comes whole, alone on its page. Pass the printed nextCursor as --cursor for the next page (null on the last).",
   },
   {
     path: ['app', 'data-table', 'sql'],
@@ -703,9 +776,9 @@ const definitions: readonly CliCommandDefinition[] = [
   {
     path: ['model', 'update'],
     usage:
-      'model update <model-id> [--model-id <model-id>] [--name <text>] [--description <text> | --clear-description] [--catalog-ref <ref> | --no-catalog] [--context-window <n>] [--max-tokens <n>] [--reasoning | --no-reasoning] [--native-web-search | --no-native-web-search] [--reset reasoning,context-window,max-tokens,native-web-search | --reset-all] [--enable | --disable]',
+      'model update <model-id> [--kind chat|image] [--model-id <model-id>] [--name <text> | --clear-name] [--description <text> | --clear-description] [--catalog-ref <ref> | --no-catalog] [--context-window <n>] [--max-tokens <n>] [--reasoning | --no-reasoning] [--native-web-search | --no-native-web-search] [--reset reasoning,context-window,max-tokens,native-web-search | --reset-all] [--enable | --disable]',
     description:
-      'Change a model; omitted fields stay unchanged and at least one is required. <model-id> is the id model list prints; --model-id changes the id sent to the provider. --no-catalog detaches it from the catalog. --reset clears the listed overrides (repeatable or comma-separated) so the catalog value applies again, --reset-all clears all four; a field cannot be both set and reset. Prints the model.',
+      'Change a model; omitted fields stay unchanged and at least one is required. <model-id> is the id model list prints; --model-id changes the id sent to the provider. --kind moves it between chat and image like model set-kind, in the same change as the other fields; an image model takes no --context-window, --max-tokens, --reasoning, --native-web-search, --reset or --reset-all. --clear-name goes back to the name of the catalog entry the model has after the change, else to its model id. --no-catalog detaches it from the catalog. --reset clears the listed overrides (repeatable or comma-separated) so the catalog value applies again, --reset-all clears all four; a field cannot be both set and reset. Prints the model.',
   },
   {
     path: ['model', 'enable'],
@@ -825,19 +898,19 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['theme', 'create'],
     usage: 'theme create --file <path|->',
     description:
-      'Save a new custom theme to the shared library from a theme document (JSON; see theme check) and print it with its id. Everyone can use, edit and delete it. It is not activated; use theme set --theme <id>. Names are unique ignoring case (preset names included): a taken name is CONFLICT. Rejected with THEME_INVALID, naming each problem, like theme check.',
+      'Save a new custom theme to the shared library from a theme document (JSON; see theme check) and print it with its id. Everyone can use, edit and delete it. It is not activated; use theme set --theme <id>. Names are unique ignoring case (preset names included): a taken name is THEME_NAME_TAKEN (exit 6), and a library with no room for another is THEME_LIBRARY_FULL (exit 6). Rejected with THEME_INVALID, naming each problem, like theme check.',
   },
   {
     path: ['theme', 'update'],
     usage: 'theme update <id> --file <path|->',
     description:
-      "Replace a custom theme's document whole, its name included (presets cannot be changed; create a copy instead). A name another theme has is CONFLICT. Every user who has it active restyles at once; when you have it active it is also checked with your accent (another user whose accent no longer reads on it sees the theme's own primary). Rejected with THEME_INVALID like theme check; an unknown id is NOT_FOUND.",
+      "Replace a custom theme's document whole, its name included (presets cannot be changed; create a copy instead). A name another theme has is THEME_NAME_TAKEN (exit 6). Every user who has it active restyles at once; when you have it active it is also checked with your accent (another user whose accent no longer reads on it sees the theme's own primary). Rejected with THEME_INVALID like theme check; an unknown id is NOT_FOUND.",
   },
   {
     path: ['theme', 'delete'],
     usage: 'theme delete <id> --yes',
     description:
-      'Delete a custom theme from the shared library permanently; cannot be undone, so --yes is required. Presets cannot be deleted, and neither can one you have active or gave to an App (CONFLICT; the message names the Apps): choose another theme there first. Other users who have it active fall back to desk, and Apps they gave it to follow their theme again.',
+      'Delete a custom theme from the shared library permanently; cannot be undone, so --yes is required. Presets cannot be deleted, and neither can one you have active (THEME_ACTIVE) or gave to an App (THEME_USED_BY_APP; the message names the Apps; both exit 6): choose another theme there first. Other users who have it active fall back to desk, and Apps they gave it to follow their theme again.',
   },
   {
     path: ['theme', 'check'],
@@ -913,7 +986,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['dashboard', 'get'],
     usage: 'dashboard get <dashboard-id>',
     description:
-      "Show one dashboard: its settings, the widgets placed on it (id is the placement id that widget layout and widget remove take; supportedSizes lists the only footprints the widget accepts, empty means any; runtime is web for a React widget or native for one the App's native bundle renders) and their x, y, w, h in grid units at each breakpoint (desktop 12 columns, tablet 8, mobile 4).",
+      "Show one dashboard: its settings, the widgets placed on it (id is the placement id that widget layout and widget remove take; supportedSizes lists the only footprints the widget accepts, empty means any; runtime is web for a React widget or native for one the App's native bundle renders; reservedShortcuts lists the keyboard chords its App handles itself) and their x, y, w, h in grid units at each breakpoint (desktop 12 columns, tablet 8, mobile 4).",
   },
   {
     path: ['dashboard', 'create'],
@@ -938,13 +1011,13 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['dashboard', 'save'],
     usage: 'dashboard save <dashboard-id> --file <path|-> [--remove-missing]',
     description:
-      "Save the widgets and the layout of every breakpoint as one change, as the editor's Save does: edit the output of dashboard get --json and pass it back. Reads revision, widgets (id, appId, widgetId) and layouts; settings and widget names in the file are ignored (change them with dashboard update). Replaces the whole layout: every widget needs exactly one place at desktop, tablet and mobile. To add a widget, give it an id of your own, the appId and widgetId of dashboard widget available, and its places; it comes back with its placement id. A widget the file leaves out is refused unless --remove-missing takes it off. Refused with DASHBOARD_CHANGED (exit 6) when the dashboard changed since the file's revision: read it again. Positions are saved as written; one that overlaps another widget or a size the widget does not support is refused with BAD_REQUEST naming the nearest that fits. Prints the saved dashboard.",
+      "Save the widgets and the layout of every breakpoint as one change, as the editor's Save does: edit the output of dashboard get --json and pass it back. Reads revision, widgets (id, appId, widgetId) and layouts; settings and widget names in the file are ignored (change them with dashboard update). Replaces the whole layout: every widget needs exactly one place at desktop, tablet and mobile. To add a widget, give it an id of your own, the appId and widgetId of dashboard widget available, and its places; it comes back with its placement id. A widget the file leaves out is refused unless --remove-missing takes it off. Refused with DASHBOARD_CHANGED (exit 6) when the dashboard changed since the file's revision: read it again. Refused with DASHBOARD_WIDGET_UNAVAILABLE (exit 6), naming the widget, when its App no longer offers it: take it out of the file. Positions are saved as written; one that overlaps another widget or a size the widget does not support is refused with BAD_REQUEST naming the nearest that fits. Prints the saved dashboard.",
   },
   {
     path: ['dashboard', 'widget', 'available'],
     usage: 'dashboard widget available [--limit <n>] [--cursor <cursor>]',
     description:
-      'List the widgets deployed Apps offer: appId, appSlug, widgetId, name, defaultSize, supportedSizes and runtime (web or native). Without --limit it prints every widget; --limit (1-100) prints one page and a nextCursor to pass as --cursor; no nextCursor means the last page.',
+      'List the widgets deployed Apps offer: appId, appSlug, widgetId, name, defaultSize, supportedSizes, runtime (web or native) and reservedShortcuts. Without --limit it prints every widget; --limit (1-100) prints one page and a nextCursor to pass as --cursor; no nextCursor means the last page.',
   },
   {
     path: ['dashboard', 'widget', 'add'],
@@ -1259,10 +1332,14 @@ export const commandDefinitions = definitions.map((definition) => ({
 export const commandGroups: Readonly<Record<string, string>> = {
   auth: 'Sign in, inspect the current credential and sign out.',
   server: 'Inspect the connected platform server.',
-  account: 'Manage your nickname, your avatar and your login sessions.',
+  account:
+    'Your nickname, avatar, login sessions, password, API keys and passkeys.',
   'account name': 'Show or change your nickname.',
   'account avatar': 'Show, set or clear your avatar.',
   'account session': 'List your login sessions and sign one out.',
+  'account password': 'Change your password.',
+  'account api-key': 'List, create and revoke your API keys.',
+  'account passkey': 'List, rename and delete your passkeys.',
   homepage: 'Show or change the page the platform opens on.',
   'server tailscale': "The instance's own address in a Tailscale network.",
   user: 'Accounts of the instance, and who may sign up.',

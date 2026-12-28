@@ -17,17 +17,21 @@ let package = Package(
         .library(name: "HatchGlanceStore", targets: ["HatchGlanceStore"]),
     ],
     dependencies: [
-        .package(path: "../../phone-core/ios/HatchAppCore"),
-        .package(path: "../../phone-core/ios/HatchGlance"),
+        .package(path: "../../../mobile/native/ios/HatchAppCore"),
+        .package(path: "../../../mobile/native/ios/HatchGlance"),
     ],
     targets: [
         .target(
             name: "HatchGlanceStore",
             dependencies: [.product(name: "HatchGlance", package: "HatchGlance")]
         ),
+        // Reads the requests to an App's server; a release's files, unchanged.
+        .target(name: "CLLHTTP", exclude: ["LICENSE", "README.md", "checksums.txt"]),
         .target(
             name: "HatchShellCore",
-            dependencies: ["HatchGlanceStore", .product(name: "HatchAppCore", package: "HatchAppCore")]
+            dependencies: [
+                "CLLHTTP", "HatchGlanceStore", .product(name: "HatchAppCore", package: "HatchAppCore"),
+            ]
         ),
         .testTarget(name: "HatchShellCoreTests", dependencies: ["HatchShellCore", "HatchGlanceStore"]),
         // The Notification Service Extension's own source

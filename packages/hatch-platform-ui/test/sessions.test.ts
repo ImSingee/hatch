@@ -7,6 +7,7 @@ import {
   EMPTY_LIST,
   EMPTY_READ_STATE,
   appendPage,
+  goneFrom,
   isUnread,
   MAX_MARKS,
   markSeen,
@@ -37,6 +38,17 @@ function chat(id: string, minute: number): SessionSummary {
 const ids = (list: SessionList) => list.sessions.map((row) => row.id);
 
 describe('chat pages', () => {
+  it('knows a chat to be gone only where a page would have it', () => {
+    const list = {
+      sessions: [chat('d', 40), chat('c', 30), chat('b', 20), chat('a', 10)],
+      nextCursor: null,
+    };
+    const page = { sessions: [chat('d', 40), chat('b', 20)], nextCursor: 'p2' };
+    expect(goneFrom(list, page)).toEqual(['c']);
+    expect(goneFrom(list, { ...page, nextCursor: null })).toEqual(['c', 'a']);
+    expect(goneFrom(list, EMPTY_LIST)).toEqual(['d', 'c', 'b', 'a']);
+  });
+
   it('keeps one row per chat, its newest, as a chat moves while paging', () => {
     let list = appendPage(
       EMPTY_LIST,

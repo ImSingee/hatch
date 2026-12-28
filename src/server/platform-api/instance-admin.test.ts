@@ -1,6 +1,7 @@
 /**
- * Instance administration RPCs (users, sign-up, Tailscale): the services
- * behind the Web UI's settings, for every credential, never anonymous.
+ * Instance administration RPCs (users, sign-up, Tailscale, models, what the
+ * notification settings refuse): the services behind the Web UI's settings, for
+ * every credential, never anonymous.
  */
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -186,6 +187,56 @@ describe('users', () => {
   );
 });
 
+describe('models', () => {
+  it('moves a model to another kind in the same change as its other fields', async () => {
+    const { data } = await call('ProviderService/CreateProvider', {
+      name: 'Example',
+      apiType: 'openai-responses',
+      baseUrl: 'https://models.example.test/v1',
+      apiKey: 'sk-example',
+      models: [{ modelId: 'draw-1' }, { modelId: 'talk-1' }],
+    });
+    const [draw, talk] = data.provider.models;
+    const update = (body: object) => call('ModelService/UpdateModel', body);
+
+    expect(
+      await update({ id: draw.id, kind: 'image', description: 'Icons' }),
+    ).toMatchObject({
+      status: 200,
+      data: { model: { id: draw.id, kind: 'image', description: 'Icons' } },
+    });
+    // What an image model has none of changes nothing at all.
+    expect(
+      await update({ id: talk.id, kind: 'image', maxTokens: 100 }),
+    ).toMatchObject({ status: 400 });
+    expect(
+      await update({ id: talk.id, kind: 'image', modelId: 'draw-1' }),
+    ).toMatchObject({
+      status: 409,
+      data: {
+        details: expect.arrayContaining([
+          expect.objectContaining({
+            debug: expect.objectContaining({ code: 'PROVIDER_MODEL_EXISTS' }),
+          }),
+        ]),
+      },
+    });
+    const models = await call('ModelService/ListModels', {
+      providerId: data.provider.id,
+      kind: 'chat',
+    });
+    expect(models.data.models).toMatchObject([{ id: talk.id }]);
+    // Without a name it is called what it is after the change.
+    await update({ id: talk.id, name: 'Talker' });
+    expect(
+      await update({ id: talk.id, modelId: 'talk-2', name: '' }),
+    ).toMatchObject({
+      status: 200,
+      data: { model: { modelId: 'talk-2', name: 'talk-2' } },
+    });
+  });
+});
+
 describe('Tailscale', () => {
   const KEY = 'tskey-auth-test-only';
   let dir: string;
@@ -260,6 +311,47 @@ console.log(JSON.stringify({ state: 'connected', origin: 'https://hatch.example.
     },
   );
 
+  it.each([
+    [{ code: 'tailscale.status.authKeyRejected' }, 'auth-key-rejected'],
+    [
+      { https: { phase: 'certificate-delayed', retryAt: null } },
+      'certificate-delayed',
+    ],
+    [
+      { dns: { magicDnsEnabled: null, httpsCertificatesEnabled: null } },
+      'magic-dns-unknown',
+    ],
+    // One of another version of the program.
+    [{}, undefined],
+  ])('names the problem of %j', async (said, problem) => {
+    fixture.credential = CREDENTIALS.session;
+    const binary = path.join(dir, 'helper');
+    await writeFile(
+      binary,
+      `#!/usr/bin/env node
+process.stdin.on('end', () => process.exit()).resume();
+console.log(${JSON.stringify(
+        JSON.stringify({
+          state: 'error',
+          origin: '',
+          loginUrl: '',
+          message: 'No.',
+          ...said,
+        }),
+      )});
+`,
+      { mode: 0o700 },
+    );
+    await call('TailscaleService/ConnectTailscale');
+    await vi.waitFor(async () => {
+      const { status } = (await call('TailscaleService/GetTailscaleStatus'))
+        .data;
+      expect(status.state).toBe('error');
+      expect(status.message).toBe('No.');
+      expect(status.problem).toBe(problem);
+    });
+  });
+
   it('refuses bad settings without repeating them, and changes nothing', async () => {
     for (const body of [
       { hostname: 'Not A Name' },
@@ -286,5 +378,54 @@ console.log(JSON.stringify({ state: 'connected', origin: 'https://hatch.example.
       'TAILSCALE_UNAVAILABLE',
     );
     expect(config.enabled).toBe(false);
+  });
+});
+
+describe('notification settings', () => {
+  it('says why it refuses what a client could not know', async () => {
+    await db.delete(schema.agentProviders);
+    const reason = async (method: string, body: object) => {
+      const { status, data } = await call(
+        `NotificationService/${method}`,
+        body,
+      );
+      return { status, code: data.details?.[0]?.debug?.code };
+    };
+    expect(
+      await reason('CreateResponseRoute', { sourceType: 'any', agent: true }),
+    ).toEqual({ status: 409, code: 'NOTIFICATION_AGENT_NO_MODEL' });
+    expect(
+      await reason('CreateApnsCredential', {
+        topic: 'com.example.todo',
+        teamId: 'TEAM000001',
+        keyId: 'KEY0000001',
+        privateKey: 'not a key',
+        production: true,
+      }),
+    ).toEqual({ status: 400, code: 'APNS_KEY_INVALID' });
+    // The user turned push off in the phone's app.
+    await db.insert(schema.session).values({
+      id: 'phone',
+      token: 'phone',
+      userId: user.id,
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    await db.insert(schema.notificationDestinations).values({
+      id: 'd1',
+      type: 'device',
+      name: 'Phone',
+      sessionId: 'phone',
+      userId: user.id,
+      platform: 'ios',
+      apnsToken: 'token',
+      apnsEnvironment: 'production',
+      e2eKeyId: 'key',
+      e2eKeyCiphertext: 'key',
+      enabled: false,
+      disabledReason: 'device',
+    });
+    expect(
+      await reason('UpdateDestination', { id: 'd1', enabled: true }),
+    ).toEqual({ status: 409, code: 'NOTIFICATION_DEVICE_PUSH_OFF' });
   });
 });

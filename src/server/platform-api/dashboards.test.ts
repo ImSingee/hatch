@@ -112,6 +112,7 @@ beforeEach(async () => {
     manifestNormalized: {
       name: 'Notes',
       app: { url: '/app/notes', routes: [] },
+      keyboard: { reserve: ['mod+k'] },
       widgets: [
         widget('summary'),
         {
@@ -154,10 +155,11 @@ describe('dashboard RPCs', () => {
         widgetId: 'summary',
       });
       expect({ type, status: added.status }).toEqual({ type, status: 200 });
+      // A client that shows the widget leaves these chords to it.
       expect(
         (await call('DashboardService/GetDashboard', { id })).data.detail
           .widgets,
-      ).toHaveLength(1);
+      ).toMatchObject([{ widgetId: 'summary', reservedShortcuts: ['mod+k'] }]);
       expect(
         (await call('DashboardService/DeleteDashboard', { id })).status,
       ).toBe(200);
@@ -199,6 +201,7 @@ describe('dashboard RPCs', () => {
       expect(
         available.data.widgets.map((item: { runtime: string }) => item.runtime),
       ).toEqual(['web', 'native']);
+      expect(available.data.widgets[0].reservedShortcuts).toEqual(['mod+k']);
       const firstPage = await call('DashboardService/ListAvailableWidgets', {
         limit: 1,
       });
@@ -385,6 +388,36 @@ describe('dashboard RPCs', () => {
       expect(
         (await save({ ...both, expectedRevision: undefined })).status,
       ).toBe(400);
+    });
+
+    it('names a widget its App no longer offers, not a changed dashboard', async () => {
+      const saved = (await save(both)).data.detail as Detail;
+      await db
+        .update(schema.apps)
+        .set({ status: 'archived' })
+        .where(eq(schema.apps.id, 'app-notes'));
+      const draft = {
+        expectedRevision: saved.revision,
+        widgets: saved.widgets,
+        layouts: saved.layouts,
+      };
+      const ids = saved.widgets!.map((widget) => widget.id);
+      const refused = await save(draft);
+      expect(refused.status).toBe(409);
+      expect(code(refused)).toContain('"DASHBOARD_WIDGET_UNAVAILABLE"');
+      // Every one of them, so that they can be taken out at once.
+      for (const id of ids) expect(refused.data.message).toContain(id);
+      expect(refused.data.details).toContainEqual(
+        expect.objectContaining({
+          type: 'hatch.platform.v1.DashboardWidgetsUnavailable',
+          debug: { widgetIds: ids },
+        }),
+      );
+      // One that changed as well is read again first.
+      expect(code(await save({ ...draft, expectedRevision: 0 }))).toContain(
+        'DASHBOARD_CHANGED',
+      );
+      expect((await read()).revision).toBe(saved.revision);
     });
 
     it('fits what the dashboard cannot take, or refuses it when exact', async () => {

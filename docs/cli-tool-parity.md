@@ -12,17 +12,17 @@ with the Runner's bundle checkouts and the internal `/internal/api/apps*`
 routes they used (Platform/Runner protocol 23). Their names stay in the chat UI
 so saved transcripts keep rendering.
 
-| Removed Tool         | CLI                                     | Public API / shared behavior                                                                                                                                     |
-| -------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| list_apps            | app list                                | AppService/ListApps; currentVersion, compatibility, capabilities                                                                                                 |
-| get_app              | app get                                 | AppService/GetApp; `--by-address` also takes a slug from before a rename; full safe inspection, URLs, runtime, `frontend.runtime`/`frontend.nshVersion`, history |
-| checkout_app         | app clone / update / adopt              | GetApp, Git fetch, SdkService/GetSdk, AssociateAppSession; frozen preparation                                                                                    |
-| create_app           | app create                              | AppService/CreateApp; template, pin, directory, SDK, ID/slug/path/recovery                                                                                       |
-| deploy_app           | app push / deploy / deployments         | Git push, CreateAppDeployment, local build + UploadAppDeploymentArtifact or Builder, Watch/Get/List/Cancel                                                       |
-| rollback_app         | app rollback                            | AppService/RollbackApp; compatibility and forward-only data/source recovery                                                                                      |
-| query_app_db         | app db query                            | AppService/QueryAppDb; registered DB lifecycle lock, DDL/DML, caps/cancellation; no implicit provisioning                                                        |
-| query_app_kv         | app kv list/get/set/delete              | AppService/QueryAppKv; empty/large UTF-8, masking/reveal, preserve/clear secret, pagination                                                                      |
-| query_app_data_table | app data-table inspect/query/mutate/sql | AppService/QueryAppDataTable; schema/counts, JSON, cursors/revision, atomic mutations, bounded SQL                                                               |
+| Removed Tool         | CLI                                                    | Public API / shared behavior                                                                                                                                                 |
+| -------------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| list_apps            | app list                                               | AppService/ListApps; currentVersion, compatibility, capabilities                                                                                                             |
+| get_app              | app get                                                | AppService/GetApp; `--by-address` also takes a slug from before a rename; full safe inspection, URLs, runtime, `frontend.runtime`/`frontend.nshVersion`, history             |
+| checkout_app         | app clone / update / adopt                             | GetApp, Git fetch, SdkService/GetSdk, AssociateAppSession; frozen preparation                                                                                                |
+| create_app           | app create                                             | AppService/CreateApp; template, pin, directory, SDK, ID/slug/path/recovery                                                                                                   |
+| deploy_app           | app push / deploy / deployments                        | Git push, CreateAppDeployment, local build + UploadAppDeploymentArtifact or Builder, Watch/Get/List/Cancel                                                                   |
+| rollback_app         | app rollback                                           | AppService/RollbackApp; compatibility and forward-only data/source recovery                                                                                                  |
+| query_app_db         | app db query                                           | AppService/QueryAppDb; registered DB lifecycle lock, DDL/DML, caps/cancellation; no implicit provisioning                                                                    |
+| query_app_kv         | app kv list/get/set/delete                             | AppService/QueryAppKv; empty/large UTF-8, masking/reveal, preserve/clear secret, pagination                                                                                  |
+| query_app_data_table | app data-table inspect/query/get/mutate/migrations/sql | AppService/QueryAppDataTable; schema/counts, JSON, cursors/revision, long values shortened when asked and read whole with get, atomic mutations, schema history, bounded SQL |
 
 The Agent system prompt and the preloaded Skills (`skills/`) direct the
 platform Agent to the CLI: the prompt names the command groups and the shared
@@ -63,8 +63,12 @@ The capabilities below never had an Agent Tool.
 | Nickname               | account name get / set                                                                                                  | AccountService/GetName, SetName; the caller's own nickname with the rule of the Web form, written as Better Auth's `/update-user` writes it, which needs a login session                                                                                                                                                                                 |
 | Avatar                 | account avatar get / set / clear                                                                                        | AccountService/GetAvatar, SetAvatar, ClearAvatar; the caller's own avatar, validated and re-encoded                                                                                                                                                                                                                                                      |
 | Login sessions         | account session list / revoke                                                                                           | AccountService/ListLoginSessions, RevokeLoginSession; the caller's signed-in browsers, apps and CLIs without tokens, the same service as Settings → Account; the session of the call itself is refused                                                                                                                                                   |
+| Password               | account password set                                                                                                    | AccountService/ChangePassword; the rules of Better Auth's `/change-password`, which the Web form uses and which needs a login session. The calling session stays, every other one is signed out                                                                                                                                                          |
+| API keys               | account api-key list / create / revoke                                                                                  | AccountService/ListApiKeys, CreateApiKey, RevokeApiKey; the keys of Settings → Account, made by Better Auth. The key itself is in the answer that creates it only                                                                                                                                                                                        |
+| Passkeys               | account passkey list / rename / delete                                                                                  | AccountService/ListPasskeys, RenamePasskey, DeletePasskey; adding one is a WebAuthn ceremony, so only a browser can                                                                                                                                                                                                                                      |
 | Runs of every App      | app task runs --all                                                                                                     | AppService/ListTaskRuns; status filter and paging over the same query as the Executions page, which shows the newest 100                                                                                                                                                                                                                                 |
 | Build log of a version | app deployments build-log                                                                                               | AppService/GetAppReleaseBuildLog; the log stored with a version in the history, also for versions older than deployment requests                                                                                                                                                                                                                         |
+| Files of a version     | app deployments artifact                                                                                                | AppService/GetAppReleaseArtifact; what a version was built into, as the download of the manage page's history gives it                                                                                                                                                                                                                                   |
 | Platform UI            | server platform-ui                                                                                                      | ServerService/GetPlatformUiPackage; the signed platform UI package the native hosts load (version, host contract, build, digest, release key), and the package itself with `--out`                                                                                                                                                                       |
 | Tailscale              | server tailscale status / connect / disconnect                                                                          | TailscaleService; the manager behind Settings → Tailscale. The auth key is read from a file or stdin                                                                                                                                                                                                                                                     |
 | Users                  | user list / delete                                                                                                      | UserService/ListUsers, DeleteUser; Settings → Users. Accounts are created only by signing up in the browser                                                                                                                                                                                                                                              |
@@ -118,8 +122,9 @@ the build package to that deployment (`UploadAppDeploymentArtifact`); a
 Builder deployment without a configured, online Builder is refused
 (`BUILDER_UNAVAILABLE`, `BUILDER_OFFLINE`). The platform executes nothing
 from the package; it evaluates the commit's own `manifest.ts` in the sandbox
-to bind the release's privileges to the commit. `hatch app deployments list|get|logs|cancel` cover every read and
-mutation of deployments that the manage page offers, and
+to bind the release's privileges to the commit. `hatch app deployments list|get|logs|build-log|artifact|cancel`, `app rollback`
+and `app deploy --commit` (Redeploy) cover every read and mutation of
+deployments that the manage page offers, and
 `hatch app deployments queue` (`ListDeploymentQueue`) and `hatch server info`
 (its `builder` status, `GetServerInfo`) cover Web Settings → Builder (its Redeploy button is
 `app deploy --commit <sha>`); logs stream over
@@ -168,13 +173,22 @@ storage/key management or durable operation service is part of this feature.
 Me in the platform UI (`packages/hatch-platform-ui`) reads and sets only
 what the CLI already covers: the account (`auth status`), the instance's commit
 (`server info`), the language and how messages reach a working Agent
-(`preferences get` / `set`), and the theme and accent (`theme get` / `set` /
-`list`). App details read what `app get` and `pin list` print. Two of its
-actions belong to the native host and have no CLI command:
+(`preferences get` / `set`), the theme and accent (`theme get` / `set` /
+`list`) and the library of themes (`theme create` / `update` / `delete` /
+`check`), the Apps' backends (`app backend list` / `start` / `stop` /
+`restart`), the Builders and the deployment queue (`server info`,
+`app deployments queue` / `cancel`), the Agent Runner
+(`server agent-runner`) and the account page (`account name` / `avatar` /
+`password` / `passkey` / `api-key` / `session`, `homepage get` / `set`,
+`preferences set --background-app-minutes`; `app get` prints the pages an App
+names for the homepage). App details read what `app get` and `pin list` print. Three of its
+actions belong to a host or a browser and have no CLI command:
 
 - Sign out (`hatch.host.session.signOut`) ends the host's own login on the
   device: its push registration, its token and its App sessions. The CLI
   signs its own profile out with `hatch auth logout`.
+- Add passkey opens the Web's `/passkeys/add`: making one is a WebAuthn
+  ceremony, which only a browser page of the instance can do.
 - Open source licenses (`hatch.host.licenses.show`) shows the notices of
   what the host app bundles, which only the app has.
 
@@ -221,15 +235,23 @@ have no CLI command:
 - Swiping an activity's notification away, which hides it on that phone and
   does not end the activity.
 
-## Alarms and consent on a device: device-bound exception
+## Alarms, health data and consent on a device: device-bound exception
 
-The alarms a native App set, and what a device's user allowed its Apps
-(`docs/alarms.md`, `docs/app-native-runtime.md`, "Device consent"), are kept
-on that device. The instance never hears of them, so there is no RPC and no
+The alarms a native App set, the health data on a phone, and what a device's
+user allowed its Apps (`docs/alarms.md`, `docs/health.md`,
+`docs/app-native-runtime.md`, "Device consent"), are kept on that device. The instance never hears of them, so there is no RPC and no
 command; the user sees and withdraws what they allowed in the client (Me, "App
 permissions"), and the App itself lists its alarms with `alarms.list`. Whether an App
-may use them at all is its `alarm` grant: `hatch app native list / grant /
+may use them at all is its `alarm` or `health` grant: `hatch app native list / grant /
 revoke`.
+
+## Sound and video on a device: device-bound exception
+
+What a native App plays with `media`, its queue and where it stopped
+(`docs/media.md`) belong to the player of one device. The instance never hears
+of them, so there is no RPC and no command; the App itself reads them with
+`media.status`. Whether an App may play at all is its `media` grant:
+`hatch app native list / grant / revoke`.
 
 ## The desktop app's own updates: device-bound exception
 
@@ -246,12 +268,32 @@ the App's name and icon, opens it and removes it (`hatch.host.standalone.*`,
 one App"). It is a bundle in that user's `~/Applications`, signed there for
 that Mac alone. No instance knows of it, so there is no RPC and no CLI command.
 
+## Files, links, the clipboard and sharing of an App: device-bound exception
+
+A native App has the user pick a file, saves one, opens a link, copies a text or
+opens the share sheet on the device in front of the user
+(`docs/app-native-runtime.md`, "Files, links, the clipboard and sharing"). It is
+no setting and no grant, and the instance keeps nothing of it, so there is no
+command. What an upload does in the App's backend can be tried with
+`hatch app invoke webhook <app> --streamed --file`.
+
 ## An App in full screen: device-bound exception
 
 Whether an App fills the screen (`docs/app-native-runtime.md`, "Full screen")
 is a state of the screen it is on, entered by a touch there and never sent to
 the instance, so there is no command for it. Whether an App may do it at all
 is its `fullscreen` grant: `hatch app native list / grant / revoke`.
+
+## An App's HTTP server on a device: device-bound exception
+
+A native App can answer other devices on the network of the Mac, phone or
+tablet it runs on (`docs/device-http.md`). The server, its link and the user's consent exist
+on that device alone and are never sent to the instance, so no command lists
+or stops one: the list of Apps and "App permissions" of that device do
+(`hatch.host.servers.*`, `hatch.host.consents.*`). Whether an App may have one
+at all is its `device-http` grant:
+`hatch app native list / grant / revoke`, with `--param access=open` for a
+server that everyone on the network may ask.
 
 ## Notification center: CLI only, no Agent Tool
 
@@ -368,7 +410,7 @@ page. `get`, `set` and `reset` act for the caller and give a Run no user
 prompted `CONFLICT`; the library commands work for every credential, and
 `check` there validates without an accent. Deleting a custom theme that other
 users have active is allowed: their `custom_theme_id` is cleared and they draw
-`desk`. The caller's own active theme cannot be deleted (`CONFLICT`), nor one the
+`desk`. The caller's own active theme cannot be deleted (`THEME_ACTIVE`), nor one the
 caller gave a native App of theirs. When a
 user's accent is unreadable on a custom theme someone else edited, that user
 draws the theme's own primary. Web operation to command:
@@ -441,6 +483,10 @@ every dashboard unpinned, oldest first). Reordering moves the listed ids to
 the front and keeps the rest in their relative order; unknown or repeated ids
 are rejected, for the Web UI as well.
 
+On a phone's width, whether a browser shows a dashboard's widgets one a page or
+in one column is kept in that browser only; it is not a platform setting, so it
+has no command.
+
 ## Dashboards: CLI only, no Agent Tool
 
 `hatch dashboard ...` calls `DashboardService`, backed by
@@ -495,24 +541,24 @@ remembers the last picked model and thinking level in that browser only, as
 it did before the catalog; it is per-browser state, not a platform setting,
 so it has no command. Web operation to command:
 
-| Web UI                                             | CLI                                       | RPC                                                     |
-| -------------------------------------------------- | ----------------------------------------- | ------------------------------------------------------- |
-| Providers list                                     | provider list                             | ListProviders                                           |
-| Provider page with its models                      | provider get / model list --provider      | GetProvider / ListModels                                |
-| Add provider gallery (presets, key link)           | provider catalog                          | ListCatalogProviders                                    |
-| Add provider (preset or custom, key, models)       | provider add                              | CreateProvider                                          |
-| Edit provider, replace key, enable switch, preset  | provider update                           | UpdateProvider                                          |
-| Delete provider                                    | provider remove --yes                     | DeleteProvider                                          |
-| Test connection                                    | provider test                             | TestProvider                                            |
-| Fetch models from the provider                     | provider fetch-models                     | ListRemoteModels                                        |
-| Add model (catalog search, metadata)               | model add, model catalog list             | CreateModel, ListCatalogModels                          |
-| Edit model, metadata overrides, reset to catalog   | model update (--reset / --reset-all)      | UpdateModel                                             |
-| Model enable switch                                | model enable / disable                    | UpdateModel (enabled)                                   |
-| Model Category field                               | model set-kind                            | SetModelKind                                            |
-| Delete model                                       | model remove --yes                        | DeleteModel                                             |
-| Drag providers into order                          | provider reorder                          | ReorderProviders                                        |
-| Drag a provider's models into order                | model reorder --provider                  | ReorderModels                                           |
-| Catalog status, check for updates, update settings | model catalog status / refresh / settings | GetCatalogStatus, RefreshCatalog, UpdateCatalogSettings |
+| Web UI                                             | CLI                                                 | RPC                                                     |
+| -------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------- |
+| Providers list                                     | provider list                                       | ListProviders                                           |
+| Provider page with its models                      | provider get / model list --provider                | GetProvider / ListModels                                |
+| Add provider gallery (presets, key link)           | provider catalog                                    | ListCatalogProviders                                    |
+| Add provider (preset or custom, key, models)       | provider add                                        | CreateProvider                                          |
+| Edit provider, replace key, enable switch, preset  | provider update                                     | UpdateProvider                                          |
+| Delete provider                                    | provider remove --yes                               | DeleteProvider                                          |
+| Test connection                                    | provider test                                       | TestProvider                                            |
+| Fetch models from the provider                     | provider fetch-models                               | ListRemoteModels                                        |
+| Add model (catalog search, metadata)               | model add, model catalog list                       | CreateModel, ListCatalogModels                          |
+| Edit model, metadata overrides, reset to catalog   | model update (--reset / --reset-all / --clear-name) | UpdateModel                                             |
+| Model enable switch                                | model enable / disable                              | UpdateModel (enabled)                                   |
+| Model Category field                               | model set-kind, model update --kind                 | SetModelKind, UpdateModel (kind)                        |
+| Delete model                                       | model remove --yes                                  | DeleteModel                                             |
+| Drag providers into order                          | provider reorder                                    | ReorderProviders                                        |
+| Drag a provider's models into order                | model reorder --provider                            | ReorderModels                                           |
+| Catalog status, check for updates, update settings | model catalog status / refresh / settings           | GetCatalogStatus, RefreshCatalog, UpdateCatalogSettings |
 
 API keys are write-only on every surface: the CLI reads one only from
 `--api-key-file <path|->`, never from an argument value, and responses carry
@@ -604,21 +650,23 @@ operator task done rarely and on purpose, so it has no Web UI; the CLI is its
 only interface, and it works with any credential, a Run's included. No Agent
 Tool is added.
 
-## An iPhone app of one App: CLI only, no Web UI
+## A phone app of one App: CLI only, no Web UI
 
-`hatch app standalone <app> --ios-bundle-id <id> --out <dir>` writes the
-`hatch-app.json` and icon such an app is built from (`docs/standalone-ios.md`).
+`hatch app standalone <app> [--ios-bundle-id <id>] [--android-app-id <id>] --out
+<dir>` writes the `hatch-app.json` and icon such an app is built from
+(`docs/standalone-ios.md`, `docs/standalone-android.md`).
 It reads the App with `AppService/GetApp` and its icon from
 `/api/app/<id>/icon`, and changes nothing on the platform. There is no Web UI:
-the next step is a terminal in a checkout of Hatch on a Mac, so a page could
-only show this command. It works with every credential.
+the next step is a terminal in a checkout of Hatch, so a page could only show
+this command. It works with every credential.
 
 ## Reserved keyboard shortcuts: manifest only
 
 An App reserves platform shortcut chords with `keyboard.reserve` in its source
 manifest and changes them by deploying. `hatch app get` shows the live
-deployment's chords under `manifest.keyboard.reserve`, which the Web UI reads
-from the same normalized manifest. There is no separate command or Agent Tool.
+deployment's chords under `manifest.keyboard.reserve`, and `hatch dashboard get
+--json` those of each widget's App as `reservedShortcuts`. The Web UI reads both,
+in React and in NSH. There is no separate command or Agent Tool.
 
 ## App-to-App access: manifest only
 
@@ -667,20 +715,23 @@ prompt.
 
 ## App tasks: CLI only, no Agent Tool
 
-`hatch app task list|run|runs|get-run|cancel|rotate-webhook-secret` calls
-`AppService/ListAppTasks`, `RunAppTask`, `ListAppTaskRuns`, `GetAppTaskRun`,
-`CancelAppTaskRun` and `RotateAppWebhookSecret`, which
-use the same `src/server/apps/tasks/service.ts` service as the App's Tasks
-pages and the Operations panel. Sessions, API keys and Run JWTs have the same
+`hatch app task list|run|runs|get-run|cancel|webhook-secret|rotate-webhook-secret`
+calls `AppService/ListAppTasks`, `RunAppTask`, `ListAppTaskRuns`,
+`GetAppTaskRun`, `CancelAppTaskRun`, `GetAppWebhookSecret` and
+`RotateAppWebhookSecret`, which use the same
+`src/server/apps/tasks/service.ts` service as the App's Tasks pages and the
+Operations panel. Sessions, API keys and Run JWTs have the same
 authority; a run started with a Run JWT records `agent` as its actor. No
 operation is bound to a device or browser. The CLI covers every Web UI read
 and action: task definitions with input schema, schedules and next run times,
 webhook paths, queue and concurrency figures, run history with task and status
 filters, the run inspector (steps, log, input, output, queue position), manual
 runs and cancel. `run --wait` additionally waits for the result. The App's
-shared webhook secret, which the Web UI shows on the task page, is printed only
-by `rotate-webhook-secret`, which mints a new one (it also replaces the App
-webhook's secret). No Agent Tool is added.
+shared webhook secret, which the Web UI shows on the task page and with the App
+webhook, is printed at any time by `webhook-secret`, and by
+`rotate-webhook-secret`, which mints a new one (it also replaces the App
+webhook's secret); no other command or RPC answer carries it. No Agent Tool is
+added.
 
 ## App AI settings: CLI only, no Agent Tool
 
@@ -719,7 +770,11 @@ clients read ([app-actions.md](app-actions.md)), with every field and paged.
 There is no Web UI for it. Actions change only with a deployment, so there is
 nothing to write; the capability is granted with `hatch app native grant`.
 Running an action is bound to the device: it runs the App's own frontend code
-in the client, which the platform has no copy of to run. The backend method a
+in the client, which the platform has no copy of to run. What Shortcuts and
+Siri show is the same list: on the iPhone, and on a Mac only from a build signed
+with a developer certificate, which no published one is. Adding one to an
+Android home screen, from the App's page in the client, is bound to the device
+too: the launcher asks its user. The backend method a
 handler calls is reached with `hatch app invoke backend`. No Agent Tool is
 added.
 
@@ -773,8 +828,8 @@ together, so Run credentials gain the same authority. `AuthService.CreateHandoff
 stays session-only because it exchanges the caller's native login session for
 a browser session.
 
-The account's nickname, avatar and login sessions are covered (`account name`,
-`account avatar`, `account session`); a Run credential acts there for the user
+The account's nickname, avatar, login sessions, password, API keys and passkeys
+are covered (`hatch account …`), except adding a passkey, which needs a browser; a Run credential acts there for the user
 who sent the prompt its run answers, as with `PreferenceService`.
 
 The desk menu bar's "Runner offline" warning reads the same Agent Runner

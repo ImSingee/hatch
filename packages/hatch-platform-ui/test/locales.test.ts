@@ -11,8 +11,19 @@ const LOCALES = path.join(ROOT, 'locales');
 /** Values that stay the same in every language: product names, and
  * formats made only of placeholders and symbols. */
 const SAME_EVERYWHERE = new Set([
+  'delivery.app',
+  'delivery.apps',
+  'delivery.topic',
+  'delivery.url',
+  'delivery.webhooks',
+  'account.homepage.page.agent',
   'agent.title',
   'app.name',
+  'appAi.title',
+  'appApi.title',
+  'appDetails.id',
+  'appReach.webhook',
+  'appWebhook.title',
   'chat.modelChoice',
   'chat.modelWithLevel',
   'chat.size',
@@ -21,6 +32,12 @@ const SAME_EVERYWHERE = new Set([
   'chat.step.url',
   'notifications.destination.agent',
   'notifications.destination.app',
+  'notifications.fact.id',
+  'notifications.httpStatus',
+  'runner.title',
+  'tailscale.title',
+  'tasks.trigger.app',
+  'tasks.trigger.webhook',
 ]);
 
 type Tree = { [key: string]: string | Tree };

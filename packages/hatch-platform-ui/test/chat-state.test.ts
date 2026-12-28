@@ -7,7 +7,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Instance } from '../app/core/instance';
 import type { HandedFile, LocalFile } from '../app/host/api';
-import { createChat, ready } from '../app/screens/chat-state';
+import { createChat } from '../app/screens/chat-state';
+import { ready } from '../app/screens/uploads-state';
 import type { Ctx } from '../app/screens/context';
 
 const disposers = vi.hoisted(() => [] as (() => void)[]);
@@ -193,6 +194,28 @@ function type(chat: Chat) {
 const typed = (chat: Chat) => chat.envDrafts().e1?.values.SEED_API_KEY ?? null;
 
 describe('a chat following a run that waits', () => {
+  it('keeps the rows an event does not change as the same objects', async () => {
+    const { chat, connects } = chatWith();
+    await pass();
+    connects[0].push(
+      { seq: 1, event: { type: 'assistant_start' } },
+      { seq: 2, event: { type: 'text', delta: 'Looking' } },
+    );
+    await pass();
+    const before = chat.items();
+    connects[0].push({ seq: 3, event: { type: 'text', delta: ' at it.' } });
+    await pass();
+    const after = chat.items();
+    expect(before.map((row) => row.kind)).toEqual(['user', 'work', 'agent']);
+    // What is drawn from the same object stays, with what is selected in it.
+    expect(after.map((row, index) => row === before[index])).toEqual([
+      true,
+      true,
+      false,
+    ]);
+    expect(after[2]).toMatchObject({ text: 'Looking at it.' });
+  });
+
   it('stops saying it reconnects once the stream is back, with only heartbeats', async () => {
     const { chat, connects } = chatWith();
     await pass();

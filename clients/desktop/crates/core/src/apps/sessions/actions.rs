@@ -1,23 +1,18 @@
-//! The actions of an App's menu bar item (`docs/glance.md`, "Taps"): a press
-//! runs in the App's own session when it has one, so that its screen follows,
-//! else in an engine started for it alone, without a window. Never in both:
-//! they would write the same storage.
+//! What an App does without the user opening it: an action of its menu bar
+//! item (`docs/glance.md`, "Taps") or one that Shortcuts runs
+//! (`docs/app-actions.md`, "A run"). It runs in the App's own session when it
+//! has one, so that its screen follows, else in an engine started for it
+//! alone, without a window. Never in both: they would write the same storage.
 
 use super::{AppSessions, OpenFailure, Opening, Purpose, Runs, Runtime, random_suffix};
 use crate::apps::AppDescription;
-use crate::apps::catalog::MENU_BAR;
+use crate::apps::catalog::{Acts, MENU_BAR, MENU_BAR_ACTS};
 use crate::apps::packages::describe;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
-use tokio::sync::{Notify, oneshot};
-
-/// The event a running App gets for an action; its payload is what an
-/// engine started for one has as `host.params.glanceAction`.
-pub const ACTION_EVENT: &str = "hatch.glance-action";
-/// `host.params.surface` of an engine started for an action.
-const ACTION_SURFACE: &str = "glance-action";
+use tokio::sync::{Notify, OwnedMutexGuard, OwnedSemaphorePermit, oneshot};
 
 /// How long an App has for an action, waiting for its turn included.
 pub const ACTION_DEADLINE: Duration = Duration::from_secs(25);
@@ -29,6 +24,87 @@ pub const ACTION_YIELD: Duration = Duration::from_secs(5);
 /// How long an engine runs on after its App answered: what the App started
 /// and did not await may finish.
 const DRAIN: Duration = Duration::from_millis(250);
+
+/// What an App is asked to do.
+pub struct Act {
+    pub acts: &'static Acts,
+    /// What the App reads of it, besides `requestId`.
+    pub action: Map<String, Value>,
+}
+
+/// An App's answer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Acted {
+    /// All it passed to [`Acts::done`].
+    pub answer: Value,
+    /// It ran in the App the user has open.
+    pub open: bool,
+}
+
+/// Why an App gave no answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    /// Its time was up.
+    Late,
+    /// The account's sessions ended: a sign-out, or its platform UI left.
+    Ended,
+    /// The instance refused the session.
+    Refused,
+    /// The instance does not answer.
+    Unreachable,
+    /// It runs since before it was granted the capability.
+    OpenedBefore,
+    /// The App is no more, or holds the capability no more.
+    Gone,
+    /// It did not start, or stopped first.
+    Unfinished,
+}
+
+/// An action that is not known to have worked: the App gave no answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unacted {
+    pub why: Why,
+    pub failure: OpenFailure,
+}
+
+impl Unacted {
+    fn new(why: Why, code: &'static str, message: &str) -> Self {
+        let failure = OpenFailure::new(code, message);
+        Self { why, failure }
+    }
+
+    fn ended() -> Self {
+        let failure = OpenFailure::signed_out();
+        Self {
+            why: Why::Ended,
+            failure,
+        }
+    }
+
+    fn unfinished(message: &str) -> Self {
+        Self::new(Why::Unfinished, OpenFailure::PACKAGE_UNAVAILABLE, message)
+    }
+}
+
+impl From<OpenFailure> for Unacted {
+    fn from(failure: OpenFailure) -> Self {
+        let why = match failure.code {
+            _ if failure.session_refused => Why::Refused,
+            _ if failure.unreachable => Why::Unreachable,
+            OpenFailure::NOT_FOUND
+            | OpenFailure::NOT_DEPLOYED
+            | OpenFailure::UNSUPPORTED_RUNTIME => Why::Gone,
+            _ => Why::Unfinished,
+        };
+        Self { why, failure }
+    }
+}
+
+/// An action whose answer someone waits for.
+pub(super) struct Waits {
+    pub acts: &'static Acts,
+    pub answer: oneshot::Sender<Value>,
+}
 
 /// An App's engine for an action, from the decision to start one: until it
 /// drops, the App does not open. It takes the engine with it.
@@ -44,13 +120,13 @@ impl Drop for Acting<'_> {
         let Runs::Action(app_id) = &self.runs else {
             return;
         };
-        let engines: Vec<String> = {
+        {
             let mut state = self.sessions.state();
-            let of_it = state.running.extract_if(|_, r| r.runs == self.runs);
-            of_it.map(|(session, _)| session).collect()
-        };
-        for engine in engines {
-            self.sessions.runner.stop(&engine);
+            let of_it = state.running.iter().filter(|(_, r)| r.runs == self.runs);
+            let engines: Vec<String> = of_it.map(|(session, _)| session.clone()).collect();
+            for engine in engines {
+                self.sessions.take_off(&mut state, &engine);
+            }
         }
         // Only now: the runner takes what it is asked in order, so the App
         // that waited starts on what this engine saved.
@@ -59,10 +135,17 @@ impl Drop for Acting<'_> {
     }
 }
 
+/// An engine whose App answered, in its place while it runs on for [`DRAIN`].
+struct Drains<'a> {
+    _acting: Acting<'a>,
+    _room: Option<OwnedSemaphorePermit>,
+    _turn: OwnedMutexGuard<()>,
+}
+
 /// Where an action runs.
 enum Next<'a> {
     /// In the App's session, which answers here.
-    Session(oneshot::Receiver<bool>),
+    Session(oneshot::Receiver<Value>),
     /// The App is opening.
     Opening(Opening),
     /// In an engine of its own, once there is room for one.
@@ -86,69 +169,122 @@ impl AppSessions {
         action_id: &str,
         deadline: impl Future<Output = ()>,
     ) -> Result<(), OpenFailure> {
+        let mut action = Map::new();
+        action.insert("actionId".into(), action_id.into());
+        action.insert("source".into(), json!({ "kind": MENU_BAR }));
+        let acts = &MENU_BAR_ACTS;
+        let acted = self
+            .run_action(app_id, Act { acts, action }, deadline)
+            .await;
+        match acted {
+            Ok(acted) if acted.answer["ok"] == true => Ok(()),
+            Ok(_) => Err(Unacted::unfinished("The App says it failed.").failure),
+            Err(unacted) => Err(unacted.failure),
+        }
+    }
+
+    /// Asks App `app_id` to act, and waits for its answer until `deadline`
+    /// ends.
+    pub async fn run_action(
+        self: &Arc<Self>,
+        app_id: &str,
+        asked: Act,
+        deadline: impl Future<Output = ()>,
+    ) -> Result<Acted, Unacted> {
         let ending = self.ending.notified();
         tokio::pin!(ending);
         ending.as_mut().enable();
         if self.is_ended() {
-            return Err(OpenFailure::signed_out());
+            return Err(Unacted::ended());
         }
+        let late = "The App did not answer in time.";
         let result = tokio::select! {
-            result = self.perform(app_id, action_id) => result,
-            () = deadline => Err(unfinished("The App did not answer in time.")),
-            () = ending => Err(OpenFailure::signed_out()),
+            // An answer that is there counts.
+            biased;
+            result = self.perform(app_id, asked) => result,
+            () = deadline => {
+                Err(Unacted::new(Why::Late, OpenFailure::PACKAGE_UNAVAILABLE, late))
+            }
+            () = ending => Err(Unacted::ended()),
         };
-        if result.as_ref().is_err_and(|why| why.session_refused) {
+        let unacted = match result {
+            Ok((acted, engine)) => {
+                // What the App said stands, whatever ends meanwhile.
+                if let Some(engine) = engine {
+                    tokio::time::sleep(DRAIN).await;
+                    drop(engine);
+                }
+                return Ok(acted);
+            }
+            // The end stops the engine too, and may be heard of that way
+            // first.
+            Err(it) if it.why == Why::Unfinished && self.is_ended() => Unacted::ended(),
+            Err(unacted) => unacted,
+        };
+        if unacted.why == Why::Refused {
             self.events.unauthorized();
         }
-        result
+        Err(unacted)
     }
 
-    async fn perform(self: &Arc<Self>, app_id: &str, action_id: &str) -> Result<(), OpenFailure> {
-        // One at a time for an App: a second press waits for the first.
+    /// The App's answer, with the engine that gave it if that was started for
+    /// it.
+    async fn perform(
+        self: &Arc<Self>,
+        app_id: &str,
+        asked: Act,
+    ) -> Result<(Acted, Option<Drains<'_>>), Unacted> {
+        // One at a time for an App: a second one waits for the first.
         let turn = self.state().turns.entry(app_id.into()).or_default().clone();
-        let _turn = turn.lock().await;
+        let turn = turn.lock_owned().await;
         let request_id = random_suffix();
-        let action = json!({
-            "requestId": request_id,
-            "actionId": action_id,
-            "source": { "kind": MENU_BAR },
-        });
+        let Act { acts, mut action } = asked;
+        action.insert("requestId".into(), request_id.as_str().into());
+        let action = Value::Object(action);
         let mut room = None;
         loop {
             // Before each way on: the user may have taken the capability
             // back while this waited.
-            let app = self.may_act(app_id).await?;
-            match self.next(app_id, &request_id, &action, room.is_some())? {
-                Next::Session(answer) => return worked(answer.await),
+            let app = self.may_act(app_id, acts).await?;
+            match self.next(app_id, acts, &request_id, &action, room.is_some())? {
+                Next::Session(answer) => return Ok((acted(answer.await, true)?, None)),
                 Next::Opening(mut opening) => {
                     // Opened or not, the next look tells.
                     let _ = opening.wait_for(Option::is_some).await;
                 }
                 Next::Room => {
-                    let permit = self.engines.clone().acquire_owned().await;
-                    room = Some(permit.map_err(|_| OpenFailure::signed_out())?);
+                    let permit = self.account.action_room.clone().acquire_owned().await;
+                    room = Some(permit.map_err(|_| Unacted::ended())?);
                 }
                 Next::Engine(acting) => {
                     let give_up = acting.give_up.clone();
-                    return tokio::select! {
-                        result = self.act_alone(&acting.runs, &app, &request_id, action) => result,
-                        () = give_up.notified() => Err(unfinished("The App opened.")),
+                    let alone = self.act_alone(&acting.runs, &app, acts, &request_id, action);
+                    let acted = tokio::select! {
+                        biased;
+                        acted = alone => acted?,
+                        () = give_up.notified() => {
+                            return Err(Unacted::unfinished("The App opened."));
+                        }
                     };
+                    let drains = Drains {
+                        _acting: acting,
+                        _room: room,
+                        _turn: turn,
+                    };
+                    return Ok((acted, Some(drains)));
                 }
             }
         }
     }
 
-    /// The App, if its menu bar item may act now.
-    async fn may_act(&self, app_id: &str) -> Result<AppDescription, OpenFailure> {
+    /// The App, if it may act so now.
+    async fn may_act(&self, app_id: &str, acts: &Acts) -> Result<AppDescription, OpenFailure> {
         let (origin, token) = (&self.account.origin, &self.account.token);
         let app = describe(&self.instances, origin, token, app_id).await?;
         let native = app.runtime()? == Runtime::Native;
-        if app.app_id != app_id || !native || !app.native_grants.holds(MENU_BAR) {
-            return Err(OpenFailure::new(
-                OpenFailure::NOT_FOUND,
-                "The App has no menu bar item now.",
-            ));
+        if app.app_id != app_id || !native || !app.native_grants.holds(acts.capability) {
+            let why = format!("The App does not hold {} now.", acts.capability);
+            return Err(OpenFailure::new(OpenFailure::NOT_FOUND, why));
         }
         Ok(app)
     }
@@ -158,29 +294,32 @@ impl AppSessions {
     fn next(
         &self,
         app_id: &str,
+        acts: &'static Acts,
         request_id: &str,
         action: &Value,
         room: bool,
-    ) -> Result<Next<'_>, OpenFailure> {
+    ) -> Result<Next<'_>, Unacted> {
         let app = Runs::App(app_id.to_owned());
         let mut state = self.state();
         if self.is_ended() {
-            return Err(OpenFailure::signed_out());
+            return Err(Unacted::ended());
         }
         if let Some(session) = state.session_of(&app) {
             let running = state.running.get_mut(&session).expect("it runs");
-            if !running.answers {
+            if !running.answers.contains(&acts) {
                 // Opened before the user granted the capability: its engine
                 // keeps the grant it started with.
-                return Err(OpenFailure::new(
+                return Err(Unacted::new(
+                    Why::OpenedBefore,
                     OpenFailure::OPENED_BEFORE,
                     "The App runs without the capability.",
                 ));
             }
             let (answer, answered) = oneshot::channel();
-            running.waits.insert(request_id.to_owned(), answer);
+            let waits = Waits { acts, answer };
+            running.waits.insert(request_id.to_owned(), waits);
             drop(state);
-            self.runner.send(&session, ACTION_EVENT, action.clone());
+            self.runner.send(&session, acts.event, action.clone());
             return Ok(Next::Session(answered));
         }
         if let Some(opening) = state.opening.get(&app) {
@@ -202,40 +341,45 @@ impl AppSessions {
         self: &Arc<Self>,
         runs: &Runs,
         app: &AppDescription,
+        acts: &'static Acts,
         request_id: &str,
         action: Value,
-    ) -> Result<(), OpenFailure> {
+    ) -> Result<Acted, Unacted> {
         let opened = self.package(app).await?;
         // The package may have taken a while: its rules are those of its
         // deployment.
-        let now = self.may_act(&app.app_id).await?;
+        let now = self.may_act(&app.app_id, acts).await?;
         if now.deployment_id != opened.app.deployment_id {
-            return Err(unfinished("The App changed while it started."));
+            return Err(Unacted::unfinished("The App changed while it started."));
         }
         let (answer, answered) = oneshot::channel();
         let purpose = Purpose::Action {
-            surface: ACTION_SURFACE,
+            acts,
             action,
             request_id: request_id.to_owned(),
             answer,
         };
         self.run_native(runs, opened, None, purpose).await?;
-        let answer = answered.await;
-        if answer.is_ok() {
-            tokio::time::sleep(DRAIN).await;
-        }
-        worked(answer)
+        acted(answered.await, false)
     }
 
     /// `session`'s App answered the action `request_id`; whether anyone
     /// waited for it.
-    pub(super) fn answered(&self, session: &str, request_id: &str, ok: bool) -> bool {
-        let waits = self
-            .state()
-            .running
-            .get_mut(session)
-            .and_then(|running| running.waits.remove(request_id));
-        waits.is_some_and(|answer| answer.send(ok).is_ok())
+    pub(super) fn answered(
+        &self,
+        session: &str,
+        acts: &Acts,
+        request_id: &str,
+        answer: Value,
+    ) -> bool {
+        let waits = {
+            let mut state = self.state();
+            let waits = state.running.get_mut(session).map(|it| &mut it.waits);
+            // An action is answered as it was asked.
+            let waits = waits.filter(|it| it.get(request_id).is_some_and(|it| it.acts == acts));
+            waits.and_then(|it| it.remove(request_id))
+        };
+        waits.is_some_and(|it| it.answer.send(answer).is_ok())
     }
 
     /// App `app_id` opens, and is listed as opening: waits until no engine
@@ -271,15 +415,10 @@ impl AppSessions {
     }
 }
 
-fn unfinished(why: &str) -> OpenFailure {
-    OpenFailure::new(OpenFailure::PACKAGE_UNAVAILABLE, why)
-}
-
-/// What an App's answer comes to; none when its engine ended.
-fn worked(answer: Result<bool, oneshot::error::RecvError>) -> Result<(), OpenFailure> {
+/// The App's answer; none when its engine ended.
+fn acted(answer: Result<Value, oneshot::error::RecvError>, open: bool) -> Result<Acted, Unacted> {
     match answer {
-        Ok(true) => Ok(()),
-        Ok(false) => Err(unfinished("The App says it failed.")),
-        Err(_) => Err(unfinished("The App ended.")),
+        Ok(answer) => Ok(Acted { answer, open }),
+        Err(_) => Err(Unacted::unfinished("The App ended.")),
     }
 }

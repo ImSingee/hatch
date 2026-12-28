@@ -169,7 +169,9 @@ Design commands for an agent that cannot see the screen or answer prompts:
   a secret once, deletes dependent records). `hatch help` must work offline.
 - Bounded and complete: lists support `--limit` and `--cursor` and print the
   next cursor; requests honor `--timeout` and cancellation. Secrets are
-  printed only by the create or rotate command that mints them.
+  printed only by the create or rotate command that mints them. The one
+  exception is an App's webhook secret, which `hatch app task webhook-secret`
+  prints at any time.
 
 Add durable tests for argument mapping and input rejection, and run each new
 command against a local instance before declaring the work complete.
@@ -337,6 +339,10 @@ Use PascalCase for components (`DashboardCard.tsx`), camelCase for hooks/utiliti
   module (or the composition root) pass callbacks into the lower-level one.
 - Tests may use `import()` after `vi.resetModules()`, `vi.stubEnv()`, or
   `vi.mock()` to load a fresh module instance.
+- The one exception outside tests is
+  `packages/hatch-platform-ui/app/screens/lazy-screens.tsx`: `nsh package`
+  makes a file of each screen it loads with `import()`, so a browser downloads
+  only the screen it shows. The lint exemption stays in that file.
 
 ### Page titles
 

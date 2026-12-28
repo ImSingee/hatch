@@ -290,7 +290,9 @@ response names the `image_model_id` used. `GetImageModel`, `SetImageModel`,
 selection, have been removed without aliases; the CLI ships with the platform.
 `ModelService/ListModels` lists every provider model with its kind (paged like
 `ListDashboards`) and `SetModelKind` moves one between `chat` and `image`, the
-same change the Web model form's Category field makes. All accept every
+same change the Web model form's Category field makes. `UpdateModel` takes
+`kind` too, for one change together with the model's other fields; an image
+model takes no chat setting. All accept every
 credential type. `SetAppIcon` takes either image bytes (its own 4 MiB message ceiling) or a candidate id. `Resource`
 gains the optional `icon_path` for Apps with an icon. Image bytes are fetched
 over plain authenticated HTTP, not RPC. See [App icons](app-icons.md).
@@ -323,13 +325,40 @@ or never-deployed App answers `CONFLICT`; an unknown doc answers `NOT_FOUND`.
 Rollback serves the docs of the restored deployment. See `hatch app docs` in
 the [CLI README](../packages/hatch-cli/README.md).
 
+### AI provider errors
+
+`ProviderService` and `ModelService` answer what a form has to tell apart with
+codes of their own: `PROVIDER_MODEL_EXISTS` (the provider has the model
+already), `PROVIDER_HAS_IMAGE_MODELS` (the new API type cannot generate images)
+and `PROVIDER_NEEDS_CHAT_MODEL` (`TestProvider` without an enabled chat model)
+are `aborted`, logical HTTP 409. `ListRemoteModels` fails with
+`PROVIDER_UNREACHABLE`, `PROVIDER_LIST_REFUSED` or `PROVIDER_LIST_UNUSABLE` (it
+answered, though not with a model list, as at a wrong base URL), all
+`invalid_argument`, 400. A `ProviderListRefused` detail beside
+`PROVIDER_LIST_REFUSED` holds the HTTP status and the provider's own words,
+without the key.
+
+### Notification settings errors
+
+`NotificationService` answers what a client cannot know beforehand with codes
+of their own: `NOTIFICATION_DEVICE_PUSH_OFF` (`UpdateDestination` would enable
+a device whose user turned push off in its app) and
+`NOTIFICATION_AGENT_NO_MODEL` (`CreateResponseRoute`, or an
+`UpdateResponseRoute` that changes the target, to the Agent without any AI
+model) are `aborted`, logical HTTP 409. `APNS_KEY_INVALID` (the private key
+is not an APNs `.p8` key) is `invalid_argument`, 400.
+
 ### Dashboard layouts
 
 `SaveDashboardLayout` saves the widgets and all three layouts of a dashboard as
 one change, like the web editor's Save, through the same domain service.
 `expected_revision` is the `revision` of the `GetDashboard` answer the draft
 started from; when the dashboard has moved on, nothing is saved and the call
-fails with `DASHBOARD_CHANGED` (`aborted`, logical HTTP 409). New widgets carry
+fails with `DASHBOARD_CHANGED` (`aborted`, logical HTTP 409). At the expected
+revision, widgets their Apps no longer offer fail the call with
+`DASHBOARD_WIDGET_UNAVAILABLE` (`aborted`, logical HTTP 409). Its message and a
+`DashboardWidgetsUnavailable` detail name all of them: the draft can be saved
+without them. New widgets carry
 an id of the client's choice and come back with a placement id. A placement
 the request neither lists nor removes stays as it is, because it can be one
 `GetDashboard` leaves out. Without `exact` the platform moves and resizes what
@@ -403,7 +432,8 @@ return the App's `AppNativeGrants`: the catalog version, whether the live
 deployment has a native frontend, and each capability the live deployment
 declares (in declaration order) or a grant names, with its `state`
 (`granted`, `ungranted`, `lapsed` for a grant whose param values the live
-deployment declares none of, or `undeclared` for a grant kept from a
+deployment declares none of (a capability whose lesser access has no values,
+`device-http`, stays `granted` without them), or `undeclared` for a grant kept from a
 deployment that declared it; neither of the last two is in effect), declared params, `sensitive`, and the grant
 (params, params in effect, time, `granted_by`: a user id or `agent`).
 
@@ -503,18 +533,40 @@ answers, and a Run without one gets `CONFLICT`.
   (`failed_precondition`, logical HTTP 409). An API key or a Run is no
   session, so with those `current` is false everywhere and any session of the
   user can be signed out.
+- `ChangePassword` checks the current password, stores the new one (8 to 128
+  characters) and signs out every login session but the one that authenticates
+  the call; for an API key or a Run that is every session. API keys keep
+  working. The session that stays keeps its ID and what is registered for it.
+  In a browser, whose session is a cookie, the answer sets a new one
+  (`Set-Cookie`, the only RPC that does) and a copy of the old one stops
+  working. A Bearer session keeps its token, as its holder could not be
+  handed another, so somebody who copied that token is not signed out;
+  signing out of that session ends it. `PASSWORD_INCORRECT` and
+  `PASSWORD_NOT_SET` are `failed_precondition`, logical HTTP 409. Of two
+  changes at once one is refused with `CONFLICT`.
+- `ListApiKeys`, `CreateApiKey` and `RevokeApiKey` manage the user's API keys.
+  Only the answer of `CreateApiKey` holds the key. A key can revoke itself.
+- `ListPasskeys`, `RenamePasskey` and `DeletePasskey` manage the user's
+  passkeys. Adding one is a WebAuthn ceremony of Better Auth in a browser.
 - `GetHomepage` and `SetHomepage` read and replace the page the platform opens
   on: a built-in page, a dashboard, or an App (by id or slug) with an optional
   entry point. A target that is gone or has no page is refused with
   `HOMEPAGE_UNAVAILABLE` (`failed_precondition`, logical HTTP 409); one that
   goes away later is kept and read with `available: false`.
 
-### Agent Runner status and stored build logs
+### Agent Runner status and what is stored with a version
 
 `GetAgentRunnerStatus` returns the connected Agent Runners, the Agent runs in
 progress and the state of their leases, as Settings → Agent runner shows them.
 `GetAppReleaseBuildLog` returns the build log stored with a version of an
 App's history; for versions older than deployments it is the only one.
+`GetAppReleaseArtifact` streams what the version was built into as a gzipped
+tar: a description (file name, size, SHA-256), then its chunks. Each entry of
+the history `GetApp` returns (`view.deployments`) says what can be done with
+the version: `canRollback` with `rollbackBlockedCode` (`database`, `dataTable`
+or `databases`, the reason in `rollbackBlockedReason`), `dataSchemaMismatch`,
+`sourceOnMaster` (its commit can be built again; `null` when that could not be
+told), `hasBuildLog` and `hasArtifact`.
 
 ### App cron jobs
 

@@ -1,6 +1,9 @@
 package dev.hatch.shell
 
+import dev.hatch.app.core.AppAction
+import dev.hatch.app.core.AppScope
 import dev.hatch.app.core.NativeConsentEntry
+import java.io.File
 import java.io.IOException
 import java.net.URI
 import kotlinx.coroutines.CancellationException
@@ -28,11 +31,26 @@ interface ShellServices {
     /** Shows the open source notices of what the app bundles. */
     fun showLicenses(): Boolean
 
+    /** Puts [text] on the clipboard, in place of what is there; whether it is there now. */
+    fun copy(text: String): Boolean
+
     /** What the account's user allows its Apps on this device. */
     suspend fun consents(account: DeviceAccount): List<NativeConsentEntry>
 
     /** Takes one of those back, with what the App kept by it; false when that could not be written. */
     suspend fun withdraw(account: DeviceAccount, appId: String, capability: String): Boolean
+
+    /** Ends the server of the App in [session], if it has one. */
+    fun stopServer(session: String)
+
+    /** Whether the launcher takes a shortcut from the app. */
+    val takesActions: Boolean
+
+    /** What the App offers the account outside its window now. Throws [IOException] where that cannot be learnt. */
+    suspend fun actions(account: DeviceAccount, appId: String): List<AppAction>
+
+    /** Asks the launcher to put one of those on the home screen; whether that now asks the user. */
+    suspend fun pin(account: DeviceAccount, appId: String, name: String): Boolean
 
     /** The user's language as the instance stores it, null to follow the device: kept for the engines after this one ([language]). */
     fun languageChanged(language: String?)
@@ -40,8 +58,12 @@ interface ShellServices {
     /** The language [languageChanged] gave last, for `hello`. */
     val language: String?
 
-    /** The running engine's theme was read: whether it is a dark one. */
-    fun themeRead(isDark: Boolean)
+    /**
+     * What the status bar lies on, and what shows until the engine draws: the
+     * theme of the App that has the screen, else the user's own. [below] is
+     * what the navigation bar lies on.
+     */
+    fun groundRead(ground: ThemeGround, below: ThemeGround)
 
     /**
      * The App sessions of [origin] ended and its account signs out: what its
@@ -74,13 +96,17 @@ class PlatformEngineHost(
     private val scope: CoroutineScope,
     /** The app's announcements; null in a build without a central server. */
     private val announcements: AnnouncementFeed? = null,
+    /** In the app made for one App: its links. */
+    private val standalone: StandaloneLinks? = null,
+    /** Where the account's Apps keep what they save, on a signed-in engine; the themes they had last go there too. */
+    accountDirectory: File? = null,
 ) {
     /** A refused call: NSH rejects it with this message. */
     class Refusal(message: String) : Exception(message)
 
     /**
      * The contract minor the UI said in `hello`, null before it and for one that said none: what a UI older than this
-     * host does not know is held back by it ("Contract version"). Nothing is yet.
+     * host does not know is held back by it ("Contract version"), see [mayBeCovered] and [offersServers].
      */
     var uiMinor: Int? = null
         private set
@@ -92,12 +118,6 @@ class PlatformEngineHost(
     /** The check of the session that is out, and the token it asks about. */
     private var checking: Pair<String, Job>? = null
 
-    /** The theme sent last, which read it came from, and the newest read. */
-    private var theme: Map<String, Any?>? = null
-    private var themeKept = 0
-    private var themeRead: Job? = null
-    private var themeReads = 0
-
     /**
      * The App sessions of a signed-in engine, which it opens with
      * `apps.open`; every one ends when the engine stops. Null for the picker,
@@ -105,14 +125,37 @@ class PlatformEngineHost(
      * answers that no App runs here.
      */
     var apps: AppSessions? = null
+        set(value) {
+            field = value
+            value?.themes = themes
+        }
 
     /** The optional capabilities this engine's host implements: push only with a provider, announcements only with a central server. */
-    val implemented: Set<Capability> = implemented(push = services.push != null, announcements = announcements != null)
+    val implemented: Set<Capability> =
+        implemented(push = services.push != null, announcements = announcements != null, actions = services.takesActions).let {
+            if (standalone == null) it else StandaloneApp.capabilities(it)
+        }
 
     /** The calls the engine may make: the app registers handlers for these only, and its grant names no other ([PlatformGrant]). */
-    val handled: List<HostCall> = handled(role, implemented)
+    val handled: List<HostCall> = handled(role, implemented, standalone != null)
 
     private val origin: String? = (role as? Role.SignedIn)?.origin
+
+    /** The themes of a signed-in engine and its Apps. */
+    val themes: EngineThemes? =
+        origin?.let { origin ->
+            EngineThemes(
+                origin,
+                standalone?.app?.id,
+                client,
+                accountDirectory,
+                scope,
+                token = { instances.session(origin)?.first },
+                ownRead = { events.send(HostEvent.Theme.wire, mapOf("theme" to it.nsh)) },
+                appChanged = { appId, theme -> apps?.themeChanged(appId, theme) },
+                groundRead = services::groundRead,
+            )
+        }
 
     /**
      * Ends the engine's part: nothing it asked for afterwards runs. A
@@ -123,14 +166,16 @@ class PlatformEngineHost(
     fun stop(keepSignIn: Boolean = false) {
         if (running) announcements?.engineStopped()
         running = false
-        themeRead?.cancel()
+        themes?.stop()
         apps?.endAll(AppSessions.Reason.SIGNED_OUT)
         if (role == Role.Picker && !keepSignIn) instances.cancelSignIn()
     }
 
-    /** Starts reading the instance's theme, before the engine asks for it. */
+    /** Starts reading the platform UI's theme, before the engine asks for it. */
     fun start() {
-        refreshTheme()
+        // An app made for one App starts on the one it had last.
+        themes?.tellGround()
+        refreshThemes()
     }
 
     // Calls
@@ -168,7 +213,8 @@ class PlatformEngineHost(
                 // NSH keeps the event until the UI listens.
                 events.send(HostEvent.WindowChanged.wire, folds.hello())
                 announcements?.let { events.send(HostEvent.AnnouncementsChanged.wire, it.hello()) }
-                HostContract.hello(role, implemented, "Hatch", hostVersion, services.language)
+                val hello = HostContract.hello(role, if (offersServers) implemented else implemented - Capability.Servers, "Hatch", hostVersion, services.language)
+                if (standalone == null) hello else hello + ("app" to standalone.app.json)
             }
             HostCall.SessionGet -> origin?.let { instances.sessionAnswer(it) }
             HostCall.SessionExpired -> {
@@ -178,7 +224,11 @@ class PlatformEngineHost(
             HostCall.SessionSignOut -> signOut()
             HostCall.UrlOpen -> mapOf("opened" to open(input))
             HostCall.ThemeChanged -> {
-                refreshTheme()
+                themes?.refresh(apps?.nativeApps.orEmpty(), always = true)
+                null
+            }
+            HostCall.ThemeShown -> {
+                themes?.shows((input["appId"] as? String)?.takeIf(AppScope::isAppId))
                 null
             }
             HostCall.LanguageChanged -> {
@@ -186,6 +236,7 @@ class PlatformEngineHost(
                 null
             }
             HostCall.LicensesShow -> mapOf("opened" to services.showLicenses())
+            HostCall.ClipboardWrite -> mapOf("copied" to services.copy(text(input, "text", max = MAX_COPIED)))
             HostCall.ConsentsList ->
                 mapOf(
                     "consents" to
@@ -194,11 +245,21 @@ class PlatformEngineHost(
                         } catch (error: IOException) {
                             throw Refusal(error.message ?: "The consents cannot be read.")
                         }.map {
-                            mapOf("appId" to it.appId, "capability" to it.capability, "at" to it.at?.toString())
+                            mapOf("appId" to it.appId, "capability" to it.capability, "params" to it.params, "at" to it.at?.toString())
                         }
                 )
             HostCall.ConsentsWithdraw ->
                 mapOf("withdrawn" to services.withdraw(account(), text(input, "appId"), text(input, "capability")))
+            HostCall.ActionsList ->
+                mapOf(
+                    "actions" to
+                        try {
+                            services.actions(account(), text(input, "appId"))
+                        } catch (error: IOException) {
+                            throw Refusal(error.message ?: "The App's actions cannot be read.")
+                        }.map { mapOf("name" to it.name, "title" to it.title) }
+                )
+            HostCall.ActionsPin -> mapOf("asked" to services.pin(account(), text(input, "appId"), text(input, "name")))
             HostCall.InstancesChoose -> {
                 instances.delegate?.startEngine(Role.Picker)
                 mapOf("opened" to true)
@@ -212,10 +273,7 @@ class PlatformEngineHost(
                 instances.cancelSignIn(text(input, "attemptId"))
                 null
             }
-            HostCall.ThemeGet -> {
-                themeRead?.join()
-                mapOf("ok" to true, "theme" to theme)
-            }
+            HostCall.ThemeGet -> mapOf("ok" to true, "theme" to themes?.ownTheme()?.nsh)
             // The platform UI draws its own title and keeps its own route.
             HostCall.NavSetTitle, HostCall.NavSetRoute -> mapOf("ok" to true)
             // The flat envelope every App host call answers with (`docs/app-native-runtime.md`).
@@ -230,6 +288,12 @@ class PlatformEngineHost(
                 val request =
                     AppOpenRequest.read(input)
                         ?: return AppSessions.answer(AppOpenFailure(AppOpenFailure.NOT_FOUND, "apps.open needs { appId, slug, name, runtime }."))
+                if (standalone != null) {
+                    if (request.appId != standalone.app.id) {
+                        return AppSessions.answer(AppOpenFailure(AppOpenFailure.NOT_FOUND, "This app runs one App."))
+                    }
+                    request.slug?.let(standalone::learned)
+                }
                 apps?.open(request) ?: AppSessions.answer(AppOpenFailure.signedOut("No App runs here."))
             }
             HostCall.AppsAttach -> {
@@ -238,7 +302,7 @@ class PlatformEngineHost(
                 mapOf("attached" to (apps?.attach(sessionId, viewId) ?: false))
             }
             HostCall.AppsClose -> {
-                apps?.close(text(input, "sessionId"))
+                apps?.close(text(input, "sessionId"), byUser = input["byUser"] == true)
                 null
             }
             HostCall.WidgetsUnits -> {
@@ -257,6 +321,10 @@ class PlatformEngineHost(
                 push().set(signedIn(), enabled).json
             }
             HostCall.PushOpenSettings -> mapOf("opened" to push().openSettings())
+            HostCall.ServersStop -> {
+                services.stopServer(text(input, "sessionId"))
+                null
+            }
             HostCall.NotificationsDeleted,
             HostCall.CameraCapture,
             HostCall.StandaloneGet,
@@ -293,6 +361,33 @@ class PlatformEngineHost(
         folds.read(regions)?.let { events.send(HostEvent.WindowChanged.wire, it) }
     }
 
+    /**
+     * Whether an App may fill the screen over this engine's UI. An older one
+     * would mark what arrives under the App as read, so with it Apps are
+     * offered no full screen.
+     */
+    val mayBeCovered: Boolean
+        get() = (uiMinor ?: 0) >= HostContract.COVERED_MINOR
+
+    /** An App lies over the UI now, or no longer does: `covered`. */
+    fun covered(covered: Boolean) {
+        if (running) events.send(HostEvent.Covered.wire, mapOf("covered" to covered))
+    }
+
+    /** Whether the Apps may have a server on the device: an older UI neither shows which do, nor can end one. */
+    val offersServers: Boolean
+        get() = (uiMinor ?: 0) >= HostContract.SERVERS_MINOR
+
+    /** What the Apps' servers are changed: `servers.changed`, without those that only wait for their App to be shown. */
+    fun serversChanged(served: List<DeviceHttpServed>) {
+        if (!running || !offersServers || HostCall.ServersStop !in handled) return
+        val listed =
+            served.filter { it.isReachable || it.state.inBackground }.map {
+                mapOf("sessionId" to it.session, "appId" to it.appId, "reachable" to it.isReachable, "reason" to it.state.reason?.id)
+            }
+        events.send(HostEvent.ServersChanged.wire, mapOf("servers" to listed))
+    }
+
     /** The announcements to show changed: `announcements.changed`. */
     fun announcementsChanged(payload: Map<String, Any?>) {
         if (running) events.send(HostEvent.AnnouncementsChanged.wire, payload)
@@ -304,9 +399,9 @@ class PlatformEngineHost(
         events.send(HostEvent.PushChanged.wire, state.json)
     }
 
-    private fun text(input: Map<*, *>, key: String): String {
+    private fun text(input: Map<*, *>, key: String, max: Int = 2048): String {
         val value = input[key] as? String
-        if (value == null || value.toByteArray().size > 2048) throw Refusal("$key must be a string.")
+        if (value == null || value.toByteArray().size > max) throw Refusal("$key must be a string.")
         return value
     }
 
@@ -380,34 +475,15 @@ class PlatformEngineHost(
         return services.open(text, inApp)
     }
 
-    // Theme
+    // Themes
 
     /**
-     * Reads the user's theme again, and keeps and sends it unless a read
-     * begun after it was kept. A read that brings none ends with the ones
-     * before it: who waits for the newest gets what they bring.
+     * Reads the platform UI's theme and that of each App that runs again: this
+     * device hears of no change made elsewhere. What changed is sent to what
+     * is drawn in it.
      */
-    fun refreshTheme() {
-        val origin = origin ?: return
-        if (!running) return
-        val token = instances.session(origin)?.first ?: return
-        themeReads += 1
-        val read = themeReads
-        val previous = themeRead
-        themeRead =
-            scope.launch(CallScope.none) {
-                val fetched = client.theme(origin, token)
-                if (fetched == null) {
-                    previous?.join()
-                    return@launch
-                }
-                if (!running || read < themeKept) return@launch
-                themeKept = read
-                theme = fetched.nsh
-                events.send(HostEvent.Theme.wire, mapOf("theme" to fetched.nsh))
-                apps?.setTheme(fetched.nsh)
-                services.themeRead(fetched.isDark)
-            }
+    fun refreshThemes() {
+        if (running) themes?.refresh(apps?.nativeApps.orEmpty(), always = false)
     }
 
     // From the host
@@ -461,8 +537,10 @@ class PlatformEngineHost(
                 Capability.Widgets,
                 Capability.SessionSignOut,
                 Capability.Theme,
+                Capability.AppThemes,
                 Capability.Language,
                 Capability.Licenses,
+                Capability.ClipboardWrite,
                 Capability.Consents,
                 Capability.Instances,
                 Capability.InstancesChoose,
@@ -470,12 +548,13 @@ class PlatformEngineHost(
                 Capability.Window,
                 Capability.Downloads,
                 Capability.Pages,
+                Capability.Servers,
             )
 
-        /** The optional capabilities, with `push` when a provider is plugged in and `announcements` when the build has a central server. */
-        fun implemented(push: Boolean, announcements: Boolean = false): Set<Capability> =
+        /** The optional capabilities, with `push` when a provider is plugged in, `announcements` when the build has a central server and `actions` when the launcher takes shortcuts. */
+        fun implemented(push: Boolean, announcements: Boolean = false, actions: Boolean = false): Set<Capability> =
             IMPLEMENTED +
-                listOfNotNull(Capability.Push.takeIf { push }, Capability.Announcements.takeIf { announcements })
+                listOfNotNull(Capability.Push.takeIf { push }, Capability.Announcements.takeIf { announcements }, Capability.Actions.takeIf { actions })
 
         /** Calls this host does not serve yet: no engine gets them, whatever its role, and `hello` lists no capability for them. */
         val NOT_SERVED: Set<HostCall> =
@@ -491,10 +570,15 @@ class PlatformEngineHost(
                 HostCall.MenuBarOpenAtLogin,
             )
 
+        /** The longest text `clipboard.write` takes, in bytes. */
+        internal const val MAX_COPIED = 262_144
+
         private val OPENABLE = setOf("https", "http", "mailto", "tel")
 
-        /** The calls an engine of [role] may make, given what its host [implemented]. */
-        fun handled(role: Role, implemented: Set<Capability> = IMPLEMENTED): List<HostCall> =
-            HostCall.entries.filter { it !in NOT_SERVED && HostContract.allows(it, role, implemented) }
+        /** The calls an engine of [role] may make, given what its host [implemented]; [standalone]: in the app made for one App. */
+        fun handled(role: Role, implemented: Set<Capability> = IMPLEMENTED, standalone: Boolean = false): List<HostCall> =
+            HostCall.entries.filter {
+                it !in NOT_SERVED && !(standalone && it in StandaloneApp.REFUSED) && HostContract.allows(it, role, implemented)
+            }
     }
 }

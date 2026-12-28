@@ -1,10 +1,10 @@
 /**
- * The section's settings, as the phone shows them: push on this device
- * (through the host, `hatch.host.push.*` 1.3) and this device's name on
- * the instance. Which notifications reach it is set with routes on the
- * web, but for the application of one App, which gets that App's.
+ * Push on this device (through the host, `hatch.host.push.*` 1.3) and this
+ * device's name on the instance: a part of the notification settings
+ * (`DeliverySettings`), and all of them in the application of one App, which
+ * gets that App's notifications.
  */
-import { cleanup, platform, untracked } from 'nsh';
+import { cleanup, effect, platform, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
@@ -29,12 +29,14 @@ import {
   signal,
 } from '@hatch/ui';
 import type { PushDevice } from '../core/notifications';
+import { mayBeDone } from '../core/errors';
 import { oneAtATime } from '../core/promises';
 import type { HostPush } from '../host/api';
 import type { PushState } from '../host/contract';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
-import { RetryNote } from './notification-parts';
+import { RetryNote } from './RetryNote';
+import type { Read } from './read';
 
 /** The longest device name the instance takes. */
 const MAX_NAME = 80;
@@ -43,9 +45,8 @@ type SettingsCtx = Pick<Ctx, 'host' | 'instance' | 'showsAt'>;
 
 export function NotificationSettings(props: {
   ctx: SettingsCtx;
-  /** Which notifications reach this device, in place of what is true of
-   * Hatch itself. */
-  note?: string;
+  /** Which notifications reach this device. */
+  note: string;
 }) {
   const push = props.ctx.host.push;
   props.ctx.showsAt(() => '/settings/notifications');
@@ -56,27 +57,37 @@ export function NotificationSettings(props: {
       ) : (
         <EmptyState
           icon={IconBell}
-          // A desktop host shows the system's notifications by itself.
-          title={
-            platform.desktop
-              ? t('notifications.settings.desktopTitle')
-              : t('notifications.settings.unavailableTitle')
-          }
-          description={
-            platform.desktop
-              ? t('notifications.settings.desktopDescription')
-              : t('notifications.settings.unavailableDescription')
-          }
+          title={pushUnavailable().title}
+          description={pushUnavailable().description}
         />
       )}
     </Page>
   );
 }
 
-function PushSettings(props: {
+/** What a host without push does instead. */
+export const pushUnavailable = () =>
+  // A desktop host shows the system's notifications by itself.
+  platform.desktop
+    ? {
+        title: t('notifications.settings.desktopTitle'),
+        description: t('notifications.settings.desktopDescription'),
+      }
+    : {
+        title: t('notifications.settings.unavailableTitle'),
+        description: t('notifications.settings.unavailableDescription'),
+      };
+
+export function PushSettings(props: {
   ctx: SettingsCtx;
   push: HostPush;
   note?: string;
+  /** Push was turned on or off here, or this device got another name: the
+   * instance has it otherwise now. */
+  onChanged?: () => void;
+  /** What else the page reads: a later answer may be of this device too, and
+   * its Refresh reads all of it. */
+  beside?: Pick<Read<unknown>, 'value' | 'asked'>;
 }) {
   const { ctx, push } = props;
   const state = signal<PushState | null>(null);
@@ -85,7 +96,10 @@ function PushSettings(props: {
   const device = signal<PushDevice | null | undefined>(undefined);
   const deviceFailed = signal<unknown>(null);
   const saving = signal(false);
-  const renaming = signal(false);
+  /** The device being named: another may take its place meanwhile. */
+  const renaming = signal<PushDevice | null>(null);
+  /** No answer came to a save: the device may have the name already. */
+  const unsure = signal(false);
   const name = signal('');
   const controller = new AbortController();
   cleanup(() => controller.abort());
@@ -120,7 +134,7 @@ function PushSettings(props: {
       device.set(undefined);
       deviceFailed.set(null);
       // No device to rename once push is off: the dialog and its draft go.
-      renaming.set(false);
+      renaming.set(null);
       name.set('');
     }
   };
@@ -134,7 +148,25 @@ function PushSettings(props: {
     }
   });
   void readState();
-  cleanup(push.onChanged(show));
+  const { beside } = props;
+  if (beside) {
+    let before: unknown = null;
+    effect(() => {
+      const next = beside.value();
+      // The first answer comes with this one's own.
+      if (before !== null) untracked(() => void readDevice());
+      before = next;
+    });
+    effect(() => {
+      if (beside.asked()) untracked(() => void readState());
+    });
+  }
+  cleanup(
+    push.onChanged((next) => {
+      show(next);
+      props.onChanged?.();
+    }),
+  );
 
   const askForSettings = async () => {
     const open = await AlertDialog.confirm({
@@ -176,6 +208,7 @@ function PushSettings(props: {
         return;
       }
       show(result);
+      props.onChanged?.();
     } catch (error) {
       Toast.error(t('notifications.settings.changeFailed'), errorText(error));
       void readState();
@@ -185,19 +218,21 @@ function PushSettings(props: {
   };
 
   const saveName = async () => {
-    const current = device();
+    const current = renaming();
     const next = name().trim().slice(0, MAX_NAME);
     if (!current || !next || saving()) return;
-    if (next === current.name) {
-      renaming.set(false);
+    if (next === current.name && !unsure()) {
+      renaming.set(null);
       return;
     }
     saving.set(true);
     try {
       await ctx.instance.renameDevice(current.id, next, controller.signal);
-      renaming.set(false);
+      renaming.set(null);
+      props.onChanged?.();
       await readDevice();
     } catch (error) {
+      if (mayBeDone(error)) unsure.set(true);
       if (!isCancelled(error))
         Toast.error(t('notifications.settings.renameFailed'), errorText(error));
     } finally {
@@ -295,31 +330,43 @@ function PushSettings(props: {
                 value={current().name}
                 onPress={() => {
                   name.set(current().name);
-                  renaming.set(true);
+                  unsure.set(false);
+                  renaming.set(current());
                 }}
               />
             </List>
           </Section>
         )}
       </If>
-      <Text size="sm" tone="muted">
-        {props.note ?? t('notifications.settings.routesNote')}
-      </Text>
+      {props.note ? (
+        <Text size="sm" tone="muted">
+          {props.note}
+        </Text>
+      ) : null}
       <Dialog
-        open={renaming()}
+        open={renaming() !== null}
         onOpenChange={(open) => {
-          if (!open) renaming.set(false);
+          if (!open) renaming.set(null);
         }}
+        // What was typed is left only by Cancel.
+        locked={saving() || name() !== renaming()?.name}
         title={t('notifications.settings.renameTitle')}
         description={t('notifications.settings.renameDescription')}
         actions={
-          <Button
-            label={t('notifications.settings.save')}
-            kind="primary"
-            loading={saving()}
-            disabled={!name().trim()}
-            onPress={() => void saveName()}
-          />
+          <>
+            <Button
+              label={t('notifications.cancel')}
+              disabled={saving()}
+              onPress={() => renaming.set(null)}
+            />
+            <Button
+              label={t('notifications.settings.save')}
+              kind="primary"
+              loading={saving()}
+              disabled={!name().trim()}
+              onPress={() => void saveName()}
+            />
+          </>
         }
       >
         <TextField

@@ -18,6 +18,7 @@ import {
   IconPlayerStop,
   IconRefresh,
   IconSend,
+  IconSettings,
   IconButton,
   IconX,
   If,
@@ -26,13 +27,12 @@ import {
   Stack,
   Switch,
   Text,
-  TextArea,
   TextField,
 } from '@hatch/ui';
-import type { MenuEntry } from '@hatch/ui';
-import { moveMentions, onlyMentions, trimMentioned } from '@hatch/ui/surfaces';
+import type { ComposerMention, ComposerMentions, MenuEntry } from '@hatch/ui';
+import { MentionField, onlyMentions, trimMentioned } from '@hatch/ui/surfaces';
 import { UiError } from '../core/errors';
-import { readParts } from '../core/mentions';
+import { MAX_MENTIONS, readParts } from '../core/mentions';
 import type { AppMention } from '../core/mentions';
 import type { ChatItem } from '../core/transcript';
 import type {
@@ -44,7 +44,7 @@ import type {
 import type { ChatState } from './chat-state';
 import { chatErrorText } from './context';
 import type { Ctx } from './context';
-import { levelOf, sameModel } from './models-state';
+import { levelOf, sameModel, searchModels } from './models-state';
 
 type EnvItem = Extract<ChatItem, { kind: 'env' }>;
 
@@ -132,6 +132,7 @@ export function EnvCard(props: { chat: ChatState; item: () => EnvItem }) {
             <Stack gap="sm">
               <TextField
                 kind="secret"
+                revealable
                 icon={IconKey}
                 label={variable().key}
                 description={variable().description || undefined}
@@ -387,22 +388,49 @@ function PendingRow(props: {
   );
 }
 
+/** What `@` offers in a message: the instance's Apps. */
+export function appMentions(ctx: Pick<Ctx, 'mentionApps'>) {
+  const { mentionApps } = ctx;
+  const options = computed(() =>
+    (mentionApps.apps() ?? []).map((app) => ({
+      id: app.id,
+      name: app.name,
+      detail: `/${app.slug}`,
+      src: (app.iconPath && mentionApps.icons()[app.iconPath]) || undefined,
+    })),
+  );
+  return (): ComposerMentions => ({
+    options: options(),
+    state: mentionApps.state(),
+    onOpen: () => void mentionApps.load(),
+    max: MAX_MENTIONS,
+    // The instance refuses a message of mentions alone.
+    needsText: true,
+    labels: {
+      list: t('chat.mention.label'),
+      loading: t('chat.mention.loading'),
+      failed: t('chat.mention.failed'),
+      empty: t('chat.mention.empty'),
+      noMatches: t('chat.mention.noMatches'),
+    },
+  });
+}
+
 /**
  * Messages sent while the Agent works, in send order, above the composer:
  * each can be edited (its text, whose mentions stay), sent now (stopping the
  * reply), switched between queue and steer, or cancelled until the run
  * takes it in. A paused tray waits for Resume.
  */
-export function PendingTray(props: { chat: ChatState }) {
-  const { chat } = props;
+export function PendingTray(props: { ctx: Ctx; chat: ChatState }) {
+  const { ctx, chat } = props;
+  const offered = appMentions(ctx);
   const editing = signal<PendingMessage | null>(null);
   const text = signal('');
   /** The Apps the text mentions; one the user edits is plain text again. */
-  const mentions = signal<AppMention[]>([]);
-  const type = (next: string) => {
-    mentions.set(moveMentions(untracked(text), next, untracked(mentions)));
-    text.set(next);
-  };
+  const mentions = signal<readonly ComposerMention[]>([]);
+  /** Those it had: they keep the slugs they were written with. */
+  const written = signal<readonly AppMention[]>([]);
   /** Why the last save failed, said in the dialog the user is in. */
   const failed = signal<unknown>(null);
   /** Says a failure where the user will see it: in the dialog while it is
@@ -412,9 +440,10 @@ export function PendingTray(props: { chat: ChatState }) {
     else chat.report(() => t('chat.pending.failed'), error);
   };
   const startEdit = (message: PendingMessage) => {
-    const written = readParts(message.content);
-    text.set(written.text);
-    mentions.set(written.mentions);
+    const read = readParts(message.content);
+    written.set(read.mentions);
+    text.set(read.text);
+    mentions.set(read.mentions);
     failed.set(null);
     editing.set(message);
   };
@@ -431,8 +460,12 @@ export function PendingTray(props: { chat: ChatState }) {
     const message = untracked(editing);
     if (!message || untracked(empty)) return;
     failed.set(null);
-    const written = trimMentioned(untracked(text), untracked(mentions));
-    chat.editPending(message, written).then(
+    const next = trimMentioned(untracked(text), untracked(mentions));
+    const change = {
+      text: next.text,
+      mentions: ctx.mentionApps.withSlugs(next.mentions, untracked(written)),
+    };
+    chat.editPending(message, change).then(
       (saved) => {
         // Another change to the tray was on its way: the dialog stays open
         // with the text, to save again.
@@ -515,11 +548,21 @@ export function PendingTray(props: { chat: ChatState }) {
             />
           }
         >
-          <TextArea
+          <MentionField
             label={t('chat.pending.editField')}
             value={text()}
-            onChange={type}
+            onChange={(value) => text.set(value)}
+            mentions={{
+              ...offered(),
+              // `save` knows of the message's files.
+              needsText: false,
+              value: mentions(),
+              onChange: (next) => mentions.set(next),
+            }}
+            onSubmit={save}
             maxLength={MAX_MESSAGE}
+            // oxlint-disable-next-line jsx-a11y/no-autofocus -- the user asked to edit it
+            autoFocus
           />
           <If when={failed() !== null}>
             <Text size="sm" tone="danger" selectable>
@@ -547,8 +590,12 @@ const LEVEL_LABEL: Record<ThinkingLevel, () => string> = {
  * the chat's own until the user picks others, which new chats on this device
  * start with too.
  */
-export function ModelMenu(props: { ctx: Ctx; chat: ChatState }) {
+export function ModelMenu(props: {
+  ctx: Ctx;
+  chat: Pick<ChatState, 'model' | 'pick' | 'report'>;
+}) {
   const { ctx, chat } = props;
+  const search = signal('');
   void ctx.models.load().catch(() => undefined);
   const current = computed(() => {
     const chosen = chat.model();
@@ -567,10 +614,14 @@ export function ModelMenu(props: { ctx: Ctx; chat: ChatState }) {
   // Built from the catalog and the choice alone: a reply streaming in leaves
   // an open menu in place.
   const items = computed((): MenuEntry[] => {
-    const models: readonly ModelChoice[] = ctx.models.catalog()?.models ?? [];
+    const models: readonly ModelChoice[] = searchModels(
+      ctx.models.catalog()?.models ?? [],
+      search(),
+    );
     const { shown, known, level } = current();
     const entries: MenuEntry[] = [];
-    if (known && level)
+    // A search is for a model: the level of the one in use steps aside.
+    if (known && level && !search().trim())
       entries.push(
         {
           label: t('chat.thinkingLevel'),
@@ -613,18 +664,46 @@ export function ModelMenu(props: { ctx: Ctx; chat: ChatState }) {
           }),
       });
     });
+    if (models.length === 0)
+      entries.push({
+        label: t('chat.noModelMatches'),
+        disabled: true,
+        onSelect: () => undefined,
+      });
     return entries;
   });
+  const manage = computed((): MenuEntry[] => [
+    'separator',
+    {
+      label: t('chat.manageModels'),
+      icon: IconSettings,
+      onSelect: () => {
+        ctx
+          .openUrl(`${ctx.instance.origin}/settings/providers`)
+          .catch((error) => chat.report(null, error));
+      },
+    },
+  ]);
   return (
     <If when={(ctx.models.catalog()?.models.length ?? 0) > 0}>
-      <Menu trigger="button" label={label()} items={items()} />
+      <Menu
+        trigger="button"
+        label={label()}
+        items={items()}
+        search={{
+          label: t('chat.searchModels'),
+          value: search(),
+          onChange: (value) => search.set(value),
+        }}
+        footer={manage()}
+      />
     </If>
   );
 }
 
 /** The chat's latest failure, above the composer, until it is dismissed
  * or the next message goes. */
-export function ChatProblem(props: { chat: ChatState }) {
+export function ChatProblem(props: { chat: Pick<ChatState, 'problem'> }) {
   const { chat } = props;
   return (
     <If when={chat.problem()}>

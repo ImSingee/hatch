@@ -1,10 +1,10 @@
 /**
  * One notification, as the phone's detail shows it: its states, the whole
- * content with its question or answer, its link, its summary and source,
- * and where it was delivered. It follows the platform events, so an edit,
+ * content with its question or answer, its link, its summary, source and
+ * data, where it and its answers were delivered, and its facts. It follows the platform events, so an edit,
  * an answer elsewhere or a delivery shows as it happens.
  */
-import { View, cleanup, untracked } from 'nsh';
+import { cleanup, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Badge,
@@ -29,6 +29,7 @@ import {
 } from '@hatch/ui';
 import * as CardUi from '@hatch/ui/card';
 import { UiError } from '../core/errors';
+import { contentRevision } from '../core/notifications';
 import type { NotificationDetail as Detail } from '../core/notifications';
 import { oneAtATime } from '../core/promises';
 import { notificationHeadline } from '../core/shared/content.gen';
@@ -36,6 +37,7 @@ import { contentToMarkup } from '../core/shared/text.gen';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
 import type { NotificationActions } from './Notifications';
+import { NotificationDeliveries } from './NotificationDeliveries';
 import {
   Drafted,
   NotificationBody,
@@ -43,14 +45,15 @@ import {
   asksInline,
   cardLabels,
   contentKey,
-  deliveryBadge,
-  destinationLabel,
+  exactTime,
+  kindName,
   notificationTime,
   priorityBadge,
   sourceLine,
+  sourceTypeLabel,
   statusBadge,
-  RetryNote,
 } from './notification-parts';
+import { RetryNote } from './RetryNote';
 
 export function NotificationDetail(props: {
   ctx: Ctx;
@@ -185,6 +188,43 @@ function Body(props: { item: () => Detail; actions: NotificationActions }) {
       return contentToMarkup(current.content);
     return null;
   };
+  const retry = (deliveryId: string) =>
+    actions.state.retry(untracked(item).id, deliveryId);
+  const facts = (): { label: string; value: string; mono?: boolean }[] => {
+    const current = item();
+    return [
+      {
+        label: t('notifications.fact.source'),
+        value: [sourceTypeLabel(current.sourceType), current.sourceName]
+          .filter(Boolean)
+          .join(' · '),
+      },
+      {
+        label: t('notifications.fact.kind'),
+        value: `${kindName(current)} (${current.kind})`,
+      },
+      {
+        label: t('notifications.fact.priority'),
+        value:
+          priorityBadge(current.priority)?.label ??
+          t('notifications.priority.normal'),
+      },
+      {
+        label: t('notifications.fact.occurred'),
+        value: exactTime(current.occurredAt),
+      },
+      {
+        label: t('notifications.fact.received'),
+        value: exactTime(current.createdAt),
+      },
+      {
+        label: t('notifications.fact.dedupeKey'),
+        value: current.dedupeKey ?? '',
+        mono: true,
+      },
+      { label: t('notifications.fact.id'), value: current.id, mono: true },
+    ].filter((fact) => fact.value);
+  };
   return (
     <Stack gap="lg" align="stretch">
       <Stack gap="sm" align="stretch">
@@ -267,13 +307,20 @@ function Body(props: { item: () => Detail; actions: NotificationActions }) {
       </Each>
       <If when={item().url}>
         {(url) => (
-          <Button
-            kind="default"
-            icon={IconExternalLink}
-            label={t('notifications.openLink')}
-            fullWidth
-            onPress={() => actions.openLink(url())}
-          />
+          <Stack gap="xs" align="stretch">
+            <Button
+              kind="default"
+              icon={IconExternalLink}
+              label={t('notifications.openLink')}
+              fullWidth
+              onPress={() => actions.openLink(url())}
+            />
+            <If when={item().autoOpenUrl}>
+              <Text size="sm" tone="muted">
+                {t('notifications.opensOnTap')}
+              </Text>
+            </If>
+          </Stack>
         )}
       </If>
       <If when={item().summary}>
@@ -305,65 +352,53 @@ function Body(props: { item: () => Detail; actions: NotificationActions }) {
           </Section>
         )}
       </If>
-      <Section
+      <If when={item().data}>
+        {(data) => (
+          <Section title={t('notifications.data')}>
+            <Card>
+              <Text mono size="sm" selectable>
+                {data()}
+              </Text>
+            </Card>
+          </Section>
+        )}
+      </If>
+      {/* Every round's, also after an edit asked a new question or removed
+          the form: a failed one can still be retried. */}
+      <If when={item().response || item().responseDeliveries.length > 0}>
+        <NotificationDeliveries
+          title={t('notifications.answerDeliveries', {
+            count: String(item().responseDeliveries.length),
+          })}
+          none={t('notifications.noAnswerDeliveries')}
+          deliveries={item().responseDeliveries}
+          retry={retry}
+        />
+      </If>
+      <NotificationDeliveries
         title={t('notifications.deliveries', {
           count: String(item().deliveries.length),
         })}
-      >
-        <If
-          when={item().deliveries.length > 0}
-          else={
-            <Text size="sm" tone="muted">
-              {t('notifications.noDeliveries')}
-            </Text>
-          }
-        >
-          <Card gap="md">
-            <Each of={item().deliveries} key={(delivery) => delivery.id}>
-              {(delivery, index) => (
-                <Stack gap="md" align="stretch">
-                  <If when={index() > 0}>
-                    <View class="h-px self-stretch bg-hairline" />
-                  </If>
-                  <Stack gap="xs" align="stretch">
-                    <Row gap="sm" justify="between">
-                      <Stack gap="none" grow>
-                        <Text weight="strong">
-                          {delivery().destinationName}
-                        </Text>
-                        <Text size="sm" tone="muted">
-                          {delivery().attempts > 1
-                            ? t('notifications.deliveryAttempts', {
-                                kind: destinationLabel(
-                                  delivery().destinationType,
-                                ),
-                                count: String(delivery().attempts),
-                              })
-                            : destinationLabel(delivery().destinationType)}
-                        </Text>
-                      </Stack>
-                      <Badge {...deliveryBadge(delivery().status)} />
-                    </Row>
-                    <If when={delivery().result}>
-                      {(result) => (
-                        <Text size="sm" selectable>
-                          {result()}
-                        </Text>
-                      )}
-                    </If>
-                    <If when={delivery().lastError}>
-                      {(error) => (
-                        <Text size="sm" tone="danger" selectable>
-                          {error()}
-                        </Text>
-                      )}
-                    </If>
-                  </Stack>
-                </Stack>
-              )}
-            </Each>
-          </Card>
-        </If>
+        none={t('notifications.noDeliveries')}
+        deliveries={item().deliveries}
+        revision={contentRevision(item())}
+        retry={retry}
+      />
+      <Section title={t('notifications.about')}>
+        <Card gap="sm">
+          <Each of={facts()} key={(fact) => fact.label}>
+            {(fact) => (
+              <Row gap="md" align="start" justify="between" wrap>
+                <Text size="sm" tone="muted">
+                  {fact().label}
+                </Text>
+                <Text size="sm" mono={fact().mono} selectable>
+                  {fact().value}
+                </Text>
+              </Row>
+            )}
+          </Each>
+        </Card>
       </Section>
     </Stack>
   );

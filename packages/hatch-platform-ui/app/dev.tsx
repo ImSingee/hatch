@@ -10,6 +10,7 @@ import { Each, mount } from '@hatch/ui';
 import { createHarness } from './dev/harness';
 import { DEV_INSTANCE } from './dev/instance.gen';
 import { mockHost } from './dev/mock-host';
+import { allScreens } from './screens/all-screens';
 import { Root } from './screens/Root';
 
 const harness = createHarness(DEV_INSTANCE);
@@ -21,6 +22,7 @@ mount(() => (
     {() =>
       untracked(() => (
         <Root
+          screens={allScreens}
           connect={async () => {
             await harness.loaded;
             return mockHost(harness, harness.engine());

@@ -8,13 +8,16 @@
  */
 
 import { isWebLink } from '../core/announcements';
-import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
+import {
+  MAX_DEEP_LINK_FRAGMENT,
+  MAX_DEEP_LINK_LENGTH,
+} from '../core/shared/deep-link.gen';
 
 /** The contract's major version: a host that serves no range including it
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 20;
+export const HOST_CONTRACT_MINOR = 29;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -51,17 +54,28 @@ export const HOST_CALLS = {
    * session and sends `session.changed` with `null`. */
   sessionSignOut: 'hatch.host.session.signOut',
   /** A post: the user picked another theme or accent on the
-   * instance; the host reads it again and restyles every engine. */
+   * instance, for everything or for one App; the host reads them again and
+   * restyles every engine. */
   themeChanged: 'hatch.host.theme.changed',
+  /** A post: the App whose own theme the UI draws around it now. */
+  themeShown: 'hatch.host.theme.shown',
   /** A post: the language the user's preference names, for the
    * host's own text; `null` while they have picked none. */
   languageChanged: 'hatch.host.language.changed',
   /** Shows the notices of the software the app is built with. */
   licensesShow: 'hatch.host.licenses.show',
+  /** Puts text on the clipboard. Nothing reads it. */
+  clipboardWrite: 'hatch.host.clipboard.write',
   /** What the device's user allowed the Apps of this account here. */
   consentsList: 'hatch.host.consents.list',
   /** Takes back one of those. */
   consentsWithdraw: 'hatch.host.consents.withdraw',
+  /** What an App offers to run from the home screen. */
+  actionsList: 'hatch.host.actions.list',
+  /** Asks the launcher to put one of those on the home screen. */
+  actionsPin: 'hatch.host.actions.pin',
+  /** Ends the server an App has on this device. */
+  serversStop: 'hatch.host.servers.stop',
   /** In a signed-in engine: leave for the instance picker. */
   instancesChoose: 'hatch.host.instances.choose',
   /** In the picker only: the saved instances. */
@@ -101,6 +115,8 @@ export const HOST_EVENTS = {
   appsClosed: 'hatch.host.apps.closed',
   /** An App session asked to open an App (`hatch.nav.open`). */
   appsNavigate: 'hatch.host.apps.navigate',
+  /** An App session is at another route of the App's own. */
+  appsRoute: 'hatch.host.apps.route',
   /** A widget session's entry module ran. */
   widgetsStarted: 'hatch.host.widgets.started',
   /** A widget session says whether it refreshes. */
@@ -131,6 +147,8 @@ export const HOST_EVENTS = {
   menuBarChanged: 'hatch.host.menuBar.changed',
   /** An App fills the screen over the UI, or no longer does. */
   covered: 'hatch.host.covered',
+  /** The Apps that have a server on this device, whenever they change. */
+  serversChanged: 'hatch.host.servers.changed',
 } as const;
 
 /** Calls `@hatch/ui` makes on its own (`docs/app-native-runtime.md`): the
@@ -159,7 +177,7 @@ export const REQUIRED_HOST_CALLS: readonly string[] = [
 /** What a host lists in `capabilities` for each group of optional calls
  * it answers. Some are a call's name after `hatch.host.` (`url.open`);
  * others name a group (`widgets`, `push`, `theme`, `language`,
- * `licenses`, `consents`), whose calls each one documents. */
+ * `licenses`, `consents`, `actions`), whose calls each one documents. */
 export type HostCapability =
   | 'url.open'
   | 'apps.open'
@@ -170,6 +188,12 @@ export type HostCapability =
    * `widgets.refresh`, and sends the `widgets.*` events. The UI uses it
    * only with `apps.open`, `apps.attach` and `apps.close`. */
   | 'widgets'
+  /** 1.21: `widgets` includes those of the `web` runtime. Without it the UI
+   * shows their page in a web view of its own. */
+  | 'widgets.web'
+  /** 1.21: the host says where in the App a session is (`apps.route`), and
+   * `apps.open` takes a session that runs to the route it names. */
+  | 'apps.route'
   | 'camera.capture'
   /** The device takes push notifications. The host answers
    * `push.get`, `push.set` and `push.openSettings` and sends
@@ -184,13 +208,28 @@ export type HostCapability =
   /** The host applies the user's theme to every engine and reads it
    * again on `theme.changed`. */
   | 'theme'
+  /** 1.25: the host draws each App, and what lies around it, in the theme
+   * the user gave that App (`/api/theme/native?app=<id>`), and takes
+   * `theme.shown`. */
+  | 'appThemes'
   /** The host takes the user's language (`language.changed`). */
   | 'language'
   /** The host shows its open source notices (`licenses.show`). */
   | 'licenses'
+  /** 1.29: the host puts text on the clipboard (`clipboard.write`). In a
+   * browser the page does. */
+  | 'clipboard.write'
   /** 1.17: the host keeps what the device's user allowed each App
    * (`consents.list`), and takes it back (`consents.withdraw`). */
   | 'consents'
+  /** 1.27: the device's launcher takes an App's actions: the host says what
+   * an App offers (`actions.list`) and asks for one (`actions.pin`). */
+  | 'actions'
+  /** 1.23: Apps can have an HTTP server on this device
+   * (`docs/device-http.md`): the host says which do (`servers.changed`)
+   * and ends one (`servers.stop`). 1.24: also of an App the UI did not
+   * open, which the host started again with itself. */
+  | 'servers'
   /** This engine is the instance picker: the host started the
    * built-in copy, signed out, to manage instances and sign in. It answers
    * `instances.list`, `add`, `remove`, `select` and `signIn.*` and sends
@@ -224,7 +263,10 @@ export type HostCapability =
   | 'standalone'
   /** The host shows Apps' items in the menu bar: it answers `menuBar.get`,
    * `set` and `openAtLogin`, and sends `menuBar.changed`. */
-  | 'menuBar';
+  | 'menuBar'
+  /** 1.22: the host registers `CHAT_TEXT_COMPONENT`, which takes what an
+   * open chat says: a browser finds and selects only what is in its page. */
+  | 'chat.text';
 
 const CAPABILITIES: readonly HostCapability[] = [
   'url.open',
@@ -232,14 +274,20 @@ const CAPABILITIES: readonly HostCapability[] = [
   'apps.attach',
   'apps.close',
   'widgets',
+  'widgets.web',
+  'apps.route',
   'camera.capture',
   'push',
   'notifications.deleted',
   'session.signOut',
   'theme',
+  'appThemes',
   'language',
   'licenses',
+  'clipboard.write',
   'consents',
+  'actions',
+  'servers',
   'instances',
   'instances.choose',
   'links',
@@ -250,6 +298,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'commands',
   'standalone',
   'menuBar',
+  'chat.text',
 ];
 
 /** What the UI sends with `hello`. */
@@ -292,13 +341,15 @@ export type HostUser = { id: string; name: string; email: string | null };
 export type HostSession = {
   /** `https://host[:port]` (`http://` on loopback only), without a path. */
   origin: string;
-  /** Sent as `Authorization: Bearer`; never stored by the UI. */
-  token: string;
+  /** Sent as `Authorization: Bearer`; never stored by the UI. `null` (1.21):
+   * the UI runs in a page of the instance, and the browser sends the
+   * session's cookie itself. */
+  token: string | null;
   user: HostUser;
 } | null;
 
 /** `session.expired`'s payload: the origin and token that were refused. */
-export type SessionExpired = { origin: string; token: string };
+export type SessionExpired = { origin: string; token: string | null };
 
 /** `url.open`. `inApp`: the host's web view, where it has one; else the
  * browser. */
@@ -329,6 +380,8 @@ export type WidgetOpen = {
    * twice runs twice. */
   instanceId: string;
   units: WidgetUnits;
+  /** With a `web` widget: the dashboard of the placement. */
+  dashboardId?: string;
 };
 
 /** `apps.open`: runs an App, or finds the session that already runs it for
@@ -346,9 +399,23 @@ export type AppsOpenRequest = {
   surface: AppSurface;
   /** Where the App opens: its own route, `''` for its home. */
   route: string;
+  /** With the route `''`, on a host that lists `apps.route`: its home is
+   * meant, also for an App that runs, which else stays where it is. */
+  home?: true;
+  /** The keyboard chords the App handles itself (`keyboard.reserve` of its
+   * live deployment, as its manifest writes them), when it names any: a host
+   * that hands `UI_CHORDS` back leaves these to the App. */
+  reserved?: readonly string[];
   /** With a `widget:<id>` surface only. */
   widget?: WidgetOpen;
 };
+
+/** The UI's shortcuts that work everywhere (⌘K, its search). An App on
+ * screen has the keyboard to itself, so a host that can hands a press of
+ * these back to the UI, unless the App reserved it. `mod` is Command on
+ * Apple platforms, Control elsewhere. */
+export const SEARCH_CHORD = 'mod+k';
+export const UI_CHORDS: readonly string[] = [SEARCH_CHORD];
 
 /** `apps.open` for a page of the instance that only the web has (1.10,
  * `pages`): a session of its own, shown with `apps.attach` and ended like
@@ -453,6 +520,27 @@ export type MenuBarOpenAtLoginResponse =
  * under it. `false` comes however that ends. */
 export type CoveredEvent = { covered: boolean };
 
+/** `servers.stop`: the App session whose server ends. */
+export type ServersStopRequest = { sessionId: string };
+
+/** An App session with a server on this device. */
+export type HostServer = {
+  sessionId: string;
+  /** Whose session it is; `null` from a host older than 1.24. */
+  appId: string | null;
+  /** Others can reach it now. */
+  reachable: boolean;
+  /**
+   * What it waits for otherwise: `no-network`, `network-changed` or
+   * `no-port`, both of which end once the user opens the App, or
+   * `unconfirmed` (whether it is still granted). More may come.
+   */
+  reason: string | null;
+};
+
+/** `servers.changed`: every App session that has one now. */
+export type ServersChangedEvent = { servers: HostServer[] };
+
 /** `apps.attach`: shows a running App session in the view the UI names:
  * the `viewId` of a `HatchAppSurface` native component the UI renders
  * (`APP_SURFACE_COMPONENT`). The host moves the session's view there and
@@ -462,7 +550,12 @@ export type AppsAttachRequest = { sessionId: string; viewId: string };
 export type AppsAttachResponse = { attached: boolean };
 /** `apps.close`: ends an App session; ending one that has ended already
  * changes nothing. */
-export type AppsCloseRequest = { sessionId: string };
+export type AppsCloseRequest = {
+  sessionId: string;
+  /** 1.19: the user closes the App, so what it plays stops too. Left out
+   * for any other end, as when the App starts again. */
+  byUser?: true;
+};
 /** Why an App session ended. Hosts may send others: the UI reads a reason
  * it does not know as `closed` (`readAppsClosed`). */
 export type AppsClosedReason =
@@ -510,11 +603,31 @@ export type AppsNavigateEvent = {
   route: string;
 };
 
+/** `hatch.host.apps.route` (1.21): where in its App the session now is; `''`
+ * the App's home, or a route too long to name. */
+export type AppsRouteEvent = { sessionId: string; route: string };
+
 /** The name of the native component a host registers for `apps.attach`:
  * a view that shows whichever App session the host attaches to its
  * `viewId`, and nothing before that. Where no host registered it (`nsh
  * run`), NSH renders an empty view. */
 export const APP_SURFACE_COMPONENT = 'HatchAppSurface';
+
+/** The native component of an open chat's text (capability `chat.text`),
+ * which shows nothing. Its event `reveal` asks for a message by its key. */
+export const CHAT_TEXT_COMPONENT = 'HatchChatText';
+
+export type ChatText = {
+  /** The row of the message `key` has the test id `<rows>/<key>`. */
+  rows: string;
+  /** Every message of the chat, oldest first. */
+  keys: readonly string[];
+  /** What the messages say, as plain text, by key. A long chat's come in
+   * parts, the newest messages' first. */
+  texts: Readonly<Record<string, string>>;
+  /** The same of those that still change. */
+  live: Readonly<Record<string, string>>;
+};
 
 /** `camera.capture`: one photo, or `null` when the user cancelled. */
 export type CameraCaptureResponse = {
@@ -576,12 +689,27 @@ export type SessionSignOutResponse =
   | { signedOut: boolean }
   | { error: { code: string; message: string } };
 
+/** `theme.shown`: an App with a theme of its own has the whole surface, its
+ * title bar included, whether it runs, opens or could not. The host draws
+ * what it owns around the surface (the status and navigation bars, a
+ * window's title bar) in that App's theme until the next post; `null`: in
+ * the user's. */
+export type ThemeShownPost = { appId: string | null };
+
 /** `language.changed`'s payload: the user's language preference on
  * the instance (`en`, `zh-CN`), `null` while they have picked none. */
 export type LanguageChangedPost = { language: string | null };
 
 /** `licenses.show`'s answer. */
 export type LicensesShowResponse = { opened: boolean };
+
+/** `clipboard.write`: `text` takes the place of what is on the clipboard. At
+ * most 262,144 bytes of UTF-8. The UI asks only when the user presses a copy
+ * button. */
+export type ClipboardWriteRequest = { text: string };
+
+/** `clipboard.write`'s answer: whether the text is there now. */
+export type ClipboardWriteResponse = { copied: boolean };
 
 /** What the user of this device allowed one App here: a sensitive native
  * capability. */
@@ -590,6 +718,9 @@ export type HostConsent = {
   /** The capability's id (`alarm`); a later host may name one this UI does
    * not know. */
   capability: string;
+  /** What of it they allowed: the capability's params and their values (the
+   * types of `health`, say). Absent: the host does not say. */
+  params?: Record<string, string[]>;
   /** When they last allowed it, ISO 8601; `null` when the host cannot
    * tell. */
   at: string | null;
@@ -600,6 +731,19 @@ export type ConsentsWithdrawRequest = { appId: string; capability: string };
 
 /** `consents.withdraw`'s answer: whether the App no longer has it. */
 export type ConsentsWithdrawResponse = { withdrawn: boolean };
+
+/** An action an App offers outside its window (`docs/app-actions.md`). */
+export type HostAppAction = { name: string; title: string };
+
+/** `actions.list`'s request. */
+export type ActionsListRequest = { appId: string };
+
+/** `actions.pin`'s request. */
+export type ActionsPinRequest = { appId: string; name: string };
+
+/** `actions.pin`'s answer: whether the launcher now asks the user. What they
+ * say to it, the host does not learn. */
+export type ActionsPinResponse = { asked: boolean };
 
 /** A saved instance, as `instances.list` names it. */
 export type SavedInstance = {
@@ -867,8 +1011,9 @@ export function readSession(value: unknown): HostSession {
   if (!record(value) || !record(value.user)) throw invalid('session');
   const origin = instanceOrigin(value.origin);
   if (!origin) throw invalid('instance origin');
-  if (!sessionToken(value.token)) throw invalid('session token');
-  return { origin, token: value.token, user: readUser(value.user) };
+  const { token } = value;
+  if (token !== null && !sessionToken(token)) throw invalid('session token');
+  return { origin, token, user: readUser(value.user) };
 }
 
 /** Reads `url.open`'s answer. */
@@ -997,6 +1142,36 @@ export function readCovered(value: unknown): CoveredEvent | null {
   return { covered: value.covered };
 }
 
+/** The most servers the UI reads. */
+const MAX_SERVERS = 200;
+
+/** Reads `servers.changed`'s payload; `null` when it does not say. */
+export function readServersChanged(value: unknown): ServersChangedEvent | null {
+  if (
+    !record(value) ||
+    !Array.isArray(value.servers) ||
+    value.servers.length > MAX_SERVERS
+  )
+    return null;
+  const servers: HostServer[] = [];
+  for (const entry of value.servers) {
+    if (
+      !record(entry) ||
+      !text(entry.sessionId, 200) ||
+      typeof entry.reachable !== 'boolean'
+    )
+      return null;
+    const { sessionId, appId, reachable, reason } = entry;
+    servers.push({
+      sessionId,
+      appId: text(appId, 200) ? appId : null,
+      reachable,
+      reason: typeof reason === 'string' ? reason : null,
+    });
+  }
+  return { servers };
+}
+
 /** Reads `camera.capture`'s answer. */
 export function readCameraCapture(value: unknown): CameraCaptureResponse {
   if (value === null) return null;
@@ -1063,6 +1238,18 @@ export function readAppsNavigate(value: unknown): AppsNavigateEvent | null {
   const route = value.route ?? '';
   if (typeof route !== 'string' || route.length > 2048) return null;
   return { sessionId: value.sessionId, slug: value.slug, route };
+}
+
+/** Reads `apps.route`'s payload; `null` when it is not one. */
+export function readAppsRoute(value: unknown): AppsRouteEvent | null {
+  if (
+    !record(value) ||
+    !text(value.sessionId, 200) ||
+    typeof value.route !== 'string' ||
+    value.route.length > MAX_DEEP_LINK_FRAGMENT
+  )
+    return null;
+  return { sessionId: value.sessionId, route: value.route };
 }
 
 /** Reads `push.get`'s answer or `push.changed`'s payload. */
@@ -1330,8 +1517,32 @@ export function readLicensesShow(value: unknown): LicensesShowResponse {
   return { opened: value.opened };
 }
 
+/** Reads `clipboard.write`'s answer. */
+export function readClipboardWrite(value: unknown): ClipboardWriteResponse {
+  if (!record(value) || typeof value.copied !== 'boolean')
+    throw invalid('clipboard.write answer');
+  return { copied: value.copied };
+}
+
 /** The most consents the UI reads. */
 const MAX_CONSENTS = 2000;
+
+/** What a consent covers; anything malformed is not said. */
+function readConsentParams(
+  value: unknown,
+): Record<string, string[]> | undefined {
+  if (!record(value)) return undefined;
+  const entries = Object.entries(value);
+  return entries.length <= 16 &&
+    entries.every(
+      ([, values]) =>
+        Array.isArray(values) &&
+        values.length <= 200 &&
+        values.every((item) => text(item, 200)),
+    )
+    ? (Object.fromEntries(entries) as Record<string, string[]>)
+    : undefined;
+}
 
 /** Reads `consents.list`'s answer. */
 export function readConsentsList(value: unknown): HostConsent[] {
@@ -1349,9 +1560,11 @@ export function readConsentsList(value: unknown): HostConsent[] {
     )
       throw invalid('consents.list answer');
     const { appId, capability, at } = entry;
+    const params = readConsentParams(entry.params);
     return {
       appId,
       capability,
+      ...(params ? { params } : {}),
       at: text(at, 64) && !Number.isNaN(Date.parse(at)) ? at : null,
     };
   });
@@ -1362,6 +1575,28 @@ export function readConsentsWithdraw(value: unknown): ConsentsWithdrawResponse {
   if (!record(value) || typeof value.withdrawn !== 'boolean')
     throw invalid('consents.withdraw answer');
   return { withdrawn: value.withdrawn };
+}
+
+/** Reads `actions.list`'s answer: an App declares 20 at most. */
+export function readActionsList(value: unknown): HostAppAction[] {
+  if (
+    !record(value) ||
+    !Array.isArray(value.actions) ||
+    value.actions.length > 100
+  )
+    throw invalid('actions.list answer');
+  return value.actions.map((entry: unknown) => {
+    if (!record(entry) || !text(entry.name, 200) || !text(entry.title, 200))
+      throw invalid('actions.list answer');
+    return { name: entry.name, title: entry.title };
+  });
+}
+
+/** Reads `actions.pin`'s answer. */
+export function readActionsPin(value: unknown): ActionsPinResponse {
+  if (!record(value) || typeof value.asked !== 'boolean')
+    throw invalid('actions.pin answer');
+  return { asked: value.asked };
 }
 
 /** Reads a host's `{ error: { code, message } }`, or `null` when the
