@@ -452,8 +452,14 @@ export const MAX_STEP_TEXT = 16_000;
 export type BoundedText = { start: string; hidden: number; end: string };
 
 /** `text`, grown since it was shown as `shown`: with the same part left out,
- * so that nothing moves where the user reads. */
+ * so that nothing moves where the user reads. One that does not go on from
+ * there, as another text or a shorter one, has nothing to keep in place. */
 export function grownText(text: string, shown: BoundedText): BoundedText {
+  if (
+    !text.startsWith(shown.start) ||
+    text.length < shown.start.length + shown.hidden
+  )
+    return boundedText(text);
   const from = shown.hidden > 0 ? shown.start.length : text.length;
   return {
     start: text.slice(0, from),

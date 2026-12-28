@@ -256,4 +256,10 @@ describe('a long text', () => {
       end: '',
     });
   });
+
+  it('cuts afresh a text that does not go on from what was shown', () => {
+    const shown = boundedText('a'.repeat(30_000));
+    for (const text of ['b'.repeat(30_000), `${'a'.repeat(8000)}final`])
+      expect(grownText(text, shown)).toEqual(boundedText(text));
+  });
 });

@@ -16,10 +16,7 @@ export function createBounded(
     const now = text();
     if (all()) return boundedText(now, Infinity);
     const at = left();
-    // Another text than the one it was cut from has nothing to keep in place.
-    return at && now.startsWith(at.start)
-      ? grownText(now, at)
-      : boundedText(now);
+    return at ? grownText(now, at) : boundedText(now);
   };
   return {
     shown,
