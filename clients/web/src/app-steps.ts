@@ -41,8 +41,9 @@ export type AppSteps = {
 
 /** `shown`: the frame of the App the address names, if one shows. */
 export function followAppSteps(shown: () => Window | null): AppSteps {
-  /** The page's entry each step of a frame was made over. */
-  const madeOver = new Map<string, string>();
+  /** The page's entry each step was made over, and the frame that made it. */
+  const madeOver = new Map<string, { entry: string; win: Window }>();
+  const over = (step: string) => madeOver.get(step)?.entry;
   const keep = () => {
     sessionStorage.removeItem(KEPT);
     const entry = entryNow();
@@ -51,12 +52,14 @@ export function followAppSteps(shown: () => Window | null): AppSteps {
     if (!entry || !navigation || !now) return;
     const entries = navigation.entries();
     let first = now.index;
-    while (first > 0 && madeOver.get(entries[first].key) === entry) first -= 1;
+    while (first > 0 && over(entries[first].key) === entry) first -= 1;
     const steps = now.index - first;
     // Of another App beside it: whose step is whose, nobody can tell.
-    const all = [...madeOver.values()].filter((over) => over === entry).length;
-    const own = entries.filter((one) => madeOver.get(one.key) === entry).length;
-    if (steps === 0 || all !== own) return;
+    const win = shown();
+    const others = [...madeOver.values()].some(
+      (step) => step.entry === entry && step.win !== win,
+    );
+    if (steps === 0 || others) return;
     const routes = entries
       .slice(first, now.index + 1)
       .map(({ url }) => new URL(url ?? '', location.href).hash.slice(1));
@@ -86,7 +89,8 @@ export function followAppSteps(shown: () => Window | null): AppSteps {
       navigation?.addEventListener('currententrychange', (event) => {
         const { navigationType } = event as Event & { navigationType?: string };
         const step = navigation.currentEntry?.key;
-        if (navigationType === 'push' && step) madeOver.set(step, entryNow());
+        if (navigationType === 'push' && step)
+          madeOver.set(step, { entry: entryNow(), win });
       });
     },
     dispose: () => removeEventListener('pagehide', leaving),

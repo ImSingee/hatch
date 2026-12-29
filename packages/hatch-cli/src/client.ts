@@ -1931,8 +1931,8 @@ export function cliClient(transport: Transport) {
             field: 'language',
             reading: 'reading the language failed.',
             given: input.language !== undefined,
-            run: async () =>
-              interfacePreferences(
+            run: async () => {
+              const now = interfacePreferences(
                 input.language === undefined
                   ? (await preferences.getInterfacePreferences({})).preferences
                   : (
@@ -1942,7 +1942,16 @@ export function cliClient(transport: Transport) {
                           : { language: input.language },
                       )
                     ).preferences,
-              ),
+              );
+              // One from before `clear_language` ignores it.
+              if (input.language === null && now.language !== null)
+                throw new CliError(
+                  'unsupported_instance',
+                  'This instance is too old for --clear-language. Update it first.',
+                  8,
+                );
+              return now;
+            },
           },
         ];
         const result: Record<string, unknown> = {};
@@ -1964,6 +1973,7 @@ export function cliClient(transport: Transport) {
             const failed = !step.given
               ? step.reading
               : failure.code === 'network_error' ||
+                  failure.code === 'unsupported_instance' ||
                   (failure.httpStatus !== undefined && failure.httpStatus < 500)
                 ? `${step.field} was not set.`
                 : `whether ${step.field} was set is unknown; read it with hatch preferences get.`;

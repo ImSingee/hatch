@@ -222,4 +222,26 @@ describe('preferences command arguments', () => {
     expect(failed.details).toEqual({ applied: { agentMessageMode: 'queue' } });
     expect(updateLanguage).not.toHaveBeenCalled();
   });
+
+  it('fails when the instance keeps the language it was to forget', async () => {
+    const clear = (language: string | undefined) =>
+      cliClient(
+        createRouterTransport(({ service }) => {
+          service(PreferenceService, {
+            getAgentPreferences: () => ({
+              preferences: { messageMode: 'steer' },
+            }),
+            getDeskPreferences: () => ({
+              preferences: { backgroundAppMinutes: 5 },
+            }),
+            updateInterfacePreferences: () => ({ preferences: { language } }),
+          });
+        }),
+      ).preferences.update({ language: null });
+    await expect(clear('zh-CN')).rejects.toMatchObject({
+      code: 'unsupported_instance',
+      exitCode: 8,
+    });
+    await expect(clear(undefined)).resolves.toMatchObject({ language: null });
+  });
 });

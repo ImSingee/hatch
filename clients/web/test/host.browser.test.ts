@@ -579,6 +579,11 @@ test("a page loaded again passes the App's own steps by, and says where they led
   leave();
   expect(loaded('reload')).toEqual({ by: [-1], routes: [''] });
 
+  // On to another place, which drops the step it went back from.
+  win.history.pushState(null, '', '#beds/4');
+  leave();
+  expect(loaded('reload')).toEqual({ by: [-2], routes: ['', 'beds'] });
+
   // Steps over an earlier entry of the page are not the last ones.
   history.pushState(null, '', location.href);
   leave();

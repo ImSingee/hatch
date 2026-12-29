@@ -1549,7 +1549,8 @@ the language (`en` or `zh-CN`) of the Web UI in every browser the user signs in
 to and of the Hatch apps; open pages switch the next time they load the
 preference, and an app the next time it signs in. It is `null` while the user
 has none picked, and each browser and app then follows its own language;
-`--clear-language` leads back to that. `set`
+`--clear-language` leads back to that; an instance too old for it keeps the
+language, and the command exits 8 with `unsupported_instance`. `set`
 changes only the flags it is given and prints every preference.
 
 Local rejections exit 2: `invalid_arguments` (a missing or unknown operation,
