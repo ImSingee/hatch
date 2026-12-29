@@ -597,8 +597,9 @@ progress, so a client needs a generous deadline.
 `ArchiveApp` and `UnarchiveApp` answer `id`, `slug`, `status` and `changed`;
 an App already in the asked state keeps its status. `DeleteApp` cannot be
 undone and answers the deleted App's `id`, `slug` and `name`. It archives the
-App first, then drops its Data Table database; when that fails the call fails,
-the App stays archived and the call can be repeated. Notifications the App
+App first, then drops its databases and removes its files; when one of these
+fails the call fails, the App stays archived and the call can be repeated.
+Notifications the App
 sent stay in the history under its name. An unknown or already deleted App
 answers `NOT_FOUND`.
 

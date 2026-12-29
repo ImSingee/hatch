@@ -347,7 +347,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['app', 'delete'],
     usage: 'app delete <id-or-slug> --delete-all-data [--json]',
     description:
-      "Permanently delete an App and everything that belongs to it. There is no undo and no backup, so --delete-all-data is required (--yes is not enough) and the command never asks; app archive takes an App out of use and keeps it all. Deleted with it: its source repository and history; every deployment, build and build log; its Data Tables, SQL database, KV values and stored files; its icon; its task runs and cron history; its AI model choices and usage records; its native grants, widgets and Live Activities; the notification routes and answer routes for this App and the App as a destination; its pins and dashboard widgets for every user; its links to Agent chats; the registration of iOS apps made only for this App. Kept: notifications it already sent (until they expire), Agent chats and their files, and local checkouts. Its slug is free again. A release in progress finishes first and dropping data can take a while, so --timeout defaults to 300s. The App is archived before anything is removed: if its Data Table database cannot be dropped the command fails, the App stays archived with its record, and the same command can be run again. After outcome_unknown (exit 7), run hatch app get <id>: NOT_FOUND (exit 5) means it was deleted. Prints the deleted App's {id, slug, name}.",
+      "Permanently delete an App and everything that belongs to it. There is no undo and no backup, so --delete-all-data is required (--yes is not enough) and the command never asks; app archive takes an App out of use and keeps it all. Deleted with it: its source repository and history; every deployment, build and build log; its Data Tables, SQL database, KV values and stored files; its icon; its task runs and cron history; its AI model choices and usage records; its native grants, widgets and Live Activities; the notification routes and answer routes for this App and the App as a destination; its pins and dashboard widgets for every user; its links to Agent chats; the registration of iOS apps made only for this App. Kept: notifications it already sent (until they expire), Agent chats and their files, and local checkouts. Its slug is free again. A release in progress finishes first and dropping data can take a while, so --timeout defaults to 300s. The App is archived before anything is removed: if a database or its files cannot be removed the command fails, the App stays archived with its record, and the same command can be run again to finish. After outcome_unknown (exit 7), run hatch app get <id>: NOT_FOUND (exit 5) means it was deleted. Prints the deleted App's {id, slug, name}.",
   },
   {
     path: ['git-credential'],
@@ -1236,8 +1236,9 @@ const definitions: readonly CliCommandDefinition[] = [
   {
     path: ['notification', 'group', 'update'],
     usage:
-      'notification group update <id> [--name <name>] [--description <text>] [--destination <id>... | --clear-destinations] [--auto-add-devices | --no-auto-add-devices]',
-    description: 'Change a group; --destination replaces the full member list.',
+      'notification group update <id> [--name <name>] [--description <text>] [--add-destination <id>]... [--remove-destination <id>]... [--destination <id>... | --clear-destinations] [--auto-add-devices | --no-auto-add-devices]',
+    description:
+      "Change a group. --add-destination and --remove-destination (both repeatable, usable together) change only the destinations they name and keep the rest, also what others change at the same time; adding a member or removing a destination that is none changes nothing. --destination (repeat it for every member) and --clear-destinations replace the full member list, with others' changes since you read it, and cannot be combined with them.",
   },
   {
     path: ['notification', 'group', 'delete'],
