@@ -324,7 +324,7 @@ export const createGroupFn = createServerFn({ method: 'POST' })
 const updateGroupSchema = groupSchema.partial().extend({
   id: idSchema,
   addDestinationIds: groupSchema.shape.destinationIds,
-  removeDestinationIds: groupSchema.shape.destinationIds,
+  removeDestinationIds: z.array(idSchema).max(1000).optional(),
 });
 
 export const updateGroupFn = createServerFn({ method: 'POST' })

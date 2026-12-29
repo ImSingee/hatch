@@ -1126,8 +1126,10 @@ message UpdateGroupRequest {
     }
   }];
   // Takes these out and keeps the others; one that is no member is skipped.
+  // May be more than a group holds: a client that saves again after a lost
+  // answer names members of before and of after.
   repeated string remove_destination_ids = 7 [(buf.validate.field).repeated = {
-    max_items: 200
+    max_items: 1000
     items: {
       string: {
         min_len: 1

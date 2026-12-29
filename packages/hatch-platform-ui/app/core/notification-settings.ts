@@ -454,14 +454,17 @@ export function deliveryRequests(instance: Pick<Instance, 'rpc'>) {
         JSON.stringify(value) !== JSON.stringify(before[name]),
     );
     if (changed.length === 0) return;
+    let answered = false;
     try {
       const answer = await call(method, {
         id: of.id,
         ...Object.fromEntries(changed),
       });
+      answered = true;
       check?.(answer);
     } catch (error) {
-      if (mayBeDone(error))
+      // Refused by `check`, it was done in part.
+      if (answered || mayBeDone(error))
         unsure.set(of, {
           // What was tried before is in these.
           fields: changed.map(([name]) => name),

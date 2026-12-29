@@ -387,10 +387,19 @@ function list(values: Values, flag: string): string[] | undefined {
   return Array.isArray(value) ? value : undefined;
 }
 
-/** The ids of a repeatable flag; a blank one is an error, as in `oneOf`. */
-function idList(values: Values, flag: string): string[] | undefined {
+/** The ids of a repeatable flag, at most `max`; a blank one is an error, as in
+ * `oneOf`. */
+function idList(
+  values: Values,
+  flag: string,
+  max: number,
+): string[] | undefined {
   const ids = list(values, flag);
   if (ids?.some((id) => !id.trim())) invalid(`--${flag} needs an id.`);
+  if (ids?.some((id) => id.length > 64))
+    invalid(`--${flag} takes ids of at most 64 characters.`);
+  if (ids && ids.length > max)
+    invalid(`Supply --${flag} at most ${max} times.`);
   return ids;
 }
 
@@ -1563,8 +1572,8 @@ const specs: Record<string, Spec> = {
       const destinations = values['clear-destinations']
         ? []
         : list(values, 'destination');
-      const add = idList(values, 'add-destination');
-      const remove = idList(values, 'remove-destination');
+      const add = idList(values, 'add-destination', 200);
+      const remove = idList(values, 'remove-destination', 1000);
       if (destinations && (add || remove))
         invalid(
           'Use --add-destination and --remove-destination, or replace the whole list with --destination or --clear-destinations, not both.',

@@ -718,6 +718,14 @@ describe('notification group commands', () => {
       update('--add-destination', 'd2', '--remove-destination', 'd2'),
     ).toThrow(/both name "d2"/);
     expect(() => update('--remove-destination', '')).toThrow(/needs an id/);
+    expect(() => update('--add-destination', 'd'.repeat(65))).toThrow(
+      /--add-destination takes ids of at most 64/,
+    );
+    expect(() =>
+      update(
+        ...Array.from({ length: 201 }, (_, i) => `--add-destination=${i}`),
+      ),
+    ).toThrow(/--add-destination at most 200/);
   });
 
   it('sends an explicit false to stop auto-adding devices', async () => {

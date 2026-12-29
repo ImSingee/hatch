@@ -459,10 +459,22 @@ test('says so when an older instance leaves the members as they were', async () 
   const app = await openSettings(server);
   await app.press('text:Phones');
   await app.press('role:dialog >> label:House');
+  await app.type('role:dialog >> label:Name', ' at home');
   await app.press('label:Save');
   await app.waitUntil(() => server.sent('UpdateGroup').length === 1);
   await app.waitUntil(() => app.enabled('role:dialog >> label:Cancel'));
   expect(app.layout('role:dialog')).not.toBeNull();
+  // It took the name, so putting that back is a change too.
+  await app.press('role:dialog >> label:House');
+  await app.clear('role:dialog >> label:Name');
+  await app.type('role:dialog >> label:Name', 'Phones');
+  await app.press('label:Save');
+  await app.waitUntil(() => app.layout('role:dialog') === null);
+  expect(server.sent('UpdateGroup')[1]).toEqual({
+    id: 'g1',
+    name: 'Phones',
+    removeDestinationIds: ['d2'],
+  });
 });
 
 test('sends of a webhook only what was changed', async () => {
