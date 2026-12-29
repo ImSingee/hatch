@@ -54,6 +54,10 @@ describe('preferences command arguments', () => {
         'queue',
       ),
     ).toStrictEqual({ kind: 'set', agentMessageMode: 'queue', language: 'en' });
+    expect(command('preferences', 'set', '--clear-language')).toStrictEqual({
+      kind: 'set',
+      language: null,
+    });
   });
 
   it('rejects incomplete, unknown or misplaced input before any request', () => {
@@ -69,6 +73,9 @@ describe('preferences command arguments', () => {
     expect(
       rejected('preferences', 'set', '--language', 'en', '--language=zh-CN'),
     ).toMatch(/--language only once/);
+    expect(
+      rejected('preferences', 'set', '--language', 'en', '--clear-language'),
+    ).toMatch(/at most one of --language and --clear-language/);
     expect(rejected('preferences', 'get', '--language', 'en')).toMatch(
       /Invalid arguments/,
     );

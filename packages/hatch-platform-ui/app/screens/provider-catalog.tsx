@@ -19,6 +19,7 @@ import {
 import { MAX_BASE_URL } from '../core/providers';
 import type { CatalogStatus, ProviderRequests } from '../core/providers';
 import { agoText, errorText, isCancelled } from './context';
+import type { Ctx } from './context';
 import { numberText } from './provider-parts';
 import { ReadPart } from './ReadPart';
 import type { Read } from './read';
@@ -52,6 +53,7 @@ const validSource = (typed: string) => {
 };
 
 export function ModelCatalog(props: {
+  ctx: Ctx;
   requests: ProviderRequests;
   read: Read<CatalogStatus>;
   /** Models may have other names and sizes now, and other providers be known. */
@@ -135,6 +137,7 @@ export function ModelCatalog(props: {
         )}
       </ReadPart>
       <CatalogSettings
+        ctx={props.ctx}
         requests={requests}
         read={read}
         open={open()}
@@ -145,6 +148,7 @@ export function ModelCatalog(props: {
 }
 
 function CatalogSettings(props: {
+  ctx: Ctx;
   requests: ProviderRequests;
   read: Read<CatalogStatus>;
   open: boolean;
@@ -164,7 +168,7 @@ function CatalogSettings(props: {
       switching.set(null);
     }
   };
-  const source = createSetting<string>({
+  const source = createSetting<string>(props.ctx, {
     saved: () => read.value()?.sourceUrl ?? null,
     save: async (value) => {
       read.put(await requests.setCatalog({ sourceUrl: value.trim() }));

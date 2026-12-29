@@ -14,10 +14,11 @@ const page = (
   contract = { min: 1, max: 1 },
   network: Record<string, object> = {},
   file = './dev/web-page.tsx',
+  width = 1100,
 ) =>
   open(file, {
     platform: 'web',
-    width: 1100,
+    width,
     height: 760,
     network: {
       [`POST ${ORIGIN}/api/rpc/hatch.platform.v1.AgentService/ListSessions`]: {
@@ -233,6 +234,20 @@ test('adds one entry for an App opened from another page before the Apps are rea
   await app.wait(500);
   // Not the list's first: Back would stop there.
   expect(written(app)).toEqual(['push /app/seed-swap']);
+});
+
+test('shows the list on Back from an App the browser led to', async () => {
+  const app = await page('/agent', undefined, {}, undefined, 700);
+  // The Apps are there already: they take what is asked at once.
+  await app.press('label:Apps');
+  await app.waitFor('text:/^Seed swap$/');
+  await app.press('label:Agent');
+  await app.waitUntil(() => written(app).length === 2);
+  await app.host.send('dev.page.step', { url: `${ORIGIN}/app/seed-swap` });
+  await app.waitFor('text:Could not open Seed swap');
+  await app.press('label:Back');
+  await app.waitUntil(() => written(app).at(-1)?.endsWith('/apps') === true);
+  expect(app.shows('text:Could not open Seed swap')).toBe(false);
 });
 
 test('follows the user on from a section that has not come', async () => {

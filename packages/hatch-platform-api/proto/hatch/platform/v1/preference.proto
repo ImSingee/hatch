@@ -47,7 +47,7 @@ message UpdateAgentPreferencesResponse {
 }
 
 message InterfacePreferences {
-  // The Web UI language ("en" or "zh-CN"). Unset until the user picks one;
+  // The Web UI language ("en" or "zh-CN"). Unset while the user has none;
   // each browser then follows its own language.
   optional string language = 1;
 }
@@ -66,6 +66,14 @@ message UpdateInterfacePreferencesRequest {
       "zh-CN"
     ]
   }];
+  // Forgets the language: each browser and app follows its own again.
+  bool clear_language = 2;
+
+  option (buf.validate.message).cel = {
+    id: "update_interface_preferences.language_conflict"
+    message: "set language or clear_language, not both"
+    expression: "!(has(this.language) && this.clear_language)"
+  };
 }
 
 message UpdateInterfacePreferencesResponse {

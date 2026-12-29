@@ -32,6 +32,8 @@ export type Page = {
     getItem: (key: string) => string | null;
     setItem: (key: string, value: string) => void;
   };
+  /** Set by the page host (`clients/web/src/app-steps.ts`). */
+  hatchAppSteps?: string[];
   /** `null` when the browser does not let it. */
   open: (url: string, target: '_blank') => unknown;
   addEventListener: (type: string, listener: PageListener) => void;
@@ -53,6 +55,10 @@ export type Browser = {
   inHistoryStep: () => boolean;
   /** After each step through the history, by the user or the page. */
   onHistoryStep: (listener: () => void) => () => void;
+  /** The routes the App of the address went through before the page was
+   * loaded again, which have no entries of the history any more. Answers them
+   * once. */
+  takeAppSteps: () => string[];
   /** Has the browser ask the user before the page goes: its tab closed, a
    * reload, a link in the same tab. Answers how to stop. */
   askBeforeLeaving: () => () => void;
@@ -112,6 +118,11 @@ export function browserOf(page: Page): Browser {
     onHistoryStep(listener) {
       page.addEventListener('popstate', listener);
       return () => page.removeEventListener('popstate', listener);
+    },
+    takeAppSteps() {
+      const steps = page.hatchAppSteps ?? [];
+      page.hatchAppSteps = undefined;
+      return steps;
     },
     askBeforeLeaving() {
       const ask: PageListener = (event) => event.preventDefault();

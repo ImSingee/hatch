@@ -73,6 +73,8 @@ type Instance = {
   signedOut: boolean;
   /** The instance is older than the shared language: it has no such call. */
   withoutLanguage: boolean;
+  /** The instance cannot forget a language that was picked. */
+  keepsLanguage: boolean;
   /** Reading an App (`GetApp`) takes this long, in milliseconds. */
   appDelay: number;
   /** Reading the theme (`GetTheme`) takes this long, in milliseconds. */
@@ -106,6 +108,7 @@ function instance(settings: Partial<Instance> = {}) {
     accent: '',
     signedOut: false,
     withoutLanguage: false,
+    keepsLanguage: false,
     appDelay: 0,
     themeDelay: 0,
     versionFails: false,
@@ -189,8 +192,12 @@ function instance(settings: Partial<Instance> = {}) {
           preferences: state.language ? { language: state.language } : {},
         };
       case 'UpdateInterfacePreferences':
-        state.language = String(body.language);
-        return { preferences: { language: state.language } };
+        if (body.clearLanguage) {
+          if (!state.keepsLanguage) state.language = null;
+        } else state.language = String(body.language);
+        return {
+          preferences: state.language ? { language: state.language } : {},
+        };
       case 'GetTheme':
         return state.themeFails
           ? { status: 503, body: { code: 'unavailable' } }
@@ -335,14 +342,14 @@ const body = (app: App, method: string) =>
 /** The Desk's tile of the pin: the sidebar, which comes first, has it too. */
 const BEDS_TILE = 'label:Garden beds >> nth=1';
 
-async function openMe(options: OpenOptions): Promise<App> {
+async function openMe(options: OpenOptions, me = 'Me'): Promise<App> {
   const app = await open('./main.tsx', {
     platform: 'macos',
     width: 1200,
     height: 900,
     ...options,
   });
-  await app.press('label:Me');
+  await app.press(`label:${me}`);
   await app.waitFor('text:Avery Example');
   return app;
 }
@@ -420,6 +427,27 @@ test("shows the user's language, and makes another theirs everywhere", async () 
   expect(posts(app, 'language.changed').at(-1)?.data).toEqual({
     language: 'en',
   });
+});
+
+test('follows the device again after a language was picked', async () => {
+  const { network, state } = instance({ language: 'zh-CN' });
+  const app = await openMe({ network, host: host() }, '我');
+  await app.press('text:语言');
+  await app.press('text:跟随本设备');
+  await app.waitFor('label:Me');
+  expect(state.language).toBe(null);
+  expect(posts(app, 'language.changed').at(-1)?.data).toEqual({
+    language: null,
+  });
+  await app.waitFor('text:Same as this device');
+});
+
+test('says an instance is too old to forget the language', async () => {
+  const { network } = instance({ language: 'en', keepsLanguage: true });
+  const app = await openMe({ network, host: host() });
+  await app.press('text:Language');
+  await app.press('text:Same as this device');
+  await app.waitFor('text:This instance is too old for this. Update it first.');
 });
 
 test('changes how messages reach a working Agent', async () => {
@@ -535,6 +563,8 @@ test('signs out through the host once the user confirms', async () => {
   const app = await openMe({ network, host: host() });
   await app.press('label:Sign out');
   await app.waitFor('text:Sign out?');
+  // The host does that: nobody finds out afterwards.
+  expect(app.shows('text:/Apps saved on this device/')).toBe(true);
   await app.press('text:Cancel');
   await app.waitUntil(() => !app.shows('text:Sign out?'));
   expect(calls(app, 'session.signOut')).toHaveLength(0);
@@ -1520,8 +1550,9 @@ test('a page that leads to the settings or to an App closes, and Back passes it 
     },
     {
       path: '/app/seed-swap/manage',
-      shows: 'text:Versions and deployments',
-      under: 'Seed swap',
+      shows: 'text:a2',
+      // Where it was opened from.
+      under: 'a1',
     },
   ].entries()) {
     await openWebPage(app);

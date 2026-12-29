@@ -1,11 +1,13 @@
 /**
  * Something the user edits and then saves: what they typed until it is saved,
  * and what became of saving it (`SaveLine` shows both). A read that answers
- * meanwhile does not take their words away. Made while the page is.
+ * meanwhile does not take their words away. In a browser it asks before the
+ * page goes with an edit not saved yet. Made while the page is.
  */
 import { cleanup, signal, untracked } from 'nsh';
 import { Toast } from '@hatch/ui';
 import { errorText } from './context';
+import type { Ctx } from './context';
 
 export type Setting<T> = {
   /** What the field shows: the user's own, else what is saved; `null` until
@@ -22,15 +24,18 @@ export type Setting<T> = {
   save: () => Promise<void>;
 };
 
-export function createSetting<T>(options: {
-  /** What the instance has; `null` until it is read. */
-  saved: () => T | null;
-  /** Saves it; `saved` answers it once this resolves. */
-  save: (value: T) => Promise<void>;
-  /** For a failure the user has left the page of. */
-  failedTitle: () => string;
-  same?: (one: T, other: T) => boolean;
-}): Setting<T> {
+export function createSetting<T>(
+  ctx: Pick<Ctx, 'holdsUnsaved'>,
+  options: {
+    /** What the instance has; `null` until it is read. */
+    saved: () => T | null;
+    /** Saves it; `saved` answers it once this resolves. */
+    save: (value: T) => Promise<void>;
+    /** For a failure the user has left the page of. */
+    failedTitle: () => string;
+    same?: (one: T, other: T) => boolean;
+  },
+): Setting<T> {
   const same = options.same ?? Object.is;
   /** Boxed: the value itself may be `null`. */
   const edited = signal<{ value: T } | null>(null);
@@ -50,6 +55,7 @@ export function createSetting<T>(options: {
     const kept = options.saved();
     return own !== null && kept !== null && !same(own.value, kept);
   };
+  ctx.holdsUnsaved(changed);
   return {
     value,
     edit(next) {

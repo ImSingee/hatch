@@ -1880,9 +1880,9 @@ device's language. It then posts `null` to a host that gives no `language` in
 `hello`, so that host's screens follow the device again; one that gives it
 forgets it itself (above). When the language of a
 user who just signed in cannot be read, the UI shows a retry in Me and goes on
-in the language of `hello`; on a host that gives none it posts `null`. The instance cannot clear a
-language once picked, so a signed-in user's `null` means they never
-picked one. While one user is signed in, the UI does not post the same
+in the language of `hello`; on a host that gives none it posts `null`. A user
+who picked a language can go back to none in Me (`clear_language` of
+`UpdateInterfacePreferences`), which posts `null` too. While one user is signed in, the UI does not post the same
 value twice in a row. It starts from
 `hello`'s value when a user signs in; on a host that gives none it forgets
 what it posted, so a sign-out's `null` may be followed by another `null` when
@@ -3141,9 +3141,9 @@ built-in copy (the fallback table above) without saying so.
 
 On a host whose `hello` gives no `language` (one older than minor 13), the UI
 shows the device's language in the picker and until `GetInterfacePreferences`
-answers after sign-in: it keeps no copy of the user's language itself. A user
-cannot go back to following the device once they picked a language, as
-on the Web: the instance has no call to clear it.
+answers after sign-in: it keeps no copy of the user's language itself. The
+React UI cannot go back to following the browser; Me and
+`hatch preferences set --clear-language` can.
 
 A link to another page of a running App starts the App again on the native
 hosts, and what the user typed in it is lost: only the page host moves inside

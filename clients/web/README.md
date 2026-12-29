@@ -40,6 +40,11 @@ and `src/page.css` for its first paint.
   and keeps it in the page's address. A web App may lead its frame anywhere, as
   in the React UI: only what the instance answers when the host loads it can end
   it, and when it does not load at all, the frame shows what the browser says.
+- **Loading the page again** leaves an App's own steps in the tab's history
+  without a frame, and Back does nothing on them. The page passes them by as it
+  starts (`src/app-steps.ts`), and the UI writes up to ten entries of its own in
+  their place. Where Forward still leads to another page, those would take its
+  place, so Back leaves the App at once there. Needs the Navigation API.
 - **Moving a frame** loads it again, except in browsers with `moveBefore`
   (Chrome 133, Firefox 144). There, an App that no view shows goes on unseen.
   Elsewhere (Safari) an App starts in the first view that shows it, and starts

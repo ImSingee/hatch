@@ -20,6 +20,7 @@ import {
   type PageOpenRequest,
 } from '../../../packages/hatch-platform-ui/app/host/contract';
 import { MAX_DEEP_LINK_FRAGMENT } from '../../../packages/hatch-platform-ui/app/core/shared/deep-link.gen';
+import { followAppSteps } from './app-steps';
 import { listenForKeys } from './keys';
 import type { AppLink, AppReports, SurfaceTheme } from './links/link';
 import { linkPage } from './links/page';
@@ -77,6 +78,8 @@ export type Apps = {
   theme(theme: SurfaceTheme): void;
   /** The factory of the UI's `HatchAppSurface` views. */
   view(): NativeComponentView;
+  /** Stops listening to the browser. */
+  dispose(): void;
 };
 
 export function createApps(options: {
@@ -102,6 +105,12 @@ export function createApps(options: {
   const onScreen = new Set<AppSession>();
   const run = crypto.randomUUID();
   let count = 0;
+
+  const steps = followAppSteps(
+    () =>
+      [...onScreen].filter(({ beside }) => !beside).at(-1)?.frame
+        .contentWindow ?? null,
+  );
 
   const shelf = document.createElement('div');
   shelf.inert = true;
@@ -322,6 +331,7 @@ export function createApps(options: {
         ? { view: session.view, reserved: session.request.reserved ?? [] }
         : null,
     );
+    if (!request.widget) steps.follow(win);
     const reports = reportsOf(session);
     if (isPlayerPage(doc))
       session.link = linkPlayer(
@@ -502,6 +512,8 @@ export function createApps(options: {
     theme(theme) {
       for (const session of sessions.values()) session.link?.theme?.(theme);
     },
+
+    dispose: steps.dispose,
 
     view() {
       const element = document.createElement('div');

@@ -1247,18 +1247,23 @@ export class Instance {
     );
   }
 
+  /** `null` picks none: each client follows its device again. */
   async setLanguage(
-    language: Language,
+    language: Language | null,
     signal?: AbortSignal,
   ): Promise<Language | null> {
-    return readLanguage(
+    const saved = readLanguage(
       await this.ownRpc(
         'PreferenceService',
         'UpdateInterfacePreferences',
-        { language },
+        language === null ? { clearLanguage: true } : { language },
         signal,
       ),
     );
+    // An instance that does not know the field yet changes nothing.
+    if (language === null && saved !== null)
+      throw new UiError('outdated', 'The instance cannot forget a language.');
+    return saved;
   }
 
   /** The user's theme and accent. */

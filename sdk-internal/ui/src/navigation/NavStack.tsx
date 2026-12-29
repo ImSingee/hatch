@@ -25,7 +25,7 @@ import type { StackInsets } from '../core/env';
 import { ShellScopeContext, normalizeRoute } from '../core/shell';
 import type { RoutePath } from '../core/shell';
 import { claimBack } from './back';
-import { PageNavContext } from './nav-context';
+import { PageNavContext, StackOriginContext } from './nav-context';
 
 export type { NavStackState };
 
@@ -141,6 +141,17 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
     () => props.stack.pop(),
   );
 
+  const origin = StackOriginContext();
+  // Whatever took the pages away: their button, a gesture, the system's or
+  // the browser's back.
+  let depth = untracked(props.stack.routes).length;
+  effect(() => {
+    const now = props.stack.routes().length;
+    const left = depth > 1 && now === 1;
+    depth = now;
+    if (left) untracked(() => origin()?.back());
+  });
+
   /** The stack for `path`, keeping the pages that stay the same. */
   const stackFor = (routes: NavRoutes<R>, path: RoutePath): R[] => {
     const target = (path === '' ? null : routes.parse(path)) ?? first;
@@ -217,11 +228,15 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
               value={{
                 canGoBack: () => index() > 0,
                 back: () => props.stack.pop(),
-                backLabel: () => titles().get(index() - 1)?.(),
+                backLabel: () =>
+                  (index() === 1 ? origin()?.title : undefined) ??
+                  titles().get(index() - 1)?.(),
                 nameTitle: (title) => nameTitle(untracked(index), title),
               }}
             >
-              {props.children(route)}
+              <StackOriginContext.Provider value={() => null}>
+                {props.children(route)}
+              </StackOriginContext.Provider>
             </PageNavContext.Provider>
           </ShellScopeContext.Provider>
         </NavPage>

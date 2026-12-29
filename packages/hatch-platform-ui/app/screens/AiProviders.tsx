@@ -466,6 +466,7 @@ export function AiProviders(props: { ctx: Ctx }) {
               </Stack>
             </If>
             <ModelCatalog
+              ctx={ctx}
               requests={requests}
               read={catalog}
               onChanged={() => {

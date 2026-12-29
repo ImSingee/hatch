@@ -16,6 +16,7 @@ import {
   readWidgetRefreshed,
   readWidgetStarted,
 } from '../../../packages/hatch-platform-ui/app/host/contract';
+import { passAppSteps } from '../src/app-steps';
 import { createApps } from '../src/apps';
 import { CAPABILITIES, createHost, type WebHost } from '../src/host';
 import { readFirstPaint } from '../src/first-paint';
@@ -119,6 +120,7 @@ afterEach(() => {
   host.dispose();
   vi.unstubAllGlobals();
   localStorage.clear();
+  sessionStorage.clear();
   document.body.replaceChildren();
 });
 
@@ -533,6 +535,54 @@ test("says where an App went, also with the browser's Back", async () => {
   await vi.waitFor(() => expect(win.location.hash).toBe('#notes/2'));
   await new Promise((resolve) => setTimeout(resolve, 50));
   expect(said()).toHaveLength(before);
+});
+
+test("a page loaded again passes the App's own steps by, and says where they led", async () => {
+  /** What the page passes by when the browser loaded it as `type` says. */
+  const loaded = (type: string) => {
+    const go = vi.spyOn(history, 'go').mockImplementation(() => undefined);
+    const entries = vi
+      .spyOn(performance, 'getEntriesByType')
+      .mockReturnValue([{ type } as unknown as PerformanceEntry]);
+    passAppSteps();
+    const by = go.mock.calls.map(([delta]) => delta);
+    go.mockRestore();
+    entries.mockRestore();
+    const routes = window.hatchAppSteps;
+    delete window.hatchAppSteps;
+    return { by, routes };
+  };
+  const leave = () => window.dispatchEvent(new PageTransitionEvent('pagehide'));
+
+  mount('v1');
+  const attach = async (sessionId: string) =>
+    host.call(HOST_CALLS.appsAttach, { sessionId, viewId: 'v1' });
+  await attach(await open(app('plain')));
+  const win = frameOf('plain')!.contentWindow!;
+  // The App counts once it is on screen.
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  leave();
+  expect(loaded('reload')).toEqual({ by: [], routes: undefined });
+
+  win.history.pushState(null, '', '#beds');
+  win.history.pushState(null, '', '#beds/3');
+  leave();
+  expect(loaded('reload')).toEqual({ by: [-2], routes: ['', 'beds'] });
+  // Once, and only after a reload.
+  expect(loaded('reload').by).toEqual([]);
+  leave();
+  expect(loaded('back_forward').by).toEqual([]);
+
+  // Where the App went back to, not where it had been.
+  win.history.back();
+  await vi.waitFor(() => expect(win.location.hash).toBe('#beds'));
+  leave();
+  expect(loaded('reload')).toEqual({ by: [-1], routes: [''] });
+
+  // Steps over an earlier entry of the page are not the last ones.
+  history.pushState(null, '', location.href);
+  leave();
+  expect(loaded('reload').by).toEqual([]);
 });
 
 test('a browser that reloads moved frames goes on at the same route', async () => {

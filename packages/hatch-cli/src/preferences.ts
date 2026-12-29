@@ -21,7 +21,8 @@ export type PreferencesCommand =
       kind: 'set';
       agentMessageMode?: AgentMessageMode;
       backgroundAppMinutes?: number;
-      language?: Language;
+      /** `null` forgets it. */
+      language?: Language | null;
     };
 
 const GLOBALS = {
@@ -51,6 +52,7 @@ export function parsePreferencesCommand(
               'agent-message-mode': { type: 'string' },
               'background-app-minutes': { type: 'string' },
               language: { type: 'string' },
+              'clear-language': { type: 'boolean' },
             }
           : {}),
       },
@@ -76,9 +78,17 @@ export function parsePreferencesCommand(
   const mode = flags['agent-message-mode'];
   const minutes = flags['background-app-minutes'];
   const language = flags.language;
-  if (mode === undefined && minutes === undefined && language === undefined)
+  const clearLanguage = flags['clear-language'] === true;
+  if (language !== undefined && clearLanguage)
+    throw invalid('Supply at most one of --language and --clear-language.');
+  if (
+    mode === undefined &&
+    minutes === undefined &&
+    language === undefined &&
+    !clearLanguage
+  )
     throw invalid(
-      'Supply at least one of --agent-message-mode queue|steer, --background-app-minutes <minutes> and --language en|zh-CN.',
+      'Supply at least one of --agent-message-mode queue|steer, --background-app-minutes <minutes>, --language en|zh-CN and --clear-language.',
     );
   const command: Extract<PreferencesCommand, { kind: 'set' }> = {
     kind: 'set',
@@ -106,6 +116,7 @@ export function parsePreferencesCommand(
       throw invalid('--language must be en or zh-CN.');
     command.language = language as Language;
   }
+  if (clearLanguage) command.language = null;
   return { command, flags };
 }
 

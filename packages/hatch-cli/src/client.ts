@@ -1174,7 +1174,7 @@ export function cliClient(transport: Transport) {
   ): { backgroundAppMinutes: number } => ({
     backgroundAppMinutes: required(value).backgroundAppMinutes,
   });
-  /** `language` is null until the user picks one. */
+  /** `language` is null while the user has none picked. */
   const interfacePreferences = (
     value: { language?: string } | undefined,
   ): { language: string | null } => ({
@@ -1887,7 +1887,8 @@ export function cliClient(transport: Transport) {
       update: async (input: {
         agentMessageMode?: string;
         backgroundAppMinutes?: number;
-        language?: string;
+        /** `null` forgets it. */
+        language?: string | null;
       }) => {
         const steps: {
           field: string;
@@ -1935,9 +1936,11 @@ export function cliClient(transport: Transport) {
                 input.language === undefined
                   ? (await preferences.getInterfacePreferences({})).preferences
                   : (
-                      await preferences.updateInterfacePreferences({
-                        language: input.language,
-                      })
+                      await preferences.updateInterfacePreferences(
+                        input.language === null
+                          ? { clearLanguage: true }
+                          : { language: input.language },
+                      )
                     ).preferences,
               ),
           },

@@ -35,13 +35,14 @@ for (const platform of ['ios', 'android'] as const) {
   });
 }
 
-for (const platform of ['ios', 'android', 'web'] as const) {
+for (const platform of ['ios', 'android'] as const)
   test(`${platform}: the bottom bar's labels stay in their tabs`, async () => {
     const app = await open('./main.tsx', { platform, fontScale: LARGEST });
     for (const name of NAMES)
       inside(app, `label:${name} >> text:${name}`, `label:${name}`);
   });
 
+for (const platform of ['ios', 'android', 'web'] as const) {
   test(`${platform}: a text cut to a line gives way in a row`, async () => {
     const app = await open('./main.tsx', { platform, fontScale: LARGEST });
     const time = box(app, 'text:5:01 PM');

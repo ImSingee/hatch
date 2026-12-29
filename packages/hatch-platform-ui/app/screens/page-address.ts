@@ -30,6 +30,10 @@ const STEP_MS = 500;
  * page there is gone: it waits 1500 ms for that at most. */
 const NAMED_MS = 2000;
 
+/** NSH writes the address once a frame: of two entries sooner after each
+ * other, only the second would come to be. */
+const ENTRY_MS = 50;
+
 const withoutRoute = (url: string) => url.split('#')[0];
 
 /** `path` as an address, without a route too long for a link to carry. */
@@ -104,8 +108,32 @@ export function pageAddress(origin: string): PageAddress | null {
       let writtenAt = 0;
       /** The page the address names, where its path may change. */
       let named: string | null = null;
+      let entries: ReturnType<typeof setTimeout> | undefined;
+      /** Gives the App's steps from before a reload entries again, below the
+       * one of the address, so Back leads through them. Whether it does. */
+      const lead = (to: string): boolean => {
+        const steps = browser!.takeAppSteps();
+        const app = withoutRoute(to);
+        if (
+          steps.length === 0 ||
+          linkTarget(screenPath(to), origin)?.kind !== 'app'
+        )
+          return false;
+        const urls = steps.map((route) => (route ? `${app}#${route}` : app));
+        urls.push(to);
+        const next = (history: 'replace' | 'push') => {
+          const url = urls.shift();
+          entries = url ? setTimeout(() => next('push'), ENTRY_MS) : undefined;
+          if (url) UrlScheme.setUrl(url, { history });
+          else write();
+        };
+        next('replace');
+        return true;
+      };
       const write = () => {
         clearTimeout(later);
+        // Written once those are.
+        if (entries !== undefined) return;
         const page = untracked(shown);
         if (page === undefined) {
           looking = led;
@@ -127,6 +155,7 @@ export function pageAddress(origin: string): PageAddress | null {
           return;
         }
         last = to;
+        if (lead(to)) return;
         // Once it shows what the entry names, the next step is the user's.
         clearTimeout(ledEnds);
         ledEnds = setTimeout(
@@ -169,6 +198,8 @@ export function pageAddress(origin: string): PageAddress | null {
       };
       const leads = (byStep: boolean) => {
         clearTimeout(ledEnds);
+        clearTimeout(entries);
+        entries = undefined;
         led = true;
         stepped = byStep;
         looking = false;
@@ -188,21 +219,25 @@ export function pageAddress(origin: string): PageAddress | null {
         open(screenPath(to), within);
         soon();
       };
+      /** The address of what shows. */
+      const now = () => {
+        const page = untracked(shown);
+        return page === undefined ? null : addressOf(pathOf(page), origin);
+      };
+      const go = (href: string) => {
+        const from = now();
+        show(href, from !== null && withoutRoute(from) === withoutRoute(href));
+      };
       cleanup(
         UrlScheme.on('change', ({ url: to }) => {
-          const page = untracked(shown);
           const { href } = new URL(to);
-          const now =
-            page === undefined ? null : addressOf(pathOf(page), origin);
-          if (now === href) {
-            // Back uncovered the page itself: to open it would make it anew,
-            // without the pages under it.
-            return;
-          }
-          show(to, now !== null && withoutRoute(now) === withoutRoute(href));
+          // Back uncovered the page itself: to open it would make it anew,
+          // without the pages under it.
+          if (now() !== href) go(href);
         }),
       );
-      cleanup(UrlScheme.on('open', ({ url: to }) => show(to, false)));
+      // Also a step to an entry made before the page was loaded again.
+      cleanup(UrlScheme.on('open', ({ url: to }) => go(new URL(to).href)));
       // NSH pops a page for Back without a word about the address.
       cleanup(
         browser!.onHistoryStep(() => {
@@ -220,6 +255,7 @@ export function pageAddress(origin: string): PageAddress | null {
       );
       cleanup(() => {
         clearTimeout(ledEnds);
+        clearTimeout(entries);
         clearTimeout(later);
       });
     },

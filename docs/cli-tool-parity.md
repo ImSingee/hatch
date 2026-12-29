@@ -105,7 +105,8 @@ See [App icons](app-icons.md) and the section below.
 
 The Web UI language (Settings → Appearance → Language) is a personal
 preference of the user, read and set with `preferences get` / `preferences set
---language` through `PreferenceService/GetInterfacePreferences` and
+--language` (or `--clear-language`, which picks none) through
+`PreferenceService/GetInterfacePreferences` and
 `UpdateInterfacePreferences`, which use the same
 `src/server/interface-preferences.ts` service as the Settings Server Functions
 (`src/server/interface-preference-settings.ts`). Each browser only caches the

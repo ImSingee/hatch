@@ -348,18 +348,35 @@ function Signed(props: {
    * keeps its page. `null`: the list of Apps, as for an App picked there or
    * one the app started with. In a browser the history leads back. */
   const appFrom = signal<string | null>(null);
+  /** The same for the pages over the list: an App's details, its tasks, the
+   * runs of all Apps. In a browser too, for their own Back. */
+  const pagesFrom = signal<string | null>(null);
   effect(() => {
     // Left by the sections or a link: Back no longer leads past it.
-    if (section() !== 'apps') appFrom.set(null);
+    if (section() === 'apps') return;
+    appFrom.set(null);
+    pagesFrom.set(null);
   });
-  const appOrigin = () => {
-    const from = appFrom();
-    return from === null
+  const originOf = (from: string | null) =>
+    from === null
       ? null
       : {
           title: SECTION_TITLES[from](),
           back: () => section.set(from),
         };
+  const appOrigin = () => originOf(appFrom());
+  const pagesOrigin = () => originOf(pagesFrom());
+  /** Asks for pages over the list. Over others, Back leads to where those
+   * were opened. */
+  const openPages = (
+    asked: NonNullable<ReturnType<typeof appDetails>>,
+    starts: boolean,
+  ) => {
+    untracked(() => {
+      if (section() !== 'apps') pagesFrom.set(starts ? null : section());
+    });
+    appDetails.set(asked);
+    section.set('apps');
   };
   const openApp = (target: AppTarget) => {
     untracked(() => {
@@ -376,9 +393,11 @@ function Signed(props: {
     });
     startup?.end();
     pages.leave();
+    pagesFrom.set(null);
+    // First: Apps may take the request, and say so, as soon as it is made.
+    requested.set(true);
     // A new `at` each time, so the same App asked for again opens again.
     request.set({ ...target, at: asks.next() });
-    requested.set(true);
     section.set('apps');
   };
   // An App or a widget asked to open an App (`hatch.nav.open`).
@@ -425,11 +444,15 @@ function Signed(props: {
     at: number;
   } | null>(null);
   const settingsOpening = signal<{ page: SettingsPage | null } | null>(null);
+  /** What the page was opened at in a browser shows. */
+  let began = !page;
   /** Shows what `path` names. An App without a route in it shows where it is,
    * unless `home` is meant. */
   const openLink = (path: string, home = false) => {
     const target = linkTarget(path, session.origin);
     const at = asks.next();
+    // The page it starts at was opened from none.
+    const starts = !began || startup?.waiting() === true;
     // A web page gives way to the screen, or the page, a link names.
     if (target) {
       startup?.end();
@@ -448,6 +471,7 @@ function Signed(props: {
         section.set('desk');
         return;
       case 'apps':
+        pagesFrom.set(null);
         appDetails.set({ appId: null, at });
         section.set('apps');
         return;
@@ -455,16 +479,13 @@ function Signed(props: {
         openApp({ appId: null, slug: target.slug, route: target.route, home });
         return;
       case 'appDetails':
-        appDetails.set({ appId: target.slug, place: target.place, at });
-        section.set('apps');
+        openPages({ appId: target.slug, place: target.place, at }, starts);
         return;
       case 'appTasks':
-        appDetails.set({ appId: target.slug, tasks: target.page, at });
-        section.set('apps');
+        openPages({ appId: target.slug, tasks: target.page, at }, starts);
         return;
       case 'executions':
-        appDetails.set({ appId: null, executions: true, at });
-        section.set('apps');
+        openPages({ appId: null, executions: true, at }, starts);
         return;
       case 'agent':
         chatOpening.set({
@@ -585,6 +606,7 @@ function Signed(props: {
     };
     // Before the sections are made: only the one the address names starts.
     show(page.first);
+    began = true;
     page.follow(shown, show);
   }
   /** The section the shell starts on, once that is known. */
@@ -845,7 +867,11 @@ function Signed(props: {
                         Executions={props.screens.Executions}
                         onAppShown={(shown) => appShown.set(shown)}
                         origin={appOrigin}
-                        onPicked={() => appFrom.set(null)}
+                        pagesOrigin={pagesOrigin}
+                        onPicked={() => {
+                          appFrom.set(null);
+                          pagesFrom.set(null);
+                        }}
                         request={request}
                         onRequest={() => requested.set(false)}
                         details={appDetails}
