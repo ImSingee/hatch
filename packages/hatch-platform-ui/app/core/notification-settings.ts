@@ -445,6 +445,7 @@ export function deliveryRequests(instance: Pick<Instance, 'rpc'>) {
     before: Record<string, unknown>,
     next: Record<string, unknown>,
     members: readonly string[] = [],
+    check?: (answer: unknown) => void,
   ): Promise<void> => {
     const tried = unsure.get(of);
     const changed = Object.entries(next).filter(
@@ -454,7 +455,11 @@ export function deliveryRequests(instance: Pick<Instance, 'rpc'>) {
     );
     if (changed.length === 0) return;
     try {
-      await call(method, { id: of.id, ...Object.fromEntries(changed) });
+      const answer = await call(method, {
+        id: of.id,
+        ...Object.fromEntries(changed),
+      });
+      check?.(answer);
     } catch (error) {
       if (mayBeDone(error))
         unsure.set(of, {
@@ -578,7 +583,19 @@ export function deliveryRequests(instance: Pick<Instance, 'rpc'>) {
           ...(added.length > 0 ? { addDestinationIds: added } : {}),
           ...(removed.length > 0 ? { removeDestinationIds: removed } : {}),
         };
-        await update('UpdateGroup', of, body(of), next, changed);
+        await update('UpdateGroup', of, body(of), next, changed, (answer) => {
+          if (!record(answer) || !record(answer.group)) return;
+          // An older instance skips the two lists and says it is done.
+          const now = strings(answer.group.destinationIds);
+          if (
+            added.some((id) => !now.includes(id)) ||
+            removed.some((id) => now.includes(id))
+          )
+            throw new UiError(
+              'outdated',
+              'The instance cannot change single members of a group.',
+            );
+        });
       },
       remove: (id: string) => changing('DeleteGroup')({ id }),
     },

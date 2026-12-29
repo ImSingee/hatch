@@ -451,6 +451,20 @@ test('keeps what others changed in a group while it is edited', async () => {
   ]);
 });
 
+test('says so when an older instance leaves the members as they were', async () => {
+  const server = instance();
+  server.fail.UpdateGroup = {
+    body: { group: { id: 'g1', name: 'Phones', destinationIds: ['d1'] } },
+  };
+  const app = await openSettings(server);
+  await app.press('text:Phones');
+  await app.press('role:dialog >> label:House');
+  await app.press('label:Save');
+  await app.waitUntil(() => server.sent('UpdateGroup').length === 1);
+  await app.waitUntil(() => app.enabled('role:dialog >> label:Cancel'));
+  expect(app.layout('role:dialog')).not.toBeNull();
+});
+
 test('sends of a webhook only what was changed', async () => {
   const server = instance();
   // From before the instance refused such an address.
