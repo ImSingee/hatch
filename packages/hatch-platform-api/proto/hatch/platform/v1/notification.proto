@@ -1109,11 +1109,34 @@ message UpdateGroupRequest {
     max_len: 80
   }];
   optional string description = 3 [(buf.validate.field).string.max_len = 500];
-  // When present, replaces the full member list.
+  // When present, replaces the full member list, with what others changed in
+  // it meanwhile. Not together with the two lists below.
   NotificationDestinationIds destination_ids = 4;
   // Changes whether device destinations created from now on join the group.
   // Current members are unchanged.
   optional bool auto_add_devices = 5;
+  // Joins these to the members the group has; one that is a member stays.
+  repeated string add_destination_ids = 6 [(buf.validate.field).repeated = {
+    max_items: 200
+    items: {
+      string: {
+        min_len: 1
+        max_len: 64
+      }
+    }
+  }];
+  // Takes these out and keeps the others; one that is no member is skipped.
+  // May be more than a group holds: a client that saves again after a lost
+  // answer names members of before and of after.
+  repeated string remove_destination_ids = 7 [(buf.validate.field).repeated = {
+    max_items: 1000
+    items: {
+      string: {
+        min_len: 1
+        max_len: 64
+      }
+    }
+  }];
 }
 message UpdateGroupResponse {
   NotificationGroup group = 1;

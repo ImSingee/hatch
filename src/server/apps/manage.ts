@@ -711,7 +711,15 @@ export function deleteApp(id: string): Promise<{ ok: true }> {
   // migration from provisioning or mutating the Data DB while deletion drains
   // readers and drops it; the process lock also serializes local filesystem work.
   return appDeployLock.withLock(id, () =>
-    withAppDataCutoverLock(id, () => deleteAppInner(id)),
+    withAppDataCutoverLock(id, async () => {
+      try {
+        return await deleteAppInner(id);
+      } catch (error) {
+        // The public API answers with no reason, so say it here.
+        console.error(`[apps] could not finish deleting ${id}:`, error);
+        throw error;
+      }
+    }),
   );
 }
 
@@ -720,12 +728,19 @@ async function deleteAppInner(id: string): Promise<{ ok: true }> {
     where: { id },
     columns: {
       capabilities: true,
+      dbName: true,
+      dbPasswordCiphertext: true,
       dataDbName: true,
       dataDbPasswordCiphertext: true,
       dataSchemaHash: true,
       dataActivationId: true,
     },
   });
+  // The password is stored when the database is made, before the release that
+  // records its name; an App from before stored passwords has the name only.
+  const hasDatabase = Boolean(
+    app?.dbName || app?.dbPasswordCiphertext || app?.capabilities?.database,
+  );
   const hasManagedData = Boolean(
     app?.dataDbName ||
     app?.dataSchemaHash ||
@@ -756,29 +771,63 @@ async function deleteAppInner(id: string): Promise<{ ok: true }> {
     await dropAppDataDatabase(id);
   }
 
-  // Drop the legacy raw-SQL App database best-effort, preserving its established
-  // lifecycle behavior. Managed Data cleanup above is the strict boundary.
+  // As above, the row stays while the SQL database does: its name comes from
+  // the App id too. An App that never had one is deleted without a database
+  // server; the attempt only clears what a crash left before it was recorded.
   try {
     await dropAppDatabase(id);
-  } catch {
-    /* best-effort */
+  } catch (error) {
+    if (hasDatabase) throw error;
+    console.error(`[apps] could not look for a database of ${id}:`, error);
   }
+
+  // Before the row, so that a failure here can be retried too: without it the
+  // App is not found, and its files would wait for the next App with this id.
+  await removeAppFiles(id);
   // Cascades to deployments, dashboard widgets, and sidebar items.
   await db.delete(schema.apps).where(eq(schema.apps.id, id));
   publishPlatformEvent({ type: 'apps.updated' });
-  await Promise.all([
-    fs.rm(appSrcDir(id), { recursive: true, force: true }),
-    fs.rm(appBuildDir(id), { recursive: true, force: true }),
-    fs.rm(appVersionsDir(id), { recursive: true, force: true }),
-    fs.rm(appArtifactsDir(id), { recursive: true, force: true }),
-    fs.rm(appNativePackagesDir(id), { recursive: true, force: true }),
-    fs.rm(appRepoDir(id), { recursive: true, force: true }),
-    fs.rm(appStorageDir(id), { recursive: true, force: true }),
-    // Each build removes its own directory in here, unless it was interrupted.
-    fs.rm(path.join(BUILD_WORK_DIR, id), { recursive: true, force: true }),
-    removeAppIconFiles(id),
-  ]);
   // Cancel any scheduled cron jobs for the removed app.
   await reloadScheduler();
   return { ok: true };
+}
+
+/** Remove all an App keeps on disk; tries everything, then reports failures. */
+async function removeAppFiles(id: string): Promise<void> {
+  const build = appBuildDir(id);
+  const directories = [
+    appSrcDir(id),
+    build,
+    // What an interrupted release kept of the build before it.
+    ...(await siblingsStartingWith(`${build}.bak-`)),
+    appVersionsDir(id),
+    appArtifactsDir(id),
+    appNativePackagesDir(id),
+    appRepoDir(id),
+    appStorageDir(id),
+    // Each build removes its own directory in here, unless it was interrupted.
+    path.join(BUILD_WORK_DIR, id),
+  ];
+  const results = await Promise.allSettled([
+    ...directories.map((dir) => fs.rm(dir, { recursive: true, force: true })),
+    removeAppIconFiles(id),
+  ]);
+  const errors = results.flatMap((result) =>
+    result.status === 'rejected' ? [result.reason as unknown] : [],
+  );
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1)
+    throw new AggregateError(errors, `Could not remove the files of ${id}.`);
+}
+
+/** The paths next to `prefix` whose names start with its last part. */
+async function siblingsStartingWith(prefix: string): Promise<string[]> {
+  const parent = path.dirname(prefix);
+  const names = await fs.readdir(parent).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw error;
+  });
+  return names
+    .filter((name) => name.startsWith(path.basename(prefix)))
+    .map((name) => path.join(parent, name));
 }

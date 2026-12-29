@@ -186,12 +186,18 @@ function instance() {
       case 'RotateWebhookSecret':
         return { secret: 'whsec-2' };
       case 'UpdateGroup': {
-        const { destinationIds, ...rest } = body;
+        const {
+          addDestinationIds: added = [],
+          removeDestinationIds: removed = [],
+          ...rest
+        } = body as Json & Record<`${string}DestinationIds`, string[]>;
+        const had = state.groups.find(({ id }) => id === body.id)
+          ?.destinationIds as string[];
         return change('groups', {
           ...rest,
-          ...(destinationIds
-            ? { destinationIds: (destinationIds as Json).ids }
-            : {}),
+          destinationIds: [...new Set([...had, ...added])].filter(
+            (id) => !removed.includes(id),
+          ),
         });
       }
       case 'CreateRoute':
@@ -422,7 +428,7 @@ test('empties a group', async () => {
   await app.press('label:Save');
   await app.waitUntil(() => server.sent('UpdateGroup').length === 1);
   expect(server.sent('UpdateGroup')).toEqual([
-    { id: 'g1', destinationIds: { ids: [] } },
+    { id: 'g1', removeDestinationIds: ['d1'] },
   ]);
 });
 
@@ -441,12 +447,34 @@ test('keeps what others changed in a group while it is edited', async () => {
   await app.press('label:Save');
   await app.waitUntil(() => server.sent('UpdateGroup').length === 1);
   expect(server.sent('UpdateGroup')).toEqual([
-    {
-      id: 'g1',
-      name: 'Phones at home',
-      destinationIds: { ids: ['d1', 'd3'] },
-    },
+    { id: 'g1', name: 'Phones at home' },
   ]);
+});
+
+test('says so when an older instance leaves the members as they were', async () => {
+  const server = instance();
+  server.fail.UpdateGroup = {
+    body: { group: { id: 'g1', name: 'Phones', destinationIds: ['d1'] } },
+  };
+  const app = await openSettings(server);
+  await app.press('text:Phones');
+  await app.press('role:dialog >> label:House');
+  await app.type('role:dialog >> label:Name', ' at home');
+  await app.press('label:Save');
+  await app.waitUntil(() => server.sent('UpdateGroup').length === 1);
+  await app.waitUntil(() => app.enabled('role:dialog >> label:Cancel'));
+  expect(app.layout('role:dialog')).not.toBeNull();
+  // It took the name, so putting that back is a change too.
+  await app.press('role:dialog >> label:House');
+  await app.clear('role:dialog >> label:Name');
+  await app.type('role:dialog >> label:Name', 'Phones');
+  await app.press('label:Save');
+  await app.waitUntil(() => app.layout('role:dialog') === null);
+  expect(server.sent('UpdateGroup')[1]).toEqual({
+    id: 'g1',
+    name: 'Phones',
+    removeDestinationIds: ['d2'],
+  });
 });
 
 test('sends of a webhook only what was changed', async () => {
@@ -507,8 +535,8 @@ test('puts back what a save without an answer may have changed', async () => {
   await app.press('label:Save');
   await app.waitUntil(() => app.layout('role:dialog') === null);
   expect(server.sent('UpdateGroup')).toEqual([
-    { id: 'g1', destinationIds: { ids: ['d1', 'd2'] } },
-    { id: 'g1', destinationIds: { ids: ['d1', 'd3'] } },
+    { id: 'g1', addDestinationIds: ['d2'] },
+    { id: 'g1', removeDestinationIds: ['d2'] },
   ]);
 });
 

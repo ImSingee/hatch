@@ -15,7 +15,7 @@ import {
 import { modals } from '@mantine/modals';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import { IconPencil, IconPlus, IconTrash } from '@tabler/icons-react';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useI18n } from '~i18n';
 import {
   notificationDestinationsQueryOptions,
@@ -51,6 +51,11 @@ function GroupModal({
     editing?.autoAddDevices ?? false,
   );
 
+  // Members a save from this form named. One whose answer was lost may have
+  // been done, so the next save names them again, also when they are to be as
+  // they were.
+  const named = useRef(new Set<string>());
+
   const save = useNotificationMutation(
     (input: {
       name: string;
@@ -59,7 +64,21 @@ function GroupModal({
       destinationIds: string[];
     }) =>
       editing
-        ? updateGroupFn({ data: { id: editing.id, ...input } })
+        ? updateGroupFn({
+            data: {
+              id: editing.id,
+              name: input.name,
+              description: input.description,
+              autoAddDevices: input.autoAddDevices,
+              // Only what changed here: others may have changed the rest.
+              addDestinationIds: input.destinationIds.filter((id) =>
+                named.current.has(id),
+              ),
+              removeDestinationIds: [...named.current].filter(
+                (id) => !input.destinationIds.includes(id),
+              ),
+            },
+          })
         : createGroupFn({ data: input }),
     {
       success: editing
@@ -89,6 +108,9 @@ function GroupModal({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    const before = editing?.destinationIds ?? [];
+    for (const id of new Set([...before, ...members]))
+      if (before.includes(id) !== members.includes(id)) named.current.add(id);
     save.mutate({
       name,
       description: description.trim() || null,

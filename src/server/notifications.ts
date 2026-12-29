@@ -321,7 +321,11 @@ export const createGroupFn = createServerFn({ method: 'POST' })
   .validator((input: z.input<typeof groupSchema>) => groupSchema.parse(input))
   .handler(({ data }) => createGroup(data));
 
-const updateGroupSchema = groupSchema.partial().extend({ id: idSchema });
+const updateGroupSchema = groupSchema.partial().extend({
+  id: idSchema,
+  addDestinationIds: groupSchema.shape.destinationIds,
+  removeDestinationIds: z.array(idSchema).max(1000).optional(),
+});
 
 export const updateGroupFn = createServerFn({ method: 'POST' })
   .middleware([authMiddleware])

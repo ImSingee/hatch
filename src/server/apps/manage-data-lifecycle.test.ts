@@ -1052,6 +1052,61 @@ describe('App Data lifecycle recovery', () => {
     ]);
   });
 
+  it.each([
+    ['a released database', { dbName: 'app_example' }],
+    ['one no release recorded', { dbPasswordCiphertext: 'encrypted' }],
+  ])('keeps the App when dropping %s fails', async (_name, database) => {
+    mocks.findApp.mockResolvedValue({ capabilities: {}, ...database });
+    const failure = new Error('drop failed');
+    mocks.dropAppDatabase.mockRejectedValueOnce(failure);
+
+    await expect(deleteApp(APP_ID)).rejects.toBe(failure);
+    expect(mocks.deleteRow).not.toHaveBeenCalled();
+    expect(mocks.fsRm).not.toHaveBeenCalled();
+
+    await expect(deleteApp(APP_ID)).resolves.toEqual({ ok: true });
+    expect(mocks.deleteRow).toHaveBeenCalledOnce();
+  });
+
+  it('deletes an App without a database when the server is away', async () => {
+    mocks.findApp.mockResolvedValue({ capabilities: {} });
+    mocks.dropAppDatabase.mockRejectedValue(new Error('no server'));
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await expect(deleteApp(APP_ID)).resolves.toEqual({ ok: true });
+
+    expect(mocks.deleteRow).toHaveBeenCalledOnce();
+    expect(logged).toHaveBeenCalledOnce();
+    logged.mockRestore();
+  });
+
+  it('keeps the App until all its files are gone', async () => {
+    mocks.findApp.mockResolvedValue({ capabilities: {} });
+    mocks.fsReaddir.mockResolvedValue([
+      `${APP_ID}.bak-deployment-v1`,
+      `${APP_ID}-two`,
+      `${APP_ID}-two.bak-deployment-v1`,
+    ]);
+    const failure = new Error('busy');
+    mocks.fsRm.mockImplementation(async (target) => {
+      if (target === `/workspace/src/${APP_ID}`) throw failure;
+    });
+
+    await expect(deleteApp(APP_ID)).rejects.toBe(failure);
+    expect(mocks.deleteRow).not.toHaveBeenCalled();
+    // The others are removed all the same, and no other App's.
+    const removed = mocks.fsRm.mock.calls.map(([target]) => target);
+    expect(removed).toContain(`/workspace/storage/${APP_ID}`);
+    expect(removed).toContain(`/workspace/build/${APP_ID}.bak-deployment-v1`);
+    expect(removed.some((target) => target.includes(`${APP_ID}-two`))).toBe(
+      false,
+    );
+
+    mocks.fsRm.mockResolvedValue();
+    await expect(deleteApp(APP_ID)).resolves.toEqual({ ok: true });
+    expect(mocks.deleteRow).toHaveBeenCalledOnce();
+  });
+
   it('deletes Platform state without touching conversation workspaces', async () => {
     mocks.findApp.mockResolvedValue({
       capabilities: { dataTable: false },

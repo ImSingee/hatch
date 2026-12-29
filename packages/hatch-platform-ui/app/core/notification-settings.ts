@@ -445,6 +445,7 @@ export function deliveryRequests(instance: Pick<Instance, 'rpc'>) {
     before: Record<string, unknown>,
     next: Record<string, unknown>,
     members: readonly string[] = [],
+    check?: (answer: unknown) => void,
   ): Promise<void> => {
     const tried = unsure.get(of);
     const changed = Object.entries(next).filter(
@@ -453,10 +454,17 @@ export function deliveryRequests(instance: Pick<Instance, 'rpc'>) {
         JSON.stringify(value) !== JSON.stringify(before[name]),
     );
     if (changed.length === 0) return;
+    let answered = false;
     try {
-      await call(method, { id: of.id, ...Object.fromEntries(changed) });
+      const answer = await call(method, {
+        id: of.id,
+        ...Object.fromEntries(changed),
+      });
+      answered = true;
+      check?.(answer);
     } catch (error) {
-      if (mayBeDone(error))
+      // Refused by `check`, it was done in part.
+      if (answered || mayBeDone(error))
         unsure.set(of, {
           // What was tried before is in these.
           fields: changed.map(([name]) => name),
@@ -465,23 +473,13 @@ export function deliveryRequests(instance: Pick<Instance, 'rpc'>) {
       throw error;
     }
   };
-  /** The members a group is to have: what the user `changed`, applied to
-   * those it has now, without destinations that are gone. */
-  const membersNow = async (
-    of: Group | null,
-    chosen: readonly string[],
-    changed: readonly string[],
-  ): Promise<string[]> => {
-    const [groups, destinations] = await Promise.all([
-      of ? listed('ListGroups', 'groups') : [],
-      listed('ListDestinations', 'destinations'),
-    ]);
-    const now = groups.find(({ id }) => id === of?.id);
-    const ids = new Set(now ? strings(now.destinationIds) : of?.members);
-    for (const id of changed)
-      if (chosen.includes(id)) ids.add(id);
-      else ids.delete(id);
-    return destinations.map(({ id }) => string(id)).filter((id) => ids.has(id));
+  /** `ids` without the destinations that are gone, which no group takes. */
+  const stillThere = async (ids: readonly string[]): Promise<string[]> => {
+    if (ids.length === 0) return [];
+    const destinations = await listed('ListDestinations', 'destinations');
+    return destinations
+      .map(({ id }) => string(id))
+      .filter((id) => ids.includes(id));
   };
   return {
     async read(stop?: AbortSignal): Promise<Delivery> {
@@ -570,17 +568,37 @@ export function deliveryRequests(instance: Pick<Instance, 'rpc'>) {
           (id) =>
             tried.includes(id) || before.includes(id) !== members.includes(id),
         );
+        if (!of) {
+          await call('CreateGroup', {
+            ...body(group),
+            destinationIds: { ids: await stillThere(members) },
+          });
+          return;
+        }
+        // Only these, not the whole list: the instance applies them to the
+        // members the group has by then.
+        const added = await stillThere(
+          changed.filter((id) => members.includes(id)),
+        );
+        const removed = changed.filter((id) => !members.includes(id));
         const next = {
           ...body(group),
-          ...(of && changed.length === 0
-            ? {}
-            : {
-                destinationIds: { ids: await membersNow(of, members, changed) },
-              }),
+          ...(added.length > 0 ? { addDestinationIds: added } : {}),
+          ...(removed.length > 0 ? { removeDestinationIds: removed } : {}),
         };
-        await (of
-          ? update('UpdateGroup', of, body(of), next, changed)
-          : call('CreateGroup', next));
+        await update('UpdateGroup', of, body(of), next, changed, (answer) => {
+          if (!record(answer) || !record(answer.group)) return;
+          // An older instance skips the two lists and says it is done.
+          const now = strings(answer.group.destinationIds);
+          if (
+            added.some((id) => !now.includes(id)) ||
+            removed.some((id) => now.includes(id))
+          )
+            throw new UiError(
+              'outdated',
+              'The instance cannot change single members of a group.',
+            );
+        });
       },
       remove: (id: string) => changing('DeleteGroup')({ id }),
     },

@@ -23,6 +23,10 @@ signed-in user can see and change it.
   removed, and webhooks and Apps never join automatically. A full group
   (200 members) is skipped instead of failing the registration. An iOS app
   made for one App joins none ([below](#an-ios-app-made-for-one-app)).
+  `UpdateGroup` takes the members to add and to remove
+  (`add_destination_ids`, `remove_destination_ids`; `--add-destination`,
+  `--remove-destination`), which the settings pages send, so people editing one
+  group keep each other's changes. `destination_ids` still replaces the list.
 - **Route**: `(sourceType app|channel|any, sourceId?, kind?) → group | destination`.
   Null source/kind match anything. All matching routes are expanded, then
   deduplicated per destination; each destination gets one delivery recording
