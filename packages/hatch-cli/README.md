@@ -1827,6 +1827,12 @@ hatch notification update <notification-id> --title 'master is green' --clear-bo
 hatch notification recall <notification-id> --json
 ```
 
+`notification group update <id>` with `--add-destination` and
+`--remove-destination` (repeatable) changes only the members it names, also
+when others edit the group at the same time; `--destination` replaces the
+whole list. A platform from before these two flags leaves the group's members
+as they are, and the command fails with `platform_unsupported` (exit 6).
+
 `--priority` sets how phones present it: `high` (or `1`) is time-sensitive
 and shows during Focus and Do Not Disturb, `normal` (`0`) is the default, `low`
 (`-1`) arrives quietly, and `lowest` (`-2`) is never pushed to phones but stays

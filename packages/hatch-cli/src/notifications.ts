@@ -45,6 +45,8 @@ export type NotificationCall = {
    * request fields they supply.
    */
   prepare?: (signal: AbortSignal) => Promise<Record<string, unknown>>;
+  /** Fails when the response shows that the platform did not do it. */
+  verify?: (response: Record<string, unknown>) => void;
   text: (response: Record<string, unknown>) => string;
 };
 
@@ -383,6 +385,13 @@ function str(values: Values, flag: string): string | undefined {
 function list(values: Values, flag: string): string[] | undefined {
   const value = values[flag];
   return Array.isArray(value) ? value : undefined;
+}
+
+/** The ids of a repeatable flag; a blank one is an error, as in `oneOf`. */
+function idList(values: Values, flag: string): string[] | undefined {
+  const ids = list(values, flag);
+  if (ids?.some((id) => !id.trim())) invalid(`--${flag} needs an id.`);
+  return ids;
 }
 
 /**
@@ -1543,6 +1552,8 @@ const specs: Record<string, Spec> = {
       description: { type: 'string' },
       destination: { type: 'string', multiple: true },
       'clear-destinations': { type: 'boolean' },
+      'add-destination': { type: 'string', multiple: true },
+      'remove-destination': { type: 'string', multiple: true },
       'auto-add-devices': { type: 'boolean' },
       'no-auto-add-devices': { type: 'boolean' },
     },
@@ -1552,6 +1563,17 @@ const specs: Record<string, Spec> = {
       const destinations = values['clear-destinations']
         ? []
         : list(values, 'destination');
+      const add = idList(values, 'add-destination');
+      const remove = idList(values, 'remove-destination');
+      if (destinations && (add || remove))
+        invalid(
+          'Use --add-destination and --remove-destination, or replace the whole list with --destination or --clear-destinations, not both.',
+        );
+      const both = add?.find((one) => remove?.includes(one));
+      if (both)
+        invalid(
+          `--add-destination and --remove-destination both name "${both}".`,
+        );
       const request = {
         id: groupId,
         name: str(values, 'name'),
@@ -1563,19 +1585,40 @@ const specs: Record<string, Spec> = {
             : undefined,
         destinationIds:
           destinations === undefined ? undefined : { ids: destinations },
+        addDestinationIds: add,
+        removeDestinationIds: remove,
       };
       if (
         request.name === undefined &&
         request.description === undefined &&
         request.autoAddDevices === undefined &&
-        request.destinationIds === undefined
+        request.destinationIds === undefined &&
+        !add &&
+        !remove
       )
         invalid(
-          'Supply --name, --description, --destination, --clear-destinations or --[no-]auto-add-devices.',
+          'Supply --name, --description, --add-destination, --remove-destination, --destination, --clear-destinations or --[no-]auto-add-devices.',
         );
       return {
         method: 'updateGroup',
         request,
+        // An older platform ignores the two lists and answers with the group
+        // as it was.
+        verify: (response) => {
+          const { destinationIds } = (response.group ?? {}) as Row;
+          const members = new Set(
+            Array.isArray(destinationIds) ? destinationIds : [],
+          );
+          if (
+            add?.some((one) => !members.has(one)) ||
+            remove?.some((one) => members.has(one))
+          )
+            throw new CliError(
+              'platform_unsupported',
+              'This platform cannot add or remove single destinations of a group; its destinations are unchanged. Upgrade the platform, or replace the whole list with --destination.',
+              6,
+            );
+        },
         text: done('Group updated.'),
       };
     },
@@ -2092,6 +2135,7 @@ export async function executeNotificationCall(
     response as never,
     { alwaysEmitImplicit: true },
   );
+  call.verify?.(json as Record<string, unknown>);
   return {
     json,
     text: call.text(json as Record<string, unknown>),

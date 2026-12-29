@@ -1347,10 +1347,11 @@ async function joinGroups(
 /** An app made for one App: no group, route or direct send may name it. */
 async function refuseOneAppDevice(
   destinations: { name: string; onlyAppId: string | null }[],
+  tx: TX | typeof db = db,
 ): Promise<void> {
   const device = destinations.find((row) => row.onlyAppId !== null);
   if (!device?.onlyAppId) return;
-  const app = await db.query.apps.findFirst({
+  const app = await tx.query.apps.findFirst({
     where: { id: device.onlyAppId },
     columns: { name: true },
   });
@@ -1363,29 +1364,36 @@ async function refuseOneAppDevice(
 }
 
 /** Check that groups may hold these destinations. */
-async function assertGroupable(ids: string[]): Promise<string[]> {
+async function assertGroupable(
+  ids: string[],
+  tx: TX | typeof db = db,
+): Promise<string[]> {
   const unique = [...new Set(ids)];
-  if (unique.length > MAX_GROUP_MEMBERS) {
-    throw new AppError(
-      `A group holds at most ${MAX_GROUP_MEMBERS} destinations.`,
-      400,
-    );
-  }
+  if (unique.length > MAX_GROUP_MEMBERS) groupTooLarge();
   if (unique.length === 0) return unique;
-  const found = await db.query.notificationDestinations.findMany({
+  const found = await tx.query.notificationDestinations.findMany({
     where: { id: { in: unique } },
     columns: { id: true, name: true, onlyAppId: true },
   });
   if (found.length !== unique.length) notFound('Destination');
-  await refuseOneAppDevice(found);
+  await refuseOneAppDevice(found, tx);
   return unique;
 }
 
-export async function listGroups(): Promise<GroupView[]> {
-  const groups = await db.query.notificationGroups.findMany({
+function groupTooLarge(): never {
+  throw new AppError(
+    `A group holds at most ${MAX_GROUP_MEMBERS} destinations.`,
+    400,
+  );
+}
+
+export async function listGroups(
+  tx: TX | typeof db = db,
+): Promise<GroupView[]> {
+  const groups = await tx.query.notificationGroups.findMany({
     orderBy: { name: 'asc' },
   });
-  const members = await db.query.notificationGroupMembers.findMany({
+  const members = await tx.query.notificationGroupMembers.findMany({
     columns: { groupId: true, destinationId: true },
     orderBy: { createdAt: 'asc' },
   });
@@ -1402,8 +1410,11 @@ export async function listGroups(): Promise<GroupView[]> {
   }));
 }
 
-async function groupView(id: string): Promise<GroupView> {
-  const view = (await listGroups()).find((group) => group.id === id);
+async function groupView(
+  id: string,
+  tx: TX | typeof db = db,
+): Promise<GroupView> {
+  const view = (await listGroups(tx)).find((group) => group.id === id);
   if (!view) notFound('Group');
   return view;
 }
@@ -1435,53 +1446,85 @@ export async function createGroup(input: {
   return groupView(id);
 }
 
+/**
+ * Change a group. `addDestinationIds` and `removeDestinationIds` change only
+ * the members they name, so people who edit one group at the same time keep
+ * each other's changes; naming a member it already has, or one it does not
+ * have, changes nothing. `destinationIds` replaces the whole list.
+ */
 export async function updateGroup(input: {
   id: string;
   name?: string;
   description?: string | null;
   autoAddDevices?: boolean;
   destinationIds?: string[];
+  addDestinationIds?: string[];
+  removeDestinationIds?: string[];
 }): Promise<GroupView> {
-  const group = await db.query.notificationGroups.findFirst({
-    where: { id: input.id },
-    columns: { id: true },
-  });
-  if (!group) notFound('Group');
-  const destinationIds =
-    input.destinationIds === undefined
-      ? undefined
-      : await assertGroupable(input.destinationIds);
-  await db.transaction(async (tx) => {
-    const values = {
-      ...(input.name !== undefined
-        ? { name: cleanName(input.name, 'Group name') }
-        : {}),
-      ...(input.description !== undefined
-        ? { description: cleanDescription(input.description) }
-        : {}),
-      ...(input.autoAddDevices !== undefined
-        ? { autoAddDevices: input.autoAddDevices }
-        : {}),
-    };
-    await tx
+  const add = input.addDestinationIds ?? [];
+  const remove = [...new Set(input.removeDestinationIds)];
+  if (input.destinationIds && add.length + remove.length > 0)
+    throw new AppError(
+      'Replace the destinations of a group, or add and remove some, not both.',
+      400,
+    );
+  if (add.some((id) => remove.includes(id)))
+    throw new AppError(
+      'A destination cannot be both added to a group and removed from it.',
+      400,
+    );
+  return db.transaction(async (tx) => {
+    // Locks the group row until commit: concurrent changes to its members and
+    // `joinGroups` each see what the one before them left.
+    const [group] = await tx
       .update(schema.notificationGroups)
-      .set({ ...values, updatedAt: new Date() })
-      .where(eq(schema.notificationGroups.id, input.id));
-    if (destinationIds !== undefined) {
+      .set({
+        ...(input.name !== undefined
+          ? { name: cleanName(input.name, 'Group name') }
+          : {}),
+        ...(input.description !== undefined
+          ? { description: cleanDescription(input.description) }
+          : {}),
+        ...(input.autoAddDevices !== undefined
+          ? { autoAddDevices: input.autoAddDevices }
+          : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(schema.notificationGroups.id, input.id))
+      .returning({ id: schema.notificationGroups.id });
+    if (!group) notFound('Group');
+    const joining = await assertGroupable(input.destinationIds ?? add, tx);
+    const members = schema.notificationGroupMembers;
+    if (input.destinationIds !== undefined) {
+      await tx.delete(members).where(eq(members.groupId, input.id));
+    } else if (remove.length > 0) {
       await tx
-        .delete(schema.notificationGroupMembers)
-        .where(eq(schema.notificationGroupMembers.groupId, input.id));
-      if (destinationIds.length > 0) {
-        await tx.insert(schema.notificationGroupMembers).values(
-          destinationIds.map((destinationId) => ({
+        .delete(members)
+        .where(
+          and(
+            eq(members.groupId, input.id),
+            inArray(members.destinationId, remove),
+          ),
+        );
+    }
+    if (joining.length > 0) {
+      await tx
+        .insert(members)
+        .values(
+          joining.map((destinationId) => ({
             groupId: input.id,
             destinationId,
           })),
-        );
-      }
+        )
+        .onConflictDoNothing();
+      if (
+        (await tx.$count(members, eq(members.groupId, input.id))) >
+        MAX_GROUP_MEMBERS
+      )
+        groupTooLarge();
     }
+    return groupView(input.id, tx);
   });
-  return groupView(input.id);
 }
 
 export async function deleteGroup(id: string): Promise<void> {

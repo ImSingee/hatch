@@ -706,6 +706,8 @@ export function registerNotificationApi(router: ConnectRouter) {
           description: input.description,
           autoAddDevices: input.autoAddDevices,
           destinationIds: input.destinationIds?.ids,
+          addDestinationIds: input.addDestinationIds,
+          removeDestinationIds: input.removeDestinationIds,
         });
         return { group: { ...group, description: none(group.description) } };
       },

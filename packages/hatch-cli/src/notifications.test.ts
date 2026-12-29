@@ -88,7 +88,12 @@ function recordingTransport() {
       },
       updateGroup: (request) => {
         received.updateGroup = request;
-        return {};
+        return {
+          group: {
+            id: request.id,
+            destinationIds: ['d1', ...request.addDestinationIds],
+          },
+        };
       },
       sendNotification: (request) => {
         received.sendNotification = request;
@@ -678,6 +683,41 @@ describe('notification group commands', () => {
         '--clear-destinations',
       ),
     ).toThrow(/only one of/);
+  });
+
+  it('adds and removes single destinations beside the full list', async () => {
+    const { transport, received } = recordingTransport();
+    const update = (...flags: string[]) =>
+      parse('group', 'update', 'group-1', ...flags);
+    await executeNotificationCall(
+      transport,
+      update(
+        '--add-destination',
+        'd2',
+        '--add-destination',
+        'd3',
+        '--remove-destination',
+        'd4',
+      ),
+    );
+    expect(received.updateGroup).toMatchObject({
+      addDestinationIds: ['d2', 'd3'],
+      removeDestinationIds: ['d4'],
+    });
+    expect(received.updateGroup?.destinationIds).toBeUndefined();
+
+    // The answer still has it: a platform that ignored the request.
+    await expect(
+      executeNotificationCall(transport, update('--remove-destination', 'd1')),
+    ).rejects.toMatchObject({ code: 'platform_unsupported', exitCode: 6 });
+
+    expect(() =>
+      update('--add-destination', 'd2', '--clear-destinations'),
+    ).toThrow(/not both/);
+    expect(() =>
+      update('--add-destination', 'd2', '--remove-destination', 'd2'),
+    ).toThrow(/both name "d2"/);
+    expect(() => update('--remove-destination', '')).toThrow(/needs an id/);
   });
 
   it('sends an explicit false to stop auto-adding devices', async () => {

@@ -465,23 +465,13 @@ export function deliveryRequests(instance: Pick<Instance, 'rpc'>) {
       throw error;
     }
   };
-  /** The members a group is to have: what the user `changed`, applied to
-   * those it has now, without destinations that are gone. */
-  const membersNow = async (
-    of: Group | null,
-    chosen: readonly string[],
-    changed: readonly string[],
-  ): Promise<string[]> => {
-    const [groups, destinations] = await Promise.all([
-      of ? listed('ListGroups', 'groups') : [],
-      listed('ListDestinations', 'destinations'),
-    ]);
-    const now = groups.find(({ id }) => id === of?.id);
-    const ids = new Set(now ? strings(now.destinationIds) : of?.members);
-    for (const id of changed)
-      if (chosen.includes(id)) ids.add(id);
-      else ids.delete(id);
-    return destinations.map(({ id }) => string(id)).filter((id) => ids.has(id));
+  /** `ids` without the destinations that are gone, which no group takes. */
+  const stillThere = async (ids: readonly string[]): Promise<string[]> => {
+    if (ids.length === 0) return [];
+    const destinations = await listed('ListDestinations', 'destinations');
+    return destinations
+      .map(({ id }) => string(id))
+      .filter((id) => ids.includes(id));
   };
   return {
     async read(stop?: AbortSignal): Promise<Delivery> {
@@ -570,17 +560,25 @@ export function deliveryRequests(instance: Pick<Instance, 'rpc'>) {
           (id) =>
             tried.includes(id) || before.includes(id) !== members.includes(id),
         );
+        if (!of) {
+          await call('CreateGroup', {
+            ...body(group),
+            destinationIds: { ids: await stillThere(members) },
+          });
+          return;
+        }
+        // Only these, not the whole list: the instance applies them to the
+        // members the group has by then.
+        const added = await stillThere(
+          changed.filter((id) => members.includes(id)),
+        );
+        const removed = changed.filter((id) => !members.includes(id));
         const next = {
           ...body(group),
-          ...(of && changed.length === 0
-            ? {}
-            : {
-                destinationIds: { ids: await membersNow(of, members, changed) },
-              }),
+          ...(added.length > 0 ? { addDestinationIds: added } : {}),
+          ...(removed.length > 0 ? { removeDestinationIds: removed } : {}),
         };
-        await (of
-          ? update('UpdateGroup', of, body(of), next, changed)
-          : call('CreateGroup', next));
+        await update('UpdateGroup', of, body(of), next, changed);
       },
       remove: (id: string) => changing('DeleteGroup')({ id }),
     },

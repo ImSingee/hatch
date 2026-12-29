@@ -186,12 +186,18 @@ function instance() {
       case 'RotateWebhookSecret':
         return { secret: 'whsec-2' };
       case 'UpdateGroup': {
-        const { destinationIds, ...rest } = body;
+        const {
+          addDestinationIds: added = [],
+          removeDestinationIds: removed = [],
+          ...rest
+        } = body as Json & Record<`${string}DestinationIds`, string[]>;
+        const had = state.groups.find(({ id }) => id === body.id)
+          ?.destinationIds as string[];
         return change('groups', {
           ...rest,
-          ...(destinationIds
-            ? { destinationIds: (destinationIds as Json).ids }
-            : {}),
+          destinationIds: [...new Set([...had, ...added])].filter(
+            (id) => !removed.includes(id),
+          ),
         });
       }
       case 'CreateRoute':
@@ -422,7 +428,7 @@ test('empties a group', async () => {
   await app.press('label:Save');
   await app.waitUntil(() => server.sent('UpdateGroup').length === 1);
   expect(server.sent('UpdateGroup')).toEqual([
-    { id: 'g1', destinationIds: { ids: [] } },
+    { id: 'g1', removeDestinationIds: ['d1'] },
   ]);
 });
 
@@ -441,11 +447,7 @@ test('keeps what others changed in a group while it is edited', async () => {
   await app.press('label:Save');
   await app.waitUntil(() => server.sent('UpdateGroup').length === 1);
   expect(server.sent('UpdateGroup')).toEqual([
-    {
-      id: 'g1',
-      name: 'Phones at home',
-      destinationIds: { ids: ['d1', 'd3'] },
-    },
+    { id: 'g1', name: 'Phones at home' },
   ]);
 });
 
@@ -507,8 +509,8 @@ test('puts back what a save without an answer may have changed', async () => {
   await app.press('label:Save');
   await app.waitUntil(() => app.layout('role:dialog') === null);
   expect(server.sent('UpdateGroup')).toEqual([
-    { id: 'g1', destinationIds: { ids: ['d1', 'd2'] } },
-    { id: 'g1', destinationIds: { ids: ['d1', 'd3'] } },
+    { id: 'g1', addDestinationIds: ['d2'] },
+    { id: 'g1', removeDestinationIds: ['d2'] },
   ]);
 });
 

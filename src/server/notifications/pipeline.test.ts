@@ -777,6 +777,47 @@ describe('user sends', () => {
     ).rejects.toMatchObject({ status: 404 });
   });
 
+  it('change only the group members they name, or replace the list', async () => {
+    const [a, b, c] = await Promise.all(
+      ['A', 'B', 'C'].map(async (name) => {
+        const made = await service.createWebhook({ name, url: webhookUrl });
+        return made.destination.id;
+      }),
+    );
+    const { id } = await service.createGroup({
+      name: 'All',
+      destinationIds: [a],
+    });
+    // Two people who both saw only A.
+    await service.updateGroup({ id, addDestinationIds: [b, a] });
+    const both = await service.updateGroup({
+      id,
+      addDestinationIds: [c],
+      removeDestinationIds: [a, 'gone'],
+    });
+    expect([...both.destinationIds].sort()).toEqual([b, c].sort());
+
+    await expect(
+      service.updateGroup({ id, name: 'No', addDestinationIds: ['gone'] }),
+    ).rejects.toMatchObject({ status: 404 });
+    await expect(
+      service.updateGroup({ id, addDestinationIds: [a], destinationIds: [] }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      service.updateGroup({
+        id,
+        addDestinationIds: [a],
+        removeDestinationIds: [a],
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect((await service.listGroups())[0]).toEqual(both);
+
+    // As clients from before do.
+    expect(
+      (await service.updateGroup({ id, destinationIds: [a] })).destinationIds,
+    ).toEqual([a]);
+  });
+
   it('deliver straight to a group or destination from the user, never routed', async () => {
     const { channel } = await service.createChannel({
       name: 'CI',

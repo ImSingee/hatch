@@ -59,7 +59,21 @@ function GroupModal({
       destinationIds: string[];
     }) =>
       editing
-        ? updateGroupFn({ data: { id: editing.id, ...input } })
+        ? updateGroupFn({
+            data: {
+              id: editing.id,
+              name: input.name,
+              description: input.description,
+              autoAddDevices: input.autoAddDevices,
+              // Only what changed here: others may have changed the rest.
+              addDestinationIds: input.destinationIds.filter(
+                (id) => !editing.destinationIds.includes(id),
+              ),
+              removeDestinationIds: editing.destinationIds.filter(
+                (id) => !input.destinationIds.includes(id),
+              ),
+            },
+          })
         : createGroupFn({ data: input }),
     {
       success: editing
