@@ -40,6 +40,9 @@ const LANGUAGE_NAMES: Record<Language, string> = {
   'zh-CN': '简体中文',
 };
 
+/** No language picked, among the picker's options. */
+const DEVICE = 'device';
+
 /** The user's language: its row, the note when it could not be read, and
  * the dialog that changes it. */
 export function languagePicker(language: LanguageState): {
@@ -57,7 +60,7 @@ export function languagePicker(language: LanguageState): {
         ? t('me.languageDevice')
         : LANGUAGE_NAMES[picked];
   };
-  const pick = async (next: Language) => {
+  const pick = async (next: Language | null) => {
     if (saving()) return;
     saving.set(true);
     try {
@@ -102,13 +105,17 @@ export function languagePicker(language: LanguageState): {
       >
         <RadioGroup
           label={t('me.language')}
-          options={LANGUAGES.map((one) => ({
-            value: one,
-            label: LANGUAGE_NAMES[one],
-            disabled: saving(),
-          }))}
-          value={language.language() ?? null}
-          onChange={(next) => void pick(next as Language)}
+          options={[
+            { value: DEVICE, label: t('me.languageDevice') },
+            ...LANGUAGES.map((one) => ({
+              value: one,
+              label: LANGUAGE_NAMES[one],
+            })),
+          ].map((option) => ({ ...option, disabled: saving() }))}
+          value={language.language() ?? DEVICE}
+          onChange={(next) =>
+            void pick(next === DEVICE ? null : (next as Language))
+          }
         />
       </Dialog>
     ),

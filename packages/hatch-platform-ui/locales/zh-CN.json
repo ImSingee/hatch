@@ -895,7 +895,8 @@
     "licensesNotOpened": "无法显示许可信息",
     "signOut": "退出登录",
     "signOutTitle": "退出登录？",
-    "signOutDescription": "这台设备将退出 %{address}，所有打开的 App 都会关闭。",
+    "signOutDescription": "这台设备将退出 %{address}。所有打开的 App 都会关闭，App 为它保存在这台设备上的数据也会删除。",
+    "signOutPageDescription": "这台设备将退出 %{address}，所有打开的 App 都会关闭。",
     "signOutFailed": "无法退出登录",
     "signOutInHost": "请在应用的菜单中退出登录。",
     "chosen": "已选择",
@@ -1514,7 +1515,7 @@
     "settings": "设置",
     "settingsNote": "长按此应用的图标即可打开设置。",
     "signedInAs": "登录账户",
-    "signOutDescription": "%{name} 会关闭，这台设备将退出 %{address}。",
+    "signOutDescription": "%{name} 会关闭，这台设备将退出 %{address}，%{name} 为它保存在这台设备上的数据也会删除。",
     "notificationsNote": "这台设备会收到 %{name} 的所有通知，不会收到其他 App 的通知。"
   },
   "backends": {

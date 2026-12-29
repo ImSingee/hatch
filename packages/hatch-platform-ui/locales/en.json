@@ -895,7 +895,8 @@
     "licensesNotOpened": "Could not show the licenses",
     "signOut": "Sign out",
     "signOutTitle": "Sign out?",
-    "signOutDescription": "You will be signed out of %{address} on this device, and every open App closes.",
+    "signOutDescription": "You will be signed out of %{address} on this device. Every open App closes, and what Apps saved on this device for it is deleted.",
+    "signOutPageDescription": "You will be signed out of %{address} on this device, and every open App closes.",
     "signOutFailed": "Could not sign out",
     "signOutInHost": "Sign out from the app's menu.",
     "chosen": "Chosen",
@@ -1514,7 +1515,7 @@
     "settings": "Settings",
     "settingsNote": "Settings are behind a long press on this app’s icon.",
     "signedInAs": "Signed in as",
-    "signOutDescription": "%{name} closes, and this device is signed out of %{address}.",
+    "signOutDescription": "%{name} closes, this device is signed out of %{address}, and what %{name} saved on this device for it is deleted.",
     "notificationsNote": "This device gets every notification from %{name}, and no others."
   },
   "backends": {

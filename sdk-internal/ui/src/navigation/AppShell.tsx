@@ -1,4 +1,4 @@
-import { Scroll, Text, View, effect, signal, untracked } from 'nsh';
+import { Scroll, Text, View, computed, effect, signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton, Tab, Tabs as BaseTabs } from 'nsh/base';
 import { Each, If } from '../core/control';
@@ -124,6 +124,7 @@ const WEB_SHELL: DeskShell = {
   content: 'flex-1 self-stretch',
   topBar:
     'flex-row items-center gap-2 border-b border-hairline bg-surface-window px-3 py-2',
+  topAround: 32,
   topTabs: 'flex-row gap-1',
   topIndicator: 'inset-y-0 rounded-(--radius-md) bg-card shadow-card',
   topTab: `group min-h-9 flex-row items-center gap-2 rounded-(--radius-md) px-3 disabled:opacity-50 ${FOCUS_RING}`,
@@ -163,6 +164,7 @@ const SHELL = byLook<DeskShell>({
     content: 'flex-1 self-stretch bg-surface-window',
     topBar:
       'flex-row items-center justify-center gap-2 border-b border-hairline bg-background px-3 py-2.5',
+    topAround: 32,
     topTabs: 'flex-row gap-0.5 rounded-(--radius-xs) bg-surface-sunken p-0.5',
     topIndicator: 'inset-y-0.5 rounded-(--radius-xs) bg-card shadow-card',
     topTab: `group min-h-6 flex-row items-center gap-1.5 rounded-(--radius-xs) px-2.5 disabled:opacity-50 ${FOCUS_RING}`,
@@ -195,6 +197,7 @@ const SHELL = byLook<DeskShell>({
     content:
       'flex-1 self-stretch overflow-hidden rounded-tl-(--radius-sm) border-l border-t border-hairline bg-surface-window',
     topBar: 'flex-row items-center gap-2 bg-background px-2 py-1',
+    topAround: 24,
     topTabs: 'flex-row gap-1',
     topIndicator: 'bottom-0.5 h-0.75 rounded-full bg-primary',
     topTab: `group min-h-10 flex-row items-center gap-2 rounded-(--radius-xs) px-3 disabled:opacity-50 ${FOCUS_RING}`,
@@ -231,6 +234,8 @@ type DeskShell = {
   actions: string;
   content: string;
   topBar: string;
+  /** The bar's own padding and the gap before what follows the tabs. */
+  topAround: number;
   topTabs: string;
   topIndicator: string;
   topTab: string;
@@ -379,9 +384,31 @@ function ShortcutsMenu(props: { shortcuts: AppShortcuts }): JSX.Element {
   );
 }
 
+/**
+ * The sections in a row at the top. Where the row has no room for their
+ * names, they show their icons alone, and the names stay for screen readers.
+ */
 function TopTabs(props: AppShellProps & { selected: Selected }): JSX.Element {
+  const bar = signal(0);
+  const trailing = signal(0);
+  /** How wide the tabs are with their names, and which names those are: known
+   * only of tabs that were drawn so. */
+  const named = signal({ width: 0, names: '' });
+  const names = () =>
+    props.sections
+      .map((item) => `${item.label} ${item.badge ?? ''}`)
+      .join('\n');
+  const compact = computed(
+    () =>
+      bar() > 0 &&
+      named().names === names() &&
+      named().width > bar() - trailing() - SHELL.topAround,
+  );
   return (
-    <View class={SHELL.topBar}>
+    <View
+      class={SHELL.topBar}
+      onLayout={(event) => bar.set(event.bounds.size.width)}
+    >
       <Scroll
         horizontal
         scrollbar={false}
@@ -391,6 +418,13 @@ function TopTabs(props: AppShellProps & { selected: Selected }): JSX.Element {
         <BaseTabs
           accessibilityLabel={label('sections')}
           class={SHELL.topTabs}
+          onLayout={(event) => {
+            if (!untracked(compact))
+              named.set({
+                width: event.bounds.size.width,
+                names: untracked(names),
+              });
+          }}
           indicatorClass={SHELL.topIndicator}
         >
           <Each of={props.sections} key={(item) => item.id}>
@@ -414,7 +448,9 @@ function TopTabs(props: AppShellProps & { selected: Selected }): JSX.Element {
                       : 'muted-foreground'
                   }
                 />
-                <Text class={SHELL.topText}>{item().label}</Text>
+                {compact() ? null : (
+                  <Text class={SHELL.topText}>{item().label}</Text>
+                )}
                 {item().badge ? (
                   <Text class={SHELL.topBadge}>{item().badge ?? ''}</Text>
                 ) : null}
@@ -423,12 +459,17 @@ function TopTabs(props: AppShellProps & { selected: Selected }): JSX.Element {
           </Each>
         </BaseTabs>
       </Scroll>
-      <If when={props.shortcuts?.items.length ? props.shortcuts : undefined}>
-        {(shortcuts) => <ShortcutsMenu shortcuts={shortcuts()} />}
-      </If>
-      {props.actions ? (
-        <View class="flex-row items-center gap-1">{props.actions}</View>
-      ) : null}
+      <View
+        class="flex-row items-center gap-2"
+        onLayout={(event) => trailing.set(event.bounds.size.width)}
+      >
+        <If when={props.shortcuts?.items.length ? props.shortcuts : undefined}>
+          {(shortcuts) => <ShortcutsMenu shortcuts={shortcuts()} />}
+        </If>
+        {props.actions ? (
+          <View class="flex-row items-center gap-1">{props.actions}</View>
+        ) : null}
+      </View>
     </View>
   );
 }

@@ -19,11 +19,12 @@ import { MAX_AVATAR_BYTES } from '../core/own-account';
 import { pickPicture } from '../host/picker';
 import type { AccountState } from './account-state';
 import { errorText } from './context';
+import type { Ctx } from './context';
 import { RetryNote } from './RetryNote';
 import { SaveLine } from './SaveLine';
 import { createSetting } from './setting';
 
-export function Profile(props: { account: AccountState }) {
+export function Profile(props: { ctx: Ctx; account: AccountState }) {
   const { account } = props;
   const busy = signal<'upload' | 'remove' | null>(null);
   const change = async (
@@ -58,7 +59,7 @@ export function Profile(props: { account: AccountState }) {
       );
     });
 
-  const name = createSetting<string>({
+  const name = createSetting<string>(props.ctx, {
     saved: () => account.user().name,
     save: (value) => account.setName(value.trim()),
     failedTitle: () => t('account.name.failed'),

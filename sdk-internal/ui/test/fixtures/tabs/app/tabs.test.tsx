@@ -56,3 +56,20 @@ test('a disabled row takes no input from its actions either', async () => {
   expect(app.enabled('label:Clear Bed 1')).toBe(true);
   expect(app.enabled('label:Clear Bed 2')).toBe(false);
 });
+
+test('keeps every section of a shell in sight, by its icon where names do not fit', async () => {
+  for (const platform of ['web', 'macos', 'windows'] as const)
+    for (const [width, named] of [
+      [700, true],
+      [560, false],
+    ] as const) {
+      const app = await open('./shell.tsx', { platform, width, height: 700 });
+      await app.press('label:Me');
+      await app.waitFor('text:About Me');
+      const me = app.layout('label:Me')!;
+      expect(me.x + me.width).toBeLessThanOrEqual(
+        app.layout('text:Search everything here')!.x,
+      );
+      expect(app.shows('text:Notifications')).toBe(named);
+    }
+});

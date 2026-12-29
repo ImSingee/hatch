@@ -28,6 +28,13 @@ export const DetailOriginContext = context<() => DetailOrigin | null>(
   () => null,
 );
 
+/** The page outside a `NavStack` that its pushed pages were opened from:
+ * going back to the stack's first page leads there. Whoever takes the pages
+ * away to show the first one makes it `null` before. */
+export const StackOriginContext = context<() => DetailOrigin | null>(
+  () => null,
+);
+
 /** Set by `AppShell` and pattern pages that draw their own title, so a
  * `Page` inside them does not repeat it. */
 export const ChromeContext = context<{ inShell: boolean }>({ inShell: false });

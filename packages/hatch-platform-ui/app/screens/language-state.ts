@@ -21,9 +21,9 @@ export type LanguageState = {
   failed: () => unknown;
   /** Reads it again. */
   load(): Promise<void>;
-  /** Makes `language` the user's on every client; throws when the instance
-   * refused it. */
-  set(language: Language): Promise<void>;
+  /** Makes `language` the user's on every client, `null` none: each follows
+   * its device. Throws when the instance refused it. */
+  set(language: Language | null): Promise<void>;
   /** Signed out: the UI follows the device again, and the host unless it
    * keeps the language itself. */
   dispose(): void;

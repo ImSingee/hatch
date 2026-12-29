@@ -148,6 +148,9 @@ export function createHost(
       if (!answer) throw new Error(`This host has no call ${name}.`);
       return answer(args as never);
     },
-    dispose: sessions.dispose,
+    dispose() {
+      sessions.dispose();
+      apps.dispose();
+    },
   };
 }

@@ -250,6 +250,62 @@ test('has the way back in a wide window too, only from another section', async (
   expect(app.shows(SETTINGS)).toBe(false);
 });
 
+test("leads from an App's details and tasks back to the page they were opened from", async () => {
+  const app = await start(NARROW);
+  const paths = [
+    '/app/shed/manage',
+    '/app/shed/tasks',
+    '/app/shed/manage#kv',
+    '/executions',
+  ];
+  for (const path of paths) {
+    await openAccount(app);
+    await link(app, path);
+    await app.waitUntil(() => !app.shows(SETTINGS));
+    // The details are under a part of them.
+    if (path.includes('#')) await app.press('label:Back');
+    expect(app.shows(SETTINGS)).toBe(false);
+    await app.press('label:Back');
+    await app.waitFor(SETTINGS);
+    await app.press('label:Apps');
+    await app.waitFor(LIST);
+    expect(app.shows('label:Back')).toBe(false);
+  }
+  // Another App's over them, which take their place.
+  await openAccount(app);
+  await link(app, '/app/shed/manage');
+  await app.waitFor('text:Open');
+  await link(app, '/app/garden/manage');
+  await app.wait(100);
+  expect(app.shows(SETTINGS)).toBe(false);
+  await app.press('label:Back');
+  await app.waitFor(SETTINGS);
+});
+
+test("leads to the list from an App's details opened there", async () => {
+  const app = await start(NARROW);
+  // The list itself was asked for meanwhile, or the user left.
+  for (const leave of [
+    () => link(app, '/apps'),
+    async () => {
+      await app.press('label:Agent');
+      await app.press('label:Apps');
+      await app.press('label:Back');
+    },
+  ]) {
+    await openAccount(app);
+    await link(app, '/app/shed/manage');
+    await app.waitFor('text:Open');
+    await leave();
+    await app.waitFor(LIST);
+    await link(app, '/app/shed/manage');
+    await app.waitFor('text:Open');
+    await app.press('label:Back');
+    await app.waitFor(LIST);
+    expect(app.shows(SETTINGS)).toBe(false);
+  }
+});
+
 test("leads back with Android's own Back, and names the page on an iPhone", async () => {
   const android = await start({ platform: 'android' });
   await openAccount(android);

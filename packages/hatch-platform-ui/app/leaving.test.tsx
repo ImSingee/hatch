@@ -278,6 +278,19 @@ test('no longer asks for changes of a dashboard that was deleted', async () => {
   await here.waitUntil(() => !asks(here));
 });
 
+test('asks before the page goes with a setting not saved yet', async () => {
+  const { app } = await page('/settings/account');
+  await app.waitFor('label:Nickname');
+  expect(asks(app)).toBe(false);
+  await app.clear('label:Nickname');
+  await app.type('label:Nickname', 'Robin');
+  expect(asks(app)).toBe(true);
+  // As it is saved: nothing to lose.
+  await app.clear('label:Nickname');
+  await app.type('label:Nickname', 'Avery Example');
+  await app.waitUntil(() => !asks(app));
+});
+
 test('asks nothing once the user is signed out', async () => {
   const { app } = await page('/agent');
   await typeInChat(app);

@@ -14,9 +14,11 @@ const page = vi.hoisted(() => ({
   at: 0,
   /** Computations that follow what is on screen. */
   effects: [] as (() => void)[],
+  linked: undefined as unknown as (to: { url: string }) => void,
   moved: undefined as unknown as (to: { url: string }) => void,
   stepped: () => {},
   stepping: false,
+  appSteps: [] as string[],
 }));
 
 vi.mock('nsh', () => ({
@@ -34,11 +36,13 @@ vi.mock('nsh', () => ({
     },
     on(event: string, listener: typeof page.moved) {
       if (event === 'change') page.moved = listener;
+      if (event === 'open') page.linked = listener;
     },
   },
 }));
 vi.mock('../app/host/browser', () => ({
   browser: {
+    takeAppSteps: () => page.appSteps.splice(0),
     inHistoryStep: () => page.stepping,
     onHistoryStep: (listener: () => void) => {
       page.stepped = listener;
@@ -103,6 +107,34 @@ it('corrects the entry it was opened at, and adds one for each page after', asyn
   await show('/agent');
   await show('/agent/c1');
   expect(history()).toEqual(['/app/harvest-log#day/2', '/agent', '/agent/c1']);
+});
+
+// The page host passed by the App's own, which a reload leaves without use.
+it("gives an App's steps from before a reload entries of the page", async () => {
+  page.appSteps = ['', 'beds'];
+  await start('/app/garden#beds/3', undefined);
+  expect(history()).toEqual(['/app/garden#beds/3']);
+  await show('/app/garden#beds/3', 1000);
+  expect(history()).toEqual([
+    '/app/garden',
+    '/app/garden#beds',
+    '/app/garden#beds/3',
+  ]);
+  await step(-1, '/app/garden#beds');
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(page.at).toBe(1);
+  // Once: the user's next page is one more.
+  await show('/agent');
+  expect(history()).toEqual(['/app/garden', '/app/garden#beds', '/agent']);
+});
+
+// NSH tells of an entry from before a reload as of a link.
+it('takes a step to such an entry of the App that shows as within it', async () => {
+  await start('/app/garden#beds', '/app/garden#beds');
+  page.linked({ url: `${ORIGIN}/app/garden` });
+  page.linked({ url: `${ORIGIN}/app/shed` });
+  expect(opened).toEqual(['/app/garden', '/app/shed']);
+  expect(within).toEqual(['/app/garden']);
 });
 
 it('reads the address in any case, as the instance does', async () => {

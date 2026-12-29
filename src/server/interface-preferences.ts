@@ -5,7 +5,7 @@ import { LOCALES, isLocale, type Locale } from '~i18n/locale';
 import { AppError } from './errors';
 
 export type InterfacePreferences = {
-  /** The interface language; null until the user picks one. */
+  /** The interface language; null while the user has none picked. */
   language: Locale | null;
 };
 
@@ -20,13 +20,14 @@ export async function readInterfacePreferences(
   return { language: isLocale(row?.language) ? row.language : null };
 }
 
-/** Apply the given fields; omitted fields keep their current value. */
+/** Apply the given fields; omitted fields keep their current value, and a
+ * `null` language is forgotten. */
 export async function updateInterfacePreferences(
   userId: string,
-  input: { language?: Locale },
+  input: { language?: Locale | null },
 ): Promise<InterfacePreferences> {
   if (input.language === undefined) return readInterfacePreferences(userId);
-  if (!isLocale(input.language)) {
+  if (input.language !== null && !isLocale(input.language)) {
     throw new AppError(`Language must be one of: ${LOCALES.join(', ')}.`, 400);
   }
   const language = input.language;

@@ -41,6 +41,16 @@ describe('interface preferences', () => {
     expect(await readInterfacePreferences(USER)).toEqual({ language: 'en' });
   });
 
+  it('forgets the language, and only that', async () => {
+    await updateAgentPreferences(USER, { messageMode: 'queue' });
+    await updateInterfacePreferences(USER, { language: 'zh-CN' });
+    expect(await updateInterfacePreferences(USER, { language: null })).toEqual({
+      language: null,
+    });
+    expect(await readInterfacePreferences(USER)).toEqual({ language: null });
+    expect(await readAgentPreferences(USER)).toEqual({ messageMode: 'queue' });
+  });
+
   it('leaves the language unchanged when the update omits it', async () => {
     await updateInterfacePreferences(USER, { language: 'zh-CN' });
     expect(await updateInterfacePreferences(USER, {})).toEqual({

@@ -1165,7 +1165,11 @@ export function registerPlatformApi(
         await updateInterfacePreferences(
           await preferenceUserId(context),
           // Protovalidate limits the value to a shipped language.
-          { language: input.language as Locale | undefined },
+          {
+            language: input.clearLanguage
+              ? null
+              : (input.language as Locale | undefined),
+          },
         ),
       ),
     getDeskPreferences: async (_input, context) => ({

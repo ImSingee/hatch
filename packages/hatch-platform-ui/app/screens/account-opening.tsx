@@ -103,7 +103,7 @@ export function Homepage(props: { ctx: Ctx }) {
     ]);
     return { ...settings, dashboards };
   });
-  const setting = createSetting<HomepageTarget>({
+  const setting = createSetting<HomepageTarget>(props.ctx, {
     saved: () => read.value()?.target ?? null,
     async save(target) {
       const saved = await instance.setHomepage(
@@ -224,7 +224,7 @@ export function BackgroundApps(props: { ctx: Ctx }) {
   const read = createRead(props.ctx, (stop) =>
     instance.backgroundMinutes(stop),
   );
-  const minutes = createSetting<number | null>({
+  const minutes = createSetting<number | null>(props.ctx, {
     saved: read.value,
     async save(value) {
       if (value !== null) read.put(await instance.setBackgroundMinutes(value));

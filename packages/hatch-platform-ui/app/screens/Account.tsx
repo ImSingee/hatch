@@ -25,7 +25,7 @@ export function Account(props: { ctx: Ctx; account: AccountState }) {
       width="narrow"
     >
       <Stack gap="xl" align="stretch">
-        <Profile account={props.account} />
+        <Profile ctx={ctx} account={props.account} />
         <Homepage ctx={ctx} />
         <BackgroundApps ctx={ctx} />
         {/* A new password signs the others out. */}

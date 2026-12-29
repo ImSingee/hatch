@@ -47,3 +47,23 @@ UrlScheme.setUrl = (url, options) => {
   host.post('hatch.host.url.open', { url, ...options });
   return setUrl(url, options);
 };
+
+// A step of the browser through its history, as NSH tells of one: `step`
+// says where to.
+const moved = new Set<(event: { url: string }) => void>();
+const { on } = UrlScheme;
+UrlScheme.on = ((
+  event: 'change',
+  listener: (event: { url: string }) => void,
+) => {
+  if (event === 'change') moved.add(listener);
+  return on(event, listener);
+}) as typeof on;
+host.on('dev.page.step', (data) => {
+  const { url } = data as { url: string };
+  // Not within an event's batch, as in the browser.
+  setTimeout(() => {
+    setUrl(url);
+    for (const listener of moved) listener({ url });
+  });
+});

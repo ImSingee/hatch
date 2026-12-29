@@ -55,6 +55,7 @@ import {
   DetailOriginContext,
   DetailThemeContext,
   SectionsContext,
+  StackOriginContext,
   ThemeScope,
   ThemeScopeContext,
   currentPane,
@@ -403,8 +404,10 @@ export function Apps(props: {
   onAppShown?: (shown: boolean) => void;
   /** The page the App that shows was opened from, unless that is the list. */
   origin: () => DetailOrigin | null;
+  /** The same of the pages over the list. */
+  pagesOrigin: () => DetailOrigin | null;
   /** The user picked an App in the list or on a page of Apps, or left the one
-   * that shows. */
+   * that shows, or asked for the list. */
   onPicked: () => void;
   /** An App another screen asked to open, newest first; `at` tells one
    * request from the next, and orders it with `details`. */
@@ -529,6 +532,7 @@ export function Apps(props: {
         ctx={props.ctx}
         open={show}
         browseApps={() => {
+          props.onPicked();
           nav.popToRoot();
           home.set(untracked(home) + 1);
         }}
@@ -536,48 +540,50 @@ export function Apps(props: {
     );
   };
   return (
-    <NavStack stack={nav}>
-      {(route) =>
-        route.name === 'executions' ? (
-          allRuns()
-        ) : route.name === 'app' ? (
-          <AppDetails
-            ctx={props.ctx}
-            appId={route.appId}
-            slug={route.slug}
-            onPart={(target) => nav.push({ name: 'appPart', ...target })}
-            onGone={() => nav.remove(route)}
-            onChanged={props.onChanged}
-            onOpen={(app) => {
-              props.onPicked();
-              ask({ appId: app.id, slug: app.slug, route: '' });
-            }}
-            onTasks={() => show(targetOf(route), { name: 'tasks' })}
-          />
-        ) : route.name === 'appPart' ? (
-          part(route)
-        ) : route.name === 'tasks' ? (
-          tasks(targetOf(route), route.page)
-        ) : (
-          <DetailOriginContext.Provider value={props.origin}>
-            <AppList
+    <StackOriginContext.Provider value={props.pagesOrigin}>
+      <NavStack stack={nav}>
+        {(route) =>
+          route.name === 'executions' ? (
+            allRuns()
+          ) : route.name === 'app' ? (
+            <AppDetails
               ctx={props.ctx}
-              state={shared.state}
-              actions={shared.actions}
-              beside={props.beside}
-              request={wanted}
-              home={home}
-              onAppShown={(shown) => appShown.set(shown)}
-              onPicked={props.onPicked}
-              details={show}
-              executions={executions}
-              askAgent={props.askAgent}
+              appId={route.appId}
+              slug={route.slug}
+              onPart={(target) => nav.push({ name: 'appPart', ...target })}
+              onGone={() => nav.remove(route)}
               onChanged={props.onChanged}
+              onOpen={(app) => {
+                props.onPicked();
+                ask({ appId: app.id, slug: app.slug, route: '' });
+              }}
+              onTasks={() => show(targetOf(route), { name: 'tasks' })}
             />
-          </DetailOriginContext.Provider>
-        )
-      }
-    </NavStack>
+          ) : route.name === 'appPart' ? (
+            part(route)
+          ) : route.name === 'tasks' ? (
+            tasks(targetOf(route), route.page)
+          ) : (
+            <DetailOriginContext.Provider value={props.origin}>
+              <AppList
+                ctx={props.ctx}
+                state={shared.state}
+                actions={shared.actions}
+                beside={props.beside}
+                request={wanted}
+                home={home}
+                onAppShown={(shown) => appShown.set(shown)}
+                onPicked={props.onPicked}
+                details={show}
+                executions={executions}
+                askAgent={props.askAgent}
+                onChanged={props.onChanged}
+              />
+            </DetailOriginContext.Provider>
+          )
+        }
+      </NavStack>
+    </StackOriginContext.Provider>
   );
 }
 

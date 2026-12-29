@@ -53,14 +53,16 @@ neither has a setting, a database field or a CLI command.
   (`/app/<slug>#<route>`), its tasks and their runs, the runs of all
   Apps, a section (`app/screens/page-address.ts`). Another screen adds an
   entry to the history; an App's own steps already have theirs in the tab's
-  history, and an App that is renamed keeps its entry. A page
+  history (after a reload the page writes them again:
+  `clients/web/README.md`), and an App that is renamed keeps its entry. A page
   whose screen is loaded when it is shown says its address where it is
   pushed, not in that screen (`Me.tsx`): said later, it adds a second entry
   and Forward leads nowhere. A step of the browser's adds none: NSH takes the
   page away inside `popstate`, or 300 ms later where pages slide, and until
   then what shows is not what the entry names (`STEP_MS`). A page the
   user opened from another section lies over that section's list, which they
-  never saw: Back from it leads to the page they came from, not to the list.
+  never saw: Back from it, the browser's and the page's own, leads to the page
+  they came from, not to the list.
   Forward has limits: it does not lead again to a page that was opened from a
   menu; it leads one page deep into an App's details and tasks, not to the
   pages opened from there; the page it leads to has only the section's list
@@ -82,7 +84,8 @@ neither has a setting, a database field or a CLI command.
 - **Answers** to notifications are recorded as given on the web.
 - **Back from a page a link opened in another section** leads through the pages
   above it there (a deployment opened on the Builder page leads to the App's
-  deployments, then to the App), not to the page the link was on.
+  deployments, then to the App), and from the last of them to the page the link
+  was on.
 
 **Between the two.** NSH leaves for a page of React's with a normal page load.
 React's router follows links inside its page, so when the choice is NSH the
@@ -155,9 +158,9 @@ the chat to start beside its widgets adds 29 KB, which the Agent uses too.
 
 ## Leaving the page
 
-While a message is not sent yet or a dashboard has unsaved changes, the browser
-asks before the page goes: its tab closed, a reload, a link in the same tab. A
-screen says so with `ctx.holdsUnsaved` (`app/screens/leaving.ts`). The page
+While a message is not sent yet, or a dashboard or a setting has unsaved
+changes, the browser asks before the page goes: its tab closed, a reload, a
+link in the same tab. A screen says so with `ctx.holdsUnsaved` (`app/screens/leaving.ts`). The page
 listens for `beforeunload` only then, as some browsers keep no page that does
 for the way back. What was typed in a chat, or changed on a dashboard, that is
 known to be deleted no longer counts: nobody could send, save or clear it.

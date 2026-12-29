@@ -880,7 +880,7 @@ describe('interactive Platform API contracts and authority', () => {
 
     const ui = async (
       headers: Record<string, string>,
-      update?: { language?: string },
+      update?: { language?: string; clearLanguage?: boolean },
     ) => {
       const response = await call(
         update
@@ -901,6 +901,13 @@ describe('interactive Platform API contracts and authority', () => {
       body: { preferences: { language: 'zh-CN' } },
     });
     expect((await ui({}, { language: 'fr' })).status).toBe(400);
+    expect((await ui({}, { language: 'en', clearLanguage: true })).status).toBe(
+      400,
+    );
+    expect(await ui(run, { clearLanguage: true })).toEqual({
+      status: 200,
+      body: { preferences: {} },
+    });
     expect(await preferences({})).toMatchObject({
       body: { preferences: { messageMode: 'steer' } },
     });

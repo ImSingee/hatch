@@ -49,7 +49,11 @@ export type { StepMark } from './chat/Steps';
 export { MarkdownDocument } from './card/card';
 export { OverPage } from './navigation/OverPage';
 export { goBack } from './navigation/back';
-export { DetailOriginContext, toggleSidebar } from './navigation/nav-context';
+export {
+  DetailOriginContext,
+  StackOriginContext,
+  toggleSidebar,
+} from './navigation/nav-context';
 export type { DetailOrigin } from './navigation/nav-context';
 export { SearchPalette } from './navigation/SearchPalette';
 export type { SearchPaletteProps } from './navigation/SearchPalette';

@@ -95,7 +95,7 @@ const start = async (
       },
     },
   });
-  await shown.waitFor('text:Desk');
+  await shown.waitFor('label:Desk');
   return shown;
 };
 

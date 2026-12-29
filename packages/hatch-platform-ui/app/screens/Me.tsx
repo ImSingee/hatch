@@ -43,6 +43,7 @@ import type { SettingsPage } from '../core/links';
 import { oneAtATime } from '../core/promises';
 import type { MessageMode } from '../core/account';
 import type { HostConsents } from '../host/api';
+import { browser } from '../host/browser';
 import { createAccount } from './account-state';
 import type { AccountState } from './account-state';
 import type { Ctx } from './context';
@@ -418,7 +419,12 @@ function Overview(props: {
         {signOut ? (
           <SignOutButton
             signOut={signOut}
-            description={t('me.signOutDescription', { address })}
+            description={
+              // What Apps keep in a browser stays there.
+              browser
+                ? t('me.signOutPageDescription', { address })
+                : t('me.signOutDescription', { address })
+            }
           />
         ) : (
           <Text size="sm" tone="muted">

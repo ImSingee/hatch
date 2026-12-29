@@ -1532,6 +1532,7 @@ hatch preferences get --json
 hatch preferences set --agent-message-mode queue
 hatch preferences set --background-app-minutes 15
 hatch preferences set --language zh-CN
+hatch preferences set --clear-language
 ```
 
 `preferences` reads and writes the caller's personal preferences. With a Run
@@ -1546,14 +1547,17 @@ running on the Desk, listeners and all; after that the Desk stops it and
 reopens it on the page it was left on when it is opened again. `language` is
 the language (`en` or `zh-CN`) of the Web UI in every browser the user signs in
 to and of the Hatch apps; open pages switch the next time they load the
-preference, and an app the next time it signs in. It is `null` until the user
-picks one, and each browser and app then follows its own language. `set`
+preference, and an app the next time it signs in. It is `null` while the user
+has none picked, and each browser and app then follows its own language;
+`--clear-language` leads back to that; an instance too old for it keeps the
+language, and the command exits 8 with `unsupported_instance`. `set`
 changes only the flags it is given and prints every preference.
 
 Local rejections exit 2: `invalid_arguments` (a missing or unknown operation,
 `set` without any flag, a flag given twice, a mode other than `queue` or
 `steer`, minutes that are not a whole number from 1 to 1440, a language other
-than `en` or `zh-CN`, or a positional argument). `set` saves the given flags in
+than `en` or `zh-CN`, `--language` with `--clear-language`, or a positional
+argument). `set` saves the given flags in
 the order agent message mode, background time, language; if a later one fails
 after an earlier one was saved, the error keeps that failure's code and exit
 status, names what was already saved, and with `--json` carries
