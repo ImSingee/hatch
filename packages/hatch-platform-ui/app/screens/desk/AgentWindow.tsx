@@ -1,6 +1,15 @@
 /** The Agent in a window on a desk: the chats beside the one that shows, or
  * the page a new one starts on. */
-import { Scroll, Text, View, platform, signal, untracked } from 'nsh';
+import {
+  Scroll,
+  Text,
+  View,
+  cleanup,
+  effect,
+  platform,
+  signal,
+  untracked,
+} from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { t } from 'nsh/i18n';
@@ -60,12 +69,16 @@ export function AgentWindow(props: {
   chats: Chats;
   chat: () => JSX.Element;
   start: () => JSX.Element;
+  /** Whether the list of chats covers the one open. */
+  onCovered: (covered: boolean) => void;
 }) {
   const { chats } = props;
   const pane = currentPane();
   const beside = () => pane.width() >= RAIL_FROM;
   /** In a narrow window the chats cover the one open. */
   const listed = signal(false);
+  effect(() => props.onCovered(!beside() && listed()));
+  cleanup(() => props.onCovered(false));
   claimWindow(() => {
     const open = chats.open();
     return {

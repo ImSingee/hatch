@@ -622,9 +622,9 @@ function Triggers(props: {
   const jobs = () => task()?.schedules ?? [];
   const webhook = () => {
     const path = task()?.webhookPath;
-    return path
-      ? { path, checked: app().parts.webhook?.checked === true }
-      : null;
+    // The platform always checks who starts a task, also where the App's own
+    // webhook takes anyone.
+    return path ? { path, checked: true } : null;
   };
   const { path, ready } = createWebhookPath(ctx, untracked(app).id, webhook);
   const copy = copierOf(ctx, () => t('web.runs.triggers.copied'));

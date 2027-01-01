@@ -1249,6 +1249,32 @@ test('keeps a reply unread while the Apps section shows', async () => {
   await app.waitUntil(() => seen() === at(9));
 });
 
+test('keeps a reply unread while the list of a narrow window covers its chat', async () => {
+  const chat = quietChat();
+  const app = await open('./main.tsx', {
+    platform: 'web',
+    width: 700,
+    height: 760,
+    network: instance([chat]).network,
+    host: host(),
+    clock: {},
+  });
+  await app.press('label:Open chats');
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  const seen = () => JSON.parse(app.storage()[READ_KEY]).seen[chat.id];
+  await app.waitUntil(() => seen() === at(5));
+  await app.press('label:Open chats');
+  const before = listReads(app);
+  chat.updatedAt = at(9);
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(() => listReads(app) > before);
+  await app.wait(100);
+  expect(seen()).toBe(at(5));
+  await app.press('label:Open chats');
+  await app.waitUntil(() => seen() === at(9));
+});
+
 test('keeps a reply unread under an App that fills the screen', async () => {
   const chat = quietChat();
   const server = instance([chat]);

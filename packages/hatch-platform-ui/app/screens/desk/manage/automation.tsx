@@ -21,7 +21,7 @@ import { mayBeDone } from '../../../core/errors';
 import { runDuration } from '../../../core/tasks';
 import type { AppTask } from '../../../core/tasks';
 import { relativeTime } from '../../context';
-import { createPages } from '../../pages';
+import { MoreButton, createPages } from '../../pages';
 import { createRead } from '../../read';
 import { readAgainIn } from '../../task-parts';
 import { createRowWork } from '../../work';
@@ -218,6 +218,7 @@ export function SchedulesSection(
                 )
               }
             />
+            <MoreButton pages={history} label={t('appJobs.older')} />
           </If>
         )}
       </If>

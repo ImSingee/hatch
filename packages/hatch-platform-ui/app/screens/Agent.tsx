@@ -158,8 +158,11 @@ export function Agent(props: {
     });
   };
 
-  /** Whether the user sees the section: no App fills the screen over it. */
-  const watched = () => shown() && !ctx.host.covered();
+  /** In a narrow window on a desk, the list of chats covers the open one. */
+  const listCovers = signal(false);
+  /** Whether the user sees the open chat: no App fills the screen over it,
+   * and no list. */
+  const watched = () => shown() && !ctx.host.covered() && !listCovers();
   /** The open chat is read up to its latest change, while it shows. */
   const markOpenSeen = () => {
     if (!untracked(watched)) return;
@@ -586,6 +589,7 @@ export function Agent(props: {
         remove: (row) => void remove({ ...row, unread: false }),
         today,
       }}
+      onCovered={(covered) => listCovers.set(covered)}
       start={() => <props.NewChat ctx={ctx} chat={newChat} asked={asked} />}
       chat={() => (
         <Each of={opened() ? [opened()!] : []} key={({ id }) => id}>
