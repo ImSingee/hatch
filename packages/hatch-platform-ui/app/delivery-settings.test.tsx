@@ -263,18 +263,22 @@ function instance() {
 
 async function openSettings(
   server: ReturnType<typeof instance>,
-  platform: 'android' | 'macos' = 'macos',
+  platform: 'android' | 'macos' | 'web' = 'macos',
   /** The device's own push, on a host that has it: on or off. */
   push?: { enabled: boolean },
   /** What the host does with a text to copy, when it can. */
   copy?: (request: unknown) => unknown,
 ): Promise<App> {
-  const app = await open('./main.tsx', {
+  const web = platform === 'web';
+  const app = await open(web ? './dev/web-page.tsx' : './main.tsx', {
     platform,
-    width: platform === 'macos' ? 1200 : 412,
+    width: platform === 'android' ? 412 : 1200,
     height: 3600,
     network: server.network,
     host: {
+      ...(web
+        ? { params: { address: `${ORIGIN}/settings/notifications` } }
+        : {}),
       handlers: {
         'hatch.host.hello': {
           contract: { min: 1, max: 1 },
@@ -300,16 +304,18 @@ async function openSettings(
         },
         'hatch.host.session.get': {
           origin: ORIGIN,
-          token: 't0k3n',
+          token: web ? null : 't0k3n',
           user: { id: 'u1', name: 'Avery', email: null },
         },
       },
     },
   });
-  await app.waitFor('label:Apps');
-  await app.host.send('hatch.host.link.open', {
-    path: '/settings/notifications',
-  });
+  if (!web) {
+    await app.waitFor('label:Apps');
+    await app.host.send('hatch.host.link.open', {
+      path: '/settings/notifications',
+    });
+  }
   await app.waitFor('text:House');
   return app;
 }
@@ -346,7 +352,7 @@ test('shows where notifications go, and what keeps one from arriving', async () 
   await app.waitFor('text:/Work phone[\\s\\S]*Adds new devices automatically/');
   await app.waitFor('text:/Built into Hatch · production · 0 devices/');
   // Off for one, and the page shows what the instance has then.
-  await app.press('label:Use House');
+  await app.press('label:Enable House');
   await app.waitUntil(() => server.sent('UpdateDestination').length === 1);
   expect(server.sent('UpdateDestination')).toEqual([
     { id: 'd2', enabled: false },
@@ -381,8 +387,8 @@ test('says so when a secret may have been replaced', async () => {
   const server = instance();
   server.fail.RotateWebhookSecret = failure(502, 'unavailable');
   const app = await openSettings(server);
-  await act(app, 'House', 'Replace secret');
-  await app.press('role:alertdialog >> label:Replace secret');
+  await act(app, 'House', 'Rotate secret');
+  await app.press('role:alertdialog >> label:Rotate secret');
   await app.waitFor('text:The secret may have been replaced');
 });
 
@@ -395,7 +401,7 @@ test('says why a device cannot be turned on from here', async () => {
     'NOTIFICATION_DEVICE_PUSH_OFF',
   );
   const app = await openSettings(server);
-  await app.press('label:Use Work phone');
+  await app.press('label:Enable Work phone');
   await app.waitFor('text:/Turn it back on in its Hatch app/');
 });
 
@@ -410,7 +416,7 @@ test('leaves a form that would lose something only by its Cancel', async () => {
       data: new TextEncoder().encode('-----BEGIN PRIVATE KEY-----'),
     },
   ]);
-  await app.press('label:Choose the file');
+  await app.press('label:Choose the .p8 file');
   await app.waitFor('text:AuthKey_NEWKEY0001.p8');
   await app.keyboard.press('escape');
   expect(app.shows('text:AuthKey_NEWKEY0001.p8')).toBe(true);
@@ -482,12 +488,12 @@ test('sends of a webhook only what was changed', async () => {
   // From before the instance refused such an address.
   server.state.destinations[1].webhook = { url: 'http://house.test/a|b' };
   const app = await openSettings(server);
-  await act(app, 'House', 'Edit webhook');
+  await act(app, 'House', 'Edit');
   await app.type('role:dialog >> label:Name', ' lights');
   await app.press('label:Save');
   await app.waitUntil(() => server.sent('UpdateDestination').length === 1);
   await app.waitUntil(() => app.layout('role:dialog') === null);
-  await act(app, 'House lights', 'Edit webhook');
+  await act(app, 'House lights', 'Edit');
   await app.clear('label:URL');
   await app.type('label:URL', 'http://house.test/100%');
   await app.press('label:Save');
@@ -507,7 +513,7 @@ test('puts back what a save without an answer may have changed', async () => {
   const lost = { status: 502, body: 'Bad gateway' };
   const app = await openSettings(server);
   server.fail.UpdateDestination = lost;
-  await act(app, 'House', 'Edit webhook');
+  await act(app, 'House', 'Edit');
   await app.type('role:dialog >> label:Name', ' lights');
   await app.press('label:Save');
   await app.waitUntil(() => server.sent('UpdateDestination').length === 1);
@@ -582,7 +588,7 @@ test('keeps what was typed when the user presses Escape', async () => {
   await app.press('label:Add webhook');
   await app.type('role:dialog >> label:Name', 'Lights');
   await typed('Lights');
-  await act(app, 'Work phone', 'Rename device');
+  await act(app, 'Work phone', 'Rename');
   await app.type('role:dialog >> label:Name', ' two');
   await typed('Work phone two');
   await app.press('label:New route');
@@ -595,12 +601,12 @@ test('is not left while it is being sent', async () => {
   server.slow.CreateRoute = 2000;
   const app = await openSettings(server);
   await app.press('label:New route');
-  await choose(app, 'label:Send it to', 'House');
+  await choose(app, 'label:Deliver to', 'House');
   await app.press('label:Create route');
   await app.keyboard.press('escape');
   expect(app.layout('role:dialog') !== null).toBe(true);
   expect(app.enabled('role:dialog >> label:Cancel')).toBe(false);
-  expect(app.enabled('role:dialog >> label:/^Send it to/')).toBe(false);
+  expect(app.enabled('role:dialog >> label:/^Deliver to/')).toBe(false);
   await app.waitUntil(() => app.layout('role:dialog') === null);
   expect(server.sent('CreateRoute').length).toBe(1);
 });
@@ -609,7 +615,7 @@ test('keeps the parts of a form as they are while it is being sent', async () =>
   const server = instance();
   server.slow.UpdateChannel = 2000;
   const app = await openSettings(server);
-  await act(app, 'CI', 'Edit channel');
+  await act(app, 'CI', 'Edit');
   await app.press('label:Add kind');
   await app.press('role:dialog >> label:Remove kind >> nth=1');
   await app.type('role:dialog >> label:Name', ' two');
@@ -632,13 +638,13 @@ test('says that something new may be there when no answer came', async () => {
   await app.press('role:dialog >> label:Cancel');
   await app.press('label:New channel');
   await app.type('role:dialog >> label:Name', 'Doors');
-  await app.type('label:Kind ID', 'door.open');
+  await app.type('label:Kind id', 'door.open');
   await app.type('label:Kind name', 'Door open');
   await app.press('label:Create channel');
   await app.waitFor('text:/the channel may have been created/');
   await app.press('role:dialog >> label:Cancel');
   await app.press('label:New route');
-  await choose(app, 'label:Send it to', 'House');
+  await choose(app, 'label:Deliver to', 'House');
   await app.press('label:Create route');
   await app.waitFor('text:/it may have been added/');
 });
@@ -653,10 +659,10 @@ test('shows one secret after another', async () => {
   });
   server.slow.RotateChannelToken = 300;
   const app = await openSettings(server);
-  await act(app, 'House', 'Replace secret');
-  await app.press('role:alertdialog >> label:Replace secret');
-  await act(app, 'CI', 'Replace token');
-  await app.press('role:alertdialog >> label:Replace token');
+  await act(app, 'House', 'Rotate secret');
+  await app.press('role:alertdialog >> label:Rotate secret');
+  await act(app, 'CI', 'Rotate token');
+  await app.press('role:alertdialog >> label:Rotate token');
   answerSecret();
   await app.waitFor('text:whsec-2');
   await app.waitFor('text:Signing secret of House');
@@ -665,6 +671,30 @@ test('shows one secret after another', async () => {
   expect(app.shows('text:whsec-2')).toBe(true);
   await app.press('label:Done');
   await app.waitFor('text:/x-hatch-secret: chtok-2/');
+});
+
+test('shows one secret after another on a desk', async () => {
+  const server = instance();
+  server.state.channels.push({
+    ...server.state.channels[0],
+    id: 'c2',
+    name: 'Doors',
+  });
+  let answerTokens = () => {};
+  server.held.RotateChannelToken = new Promise((answer) => {
+    answerTokens = answer;
+  });
+  const app = await openSettings(server, 'web');
+  for (const name of ['CI', 'Doors']) {
+    await act(app, name, 'Rotate token');
+    await app.press('role:alertdialog >> label:Rotate token');
+  }
+  await app.waitUntil(() => server.sent('RotateChannelToken').length === 2);
+  answerTokens();
+  await app.waitFor('text:/chtok-2/');
+  await app.press('label:Done');
+  await app.waitFor('text:/chtok-3/');
+  expect(app.shows('text:/chtok-2/')).toBe(false);
 });
 
 test('says of each secret whether that one was copied', async () => {
@@ -690,10 +720,10 @@ test('says of each secret whether that one was copied', async () => {
         copies.push(() => answer({ copied: true }));
       }),
   );
-  await act(app, 'CI', 'Replace token');
-  await app.press('role:alertdialog >> label:Replace token');
-  await act(app, 'Doors', 'Replace token');
-  await app.press('role:alertdialog >> label:Replace token');
+  await act(app, 'CI', 'Rotate token');
+  await app.press('role:alertdialog >> label:Rotate token');
+  await act(app, 'Doors', 'Rotate token');
+  await app.press('role:alertdialog >> label:Rotate token');
   await app.waitUntil(() => server.sent('RotateChannelToken').length === 2);
   answerTokens();
   await app.waitFor('text:/x-hatch-secret: chtok-2/');
@@ -716,11 +746,11 @@ test('shows a switch as set until the page has read again', async () => {
   const app = await openSettings(server);
   server.slow.UpdateDestination = 200;
   server.slow.ListDestinations = 400;
-  await app.press('label:Use House');
-  await app.waitUntil(() => !app.enabled('label:Use House'));
-  expect(switchedOn(app, 'label:Use House')).toBe(false);
-  await app.waitUntil(() => app.enabled('label:Use House'));
-  expect(switchedOn(app, 'label:Use House')).toBe(false);
+  await app.press('label:Enable House');
+  await app.waitUntil(() => !app.enabled('label:Enable House'));
+  expect(switchedOn(app, 'label:Enable House')).toBe(false);
+  await app.waitUntil(() => app.enabled('label:Enable House'));
+  expect(switchedOn(app, 'label:Enable House')).toBe(false);
   expect(server.sent('ListDestinations').length > 1).toBe(true);
 });
 
@@ -736,7 +766,7 @@ test('has the switch of the device and the list say the same', async () => {
   await app.waitFor('label:Actions for Work phone');
   await app.waitFor('text:Name on the instance');
   // Renamed in the list.
-  await act(app, 'Work phone', 'Rename device');
+  await act(app, 'Work phone', 'Rename');
   await app.type('role:dialog >> label:Name', ' two');
   await app.press('role:dialog >> label:Save');
   await app.waitUntil(
@@ -744,11 +774,11 @@ test('has the switch of the device and the list say the same', async () => {
   );
   // Off at the switch, and on again.
   await app.press('label:Push notifications from this instance');
-  await app.waitUntil(() => !switchedOn(app, 'label:Use Work phone'));
+  await app.waitUntil(() => !switchedOn(app, 'label:Enable Work phone'));
   await app.press('label:Push notifications from this instance');
-  await app.waitUntil(() => switchedOn(app, 'label:Use Work phone'));
+  await app.waitUntil(() => switchedOn(app, 'label:Enable Work phone'));
   // Turned off in the list.
-  await app.press('label:Use Work phone');
+  await app.press('label:Enable Work phone');
   await app.waitFor(
     'text:This device was turned off for notifications on the instance.',
   );
@@ -768,7 +798,7 @@ test('sends what an App says to a webhook', async () => {
   await choose(app, 'label:When a notification comes from', 'An App');
   await choose(app, 'label:App', 'Garden');
   await choose(app, 'label:Kind', 'Watering due · due');
-  await choose(app, 'label:Send it to', 'House');
+  await choose(app, 'label:Deliver to', 'House');
   await app.press('label:Create route');
   await app.waitFor('text:→ House');
   expect(server.sent('CreateRoute')).toEqual([
@@ -805,13 +835,13 @@ test('makes a channel and shows how to send through it', async () => {
   const app = await openSettings(server);
   await app.press('label:New channel');
   await app.type('label:Name', 'Doors');
-  await app.type('label:Kind ID', 'Door Open');
+  await app.type('label:Kind id', 'Door Open');
   await app.type('label:Kind name', 'Door open');
   await app.press('label:Create channel');
   await app.waitFor('text:/Use lowercase letters/');
   expect(server.sent('CreateChannel')).toEqual([]);
-  await app.clear('label:Kind ID');
-  await app.type('label:Kind ID', 'Door.Open');
+  await app.clear('label:Kind id');
+  await app.type('label:Kind id', 'Door.Open');
   await app.press('label:Create channel');
   await app.waitFor('text:chtok-1');
   await app.waitFor(
@@ -840,7 +870,7 @@ test('replaces a push key with the file Apple gives', async () => {
       data: new TextEncoder().encode(pem),
     },
   ]);
-  await app.press('label:Choose the file');
+  await app.press('label:Choose the .p8 file');
   await app.waitFor('text:AuthKey_NEWKEY0001.p8');
   await app.press('role:dialog >> label:Replace key');
   await app.waitUntil(() => server.sent('ReplaceApnsCredential').length === 1);
@@ -859,11 +889,11 @@ test('replaces a push key with the file Apple gives', async () => {
 test('says what deleting a push key does to its devices', async () => {
   const server = instance();
   const app = await openSettings(server);
-  await act(app, 'com.example.todo', 'Delete key');
+  await act(app, 'com.example.todo', 'Delete');
   await app.waitFor(
-    'text:/1 of the 2 devices that use this key gets no pushes/',
+    'text:/1 of the 2 devices using this key stays registered/',
   );
-  await app.press('role:alertdialog >> label:Delete key');
+  await app.press('role:alertdialog >> label:Delete');
   await app.waitUntil(() => !app.shows('text:com.example.todo'));
 });
 
@@ -871,14 +901,14 @@ test('leaves a form whose change is made, whatever the next read does', async ()
   const server = instance();
   const app = await openSettings(server);
   server.fail.ListDestinations = failure(500, 'internal');
-  await act(app, 'House', 'Edit webhook');
+  await act(app, 'House', 'Edit');
   await app.type('role:dialog >> label:Name', ' lights');
   await app.press('label:Save');
   await app.waitUntil(() => app.layout('role:dialog') === null);
-  await app.press('label:Use House');
+  await app.press('label:Enable House');
   await app.waitUntil(() => server.sent('UpdateDestination').length === 2);
-  await app.waitUntil(() => app.enabled('label:Use House'));
-  expect(switchedOn(app, 'label:Use House')).toBe(false);
+  await app.waitUntil(() => app.enabled('label:Enable House'));
+  expect(switchedOn(app, 'label:Enable House')).toBe(false);
   expect(app.shows("text:Couldn't change it")).toBe(false);
 });
 

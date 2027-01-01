@@ -1,6 +1,18 @@
 import { View, computed, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
-import { Each, Heading, IconButton, IconEyeOff, IconX, Row } from '@hatch/ui';
+import { DeskModeContext } from './desk-mode';
+import { WindowBar } from './DeskWindow';
+import type { WindowIcon } from './desk/windows';
+import type { JSX } from 'nsh';
+import {
+  If,
+  Each,
+  Heading,
+  IconButton,
+  IconEyeOff,
+  IconX,
+  Row,
+} from '@hatch/ui';
 import { sessionOf } from '../core/app-sessions';
 import type { AppSummary } from '../core/apps';
 import { Detail } from './Apps';
@@ -14,7 +26,11 @@ export function BesideApp(props: {
   actions: AppActions;
   themes: AppThemes;
   hide: () => void;
+  /** Its picture and its tools, in the title bar of a window on a desk. */
+  icon: (app: AppSummary) => WindowIcon;
+  tools: (app: () => AppSummary) => JSX.Element;
 }) {
+  const windows = DeskModeContext();
   const { actions } = props;
   const { sessions } = actions.state;
   const key = computed(() => props.app()?.id ?? null);
@@ -37,23 +53,37 @@ export function BesideApp(props: {
           // (`Root`); the top one is the column's to keep clear of.
           return (
             <View class="flex-1 self-stretch pt-[env(safe-area-inset-top)]">
-              <Row gap="xs" align="center">
-                <View class="min-w-0 flex-1 pl-3">
-                  <Heading level={4} lines={1}>
-                    {name()}
-                  </Heading>
-                </View>
-                <IconButton
-                  icon={IconEyeOff}
-                  label={t('apps.hideBeside', { name: name() })}
-                  onPress={props.hide}
+              <If
+                when={windows()}
+                else={
+                  <Row gap="xs" align="center">
+                    <View class="min-w-0 flex-1 pl-3">
+                      <Heading level={4} lines={1}>
+                        {name()}
+                      </Heading>
+                    </View>
+                    <IconButton
+                      icon={IconEyeOff}
+                      label={t('apps.hideBeside', { name: name() })}
+                      onPress={props.hide}
+                    />
+                    <IconButton
+                      icon={IconX}
+                      label={t('apps.closeBeside', { name: name() })}
+                      onPress={close}
+                    />
+                  </Row>
+                }
+              >
+                <WindowBar
+                  title={name()}
+                  icon={props.icon(app())}
+                  tools={untracked(() => props.tools(app))}
+                  onMinimise={props.hide}
+                  onClose={close}
+                  closeLabel={t('web.window.closeNamed', { name: name() })}
                 />
-                <IconButton
-                  icon={IconX}
-                  label={t('apps.closeBeside', { name: name() })}
-                  onPress={close}
-                />
-              </Row>
+              </If>
               <Detail
                 app={app}
                 actions={actions}

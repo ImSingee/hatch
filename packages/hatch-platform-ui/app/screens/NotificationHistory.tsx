@@ -41,6 +41,7 @@ import type {
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
 import type { NotificationActions } from './Notifications';
+import type { NotificationsState } from './notifications-state';
 import {
   NotificationBody,
   answerText,
@@ -50,11 +51,12 @@ import {
 import { RetryNote } from './RetryNote';
 
 /** A version as this page lists it. */
-type Version = VersionContent & {
+export type Version = VersionContent & {
   key: string;
   from: string;
   to: string | null;
   text: string | null;
+  data: string | null;
 };
 
 function changeLabel(change: VersionChange): string {
@@ -101,16 +103,19 @@ function version(
     url: value.url,
     reply: value.reply,
     replyRound: value.replyRound,
+    data: value.data,
   };
 }
 
-export function NotificationHistory(props: {
-  ctx: Ctx;
-  id: string;
-  actions: NotificationActions;
-}) {
-  const { ctx, id, actions } = props;
-  ctx.showsAt(() => `/notifications/log/${encodeURIComponent(id)}`);
+/** A notification's versions as they are read, kept current until the
+ * component that made this is gone. */
+export function createVersions(
+  ctx: Ctx,
+  id: string,
+  state: Pick<NotificationsState, 'onEvent'>,
+  /** Compares the data its sender attached, too. */
+  options: { compareData?: boolean } = {},
+) {
   const current = signal<NotificationDetail | null>(null);
   const earlier = signal<NotificationVersion[]>([]);
   const answers = signal<NotificationAnswer[]>([]);
@@ -190,7 +195,7 @@ export function NotificationHistory(props: {
   });
   void load();
   cleanup(
-    actions.state.onEvent((event) => {
+    state.onEvent((event) => {
       if (event.type === 'notification.read') return;
       if (event.type === 'resync' || event.notificationId === id) void load();
     }),
@@ -258,7 +263,10 @@ export function NotificationHistory(props: {
       earlier().map((kept) =>
         version(String(kept.revision), kept.activityAt, kept.replacedAt, kept),
       ),
-      { total: item.earlierVersions + 1 },
+      {
+        total: item.earlierVersions + 1,
+        compareData: options.compareData,
+      },
     );
   };
   const answerOf = (round: number): NotificationAnswer | null => {
@@ -266,6 +274,38 @@ export function NotificationHistory(props: {
     if (item?.response?.round === round) return item.response;
     return answers().find((answer) => answer.round === round) ?? null;
   };
+
+  return {
+    current,
+    failed,
+    gone,
+    hasMore: () => cursor() !== null,
+    loadingMore,
+    load,
+    more,
+    versions,
+    answerOf,
+  };
+}
+
+export function NotificationHistory(props: {
+  ctx: Ctx;
+  id: string;
+  actions: NotificationActions;
+}) {
+  const { ctx, id, actions } = props;
+  ctx.showsAt(() => `/notifications/log/${encodeURIComponent(id)}`);
+  const {
+    current,
+    failed,
+    gone,
+    hasMore,
+    loadingMore,
+    load,
+    more,
+    versions,
+    answerOf,
+  } = createVersions(ctx, id, actions.state);
 
   return (
     <Page
@@ -349,7 +389,7 @@ export function NotificationHistory(props: {
                   />
                 )}
               </Each>
-              <If when={cursor()}>
+              <If when={hasMore()}>
                 <Row>
                   <Button
                     kind="default"

@@ -9,6 +9,7 @@
  * of the one on show.
  */
 import {
+  Scroll,
   Storage,
   View,
   cleanup,
@@ -18,6 +19,7 @@ import {
   platform,
   untracked,
 } from 'nsh';
+import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Button,
@@ -66,8 +68,11 @@ import {
 import { ThemeScope, currentPane, nameWindow } from '@hatch/ui/surfaces';
 import type { MenuEntry } from '@hatch/ui';
 import type { AppSummary, AppTarget } from '../core/apps';
+import { managePlace } from '../core/links';
 import type { TasksPage } from '../core/links';
 import { AppDetails } from './AppDetails';
+import { OnDesk } from './OnDesk';
+import type { ManagePlace } from './OnDesk';
 import { DashboardEditor } from './DashboardEditor';
 import { Dashboards } from './Dashboards';
 import { createDashboardDialogs } from './dashboard-dialogs';
@@ -91,10 +96,25 @@ import type {
 } from '../core/desk';
 import type { Ctx } from './context';
 import { titleSearch } from './Search';
-import { errorText } from './context';
+import { errorText, isCancelled } from './context';
 import { createDesk } from './desk-state';
 import type { DeskState } from './desk-state';
 import type { PinsState } from './pins-state';
+import { DeskModeContext } from './desk-mode';
+import { AddPanel, EditedCard, EditorHeading } from './desk/DeskEditor';
+import { DeskLayout, STACKED, ULTRAWIDE } from './desk/DeskLayout';
+import {
+  DeskEmpty,
+  DeskHeading,
+  DeskToolbar,
+  HeadingActions,
+  TodayPanel,
+  WidgetPanel,
+} from './desk/DeskParts';
+import { Empty, PANEL } from './desk/kit';
+import { shownLayout } from '../core/dashboard-draft';
+import { ROW_STEP, createWidgetDrag } from './dashboard-drag';
+import type { DashboardEditor as DashboardDraftEditor } from './dashboard-editor-state';
 import { Movable, MovableTiles } from './Movable';
 import { createPinDialog } from './pin-dialog';
 import { AttachedSurface } from './surface';
@@ -112,9 +132,22 @@ const OFF_SCREEN_STOP_MS = 1500;
  * column. */
 const IN_COLUMN_KEY = 'hatch.platform-ui.widgets-in-column';
 
+/** How wide each layout is edited: as on a screen that has it, or as narrow
+ * as that layout gets. */
+const EDITED_WIDTHS: Readonly<
+  Record<Breakpoint, { min: number; max: number }>
+> = {
+  desktop: { min: 960, max: 1200 },
+  tablet: { min: 600, max: 768 },
+  mobile: { min: 280, max: 390 },
+};
+
+/** Around the widgets while they are edited, in points. */
+const EDITED_EDGE = 14;
+
 /** From this width on, the Desk has a column beside the widgets: a chat to
  * start and what ran today. It is the app's width, with the sections'
- * sidebar: the widgets keep the 960 their desktop layout needs
+ * sidebar where there is one: the widgets keep the 960 their desktop layout needs
  * (`breakpointOf`), and some to spare. React waits for 1920, with a column
  * for each. */
 const COLUMN_FROM = 1680;
@@ -169,6 +202,7 @@ function widgetErrorText(code: string): string {
  * what it is doing. Each kind is built once, as the Apps screen's detail is. */
 function HostedWidget(props: { desk: DeskState; widget: DeskWidget }) {
   const { widgets } = props.desk;
+  const windows = DeskModeContext();
   const hostApps = props.desk.hostApps;
   const placement = props.widget.id;
   const key = (): string => {
@@ -202,7 +236,7 @@ function HostedWidget(props: { desk: DeskState; widget: DeskWidget }) {
       case 'running':
         return hostApps?.attach ? (
           <Stack gap="xs" grow>
-            {widgets.started().has(rest) ? null : (
+            {windows() || widgets.started().has(rest) ? null : (
               <Text size="sm" tone="muted">
                 {t('desk.widget.starting')}
               </Text>
@@ -219,6 +253,7 @@ function HostedWidget(props: { desk: DeskState; widget: DeskWidget }) {
       case 'unattached':
         return (
           <WidgetProblem
+            app={props.widget.appName}
             title={t('desk.widget.attachFailed')}
             onRetry={() => widgets.retryAttach(rest)}
           />
@@ -227,6 +262,7 @@ function HostedWidget(props: { desk: DeskState; widget: DeskWidget }) {
       case 'ended':
         return (
           <WidgetProblem
+            app={props.widget.appName}
             title={
               kind === 'failed'
                 ? widgetErrorText(rest)
@@ -258,8 +294,11 @@ function WidgetCard(props: {
   dashboardId: string;
   refreshTick: () => number;
   openApp: (target: AppTarget) => void;
+  /** Over its heading, while it is edited on the desk. */
+  bar?: () => (() => JSX.Element) | null;
 }) {
   const { desk } = props;
+  const windows = DeskModeContext();
   const widget = untracked(props.widget);
   const name = () => props.widget().name;
   const appName = () => props.widget().appName;
@@ -267,6 +306,18 @@ function WidgetCard(props: {
   /** A widget in a web view says whether it refreshes. */
   const web = signal({ refreshable: false, refreshing: false });
   const webRefresh = signal(0);
+  const webLoading = signal(true);
+  /** Not one of the dashboard yet: the instance has no page of it. */
+  const added = widget.id.startsWith('new-') && widget.runtime === 'web';
+  const loading = () => {
+    if (!hosted) return widget.runtime === 'web' && !added && webLoading();
+    const view = desk.widgets.view(widget.id);
+    return (
+      view.kind === 'opening' ||
+      view.kind === 'idle' ||
+      (view.kind === 'running' && !view.started)
+    );
+  };
   const refresh = () => {
     if (hosted) desk.widgets.refresh(widget.id);
     else webRefresh.set(untracked(webRefresh) + 1);
@@ -282,57 +333,85 @@ function WidgetCard(props: {
   /** A web widget draws its own page, in the user's theme or none. */
   const theme = () =>
     widget.runtime === 'native' ? props.ctx.appThemes.of(widget.appId) : null;
+  const content = () => (
+    <>
+      {added ? null : hosted ? (
+        <HostedWidget desk={desk} widget={widget} />
+      ) : widget.runtime === 'web' ? (
+        <WebWidget
+          ctx={props.ctx}
+          dashboardId={props.dashboardId}
+          widget={widget}
+          units={() => ({ w: props.place().w, h: props.place().h })}
+          refreshTick={() => props.refreshTick() + webRefresh()}
+          onState={(next) => web.set(next)}
+          onLoading={(now) => webLoading.set(now)}
+        />
+      ) : (
+        <WidgetProblem
+          title={t('desk.widget.unknownRuntime')}
+          description={
+            widget.runtimeNamed
+              ? t('desk.widget.unknownRuntimeDescription')
+              : t('desk.widget.instanceOutdated')
+          }
+        />
+      )}
+    </>
+  );
+  const iconPath = () =>
+    desk.apps().find((app) => app.id === widget.appId)?.iconPath;
   return (
     <ThemeScope theme={theme}>
-      <Card
-        title={name()}
-        description={appName()}
-        padding="sm"
-        gap="sm"
-        actions={
-          <Row gap="xs">
-            {state().supported ? (
+      {windows() ? (
+        <WidgetPanel
+          name={name()}
+          app={appName()}
+          icon={{
+            name: appName(),
+            src: (iconPath() && desk.icons()[iconPath()!]) || undefined,
+            colorKey: widget.appId,
+          }}
+          loading={loading()}
+          refresh={
+            state().supported ? { busy: state().busy, run: refresh } : null
+          }
+          open={open}
+          bar={props.bar?.() ?? null}
+        >
+          {content()}
+        </WidgetPanel>
+      ) : (
+        <Card
+          title={name()}
+          description={appName()}
+          padding="sm"
+          gap="sm"
+          actions={
+            <Row gap="xs">
+              {state().supported ? (
+                <IconButton
+                  icon={IconRefresh}
+                  label={
+                    state().busy
+                      ? t('desk.widget.refreshing')
+                      : t('desk.widget.refresh', { name: name() })
+                  }
+                  disabled={state().busy}
+                  onPress={refresh}
+                />
+              ) : null}
               <IconButton
-                icon={IconRefresh}
-                label={
-                  state().busy
-                    ? t('desk.widget.refreshing')
-                    : t('desk.widget.refresh', { name: name() })
-                }
-                disabled={state().busy}
-                onPress={refresh}
+                icon={IconExternalLink}
+                label={t('desk.widget.open', { app: appName() })}
+                onPress={open}
               />
-            ) : null}
-            <IconButton
-              icon={IconExternalLink}
-              label={t('desk.widget.open', { app: appName() })}
-              onPress={open}
-            />
-          </Row>
-        }
-      >
-        {hosted ? (
-          <HostedWidget desk={desk} widget={widget} />
-        ) : widget.runtime === 'web' ? (
-          <WebWidget
-            ctx={props.ctx}
-            dashboardId={props.dashboardId}
-            widget={widget}
-            units={() => ({ w: props.place().w, h: props.place().h })}
-            refreshTick={() => props.refreshTick() + webRefresh()}
-            onState={(next) => web.set(next)}
-          />
-        ) : (
-          <WidgetProblem
-            title={t('desk.widget.unknownRuntime')}
-            description={
-              widget.runtimeNamed
-                ? t('desk.widget.unknownRuntimeDescription')
-                : t('desk.widget.instanceOutdated')
-            }
-          />
-        )}
-      </Card>
+            </Row>
+          }
+        >
+          {content()}
+        </Card>
+      )}
     </ThemeScope>
   );
 }
@@ -567,15 +646,19 @@ type Route =
   | { name: 'desk' }
   | { name: 'dashboards' }
   | { name: 'edit'; id: string; breakpoint: Breakpoint; adding: boolean }
-  | ({ name: 'app' } & DetailsTarget)
+  | ({ name: 'app' } & DetailsTarget & ManagePlace)
   | ({ name: 'appPart' } & PartTarget);
 
 export function Desk(props: {
   ctx: Ctx;
   AppMarkdown: Screens['AppMarkdown'];
   AppPart: Screens['AppPart'];
+  /** All of an App's details in a window on a desk. */
+  ManageApp: Screens['ManageApp'];
   /** The pinned Apps, which the sidebar has too. */
   pins: PinsState;
+  /** Whether the Desk itself shows, with no page over it. */
+  onHome?: (home: boolean) => void;
   openApp: (target: AppTarget) => void;
   /** Shows the tasks of the App `app` (its id or slug), or a page about
    * them, in Apps. */
@@ -606,6 +689,7 @@ export function Desk(props: {
   onChanged: (listener: (what: DeskChange) => void) => () => void;
 }) {
   const nav = createNavStack<Route>([{ name: 'desk' }]);
+  effect(() => props.onHome?.(nav.routes().length === 1));
   // The Desk and its Dashboards page show the same list.
   const desk = createDesk(props.ctx, props.pins);
   cleanup(() => desk.dispose());
@@ -624,6 +708,36 @@ export function Desk(props: {
       props.onOpening?.();
     });
   });
+  const open = (app: AppSummary) => {
+    // The App opens in Apps; the Desk is the Desk again on the way back.
+    nav.popToRoot();
+    props.openApp({ appId: app.id, slug: app.slug, route: '' });
+  };
+  const tasks = (appId: string, page?: TasksPage) => {
+    nav.popToRoot();
+    props.openTasks(appId, page);
+  };
+  const manage = (app: DetailsTarget & ManagePlace, leave: () => void) => {
+    // Here too, not in the page alone: its file may still be on its way.
+    props.ctx.showsAt(() => managePlace(app.appId, app.slug, app.section));
+    return (
+      <props.ManageApp
+        ctx={props.ctx}
+        Markdown={props.AppMarkdown}
+        {...app}
+        onOpen={open}
+        onApp={(other) => nav.push({ name: 'app', ...other })}
+        onGone={leave}
+        onChanged={props.onChanged}
+        onTasks={(task) =>
+          tasks(
+            app.appId,
+            task === undefined ? undefined : { name: 'task', task },
+          )
+        }
+      />
+    );
+  };
   const part = (target: PartTarget) => (
     <PartRoute
       ctx={props.ctx}
@@ -639,26 +753,28 @@ export function Desk(props: {
     <NavStack stack={nav}>
       {(route) =>
         route.name === 'app' ? (
-          <AppDetails
-            ctx={props.ctx}
-            appId={route.appId}
-            slug={route.slug}
-            onPart={(target) => nav.push({ name: 'appPart', ...target })}
-            onGone={() => nav.remove(route)}
-            onChanged={props.onChanged}
-            onOpen={(app) => {
-              // The App opens in Apps; the Desk is the Desk again on the
-              // way back.
-              nav.popToRoot();
-              props.openApp({ appId: app.id, slug: app.slug, route: '' });
-            }}
-            onTasks={() => {
-              nav.popToRoot();
-              props.openTasks(route.appId);
-            }}
+          <OnDesk
+            desk={() => manage(route, () => nav.remove(route))}
+            else={() => (
+              <AppDetails
+                ctx={props.ctx}
+                appId={route.appId}
+                slug={route.slug}
+                onPart={(target) => nav.push({ name: 'appPart', ...target })}
+                onGone={() => nav.remove(route)}
+                onChanged={props.onChanged}
+                onOpen={open}
+                onTasks={() => tasks(route.appId)}
+              />
+            )}
           />
         ) : route.name === 'appPart' ? (
-          part(route)
+          <OnDesk
+            desk={() =>
+              manage({ ...route, section: route.part }, () => nav.remove(route))
+            }
+            else={() => part(route)}
+          />
         ) : route.name === 'dashboards' ? (
           <Dashboards
             ctx={props.ctx}
@@ -806,11 +922,86 @@ function DeskHome(props: {
     const read = desk.detail();
     return current && read?.id === current.id ? read.detail : null;
   });
+  const windows = DeskModeContext();
+  /** The draft edited in place, on a desk. */
+  const edited = signal<DashboardDraftEditor | null>(null);
+  const editor = memo(() => {
+    const now = edited();
+    return windows() && now?.id === desk.current()?.id ? now : null;
+  });
+  /** The layout that is edited. */
+  const layout = signal<Breakpoint>('desktop');
+  const drawn = () => {
+    const { min, max } = EDITED_WIDTHS[layout()];
+    return Math.min(max, Math.max(min, width() - 2 * EDITED_EDGE - 2));
+  };
+  const drag = memo(() => {
+    const now = editor();
+    return now ? createWidgetDrag(now, layout, drawn) : null;
+  });
   const places = memo(() => {
+    const now = editor();
+    if (now) {
+      const draft = drag()?.draft() ?? now.draft();
+      const all = shownLayout(draft, layout());
+      // In the widgets' own order: one moved among them keeps the focus.
+      return draft.widgets.flatMap((widget) => {
+        const place = all.find((entry) => entry.id === widget.id);
+        return place ? [{ widget, place }] : [];
+      });
+    }
     const detail = shown();
     return detail ? placesAt(detail, breakpoint()) : [];
   });
-  const edit = (adding: boolean) => props.edit(untracked(breakpoint), adding);
+  /** Starts the editor of the dashboard on show in place of the heading. */
+  const starting = new AbortController();
+  cleanup(() => starting.abort());
+  const editHere = () => {
+    const id = untracked(desk.current)?.id;
+    if (!id) return;
+    layout.set(breakpointOf(Math.min(untracked(width), 1200)));
+    const draft = untracked(() => desk.unsaved(id));
+    if (draft) edited.set(draft);
+    else
+      desk.edit(id, starting.signal).then(
+        (made) => edited.set(made),
+        (error) => {
+          if (!isCancelled(error))
+            Toast.error(t('desk.dashboardFailed'), errorText(error));
+        },
+      );
+  };
+  effect(() => {
+    const now = editor();
+    if (now) cleanup(untracked(() => desk.openEditor(now.id)));
+  });
+  // A draft that was left, or not saved, is what shows.
+  effect(() => {
+    const id = desk.current()?.id;
+    if (!windows() || !id) return;
+    const draft = desk.unsaved(id);
+    if (draft && untracked(edited) !== draft) untracked(editHere);
+  });
+  const stopEditing = () => {
+    const now = untracked(edited);
+    edited.set(null);
+    if (now) desk.endEdit(now.id);
+  };
+  const saved = (done: boolean) => {
+    if (!done) return;
+    stopEditing();
+    Toast.success(t('web.dashboard.toast.saved'));
+  };
+  const finish = () => {
+    const now = untracked(editor);
+    if (!now) return;
+    if (untracked(now.dirty)) void now.save().then(saved);
+    else stopEditing();
+  };
+  const edit = (adding: boolean) => {
+    if (untracked(windows)) editHere();
+    else props.edit(untracked(breakpoint), adding);
+  };
   /** What the user changed of the dashboard on show and has not saved. */
   const unsaved = memo(() => {
     const current = desk.current();
@@ -856,7 +1047,7 @@ function DeskHome(props: {
   const seconds = () => desk.current()?.autoRefreshSeconds ?? 0;
   effect(() => {
     const every = seconds();
-    if (!awake() || every <= 0) return;
+    if (!awake() || every <= 0 || editor()) return;
     const timer = setInterval(refreshWidgets, every * 1000);
     cleanup(() => clearInterval(timer));
   });
@@ -894,6 +1085,7 @@ function DeskHome(props: {
           : 'desk',
   );
   const grid = memo(() => {
+    if (editor()) return places().length === 0 ? 'editing' : 'grid';
     const detail = shown();
     if (detail === null) {
       // Another dashboard's failure: this one is still loading.
@@ -939,7 +1131,10 @@ function DeskHome(props: {
 
   /** A widget's card. Widgets run only while the Desk is awake; their cards
    * stay, so the layout does not jump. */
-  const card = (entry: () => { widget: DeskWidget; place: TilePlace }) => (
+  const card = (
+    entry: () => { widget: DeskWidget; place: TilePlace },
+    bar?: () => (() => JSX.Element) | null,
+  ) => (
     <>
       {awake() ? (
         <WidgetCard
@@ -950,6 +1145,20 @@ function DeskHome(props: {
           dashboardId={untracked(desk.current)?.id ?? ''}
           refreshTick={refreshTick}
           openApp={props.openApp}
+          bar={bar}
+        />
+      ) : windows() ? (
+        <WidgetPanel
+          name={entry().widget.name}
+          app={entry().widget.appName}
+          icon={{
+            name: entry().widget.appName,
+            colorKey: entry().widget.appId,
+          }}
+          loading={false}
+          refresh={null}
+          open={() => undefined}
+          bar={bar?.() ?? null}
         />
       ) : (
         <Card
@@ -984,8 +1193,218 @@ function DeskHome(props: {
   const room = memo(() => pane.width() >= COLUMN_FROM);
   const hadRoom = memo((had?: boolean): boolean => had === true || room());
   const findButton = titleSearch();
+
+  /** A card on the desk, with what edits it over it. It is made once: a
+   * widget goes on through editing. */
+  const deskCard = (entry: () => { widget: DeskWidget; place: TilePlace }) => {
+    const bar = signal<(() => JSX.Element) | null>(null);
+    return (
+      <View class="grid">
+        {untracked(() => card(entry, bar))}
+        <If when={editor() !== null}>
+          <EditedCard
+            widget={entry().widget}
+            place={entry().place}
+            layout={layout()}
+            editor={untracked(editor) as DashboardDraftEditor}
+            drag={untracked(drag) as ReturnType<typeof createWidgetDrag>}
+            onBar={(next) => bar.set(() => next)}
+          />
+        </If>
+      </View>
+    );
+  };
+  const user = () => props.ctx.user.name;
+  const liveApps = () =>
+    desk.apps().filter((app) => app.status !== 'archived').length;
+  const headingActions = () => (
+    <HeadingActions
+      apps={liveApps()}
+      newApp={() => props.askAgent()}
+      allApps={props.browseApps}
+    />
+  );
+  const stackedDesk = memo(() => pane.width() <= STACKED);
+  const ultraDesk = memo(() => pane.width() >= ULTRAWIDE);
+  const onDesk = () => (
+    <DeskLayout
+      editing={editor() !== null}
+      heading={() => (
+        <DeskHeading
+          now={desk.now()}
+          name={user()}
+          description={desk.current()?.description?.trim() || undefined}
+          large={ultraDesk()}
+          actionsBeside={stackedDesk()}
+          actions={
+            stackedDesk() || ultraDesk() ? untracked(headingActions) : undefined
+          }
+        />
+      )}
+      toolbar={() => (
+        <If when={desk.current() !== null}>
+          <DeskToolbar
+            desk={desk}
+            dialogs={dialogs}
+            newApp={
+              stackedDesk() || ultraDesk() ? undefined : () => props.askAgent()
+            }
+            editButton={!stackedDesk()}
+            edit={() => edit(false)}
+            refreshAll={() => void refreshAll()}
+            make={make}
+            manage={props.manage}
+          />
+        </If>
+      )}
+      editor={() => (
+        <Each of={editor() ? [editor() as DashboardDraftEditor] : []}>
+          {(now) => (
+            <EditorHeading
+              editor={untracked(now)}
+              name={desk.current()?.name || t('web.dashboard.fallbackName')}
+              refreshSeconds={seconds()}
+              layout={layout()}
+              onLayout={(next) => layout.set(next)}
+              done={finish}
+              check={() => void untracked(now).check().then(saved)}
+            />
+          )}
+        </Each>
+      )}
+      panel={() => (
+        <Each of={editor() ? [editor() as DashboardDraftEditor] : []}>
+          {(now) => (
+            <AddPanel
+              desk={desk}
+              editor={untracked(now)}
+              askAgent={props.askAgent}
+              cancel={stopEditing}
+              done={finish}
+            />
+          )}
+        </Each>
+      )}
+      today={() => (
+        <TodayPanel
+          ctx={ctx}
+          openTasks={props.openTasks}
+          openExecutions={props.openExecutions}
+          allApps={props.browseApps}
+        />
+      )}
+      companion={() => (
+        <props.QuickChat
+          ctx={ctx}
+          shown={ultraDesk}
+          openChat={props.openChat}
+          taken={props.takenChat}
+        />
+      )}
+    >
+      <View
+        class="self-stretch"
+        onLayout={(event) => {
+          const next = event.bounds.size.width;
+          if (next > 0) width.set(next);
+        }}
+      >
+        {body() === 'loadFailed' || (body() === 'desk' && grid() === 'none') ? (
+          <View class={`py-4 ${PANEL}`}>
+            <Empty
+              icon={IconAlertTriangle}
+              tone="danger"
+              title={t('web.dashboard.deskError')}
+              text={errorText(
+                body() === 'loadFailed'
+                  ? desk.loadFailed()
+                  : desk.detailFailed()?.error,
+              )}
+              actions={
+                <Button
+                  kind="primary"
+                  icon={IconRefresh}
+                  label={t('web.common.tryAgain')}
+                  onPress={refreshAll}
+                />
+              }
+            />
+          </View>
+        ) : body() === 'loading' ||
+          (body() === 'desk' && grid() === 'loading') ||
+          ((body() === 'empty' || grid() === 'empty') &&
+            start() === 'loading') ? (
+          <View
+            class={`p-5 ${PANEL}`}
+            accessible
+            accessibilityLabel={t('web.dashboard.loadingDesk')}
+          >
+            <Skeleton lines={4} />
+          </View>
+        ) : body() === 'empty' || grid() === 'empty' ? (
+          <DeskEmpty
+            state={
+              start() === 'welcome' || start() === 'none'
+                ? (start() as 'welcome' | 'none')
+                : 'add'
+            }
+            askAgent={props.askAgent}
+            browseApps={props.browseApps}
+            add={() => (untracked(body) === 'empty' ? make() : edit(true))}
+          />
+        ) : grid() === 'editing' ? (
+          <DeskEmpty
+            state="editing"
+            askAgent={props.askAgent}
+            browseApps={props.browseApps}
+            add={() => undefined}
+          />
+        ) : (
+          <Scroll
+            horizontal
+            class={`grow-0 self-stretch ${editor() ? 'rounded-(--radius-xl) border border-hairline' : ''}`}
+            style={{ overflow: editor() ? 'hidden' : 'visible' }}
+            scrollable={editor() !== null}
+          >
+            <View
+              class={`mx-auto ${editor() ? 'p-3.5' : ''}`}
+              style={{
+                width: editor()
+                  ? drawn() + 2 * EDITED_EDGE
+                  : Math.max(width(), 1),
+                paddingBottom: editor() ? 2 * ROW_STEP : 0,
+              }}
+            >
+              <TileGrid columns={COLUMNS[editor() ? layout() : breakpoint()]}>
+                <Each
+                  of={places()}
+                  key={(entry) => `${entry.widget.id}/${entry.widget.runtime}`}
+                >
+                  {(entry) => (
+                    <Tile
+                      x={entry().place.x}
+                      y={entry().place.y}
+                      w={entry().place.w}
+                      h={entry().place.h}
+                    >
+                      {untracked(() => deskCard(entry))}
+                    </Tile>
+                  )}
+                </Each>
+              </TileGrid>
+            </View>
+          </Scroll>
+        )}
+      </View>
+    </DeskLayout>
+  );
   nameWindow(() => desk.current()?.name || t('desk.title'));
-  return (
+  return windows() ? (
+    <>
+      {untracked(onDesk)}
+      {dialogs.dialog()}
+    </>
+  ) : (
     <Page
       title={greeting(desk.now().getHours())}
       description={today()}
@@ -1218,7 +1637,10 @@ function DeskHome(props: {
               </Stack>
             )}
           </View>
-          <If when={!noApps() || (desk.pins()?.length ?? 0) > 0}>
+          {/* On a desk the Dock has them. */}
+          <If
+            when={!windows() && (!noApps() || (desk.pins()?.length ?? 0) > 0)}
+          >
             <Pins desk={desk} openApp={props.openApp} details={props.details} />
           </If>
         </View>

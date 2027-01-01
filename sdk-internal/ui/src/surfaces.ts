@@ -21,7 +21,10 @@
  * part of its screen in another theme (`defineTheme`, `ThemeScope`,
  * `DetailThemeContext`), for which it asks what `AppShell` has around a page
  * (`SectionsContext`), and leads back from a list's item to the page it was
- * opened from (`DetailOriginContext`). Not for App source.
+ * opened from (`DetailOriginContext`), and how a shell that has windows of its
+ * own on a desk lists the sections itself (`SectionsListedContext`), shows a
+ * page on the desk's ground (`GroundContext`), opens a menu from anything
+ * it draws (`TriggerMenu`) and draws an icon on a colour (`Glyph`). Not for App source.
  */
 export {
   applyHostTheme,
@@ -31,7 +34,15 @@ export {
 } from './core/mount';
 export type { WidgetSurfaceHost } from './core/mount';
 export { windowSides } from './core/corner';
-export { SectionsContext, currentPane } from './core/env';
+export {
+  GroundContext,
+  SectionsContext,
+  SectionsListedContext,
+  currentPane,
+} from './core/env';
+export { Glyph } from './icons/Icon';
+export type { GlyphColor } from './icons/Icon';
+export { TriggerMenu } from './feedback/TriggerMenu';
 export { showLanguage } from './core/language';
 export { nameWindow } from './core/shell';
 export { WrapLabelsContext, overlayShown } from './core/overlay';
@@ -66,3 +77,4 @@ export {
 } from './core/theme-scope';
 export { splitAtFold } from './core/fold';
 export type { PaneFold, PaneSplit } from './core/fold';
+export { Spinner } from './display/Spinner';

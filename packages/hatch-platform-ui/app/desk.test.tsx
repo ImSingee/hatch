@@ -1045,14 +1045,14 @@ test('pins an App once more, with a name and a page of its own', async () => {
   await app.waitFor('text:Edit pin');
   expect(bodies(app, 'PinApp')).toEqual([{ app: 'a1' }]);
   await app.type('label:Name', ' tools');
-  await app.type('label:Page', ' #/tools ');
+  await app.type('label:Entry point', ' #/tools ');
   await app.press('text:Save');
   await app.waitUntil(() => !app.shows('text:Edit pin'));
   // Its page again, and nothing else.
   await app.rightClick(tile('Garden desk tools'));
   await app.press('label:Edit pin');
   await app.waitFor('text:Save');
-  await app.clear('label:Page');
+  await app.clear('label:Entry point');
   await app.press('text:Save');
   await app.waitUntil(() => rpcs(app, 'UpdateAppPin').length === 2);
   expect(bodies(app, 'UpdateAppPin')).toEqual([
@@ -1122,8 +1122,10 @@ test('follows pins that change elsewhere, also the one being edited', async () =
   await app.waitFor('text:Save');
   state.pins = [];
   changed();
-  await app.waitFor('text:This pin was removed somewhere else.');
-  expect(app.shows('label:Page')).toBe(false);
+  await app.waitFor(
+    'text:This pin was removed from the dock elsewhere, so there is nothing left to edit.',
+  );
+  expect(app.shows('label:Entry point')).toBe(false);
 });
 
 test("takes the Desk back to its home for a link to it, from an App's details", async () => {
@@ -1195,7 +1197,7 @@ test('names the tab after the dashboard that shows', async () => {
     }),
   });
   await app.waitUntil(() => title === 'Garden');
-  await app.press('label:Garden >> nth=0');
+  await app.press('label:Garden, switch dashboard');
   await app.press('text:Greenhouse');
   await app.waitUntil(() => title === 'Greenhouse');
 });

@@ -70,6 +70,9 @@ export type SelectProps = FieldProps & {
   searchable?: boolean;
   /** Lets the user go back to no choice. */
   clearable?: boolean;
+  /** Does not show the label, which still names the field: where what stands
+   * beside it says it already. */
+  labelHidden?: boolean;
 };
 
 /** One value chosen from a list: a popup on desktops, a sheet on phones. */
@@ -83,6 +86,7 @@ export function Select(props: SelectProps): JSX.Element {
   return (
     <Field
       label={props.label}
+      labelHidden={props.labelHidden}
       description={props.description}
       error={error()}
       required={props.required}

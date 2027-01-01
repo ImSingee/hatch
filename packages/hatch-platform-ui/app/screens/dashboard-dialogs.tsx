@@ -28,7 +28,11 @@ export type DashboardDialogs = {
   dialog: () => JSX.Element;
 };
 
-export function createDashboardDialogs(desk: DeskState): DashboardDialogs {
+export function createDashboardDialogs(
+  desk: DeskState,
+  /** After a new name or description is kept. */
+  changed?: (what: 'rename' | 'describe') => void,
+): DashboardDialogs {
   const editing = signal<Editing | null>(null);
   const text = signal('');
   const saving = signal(false);
@@ -51,11 +55,13 @@ export function createDashboardDialogs(desk: DeskState): DashboardDialogs {
       if (now.kind === 'create') {
         const made = await desk.create(value);
         now.done?.(made);
-      } else
+      } else {
         await desk.update(
           now.id,
           now.kind === 'rename' ? { name: value } : { description: value },
         );
+        changed?.(now.kind);
+      }
       // Closed meanwhile, another one may be open: that one stays.
       if (untracked(editing) === now) editing.set(null);
     } catch (error) {

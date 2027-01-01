@@ -177,7 +177,9 @@ async function openAppearance(
     },
     ...options,
   });
-  await app.waitFor('label:Me');
+  await app.waitUntil(
+    () => app.shows('label:Me') || app.shows('label:Account menu'),
+  );
   await app.host.send('hatch.host.link.open', {
     path: '/settings/appearance',
   });
@@ -347,7 +349,7 @@ test('deletes a theme once confirmed, and names the Apps that keep one', async (
   app.onDialog(() => 'Delete');
   server.state.apps = [
     { appId: 'a1', appName: 'Garden', chosenTheme: { id: 't1' } },
-    { appId: 'a2', appName: 'Other', chosenTheme: { id: 'desk' } },
+    { appId: 'a2', appName: 'Other…', chosenTheme: { id: 'desk' } },
   ];
   server.state.fails.set(
     'DeleteTheme',

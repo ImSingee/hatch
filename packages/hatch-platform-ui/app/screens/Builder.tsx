@@ -16,8 +16,10 @@ import { managePath } from '../core/links';
 import { canCancel } from '../core/status';
 import type { BuilderOverview, QueuedDeployment } from '../core/status';
 import type { Ctx } from './context';
+import { BuilderGroups } from './desk/StatusPages';
 import { agoText, errorText, isCancelled } from './context';
 import { deploymentBadge } from './deployment-words';
+import { OnDesk } from './OnDesk';
 import { createRead } from './read';
 import { ReadPage } from './ReadPage';
 
@@ -65,74 +67,86 @@ export function Builder(props: { ctx: Ctx }) {
       failedTitle={t('builder.loadFailed')}
     >
       {(overview) => (
-        <>
-          <Section title={t('builder.builders')}>
-            <Builders overview={overview} />
-          </Section>
-          <Section
-            title={t('builder.queue')}
-            description={t('builder.queueDescription')}
-          >
-            <List
-              items={overview().queue}
-              getKey={(entry) => entry.id}
-              empty={t('builder.queueEmpty')}
-              renderItem={(entry) => (
-                <ListItem
-                  avatar={{
-                    name: entry().appName,
-                    shape: 'tile',
-                    colorKey: entry().appId,
-                  }}
-                  title={entry().appName}
-                  // The message last: it can be long, and is cut first.
-                  description={[
-                    agoText(entry().createdAt),
-                    whereText(entry()),
-                    entry().commit.slice(0, 7),
-                    entry().message.split('\n')[0],
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                  wrap
-                  value={
-                    entry().position === null
-                      ? undefined
-                      : `#${entry().position}`
-                  }
-                  badge={deploymentBadge(entry().status)}
-                  onPress={() =>
-                    ctx.openHere(
-                      managePath(entry().appSlug, {
-                        part: 'deployment-activity',
-                        item: entry().id,
-                      }),
-                    )
-                  }
-                  actions={
-                    canCancel(entry().status)
-                      ? [
-                          {
-                            label: t('builder.cancel', {
-                              name: entry().appName,
-                            }),
-                            icon: IconX,
-                            disabled: canceling().includes(entry().id),
-                            onPress: () => cancel(entry()),
-                          },
-                        ]
-                      : []
-                  }
-                />
-              )}
+        <OnDesk
+          desk={() => (
+            <BuilderGroups
+              ctx={ctx}
+              overview={overview}
+              canceling={(id) => canceling().includes(id)}
+              onCancel={cancel}
             />
-            <If when={overview().more}>
-              <Text size="sm" tone="muted">
-                {t('builder.queueMore', { count: overview().queue.length })}
-              </Text>
-            </If>
-          </Section>
-        </>
+          )}
+          else={() => (
+            <>
+              <Section title={t('builder.builders')}>
+                <Builders overview={overview} />
+              </Section>
+              <Section
+                title={t('builder.queue')}
+                description={t('builder.queueDescription')}
+              >
+                <List
+                  items={overview().queue}
+                  getKey={(entry) => entry.id}
+                  empty={t('builder.queueEmpty')}
+                  renderItem={(entry) => (
+                    <ListItem
+                      avatar={{
+                        name: entry().appName,
+                        shape: 'tile',
+                        colorKey: entry().appId,
+                      }}
+                      title={entry().appName}
+                      // The message last: it can be long, and is cut first.
+                      description={[
+                        agoText(entry().createdAt),
+                        whereText(entry()),
+                        entry().commit.slice(0, 7),
+                        entry().message.split('\n')[0],
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                      wrap
+                      value={
+                        entry().position === null
+                          ? undefined
+                          : `#${entry().position}`
+                      }
+                      badge={deploymentBadge(entry().status)}
+                      onPress={() =>
+                        ctx.openHere(
+                          managePath(entry().appSlug, {
+                            part: 'deployment-activity',
+                            item: entry().id,
+                          }),
+                        )
+                      }
+                      actions={
+                        canCancel(entry().status)
+                          ? [
+                              {
+                                label: t('builder.cancel', {
+                                  name: entry().appName,
+                                }),
+                                icon: IconX,
+                                disabled: canceling().includes(entry().id),
+                                onPress: () => cancel(entry()),
+                              },
+                            ]
+                          : []
+                      }
+                    />
+                  )}
+                />
+                <If when={overview().more}>
+                  <Text size="sm" tone="muted">
+                    {t('builder.queueMore', { count: overview().queue.length })}
+                  </Text>
+                </If>
+              </Section>
+            </>
+          )}
+        />
       )}
     </ReadPage>
   );

@@ -8,10 +8,9 @@
  * Open works for an App with nothing deployed too: Apps then says why it does
  * not run.
  */
-import { cleanup, signal, untracked } from 'nsh';
+import { untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
-  AlertDialog,
   Avatar,
   Badge,
   Button,
@@ -36,15 +35,11 @@ import {
   Skeleton,
   Stack,
   Text,
-  Toast,
 } from '@hatch/ui';
-import { UnsettledError, manageRequests } from '../core/app-manage';
-import type { AppManage } from '../core/app-manage';
 import { managePath } from '../core/links';
 import type { AppPartPlace } from '../core/links';
 import type { AppSummary } from '../core/apps';
 import type { DeskChange } from '../core/desk';
-import { UiError } from '../core/errors';
 import { ApplicationSection } from './Application';
 import {
   AppBackendPart,
@@ -59,11 +54,8 @@ import { AppShortcutPart } from './app-shortcut';
 import { AppThemeSection } from './AppTheme';
 import { CompatibilityNote } from './CompatibilityNote';
 import type { Ctx } from './context';
-import { errorText, isCancelled } from './context';
-import { changeErrorText } from './managed-app';
-import type { ManagedApp } from './managed-app';
-import { createPicture } from './picture-state';
-import { createRead } from './read';
+import { errorText } from './context';
+import { createAppDetails } from './app-details-state';
 import { RetryNote } from './RetryNote';
 
 /** The App whose details show: by its id, or by its slug from a link, as
@@ -72,9 +64,6 @@ export type DetailsTarget = { appId: string; slug: string };
 
 /** The page of a part of them. */
 export type PartTarget = DetailsTarget & AppPartPlace;
-
-const isGone = (error: unknown) =>
-  error instanceof UiError && error.code === 'not_found';
 
 export function AppDetails(props: {
   ctx: Ctx;
@@ -92,168 +81,28 @@ export function AppDetails(props: {
   onTasks: () => void;
 }) {
   const { ctx } = props;
-  const requests = manageRequests(ctx.instance);
-  /** Its id once read: its slug may change. */
-  const id = signal(untracked(() => props.appId));
-  const read = createRead(ctx, async (stop) => {
-    const found = await requests.read(untracked(id), stop);
-    id.set(found.id);
-    return found;
-  });
-  const pins = createRead(ctx, requests.pinned);
-  const busy = signal<string | null>(null);
-  /** Nothing once the App is gone, as when it was deleted elsewhere. While
-   * this page deletes it, the answer decides. */
-  const app = () =>
-    isGone(read.failed()) && busy() === null ? null : read.value();
-  cleanup(
-    props.onChanged((what) => {
-      if (what === 'pins' || what === 'all') void pins.follow();
-      if (what === 'apps' || what === 'all') {
-        void read.follow();
-        followOthers();
-      }
-    }),
-  );
+  const {
+    app,
+    busy,
+    failed,
+    icon,
+    managed,
+    pin,
+    pinCount,
+    pinned,
+    pins,
+    read,
+    refresh,
+    archive,
+    remove,
+    save,
+    agent,
+    themed,
+  } = createAppDetails(props);
   ctx.showsAt(() => ({
     path: managePath(app()?.slug ?? props.slug),
     of: `details:${props.appId}`,
   }));
-  /** The page may be asked for by slug (a link): the pins have the id the App
-   * answered with. */
-  const pinCount = () => pins.value()?.get(id()) ?? 0;
-  const pinned = () => pinCount() > 0;
-  const icon = createPicture(
-    () => app()?.iconPath ?? null,
-    (path, stop) => ctx.instance.appIcon(path, 128, stop),
-  );
-  /** What else the page reads of the App, again with it. */
-  const others = new Set<() => void>();
-  const followOthers = () => {
-    for (const again of others) again();
-  };
-  const refresh = async () => {
-    void pins.follow();
-    followOthers();
-    await read.refresh();
-  };
-  const managed: ManagedApp = {
-    ctx,
-    requests,
-    busy,
-    also(again) {
-      others.add(again);
-      cleanup(() => others.delete(again));
-    },
-    async changed() {
-      followOthers();
-      await read.follow();
-      const now = untracked(app);
-      if (now) ctx.appChanged(now);
-    },
-  };
-  const failed = () => (read.asked() ? null : read.failed());
-
-  /** One change of the menu's, with what to say of it. */
-  const act = async (failedTitle: string, work: () => Promise<void>) => {
-    if (untracked(busy)) return;
-    busy.set('menu');
-    try {
-      await work();
-    } catch (error) {
-      if (error instanceof UnsettledError)
-        Toast.show({
-          title: t('appDetails.unsettledTitle'),
-          description: changeErrorText(error),
-          tone: 'warning',
-        });
-      else if (!isCancelled(error)) Toast.error(failedTitle, errorText(error));
-      void read.follow();
-    } finally {
-      busy.set(null);
-    }
-  };
-  const pin = (current: AppManage) => {
-    const on = !untracked(pinned);
-    return act(t('appDetails.pinFailed'), async () => {
-      if (on) await requests.pin(current.id);
-      else await requests.unpin(current.id);
-      await pins.follow();
-      ctx.appChanged(current);
-      Toast.success(on ? t('appDetails.pinDone') : t('appDetails.unpinDone'));
-    });
-  };
-  const archive = (current: AppManage) => {
-    const archived = current.status !== 'archived';
-    return act(
-      archived ? t('appDetails.archiveFailed') : t('appDetails.restoreFailed'),
-      async () => {
-        const complete = await requests.archive(current.id, archived);
-        ctx.appChanged(current, archived);
-        await read.follow();
-        if (!complete)
-          Toast.show({
-            title: archived
-              ? t('appDetails.archivePartlyTitle')
-              : t('appDetails.restorePartlyTitle'),
-            description: archived
-              ? t('appDetails.archivePartly')
-              : t('appDetails.restorePartly'),
-            tone: 'warning',
-          });
-        else
-          Toast.success(
-            archived
-              ? t('appDetails.archiveDone')
-              : t('appDetails.restoreDone'),
-          );
-      },
-    );
-  };
-  const remove = async (current: AppManage) => {
-    if (
-      !(await AlertDialog.confirm({
-        title: t('appDetails.deleteTitle', { name: current.name }),
-        description: t('appDetails.deleteDescription'),
-        confirmLabel: t('appDetails.delete'),
-        destructive: true,
-      }))
-    )
-      return;
-    await act(t('appDetails.deleteFailed'), async () => {
-      const complete = await requests.remove(current.id);
-      ctx.appChanged(current, true);
-      const title = t('appDetails.deleted', { name: current.name });
-      if (complete) Toast.success(title);
-      else
-        Toast.show({
-          title,
-          description: t('appDetails.deletePartly'),
-          tone: 'warning',
-        });
-      props.onGone();
-    });
-  };
-
-  const { download } = ctx.host;
-  const save = (current: AppSummary, mode: 'source' | 'repo') =>
-    void download?.(
-      `${ctx.instance.origin}/api/app/${encodeURIComponent(current.id)}/download?mode=${mode}`,
-    ).catch((error) => {
-      if (!isCancelled(error))
-        Toast.error(t('appDetails.downloadFailed'), errorText(error));
-    });
-  const agent = () => {
-    const current = untracked(app);
-    if (current) ctx.openHere(`/agent?appId=${encodeURIComponent(current.id)}`);
-  };
-  /** Only an App the host draws takes a theme, and only while it can run. */
-  const themed = (current: AppManage) =>
-    ctx.host.themeChanged !== undefined &&
-    current.runtime === 'native' &&
-    current.status !== 'archived' &&
-    current.compatibility?.supported !== false;
-
   return (
     <Page
       title={app()?.name ?? t('appDetails.title')}
@@ -450,20 +299,20 @@ export function AppDetails(props: {
             {ctx.host.standalone ? (
               <ApplicationSection host={ctx.host.standalone} app={current()} />
             ) : null}
-            <If when={download !== null && current().hasSource}>
+            <If when={save !== null && current().hasSource}>
               <Section title={t('appDetails.download')}>
                 <List>
                   <ListItem
                     icon={IconDownload}
                     title={t('appDetails.downloadSource')}
                     description={t('appDetails.downloadSourceDescription')}
-                    onPress={() => save(current(), 'source')}
+                    onPress={() => save?.(current(), 'source')}
                   />
                   <ListItem
                     icon={IconHistory}
                     title={t('appDetails.downloadRepo')}
                     description={t('appDetails.downloadRepoDescription')}
-                    onPress={() => save(current(), 'repo')}
+                    onPress={() => save?.(current(), 'repo')}
                   />
                 </List>
               </Section>

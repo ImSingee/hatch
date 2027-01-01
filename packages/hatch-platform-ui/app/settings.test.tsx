@@ -301,7 +301,7 @@ test('copies the commit on a phone, where it is wider than the screen', async ()
   const { x, width } = app.layout('label:Copy the commit')!;
   expect(x + width).toBeLessThanOrEqual(390);
   await app.press('label:Copy the commit');
-  await app.waitFor('text:Commit copied');
+  await app.waitFor('text:Commit SHA copied');
 });
 
 test('follows the backends while they are on screen, and only then', async () => {
@@ -460,7 +460,7 @@ test('offers to read a page again, and keeps what it showed when that fails', as
   const server = instance();
   server.state.fails.add('GetAgentRunnerStatus');
   const app = await openAt('/settings/agent-runner', server, { clock: {} });
-  await app.waitFor('text:Could not load the Agent Runner');
+  await app.waitFor("text:Couldn't load Agent Runner status");
   server.state.fails.clear();
   await app.press('text:Try again');
   await app.waitFor('text:runner-1');

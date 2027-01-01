@@ -91,6 +91,10 @@ export type PendingMessage = {
   text: string;
   images: number;
   files: string[];
+  /** Its pictures, and the ids of its files as in `files`: what is left of
+   * them goes back with a change. */
+  pictures: { data: string; mimeType: string }[];
+  fileIds: string[];
 };
 
 /** The chat's tray: undelivered messages in send order. */
@@ -124,6 +128,8 @@ export type SessionDetail = {
   /** The level its last message ran with; `null` before one did, and from an
    * instance that does not say. */
   thinkingLevel: ThinkingLevel | null;
+  /** The Agent Runner that holds its workspace; `null` before one did. */
+  runnerId: string | null;
   updatedAt: string;
   messages: JsonValue[];
   activeRun: ActiveRun | null;
@@ -351,6 +357,16 @@ export function readPending(value: unknown): PendingMessages {
         files: list(item.attachments, 'waiting message files').map((file) =>
           record(file) && typeof file.name === 'string' ? file.name : '',
         ),
+        pictures: list(item.images, 'waiting message images').flatMap((one) =>
+          record(one) &&
+          typeof one.data === 'string' &&
+          typeof one.mimeType === 'string'
+            ? [{ data: one.data, mimeType: one.mimeType }]
+            : [],
+        ),
+        fileIds: list(item.attachments, 'waiting message files').map((file) =>
+          record(file) && typeof file.id === 'string' ? file.id : '',
+        ),
       };
     }),
   };
@@ -389,6 +405,7 @@ export function readSessionDetail(value: unknown): SessionDetail {
     providerId: optionalText(session.providerId, 'provider'),
     modelId: optionalText(session.modelId, 'model'),
     thinkingLevel: readThinkingLevel(session.thinkingLevel),
+    runnerId: optionalText(session.runnerId, 'runner'),
     updatedAt: time(session.updatedAt, 'chat time'),
     messages: list(session.messages, 'messages') as JsonValue[],
     activeRun: record(active)

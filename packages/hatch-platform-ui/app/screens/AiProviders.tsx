@@ -34,11 +34,15 @@ import {
 import type { MenuEntry } from '@hatch/ui';
 import { oneAtATime } from '../core/promises';
 import { kindFor, moved, providerRequests } from '../core/providers';
-import type { Provider, ProviderModel } from '../core/providers';
+import type { ModelChoice, Provider, ProviderModel } from '../core/providers';
 import { errorText, isCancelled } from './context';
 import type { Ctx } from './context';
+import { DeskModeContext } from './desk-mode';
+import { ProvidersBody } from './desk/ProvidersBody';
 import { AddModel, EditModel } from './model-form';
 import type { EditedModel } from './model-form';
+import type { Side } from './Movable';
+import { OnDesk } from './OnDesk';
 import { ModelCatalog } from './provider-catalog';
 import { DefaultModels } from './provider-defaults';
 import { AddProvider, EditProvider } from './provider-form';
@@ -46,6 +50,9 @@ import { apiTypeName, tokensText } from './provider-parts';
 import { createRead } from './read';
 import { ReadPage } from './ReadPage';
 import { createRowWork } from './work';
+
+/** A text of the web without its marks, where nothing can show them. */
+const plain = (text: string) => text.replaceAll(/<\/?\w+>/g, '');
 
 /** Under a model's name: its id, its size, and whether it has values of its
  * own. */
@@ -83,6 +90,7 @@ export function AiProviders(props: { ctx: Ctx }) {
   const presets = createRead(ctx, (stop) => requests.presets(stop));
   const work = createRowWork();
   const tests = createRowWork();
+  const windows = DeskModeContext();
   const adding = signal(false);
   const editing = signal<Provider | null>(null);
   const addingTo = signal<Provider | null>(null);
@@ -130,12 +138,15 @@ export function AiProviders(props: { ctx: Ctx }) {
     string,
     { ids: string[]; kept: string[]; send: () => Promise<void> }
   >();
-  const move = (list: string, id: string, by: -1 | 1) => {
+  const reorder = (
+    list: string,
+    to: (all: readonly { id: string }[]) => readonly { id: string }[],
+  ) => {
     const all: readonly { id: string }[] | null | undefined = list
       ? now(list)?.models
       : untracked(read.value);
     if (!all) return;
-    const ids = idsOf(moved(all, id, by));
+    const ids = idsOf(to(all));
     let one = orders.get(list);
     if (!one) {
       const made = {
@@ -163,6 +174,17 @@ export function AiProviders(props: { ctx: Ctx }) {
     arrange(list, ids);
     void write(one.send);
   };
+  const move = (list: string, id: string, by: -1 | 1) =>
+    reorder(list, (all) => moved(all, id, by));
+  const place = (list: string, id: string, side: Side, other: string) =>
+    reorder(list, (all) => {
+      const one = all.find((entry) => entry.id === id);
+      const rest = all.filter((entry) => entry.id !== id);
+      const at = rest.findIndex((entry) => entry.id === other);
+      return one && at >= 0
+        ? rest.toSpliced(side === 'before' ? at : at + 1, 0, one)
+        : all;
+    });
 
   /** Shows a switch as set, and as it was once the instance refuses: the read
    * that follows may fail too. */
@@ -217,12 +239,12 @@ export function AiProviders(props: { ctx: Ctx }) {
     );
   const remove = async (
     one: { id: string; name: string },
-    texts: { description: string; done: string },
+    texts: { title: string; description: string; done: string },
     job: () => Promise<void>,
   ) => {
     if (
       !(await AlertDialog.confirm({
-        title: t('providers.removeTitle', { name: one.name }),
+        title: texts.title,
         description: texts.description,
         confirmLabel: t('providers.removeConfirm'),
         destructive: true,
@@ -253,11 +275,35 @@ export function AiProviders(props: { ctx: Ctx }) {
           );
         else
           Toast.error(
-            t('providers.testRefused', { name: provider.name }),
-            error ?? t('providers.noDetails'),
+            t('web.providers.test.failed', {
+              name: provider.name,
+              error: error ?? t('providers.noDetails'),
+            }),
           );
       },
     );
+
+  const addModel = (provider: Provider, choice: ModelChoice) =>
+    void work.run(
+      `${provider.id}/${choice.modelId}`,
+      t('providers.model.addFailed', { name: choice.name }),
+      async () => {
+        await write(() =>
+          requests.addModel(
+            provider.id,
+            choice,
+            kindFor(choice, provider.canMakeImages),
+          ),
+        );
+        // A desk shows it right above the search.
+        if (!untracked(windows))
+          Toast.success(t('providers.model.added', { name: choice.name }));
+      },
+    );
+  const catalogChanged = () => {
+    void presets.follow();
+    void changed();
+  };
 
   const moves = (
     index: number,
@@ -298,17 +344,21 @@ export function AiProviders(props: { ctx: Ctx }) {
       icon: IconTrash,
       label: t('providers.remove'),
       destructive: true,
-      onSelect: () =>
-        void remove(
-          provider,
-          {
-            description: t('providers.removeDescription'),
-            done: t('providers.removed'),
-          },
-          () => requests.remove(provider.id),
-        ),
+      onSelect: () => removeProvider(provider),
     },
   ];
+  const removeProvider = (provider: Provider) =>
+    void remove(
+      provider,
+      {
+        title: t('providers.remove'),
+        description: plain(
+          t('web.providers.removeProviderBody', { name: provider.name }),
+        ),
+        done: t('providers.removed'),
+      },
+      () => requests.remove(provider.id),
+    );
   const modelMenu = (
     provider: Provider,
     model: ProviderModel,
@@ -326,17 +376,22 @@ export function AiProviders(props: { ctx: Ctx }) {
       icon: IconTrash,
       label: t('providers.model.removeOne'),
       destructive: true,
-      onSelect: () =>
-        void remove(
-          model,
-          {
-            description: t('providers.model.removeDescription'),
-            done: t('providers.model.removed'),
-          },
-          () => requests.removeModel(model.id),
-        ),
+      onSelect: () => removeModel(model),
     },
   ];
+
+  const removeModel = (model: ProviderModel) =>
+    void remove(
+      model,
+      {
+        title: t('providers.model.removeOne'),
+        description: plain(
+          t('web.providers.model.removeBody', { name: model.name }),
+        ),
+        done: t('providers.model.removed'),
+      },
+      () => requests.removeModel(model.id),
+    );
 
   const models = (provider: () => Provider) => (
     <List
@@ -445,36 +500,60 @@ export function AiProviders(props: { ctx: Ctx }) {
         failedTitle={t('providers.loadFailed')}
       >
         {(providers) => (
-          <Stack gap="xl" align="stretch">
-            <If
-              when={providers().length > 0}
-              else={
-                <EmptyState
-                  icon={IconRobot}
-                  title={t('providers.emptyTitle')}
-                  description={t('providers.emptyDescription')}
-                />
-              }
-            >
+          <OnDesk
+            desk={() => (
+              <ProvidersBody
+                ctx={ctx}
+                requests={requests}
+                providers={providers}
+                catalog={catalog}
+                defaults={defaults}
+                work={work}
+                tests={tests}
+                onCatalogChanged={catalogChanged}
+                onAdd={() => adding.set(true)}
+                onEdit={editing.set}
+                onTest={test}
+                onRemove={removeProvider}
+                onSwitch={setOn}
+                onEditModel={editingModel.set}
+                onRemoveModel={removeModel}
+                onSwitchModel={setModelOn}
+                onPick={addModel}
+                onMove={move}
+                onPlace={place}
+              />
+            )}
+            else={() => (
               <Stack gap="xl" align="stretch">
-                <Each of={providers()} key={(provider) => provider.id}>
-                  {(provider, index) =>
-                    section(provider, index, () => providers().length)
+                <If
+                  when={providers().length > 0}
+                  else={
+                    <EmptyState
+                      icon={IconRobot}
+                      title={t('providers.emptyTitle')}
+                      description={t('providers.emptyDescription')}
+                    />
                   }
-                </Each>
-                <DefaultModels requests={requests} read={defaults} />
+                >
+                  <Stack gap="xl" align="stretch">
+                    <Each of={providers()} key={(provider) => provider.id}>
+                      {(provider, index) =>
+                        section(provider, index, () => providers().length)
+                      }
+                    </Each>
+                    <DefaultModels requests={requests} read={defaults} />
+                  </Stack>
+                </If>
+                <ModelCatalog
+                  ctx={ctx}
+                  requests={requests}
+                  read={catalog}
+                  onChanged={catalogChanged}
+                />
               </Stack>
-            </If>
-            <ModelCatalog
-              ctx={ctx}
-              requests={requests}
-              read={catalog}
-              onChanged={() => {
-                void presets.follow();
-                void changed();
-              }}
-            />
-          </Stack>
+            )}
+          />
         )}
       </ReadPage>
       <AddProvider
@@ -497,22 +576,7 @@ export function AiProviders(props: { ctx: Ctx }) {
         to={addingTo()}
         provider={read.value()?.find((one) => one.id === addingTo()?.id)}
         onClose={() => addingTo.set(null)}
-        onPick={(provider, choice) =>
-          void work.run(
-            `${provider.id}/${choice.modelId}`,
-            t('providers.model.addFailed', { name: choice.name }),
-            async () => {
-              await write(() =>
-                requests.addModel(
-                  provider.id,
-                  choice,
-                  kindFor(choice, provider.canMakeImages),
-                ),
-              );
-              Toast.success(t('providers.model.added', { name: choice.name }));
-            },
-          )
-        }
+        onPick={addModel}
       />
       <EditModel
         requests={requests}

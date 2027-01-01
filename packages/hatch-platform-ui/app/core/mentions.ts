@@ -15,6 +15,11 @@ export type AppMention = {
   start: number;
 };
 export type MessageText = { text: string; mentions: AppMention[] };
+/** What a waiting message keeps of its pictures and files; left out: all. */
+export type PendingFiles = {
+  images?: readonly { data: string; mimeType: string }[];
+  attachmentIds?: readonly string[];
+};
 export type MessagePart =
   | { type: 'text'; text: string }
   | { type: 'app'; id: string; name: string; slug: string };

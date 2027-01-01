@@ -111,7 +111,9 @@ export type ChatItem =
   /** The failed turn can be replayed (`GetSession`'s `retry`). */
   | { kind: 'retry'; key: string; retry: RetryState }
   /** An App the chat built. */
-  | { kind: 'app'; key: string; appId: string };
+  | { kind: 'app'; key: string; appId: string }
+  /** The Apps a saved reply deployed, by id or slug, in call order. */
+  | { kind: 'deployed'; key: string; apps: string[] };
 
 /** A picture sent with a message; its bytes in base64, `null` while the
  * instance has only said that there is one. */
@@ -485,6 +487,30 @@ function savedMessage(
   showSearches(Infinity);
 }
 
+/** The Apps the calls of a reply deployed. Only a call that came back without
+ * an error did; `deploy_app` is the tool chats from before the CLI have. */
+function deployedApps(segments: readonly WorkSegment[]): string[] {
+  const apps = new Set<string>();
+  for (const { rows } of segments)
+    for (const row of rows) {
+      if (row.kind !== 'steps') continue;
+      for (const step of row.steps) {
+        if (step.kind !== 'tool' || !step.result || step.state === 'failed')
+          continue;
+        const args = record(step.args) ? step.args : {};
+        const named =
+          step.name === 'report_deployed_apps' && Array.isArray(args.app_ids)
+            ? args.app_ids
+            : step.name === 'deploy_app'
+              ? [args.id]
+              : [];
+        for (const app of named)
+          if (typeof app === 'string' && app.trim()) apps.add(app.trim());
+      }
+    }
+  return [...apps];
+}
+
 /** The rows of the stored transcript, each reply's work under its line. A
  * turn whose latest run ended before it saved a reply says so under its
  * message, from what `runs` recorded; a later run of the turn (a retry)
@@ -542,6 +568,8 @@ export function storedItems(
     };
     const phase = savedPhase(run, stopReason);
     const end = saved ? `${to}.end` : `${to}.run`;
+    const apps = deployedApps(rows.segments);
+    if (apps.length > 0) rows.push(`${to}.apps`, { kind: 'deployed', apps });
     if (phase === 'failed')
       rows.push(end, {
         kind: 'notice',

@@ -174,6 +174,8 @@ function CardFrame(
     /** `false`: the content alone, without the card's frame and head (a
      * Markdown notification). */
     framed?: boolean;
+    /** Without the frame, its head kept. */
+    bare?: boolean;
   },
 ): JSX.Element {
   const scope = createCardScope(props, () => props.compiled);
@@ -196,7 +198,7 @@ function CardFrame(
       <CardWidthContext.Provider value={() => width()}>
         <SurfaceContext.Provider value="card">
           <View
-            class={props.framed === false ? 'gap-2.5' : FRAME}
+            class={props.framed === false || props.bare ? 'gap-2.5' : FRAME}
             onLayout={(event) => width.set(event.bounds.size.width)}
           >
             {props.framed === false ? null : (
@@ -788,6 +790,8 @@ export type ContentTreeProps = CardAnswerProps & {
    * (`answeredCardHead`), which keeps the sender's status once they edited
    * the card after the answer. */
   head?: CardHeadShown;
+  /** Without the card's frame: what shows it has one. */
+  bare?: boolean;
 };
 
 /** A notification's content from its stored tree: a card in its frame,
@@ -822,6 +826,8 @@ export type ReplyCardProps = CardAnswerProps & {
   /** A notification's reply form: its questions, drawn below the content
    * of a notification whose content does not hold them. */
   form: ReplyForm;
+  /** Without the card's frame: what shows it has one. */
+  bare?: boolean;
 };
 
 /** A notification's reply form as a card of questions: answered with the

@@ -37,6 +37,13 @@ import { chatErrorText, randomId } from './context';
 import { openableLink } from '../core/links';
 import { ChatProblem, EnvCard, PendingTray, RetryRow } from './chat-parts';
 import { ChatSteps, ChatWork, stepLine, workText } from './chat-steps';
+import { DeskModeContext } from './desk-mode';
+import {
+  ChatHead,
+  DeployedApps,
+  ReplyNotice,
+  WaitingMessages,
+} from './desk/chat';
 
 function noticeText(notice: NoticeKind, detail: string | null): string {
   switch (notice) {
@@ -53,6 +60,9 @@ function noticeText(notice: NoticeKind, detail: string | null): string {
   }
 }
 
+const isFailure = (item: ChatItem | undefined) =>
+  item?.kind === 'notice' && item.notice === 'failed';
+
 /** The view of a chat whose state (`createChat`) its owner keeps, so the
  * view can be built again without losing a draft or the followed run. */
 export function Chat(props: {
@@ -61,6 +71,7 @@ export function Chat(props: {
   openApp: (target: AppTarget) => void;
 }) {
   const { chat } = props;
+  const desk = DeskModeContext();
   // Kept in the chat, not in the card: the thread remakes a row that
   // scrolled far away.
   const drafts = chat.askDrafts;
@@ -79,13 +90,43 @@ export function Chat(props: {
     ).catch((error) => chat.report(null, error));
   };
   const { mentionApps } = props.ctx;
-  // The Apps the chat built show by name and icon, from the same list.
+  // The Apps the chat built show by name and icon, from the same list. One
+  // that is not on it is asked for once.
+  const asked = new Set<string>();
   effect(() => {
-    const built = chat.detail()?.appIds ?? [];
+    const built = [
+      ...(chat.detail()?.appIds ?? []),
+      ...chat
+        .items()
+        .flatMap((item) => (item.kind === 'deployed' ? item.apps : [])),
+    ];
     const known = mentionApps.apps();
-    if (built.some((id) => !known?.some((app) => app.id === id)))
-      untracked(() => void mentionApps.load());
+    const missing = built.filter(
+      (id) =>
+        !asked.has(id) &&
+        !known?.some((app) => app.id === id || app.slug === id),
+    );
+    for (const id of missing) asked.add(id);
+    if (missing.length > 0) untracked(() => void mentionApps.load());
   });
+
+  /** The rows: a window on a desk names the Apps of the chat in its head, and
+   * offers the replay in the notice of the turn that failed. */
+  const rowsShown = () => {
+    const all = chat.items();
+    return desk()
+      ? all.filter(
+          (item, index) =>
+            item.kind !== 'app' &&
+            !(item.kind === 'retry' && isFailure(all[index - 1])),
+        )
+      : all.filter((item) => item.kind !== 'deployed');
+  };
+  const retryUnder = (key: string) => {
+    const all = chat.items();
+    const next = all[all.findIndex((item) => item.key === key) + 1];
+    return next?.kind === 'retry' ? next.retry : null;
+  };
 
   const renderRow = (item: () => ChatItem) => {
     // A row keeps its kind; the props read `item()` as a reply streams. A
@@ -122,6 +163,7 @@ export function Chat(props: {
           text={user.text}
           mentions={user.mentions}
           fold={{
+            inside: desk(),
             open: chat.openMessages().has(user.choice),
             onToggle: () => chat.toggleMessage(user.choice),
             labels: {
@@ -241,6 +283,14 @@ export function Chat(props: {
         </Each>
       );
     }
+    if (kind === 'deployed')
+      return (
+        <DeployedApps
+          ctx={props.ctx}
+          apps={(item() as Extract<ChatItem, { kind: 'deployed' }>).apps}
+          openApp={props.openApp}
+        />
+      );
     if (kind === 'retry')
       return (
         <RetryRow
@@ -250,8 +300,21 @@ export function Chat(props: {
       );
     if (kind === 'notice') {
       const notice = () => item() as Extract<ChatItem, { kind: 'notice' }>;
-      return (
+      const plain = () => (
         <Text tone="muted">{noticeText(notice().notice, notice().detail)}</Text>
+      );
+      const why = untracked(() => notice().notice);
+      return why === 'reconnecting' ? (
+        plain()
+      ) : (
+        <If when={desk()} else={plain()}>
+          <ReplyNotice
+            chat={chat}
+            notice={why}
+            detail={notice().detail}
+            retry={retryUnder(notice().key)}
+          />
+        </If>
       );
     }
     const agent = () => item() as Extract<ChatItem, { kind: 'agent' }>;
@@ -286,6 +349,9 @@ export function Chat(props: {
 
   const conversation = () => (
     <>
+      <If when={desk()}>
+        <ChatHead ctx={props.ctx} chat={chat} openApp={props.openApp} />
+      </If>
       {ChatText ? (
         <ChatTexts
           chat={chat}
@@ -304,7 +370,9 @@ export function Chat(props: {
       <ChatThread
         label={t('chat.label')}
         scrollTo={reveal()}
-        items={chat.items()}
+        items={rowsShown()}
+        rest={desk() ? 'start' : 'end'}
+        maxWidth={desk() ? 852 : undefined}
         getKey={(item) => item.key}
         renderItem={renderItem}
         empty={
@@ -320,8 +388,13 @@ export function Chat(props: {
       />
       {/* Inset as the thread is, and no wider than the composer. */}
       <View class="self-stretch px-4">
-        <View class="w-full max-w-3xl gap-2 self-center">
-          <PendingTray ctx={props.ctx} chat={chat} />
+        <View
+          class="w-full max-w-3xl gap-2 self-center"
+          style={{ maxWidth: desk() ? 860 : undefined }}
+        >
+          <If when={desk()} else={<PendingTray ctx={props.ctx} chat={chat} />}>
+            <WaitingMessages ctx={props.ctx} chat={chat} />
+          </If>
           <ChatProblem chat={chat} />
         </View>
       </View>

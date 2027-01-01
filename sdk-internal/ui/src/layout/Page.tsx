@@ -10,7 +10,14 @@ import {
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { If } from '../core/control';
-import { byLook, currentPane, look, mobileLook, pageInsets } from '../core/env';
+import {
+  GroundContext,
+  byLook,
+  currentPane,
+  look,
+  mobileLook,
+  pageInsets,
+} from '../core/env';
 import { HostedViewContext } from '../core/hosted-view';
 import { BarActionsContext } from '../core/overlay';
 import { SurfaceContext } from '../core/surface';
@@ -150,6 +157,9 @@ export function Page(props: PageProps): JSX.Element {
   claimTitle(own, () => props.title);
   const insets = pageInsets(currentPane());
   const paint = usePaint();
+  const onGround = GroundContext();
+  const fill = () =>
+    onGround() && nav?.canGoBack() !== true ? '' : 'bg-surface-window';
   if (mobileLook) {
     effect(() => nav?.nameTitle?.(() => props.title));
     return (
@@ -169,9 +179,7 @@ export function Page(props: PageProps): JSX.Element {
     return (
       <ShellScopeContext.Provider value={own}>
         <View
-          class={paint(
-            `flex-1 self-stretch bg-surface-window ${insets.topClass()}`,
-          )}
+          class={paint(`flex-1 self-stretch ${fill()} ${insets.topClass()}`)}
           style={insets.topStyle()}
           // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- NSH has no fieldset; the role is its group.
           role="group"
@@ -202,7 +210,7 @@ export function Page(props: PageProps): JSX.Element {
   return (
     <ShellScopeContext.Provider value={own}>
       <Scroll
-        class={paint('flex-1 self-stretch bg-surface-window')}
+        class={paint(`flex-1 self-stretch ${fill()}`)}
         contentClass={`grow ${insets.topClass()} ${insets.bottomClass()}`}
         contentStyle={{ ...insets.topStyle(), ...insets.bottomStyle() }}
         keyboardShouldPersistTaps="handled"

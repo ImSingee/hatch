@@ -1,6 +1,6 @@
 /** Adds models to a provider, one press each, and edits one: what is left
  * blank follows the entry of the catalog the form shows. */
-import { cleanup, untracked } from 'nsh';
+import { View, cleanup, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Button,
@@ -46,6 +46,10 @@ import type { CatalogLimits } from '../core/shared/model-limits.gen';
 import { errorText } from './context';
 import { FormDialog } from './FormDialog';
 import type { Hold } from './FormDialog';
+import { DeskModeContext } from './desk-mode';
+import { FieldPair } from './desk/kit';
+import { TextLink, Words } from './desk/parts';
+import { OnDesk } from './OnDesk';
 import { ModelSearch } from './model-search';
 import { catalogProviderName, numberText } from './provider-parts';
 import type { Presets } from './provider-parts';
@@ -156,6 +160,7 @@ function ModelForm(props: {
 }) {
   const { model, presets, provider, requests } = props;
   const { apiType } = provider;
+  const windows = DeskModeContext();
   const fields = signal<ModelFields>(modelFields(model));
   const change = (part: Partial<ModelFields>) => {
     fields.set({ ...untracked(fields), ...part });
@@ -203,6 +208,8 @@ function ModelForm(props: {
     if (!linked()) return {};
     return entry()?.limits ?? null;
   };
+  const blankText = (known: number | undefined) =>
+    known ? t('providers.model.follow') : t('web.providers.model.useDefault');
   const contextHint = () => {
     const known = limits();
     if (!known) return undefined;
@@ -268,6 +275,24 @@ function ModelForm(props: {
     props.onClose();
   };
 
+  const searchEntry = () => (
+    <ModelSearch
+      // oxlint-disable-next-line jsx-a11y/no-autofocus -- opened to type here
+      autoFocus
+      requests={requests}
+      scope={null}
+      kind={fields().kind}
+      catalogOnly
+      from={(ref) => catalogProviderName(presets, ref)}
+      quiet
+      disabled={saving()}
+      onPick={(choice) => {
+        linking.set(false);
+        change({ catalog: choice });
+      }}
+    />
+  );
+
   return (
     <Form
       id="edit-ai-model"
@@ -276,40 +301,44 @@ function ModelForm(props: {
       validate={validate}
       onSubmit={save}
     >
-      <Select
-        label={t('providers.model.kind')}
-        description={
-          provider.canMakeImages
-            ? t('providers.model.kindDescription')
-            : t('providers.model.noImages')
-        }
-        options={[
-          { value: 'chat', label: t('providers.model.chat') },
-          {
-            value: 'image',
-            label: t('providers.model.image'),
-            disabled: !provider.canMakeImages,
-          },
-        ]}
-        value={fields().kind}
-        onChange={(kind) => {
-          if (!kind) return;
-          const { catalog } = untracked(fields);
-          change({
-            kind: kind as ModelKind,
-            // An entry describes one kind.
-            catalog: catalog && catalog.kind !== kind ? undefined : catalog,
-          });
-        }}
-      />
-      <TextField
-        name="modelId"
-        kind="code"
-        label={t('providers.model.id')}
-        maxLength={MAX_MODEL_ID}
-        value={fields().modelId}
-        onChange={(modelId) => change({ modelId })}
-      />
+      <FieldPair>
+        <Select
+          label={t('providers.model.kind')}
+          description={
+            windows()
+              ? undefined
+              : provider.canMakeImages
+                ? t('providers.model.kindDescription')
+                : t('providers.model.noImages')
+          }
+          options={[
+            { value: 'chat', label: t('providers.model.chat') },
+            {
+              value: 'image',
+              label: t('providers.model.image'),
+              disabled: !provider.canMakeImages,
+            },
+          ]}
+          value={fields().kind}
+          onChange={(kind) => {
+            if (!kind) return;
+            const { catalog } = untracked(fields);
+            change({
+              kind: kind as ModelKind,
+              // An entry describes one kind.
+              catalog: catalog && catalog.kind !== kind ? undefined : catalog,
+            });
+          }}
+        />
+        <TextField
+          name="modelId"
+          kind="code"
+          label={t('providers.model.id')}
+          maxLength={MAX_MODEL_ID}
+          value={fields().modelId}
+          onChange={(modelId) => change({ modelId })}
+        />
+      </FieldPair>
       <If when={image() && suggestions().length > 0}>
         <Row gap="xs" wrap>
           <Text size="sm" tone="muted">
@@ -328,66 +357,94 @@ function ModelForm(props: {
           </Each>
         </Row>
       </If>
-      <Card padding="sm">
-        <Stack gap="sm" align="stretch">
-          <Stack gap="xs" align="stretch">
-            <Text size="sm" weight="strong">
-              {linked()
-                ? t('providers.model.catalog', { name: linkedName() })
-                : t('providers.model.noCatalog')}
-            </Text>
-            <Text size="sm" tone="muted">
-              {linked()
-                ? t('providers.model.followHint')
-                : t('providers.model.noCatalogHint')}
-            </Text>
-            <If when={chosen() === undefined && entryFailed()}>
-              <Text size="sm" tone="danger">
-                {t('providers.model.entryFailed')}
-              </Text>
-            </If>
-          </Stack>
-          <Row gap="sm" wrap>
-            <Button
-              size="sm"
-              label={
-                linking()
-                  ? t('providers.model.keepCatalog')
-                  : linked()
-                    ? t('providers.model.changeCatalog')
-                    : t('providers.model.linkCatalog')
-              }
-              disabled={saving()}
-              onPress={() => linking.set(!untracked(linking))}
-            />
-            <If when={linked() && !linking()}>
-              <Button
-                size="sm"
-                label={t('providers.model.unlinkCatalog')}
-                disabled={saving()}
-                onPress={() => change({ catalog: null })}
-              />
-            </If>
-          </Row>
-          <If when={linking()}>
-            <ModelSearch
-              // oxlint-disable-next-line jsx-a11y/no-autofocus -- opened to type here
-              autoFocus
-              requests={requests}
-              scope={null}
-              kind={fields().kind}
-              catalogOnly
-              from={(ref) => catalogProviderName(presets, ref)}
-              quiet
-              disabled={saving()}
-              onPick={(choice) => {
-                linking.set(false);
-                change({ catalog: choice });
-              }}
-            />
-          </If>
-        </Stack>
-      </Card>
+      <OnDesk
+        desk={() => (
+          <View class="gap-3 self-stretch">
+            <View class="flex-row flex-wrap items-center justify-between gap-3 rounded-(--radius-md) bg-muted px-3 py-2.5">
+              <View class="min-w-0 flex-1" style={{ flexBasis: 200 }}>
+                <Words strong cut>
+                  {linked()
+                    ? t('providers.model.catalog', { name: linkedName() })
+                    : t('providers.model.noCatalog')}
+                </Words>
+                <Words size="xs" tone="muted">
+                  {linked()
+                    ? t('providers.model.followHint')
+                    : t('providers.model.noCatalogHint')}
+                </Words>
+                <If when={chosen() === undefined && entryFailed()}>
+                  <Words size="xs" tone="danger">
+                    {t('providers.model.entryFailed')}
+                  </Words>
+                </If>
+              </View>
+              <View class="flex-row items-center gap-3">
+                <TextLink
+                  label={
+                    linked()
+                      ? t('providers.model.changeCatalog')
+                      : t('providers.model.linkCatalog')
+                  }
+                  onPress={() => linking.set(!untracked(linking))}
+                />
+                <If when={linked()}>
+                  <TextLink
+                    label={t('providers.model.unlinkCatalog')}
+                    onPress={() => change({ catalog: null })}
+                  />
+                </If>
+              </View>
+            </View>
+            <If when={linking()}>{searchEntry()}</If>
+          </View>
+        )}
+        else={() => (
+          <Card padding="sm">
+            <Stack gap="sm" align="stretch">
+              <Stack gap="xs" align="stretch">
+                <Text size="sm" weight="strong">
+                  {linked()
+                    ? t('providers.model.catalog', { name: linkedName() })
+                    : t('providers.model.noCatalog')}
+                </Text>
+                <Text size="sm" tone="muted">
+                  {linked()
+                    ? t('providers.model.followHint')
+                    : t('providers.model.noCatalogHint')}
+                </Text>
+                <If when={chosen() === undefined && entryFailed()}>
+                  <Text size="sm" tone="danger">
+                    {t('providers.model.entryFailed')}
+                  </Text>
+                </If>
+              </Stack>
+              <Row gap="sm" wrap>
+                <Button
+                  size="sm"
+                  label={
+                    linking()
+                      ? t('providers.model.keepCatalog')
+                      : linked()
+                        ? t('providers.model.changeCatalog')
+                        : t('providers.model.linkCatalog')
+                  }
+                  disabled={saving()}
+                  onPress={() => linking.set(!untracked(linking))}
+                />
+                <If when={linked() && !linking()}>
+                  <Button
+                    size="sm"
+                    label={t('providers.model.unlinkCatalog')}
+                    disabled={saving()}
+                    onPress={() => change({ catalog: null })}
+                  />
+                </If>
+              </Row>
+              <If when={linking()}>{searchEntry()}</If>
+            </Stack>
+          </Card>
+        )}
+      />
       <TextField
         name="name"
         label={t('providers.model.name')}
@@ -401,24 +458,28 @@ function ModelForm(props: {
         when={image()}
         else={
           <Stack gap="lg" align="stretch">
-            <NumberField
-              name="contextWindow"
-              label={t('providers.model.contextWindow')}
-              description={contextHint()}
-              min={1}
-              step={1000}
-              value={fields().overrides.contextWindow}
-              onChange={(contextWindow) => override({ contextWindow })}
-            />
-            <NumberField
-              name="maxTokens"
-              label={t('providers.model.maxTokens')}
-              description={maxTokensHint()}
-              min={1}
-              step={256}
-              value={fields().overrides.maxTokens}
-              onChange={(maxTokens) => override({ maxTokens })}
-            />
+            <FieldPair>
+              <NumberField
+                name="contextWindow"
+                label={t('providers.model.contextWindow')}
+                description={contextHint()}
+                placeholder={blankText(limits()?.contextWindow)}
+                min={1}
+                step={1000}
+                value={fields().overrides.contextWindow}
+                onChange={(contextWindow) => override({ contextWindow })}
+              />
+              <NumberField
+                name="maxTokens"
+                label={t('providers.model.maxTokens')}
+                description={maxTokensHint()}
+                placeholder={blankText(limits()?.maxTokens)}
+                min={1}
+                step={256}
+                value={fields().overrides.maxTokens}
+                onChange={(maxTokens) => override({ maxTokens })}
+              />
+            </FieldPair>
             <ToggleField
               label={t('providers.model.reasoning')}
               description={t('providers.model.reasoningDescription')}
@@ -447,19 +508,21 @@ function ModelForm(props: {
                 onChange={(nativeWebSearch) => override({ nativeWebSearch })}
               />
             ) : null}
-            <Row>
-              <Button
-                size="sm"
-                label={t('providers.model.reset')}
-                disabled={
-                  saving() ||
-                  Object.values(fields().overrides).every(
-                    (value) => value === null,
-                  )
-                }
-                onPress={() => change({ overrides: NO_OVERRIDES })}
-              />
-            </Row>
+            <If when={!windows()}>
+              <Row>
+                <Button
+                  size="sm"
+                  label={t('providers.model.reset')}
+                  disabled={
+                    saving() ||
+                    Object.values(fields().overrides).every(
+                      (value) => value === null,
+                    )
+                  }
+                  onPress={() => change({ overrides: NO_OVERRIDES })}
+                />
+              </Row>
+            </If>
           </Stack>
         }
       >
@@ -474,6 +537,16 @@ function ModelForm(props: {
         />
       </If>
       <Row gap="sm" justify="end">
+        <If when={windows() && !image()}>
+          <View class="flex-1 flex-row">
+            <Button
+              kind="subtle"
+              label={t('providers.model.reset')}
+              disabled={saving()}
+              onPress={() => change({ overrides: NO_OVERRIDES })}
+            />
+          </View>
+        </If>
         <Button
           label={t('providers.cancel')}
           disabled={saving()}

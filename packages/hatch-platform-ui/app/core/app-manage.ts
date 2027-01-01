@@ -47,8 +47,9 @@ export type AppManage = AppSummary & {
   } | null;
   /** `name`: a database is there. One without `on` was kept from before. */
   database: { on: boolean; name: string | null };
-  /** The same for the database of its Data Tables. */
-  dataTables: { on: boolean; name: string | null };
+  /** The same for the database of its Data Tables; `schema`: the hash of the
+   * tables it has now. */
+  dataTables: { on: boolean; name: string | null; schema: string | null };
   storage: boolean;
   /** Its versions, the newest first. */
   releases: Release[];
@@ -115,6 +116,9 @@ export function readAppManage(value: unknown): AppManage {
     dataTables: {
       on: can.includes('dataTable'),
       name: string(view.dataDbName),
+      schema: string(
+        record(ops.dataTable) ? ops.dataTable.schemaHash : undefined,
+      ),
     },
     storage: can.includes('storage'),
     releases: readReleases(view),

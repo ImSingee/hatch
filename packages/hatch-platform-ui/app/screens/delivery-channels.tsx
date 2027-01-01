@@ -1,26 +1,26 @@
 /** The notification settings' channels: what other services send through. */
-import { signal, untracked } from 'nsh';
+import { View, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
   Button,
   Each,
-  IconInfoCircle,
+  IconButton,
+  IconCode,
   IconKey,
   IconPencil,
   IconPlus,
   IconServer,
   IconTrash,
   IconX,
+  If,
   List,
   ListItem,
   Menu,
   Row,
-  Section,
   Stack,
   Switch,
   Text,
-  TextArea,
   TextField,
 } from '@hatch/ui';
 import type { MenuEntry } from '@hatch/ui';
@@ -28,6 +28,13 @@ import { channelDraft, kindsProblem } from '../core/notification-settings';
 import type { Channel, KindDraft } from '../core/notification-settings';
 import { MAX_DESCRIPTION, MAX_NAME } from './delivery-destinations';
 import type { DeliverySection } from './delivery-parts';
+import { ChannelsTable, NothingYet } from './desk/delivery';
+import { Note, PushTo } from './desk/Secret';
+import type { Ctx } from './context';
+import { DeskModeContext } from './desk-mode';
+import { AddButton } from './desk/AddButton';
+import { SettingsSection } from './desk/settings';
+import { OnDesk } from './OnDesk';
 import { EditForm, EditWindow } from './EditWindow';
 import type { Edit } from './EditWindow';
 import { FormDialog } from './FormDialog';
@@ -35,44 +42,62 @@ import { UsePart, showOnce, unsure } from './once';
 
 const MAX_KINDS = 100;
 
-/** How to send through it; `token: null`: a placeholder in its place. */
-function howTo({ url, kinds }: Channel, token: string | null) {
+/** A request that sends through it; `token: null`: a placeholder in its
+ * place. */
+function example({ url, kinds }: Channel, token: string | null): string {
   const body = JSON.stringify({
     kind: kinds[0]?.kind ?? 'example',
     title: t('delivery.exampleTitle'),
   });
   return [
-    { label: t('delivery.pushUrl'), text: url, code: true },
-    {
-      label: t('delivery.example'),
-      text: [
-        `curl -X POST '${url}' \\`,
-        `  -H 'x-hatch-secret: ${token ?? t('delivery.tokenPlaceholder')}' \\`,
-        `  -H 'content-type: application/json' \\`,
-        // In single quotes, which the title of a language may have.
-        `  -d '${body.replaceAll("'", String.raw`'\''`)}'`,
-      ].join('\n'),
-      code: true,
-    },
-    { label: t('delivery.bodyTitle'), text: t('delivery.bodyFields') },
-  ];
+    `curl -X POST '${url}' \\`,
+    `  -H 'x-hatch-secret: ${token ?? t('delivery.tokenPlaceholder')}' \\`,
+    `  -H 'content-type: application/json' \\`,
+    // In single quotes, which the title of a language may have.
+    `  -d '${body.replaceAll("'", String.raw`'\''`)}'`,
+  ].join('\n');
 }
 
-const newToken = (
-  channel: Channel,
-  token: string,
-  description: () => string,
-) => ({
+const howTo = (channel: Channel, token: string | null) => [
+  { label: t('delivery.pushUrl'), text: channel.url, code: true },
+  { label: t('delivery.example'), text: example(channel, token), code: true },
+  { label: t('delivery.bodyTitle'), text: t('delivery.bodyFields') },
+];
+
+const newToken = (channel: Channel, token: string, replaced: boolean) => ({
   title: () => t('delivery.tokenTitle', { name: channel.name }),
-  description,
+  description: () =>
+    replaced ? t('delivery.tokenRotated') : t('delivery.tokenOnce'),
   value: token,
   copy: () => t('delivery.copyToken'),
   copied: () => t('delivery.tokenCopied'),
   copyFailed: () => t('once.copyFailed'),
   more: () => howTo(channel, token),
+  desk: {
+    title: () =>
+      replaced
+        ? t('web.notifications.channels.newToken')
+        : t('web.notifications.channels.created'),
+    body: (ctx: Ctx) => (
+      <PushTo
+        ctx={ctx}
+        token={token}
+        url={channel.url}
+        example={example(channel, token)}
+        lead={
+          replaced ? (
+            <Note tone="neutral">
+              {t('web.notifications.channels.tokenRotated')}
+            </Note>
+          ) : undefined
+        }
+      />
+    ),
+  },
 });
 
 export function Channels(props: DeliverySection) {
+  const windows = DeskModeContext();
   const { control, value } = props;
   const { channels } = control.requests;
   const editing = signal<{ of: Channel | null } | null>(null);
@@ -89,9 +114,7 @@ export function Channels(props: DeliverySection) {
       await control.change(channel.id, t('delivery.rotateTokenFailed'), () =>
         unsure(
           showOnce(async () =>
-            newToken(channel, await channels.newToken(channel.id), () =>
-              t('delivery.tokenRotated'),
-            ),
+            newToken(channel, await channels.newToken(channel.id), true),
           ),
           () => t('delivery.tokenUnsure', { name: channel.name }),
         ),
@@ -109,18 +132,18 @@ export function Channels(props: DeliverySection) {
         channel.id,
         t('delivery.deleteFailed'),
         () => channels.remove(channel.id),
-        t('delivery.deleted'),
+        t('web.notifications.channels.deleted'),
       );
   };
   const menu = (channel: Channel): MenuEntry[] => [
     {
-      icon: IconInfoCircle,
+      icon: IconCode,
       label: t('delivery.howToPush'),
       onSelect: () => reading.set(channel),
     },
     {
       icon: IconPencil,
-      label: t('delivery.editChannel'),
+      label: t('web.common.edit'),
       onSelect: () => editing.set({ of: channel }),
     },
     {
@@ -130,79 +153,113 @@ export function Channels(props: DeliverySection) {
     },
     {
       icon: IconTrash,
-      label: t('delivery.deleteChannel'),
+      label: t('web.common.delete'),
       destructive: true,
       onSelect: () => void remove(channel),
     },
   ];
   return (
-    <Section
+    <SettingsSection
       title={t('delivery.channels')}
       description={t('delivery.channelsText')}
       actions={
-        <Button
-          size="sm"
-          icon={IconPlus}
+        <AddButton
           label={t('delivery.newChannel')}
           onPress={() => editing.set({ of: null })}
         />
       }
     >
-      <List
-        items={value().channels}
-        getKey={({ id }) => id}
-        empty={t('delivery.noChannels')}
-        renderItem={(channel) => (
-          <ListItem
-            icon={IconServer}
-            title={channel().name}
-            description={[
-              channel().description,
-              channel()
-                .kinds.map(({ name }) => name)
-                .join(', '),
-            ]
-              .filter((line) => line)
-              .join('\n')}
-            wrap
-            chevron={false}
-            disabled={control.work.busy(channel().id)}
-            menu={menu(channel())}
-            control={
-              <Row gap="xs" align="center">
-                <Switch
-                  label={t('delivery.use', { name: channel().name })}
-                  labelHidden
-                  checked={channel().enabled}
-                  disabled={control.work.busy(channel().id)}
-                  onChange={(on) =>
-                    void control.turn('channels', channel().id, on, () =>
-                      channels.enable(channel().id, on),
-                    )
-                  }
-                />
-                <Menu
-                  label={t('delivery.menu', { name: channel().name })}
-                  items={menu(channel())}
-                />
-              </Row>
-            }
-            onPress={() => reading.set(channel())}
+      <OnDesk
+        desk={() => (
+          <If
+            when={value().channels.length > 0}
+            else={<NothingYet>{t('delivery.noChannels')}</NothingYet>}
+          >
+            <ChannelsTable
+              rows={value().channels}
+              menu={menu}
+              busy={control.work.busy}
+              onSwitch={({ id }, on) =>
+                void control.turn('channels', id, on, () =>
+                  channels.enable(id, on),
+                )
+              }
+            />
+          </If>
+        )}
+        else={() => (
+          <List
+            items={value().channels}
+            getKey={({ id }) => id}
+            empty={t('delivery.noChannels')}
+            renderItem={(channel) => (
+              <ListItem
+                icon={IconServer}
+                title={channel().name}
+                description={[
+                  channel().description,
+                  channel()
+                    .kinds.map(({ name }) => name)
+                    .join(', '),
+                ]
+                  .filter((line) => line)
+                  .join('\n')}
+                wrap
+                chevron={false}
+                disabled={control.work.busy(channel().id)}
+                menu={menu(channel())}
+                control={
+                  <Row gap="xs" align="center">
+                    <Switch
+                      label={t('delivery.use', { name: channel().name })}
+                      labelHidden
+                      checked={channel().enabled}
+                      disabled={control.work.busy(channel().id)}
+                      onChange={(on) =>
+                        void control.turn('channels', channel().id, on, () =>
+                          channels.enable(channel().id, on),
+                        )
+                      }
+                    />
+                    <Menu
+                      label={t('delivery.menu', { name: channel().name })}
+                      items={menu(channel())}
+                    />
+                  </Row>
+                }
+                onPress={() => reading.set(channel())}
+              />
+            )}
           />
         )}
       />
       <FormDialog
         of={reading()}
-        title={(channel) => t('delivery.pushTo', { name: channel.name })}
+        title={() => t('delivery.pushTo')}
         size="lg"
+        doneLabel={windows() ? t('web.common.done') : undefined}
         onClose={() => reading.set(null)}
       >
         {(channel) => (
-          <Stack gap="md" align="stretch">
-            <Each of={howTo(channel, null)} key="index">
-              {(part) => <UsePart part={part} copy={control.ctx.host.copy} />}
-            </Each>
-          </Stack>
+          <OnDesk
+            desk={() => (
+              <PushTo
+                ctx={control.ctx}
+                token={null}
+                url={channel.url}
+                example={example(channel, null)}
+              />
+            )}
+            else={() => (
+              <Stack gap="md" align="stretch">
+                <Each of={howTo(channel, null)} key="index">
+                  {(part) => (
+                    <UsePart part={part} copy={control.ctx.host.copy} />
+                  )}
+                </Each>
+              </Stack>
+            )}
+          />
         )}
       </FormDialog>
       <EditWindow
@@ -211,6 +268,7 @@ export function Channels(props: DeliverySection) {
         title={({ of }) =>
           of ? t('delivery.editChannel') : t('delivery.newChannel')
         }
+        size="lg"
       >
         {({ of }, edit) => (
           <ChannelForm
@@ -221,7 +279,7 @@ export function Channels(props: DeliverySection) {
           />
         )}
       </EditWindow>
-    </Section>
+    </SettingsSection>
   );
 }
 
@@ -246,11 +304,19 @@ function ChannelForm(
       return undefined;
     switch (found.problem) {
       case 'id':
-        return t('delivery.kindIdInvalid');
+        return kinds()[row]?.kind
+          ? t('web.notifications.kinds.error.invalidId', {
+              kind: kinds()[row]?.kind ?? '',
+            })
+          : t('web.notifications.kinds.error.emptyId');
       case 'twice':
-        return t('delivery.kindTwice');
+        return t('web.notifications.kinds.error.duplicate', {
+          kind: kinds()[row]?.kind ?? '',
+        });
       case 'name':
-        return t('common.required');
+        return t('web.notifications.kinds.error.noName', {
+          kind: kinds()[row]?.kind ?? '',
+        });
     }
   };
   const change = (row: number, part: Partial<KindDraft>) =>
@@ -283,15 +349,13 @@ function ChannelForm(
         return channel
           ? control.save(
               () => channels.change(channel, draft),
-              t('delivery.saved'),
+              t('web.notifications.channels.updated'),
             )
           : control.add(
               () =>
                 showOnce(async () => {
                   const made = await channels.add(draft);
-                  return newToken(made.channel, made.token, () =>
-                    t('delivery.tokenOnce'),
-                  );
+                  return newToken(made.channel, made.token, false);
                 }),
               t('delivery.channelUnsure'),
             );
@@ -306,7 +370,7 @@ function ChannelForm(
         required
         maxLength={MAX_NAME}
       />
-      <TextArea
+      <TextField
         name="description"
         label={t('delivery.descriptionLabel')}
         maxLength={MAX_DESCRIPTION}
@@ -320,40 +384,89 @@ function ChannelForm(
         </Stack>
         <Each of={kinds()} key="index">
           {(kind, index) => (
-            <Stack gap="sm" align="stretch">
-              <TextField
-                kind="code"
-                label={t('delivery.kindId')}
-                placeholder="deploy.failed"
-                value={kind().kind}
-                error={problemIn(index(), true)}
-                maxLength={64}
-                onChange={(id) => change(index(), { kind: id.toLowerCase() })}
-              />
-              <TextField
-                label={t('delivery.kindName')}
-                placeholder={t('delivery.kindPlaceholder')}
-                value={kind().name}
-                error={problemIn(index(), false)}
-                maxLength={MAX_NAME}
-                onChange={(name) => change(index(), { name })}
-              />
-              {kinds().length > 1 ? (
-                <Row justify="end">
-                  <Button
-                    size="sm"
-                    icon={IconX}
-                    label={t('delivery.removeKind')}
-                    disabled={props.edit.sending()}
-                    onPress={() =>
-                      kinds.set(
-                        untracked(kinds).filter((_, row) => row !== index()),
-                      )
+            <OnDesk
+              desk={() => (
+                <View class="flex-row items-start gap-2 self-stretch">
+                  <View class="min-w-0 flex-1">
+                    <TextField
+                      kind="code"
+                      label={t('delivery.kindId')}
+                      labelHidden
+                      placeholder="deploy.failed"
+                      value={kind().kind}
+                      error={problemIn(index(), true)}
+                      maxLength={64}
+                      onChange={(id) =>
+                        change(index(), { kind: id.toLowerCase() })
+                      }
+                    />
+                  </View>
+                  <View class="min-w-0 flex-1">
+                    <TextField
+                      label={t('delivery.kindName')}
+                      labelHidden
+                      placeholder={t('delivery.kindPlaceholder')}
+                      value={kind().name}
+                      error={problemIn(index(), false)}
+                      maxLength={MAX_NAME}
+                      onChange={(name) => change(index(), { name })}
+                    />
+                  </View>
+                  <View class="pt-0.5">
+                    <IconButton
+                      icon={IconTrash}
+                      label={t('delivery.removeKind')}
+                      disabled={kinds().length === 1 || props.edit.sending()}
+                      onPress={() =>
+                        kinds.set(
+                          untracked(kinds).filter((_, row) => row !== index()),
+                        )
+                      }
+                    />
+                  </View>
+                </View>
+              )}
+              else={() => (
+                <Stack gap="sm" align="stretch">
+                  <TextField
+                    kind="code"
+                    label={t('delivery.kindId')}
+                    placeholder="deploy.failed"
+                    value={kind().kind}
+                    error={problemIn(index(), true)}
+                    maxLength={64}
+                    onChange={(id) =>
+                      change(index(), { kind: id.toLowerCase() })
                     }
                   />
-                </Row>
-              ) : null}
-            </Stack>
+                  <TextField
+                    label={t('delivery.kindName')}
+                    placeholder={t('delivery.kindPlaceholder')}
+                    value={kind().name}
+                    error={problemIn(index(), false)}
+                    maxLength={MAX_NAME}
+                    onChange={(name) => change(index(), { name })}
+                  />
+                  {kinds().length > 1 ? (
+                    <Row justify="end">
+                      <Button
+                        size="sm"
+                        icon={IconX}
+                        label={t('delivery.removeKind')}
+                        disabled={props.edit.sending()}
+                        onPress={() =>
+                          kinds.set(
+                            untracked(kinds).filter(
+                              (_, row) => row !== index(),
+                            ),
+                          )
+                        }
+                      />
+                    </Row>
+                  ) : null}
+                </Stack>
+              )}
+            />
           )}
         </Each>
         {kinds().length < MAX_KINDS ? (

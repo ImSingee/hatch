@@ -23,6 +23,9 @@ import type { ThemeChoice } from '../core/account';
 import { UiError } from '../core/errors';
 import type { ThemeDocument } from '../core/theme-document';
 import type { Ctx } from './context';
+import { DeskModeContext } from './desk-mode';
+import { ThemeOptions } from './desk/theme-options';
+import { OnDesk } from './OnDesk';
 import { ReadPart } from './ReadPart';
 import { createRead } from './read';
 import { ThemeEditor } from './theme-editor';
@@ -57,6 +60,7 @@ export function ThemeLibrary(props: {
   onPick: (theme: string) => void;
 }) {
   const { ctx, theme } = props;
+  const windows = DeskModeContext();
   const { instance } = ctx;
   const read = createRead(ctx, (stop) => instance.themes(stop));
   followThemes(ctx, read);
@@ -151,7 +155,7 @@ export function ThemeLibrary(props: {
           <Button
             label={t('appearance.new')}
             icon={IconPlus}
-            size="sm"
+            size={windows() ? undefined : 'sm'}
             disabled={read.value() === null || !editable(own())}
             onPress={() => copy(untracked(own))}
           />
@@ -160,43 +164,64 @@ export function ThemeLibrary(props: {
         failedTitle={t('appearance.themesFailed')}
       >
         {(themes) => (
-          <List
-            items={themes()}
-            getKey={(one) => one.id}
-            renderItem={(one) => (
-              <ListItem
-                title={one().name}
-                description={themeOption(one()).description}
-                disabled={work.busy(one().id)}
-                control={
-                  <Row gap="sm" align="center">
-                    {own()?.id === one().id ? (
-                      <Icon
-                        icon={IconCheck}
-                        tone="accent"
-                        label={t('me.chosen')}
-                      />
-                    ) : null}
-                    {one().document ? (
-                      <ThemePicture
-                        size="sm"
-                        document={one().document as ThemeDocument}
-                      />
-                    ) : null}
-                    <Menu
-                      label={t('appearance.actions', { name: one().name })}
-                      items={actions(one())}
-                    />
-                  </Row>
-                }
-                chevron={false}
-                menu={actions(one())}
-                // One that needs fixing cannot be picked, but edited.
-                onPress={
-                  one().valid && !theme.saving()
-                    ? () => props.onPick(one().id)
-                    : undefined
-                }
+          <OnDesk
+            desk={() => (
+              <ThemeOptions
+                label={t('appearance.theme')}
+                cards={themes().map((one) => ({ key: one.id, theme: one }))}
+                chosen={own()?.id ?? ''}
+                disabled={theme.saving()}
+                onChoose={props.onPick}
+                more={(card) => (
+                  <Menu
+                    label={t('appearance.actions', {
+                      name: card().theme.name,
+                    })}
+                    items={actions(card().theme)}
+                  />
+                )}
+              />
+            )}
+            else={() => (
+              <List
+                items={themes()}
+                getKey={(one) => one.id}
+                renderItem={(one) => (
+                  <ListItem
+                    title={one().name}
+                    description={themeOption(one()).description}
+                    disabled={work.busy(one().id)}
+                    control={
+                      <Row gap="sm" align="center">
+                        {own()?.id === one().id ? (
+                          <Icon
+                            icon={IconCheck}
+                            tone="accent"
+                            label={t('me.chosen')}
+                          />
+                        ) : null}
+                        {one().document ? (
+                          <ThemePicture
+                            size="sm"
+                            document={one().document as ThemeDocument}
+                          />
+                        ) : null}
+                        <Menu
+                          label={t('appearance.actions', { name: one().name })}
+                          items={actions(one())}
+                        />
+                      </Row>
+                    }
+                    chevron={false}
+                    menu={actions(one())}
+                    // One that needs fixing cannot be picked, but edited.
+                    onPress={
+                      one().valid && !theme.saving()
+                        ? () => props.onPick(one().id)
+                        : undefined
+                    }
+                  />
+                )}
               />
             )}
           />

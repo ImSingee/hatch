@@ -50,7 +50,7 @@ type State = {
   dashboards: (typeof DASHBOARD)[];
 };
 
-async function page(address: string) {
+async function page(address: string, width = 1500) {
   const state: State = {
     chats: [CHAT],
     more: false,
@@ -100,7 +100,7 @@ async function page(address: string) {
   };
   const app = await open('./dev/web-page.tsx', {
     platform: 'web',
-    width: 1500,
+    width,
     height: 900,
     // What the UI reads now and then, it reads as the test says.
     clock: {},
@@ -165,12 +165,15 @@ async function typeInChat(app: App) {
 /** Removes a widget in the editor of the dashboard on show. */
 async function changeDashboard(app: App) {
   await app.waitFor('text:Today');
-  await app.press('label:Garden >> nth=0');
-  await app.press('text:Edit widgets');
-  await app.waitFor('label:Options for Today');
-  await app.waitUntil(() => !app.shows('text:Edit widgets'));
-  await app.press('label:Options for Today');
-  await app.press('text:Remove');
+  if (app.shows('label:Garden, switch dashboard')) {
+    await app.press('text:Edit widgets');
+    await app.press('label:Remove widget');
+  } else {
+    await app.press('label:Garden >> nth=0');
+    await app.press('text:Edit widgets');
+    await app.press('label:Options for Today');
+    await app.press('text:Remove');
+  }
   expect(asks(app)).toBe(true);
 }
 
@@ -242,7 +245,7 @@ test('no longer asks for the message of a chat the instance does not know', asyn
 });
 
 test('asks before the page goes with changes of a dashboard', async () => {
-  for (const end of ['text:Cancel', 'text:Done']) {
+  for (const end of ['text:Cancel', 'text:Done >> nth=0']) {
     const { app } = await page('/dashboard');
     await changeDashboard(app);
     await app.press(end);
@@ -256,14 +259,14 @@ test('no longer asks for changes of a dashboard that was deleted', async () => {
   await changeDashboard(app);
   state.dashboards = [OTHER];
   await app.press('text:Agent');
-  await app.press('text:Desk');
   await app.clock?.runFor(2_000);
   expect(asks(app)).toBe(true);
-  await app.press('label:Back');
+  // Which shows the Desk itself, with its dashboards read again.
+  await app.press('text:Desk');
   await app.waitUntil(() => !asks(app));
 
   // Here.
-  const { app: here } = await page('/dashboard');
+  const { app: here } = await page('/dashboard', 500);
   await changeDashboard(here);
   await here.press('label:Back');
   await here.waitFor('text:Unsaved changes to this dashboard');
@@ -272,7 +275,7 @@ test('no longer asks for changes of a dashboard that was deleted', async () => {
   await here.press('text:Manage dashboards');
   await here.press('label:Options for Garden');
   await here.press('text:Delete');
-  await here.waitFor('text:Delete “Garden”?');
+  await here.waitFor('text:Delete dashboard');
   await here.waitUntil(() => !here.shows('text:Move up'));
   await here.press('text:Delete');
   await here.waitUntil(() => !asks(here));

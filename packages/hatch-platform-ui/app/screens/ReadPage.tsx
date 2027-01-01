@@ -6,7 +6,6 @@ import {
   IconButton,
   IconRefresh,
   If,
-  Page,
   Skeleton,
   Stack,
 } from '@hatch/ui';
@@ -14,6 +13,7 @@ import type { PageWidth } from '@hatch/ui';
 import { errorText } from './context';
 import type { Read } from './read';
 import { RetryNote } from './RetryNote';
+import { SettingsPageFrame } from './desk/settings';
 
 /**
  * A page of what one read answers (`createRead`): placeholders until it
@@ -35,21 +35,19 @@ export function ReadPage<T>(props: {
   const { read } = props;
   const again = () => void read.refresh();
   return (
-    <Page
+    <SettingsPageFrame
       title={props.title}
       description={props.description}
-      width={props.width ?? 'narrow'}
+      width={props.width}
       onRefresh={read.refresh}
-      actions={
-        <>
-          {props.actions}
-          <IconButton
-            icon={IconRefresh}
-            label={t('app.refresh')}
-            disabled={read.asked()}
-            onPress={again}
-          />
-        </>
+      actions={props.actions}
+      more={
+        <IconButton
+          icon={IconRefresh}
+          label={t('app.refresh')}
+          disabled={read.asked()}
+          onPress={again}
+        />
       }
     >
       <If
@@ -86,6 +84,6 @@ export function ReadPage<T>(props: {
           </Stack>
         )}
       </If>
-    </Page>
+    </SettingsPageFrame>
   );
 }

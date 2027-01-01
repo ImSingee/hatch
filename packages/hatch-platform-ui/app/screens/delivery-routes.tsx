@@ -4,17 +4,14 @@ import { signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
-  Button,
   IconArrowRight,
   IconMessage,
-  IconPlus,
   IconTrash,
+  If,
   List,
   ListItem,
   Menu,
-  RadioGroup,
   Row,
-  Section,
   Select,
   Switch,
   TextArea,
@@ -34,11 +31,42 @@ import {
   targetName,
 } from './delivery-parts';
 import type { DeliveryControl, DeliverySection } from './delivery-parts';
+import { Choice } from './desk/Choice';
+import { DeskModeContext } from './desk-mode';
+import { NothingYet, RoutesTable } from './desk/delivery';
+import { AddButton } from './desk/AddButton';
+import { SettingsSection } from './desk/settings';
+import { OnDesk } from './OnDesk';
 import { EditForm, EditWindow } from './EditWindow';
 import type { Edit } from './EditWindow';
 
 const MAX_INSTRUCTIONS = 2000;
 const ANYTHING: Match = { sourceType: 'any', sourceId: null, kind: null };
+
+type Removal = {
+  id: string;
+  title: string;
+  text: string;
+  confirm: string;
+  done: string;
+  run: () => Promise<void>;
+};
+
+async function removeRoute(control: DeliveryControl, what: Removal) {
+  const sure = await AlertDialog.confirm({
+    title: what.title,
+    description: what.text,
+    confirmLabel: what.confirm,
+    destructive: true,
+  });
+  if (sure)
+    await control.change(
+      what.id,
+      t('delivery.deleteFailed'),
+      what.run,
+      what.done,
+    );
+}
 
 /** One route of either sort, with its switch and Delete. */
 function RouteRow(props: {
@@ -55,34 +83,17 @@ function RouteRow(props: {
   stale?: string;
   list: 'routes' | 'responseRoutes';
   enable: (on: boolean) => Promise<void>;
-  remove: () => Promise<void>;
-  removeTitle: string;
-  removeText: string;
+  remove: () => void;
 }) {
   const { control, route } = props;
   const line = () => `${props.from} → ${props.to}`;
   const name = () => route().name ?? line();
-  const remove = async () => {
-    const sure = await AlertDialog.confirm({
-      title: props.removeTitle,
-      description: props.removeText,
-      confirmLabel: t('delivery.deleteRoute'),
-      destructive: true,
-    });
-    if (sure)
-      await control.change(
-        route().id,
-        t('delivery.deleteFailed'),
-        props.remove,
-        t('delivery.deleted'),
-      );
-  };
   const menu = (): MenuEntry[] => [
     {
       icon: IconTrash,
       label: t('delivery.deleteRoute'),
       destructive: true,
-      onSelect: () => void remove(),
+      onSelect: props.remove,
     },
   ];
   return (
@@ -120,40 +131,75 @@ export function Routes(props: DeliverySection) {
   const { control, value } = props;
   const { routes } = control.requests;
   const adding = signal<{ new: true } | null>(null);
+  const remove = (id: string, target: string) =>
+    removeRoute(control, {
+      id,
+      title: t('delivery.deleteRouteTitle'),
+      text: t('delivery.deleteRouteText', { target }),
+      confirm: t('delivery.deleteRoute'),
+      done: t('web.notifications.routes.deleted'),
+      run: () => routes.remove(id),
+    });
   return (
-    <Section
+    <SettingsSection
       title={t('delivery.routes')}
       description={t('delivery.routesText')}
       actions={
-        <Button
-          size="sm"
-          icon={IconPlus}
+        <AddButton
           label={t('delivery.newRoute')}
           onPress={() => adding.set({ new: true })}
         />
       }
     >
-      <List
-        items={value().routes}
-        getKey={({ id }) => id}
-        empty={t('delivery.noRoutes')}
-        renderItem={(route) => {
-          const target = () => targetName(value(), route().target);
-          return (
-            <RouteRow
-              control={control}
-              route={route}
-              icon={IconArrowRight}
-              from={matchName(value(), route())}
-              to={target()}
-              list="routes"
-              enable={(on) => routes.enable(route().id, on)}
-              remove={() => routes.remove(route().id)}
-              removeTitle={t('delivery.deleteRouteTitle')}
-              removeText={t('delivery.deleteRouteText', { target: target() })}
+      <OnDesk
+        desk={() => (
+          <If
+            when={value().routes.length > 0}
+            else={<NothingYet>{t('delivery.noRoutes')}</NothingYet>}
+          >
+            <RoutesTable
+              label={t('delivery.routes')}
+              from={t('web.notifications.routes.column.match')}
+              to={t('delivery.deliverTo')}
+              switchLabel={t('web.notifications.routes.enable')}
+              deleteLabel={t('delivery.deleteRoute')}
+              rows={value().routes.map((route) => ({
+                id: route.id,
+                name: route.name,
+                enabled: route.enabled,
+                from: matchName(value(), route),
+                to: targetName(value(), route.target),
+              }))}
+              busy={control.work.busy}
+              onSwitch={({ id }, on) =>
+                void control.turn('routes', id, on, () => routes.enable(id, on))
+              }
+              onDelete={({ id, to }) => void remove(id, to)}
             />
-          );
-        }}
+          </If>
+        )}
+        else={() => (
+          <List
+            items={value().routes}
+            getKey={({ id }) => id}
+            empty={t('delivery.noRoutes')}
+            renderItem={(route) => {
+              const target = () => targetName(value(), route().target);
+              return (
+                <RouteRow
+                  control={control}
+                  route={route}
+                  icon={IconArrowRight}
+                  from={matchName(value(), route())}
+                  to={target()}
+                  list="routes"
+                  enable={(on) => routes.enable(route().id, on)}
+                  remove={() => void remove(route().id, target())}
+                />
+              );
+            }}
+          />
+        )}
       />
       <EditWindow
         of={adding}
@@ -162,7 +208,7 @@ export function Routes(props: DeliverySection) {
       >
         {(_, edit) => <RouteForm control={control} value={value} edit={edit} />}
       </EditWindow>
-    </Section>
+    </SettingsSection>
   );
 }
 
@@ -200,7 +246,7 @@ function RouteForm(props: DeliverySection & { edit: Edit }) {
               String(values.name ?? ''),
             ),
           t('delivery.addUnsure'),
-          t('delivery.saved'),
+          t('web.notifications.routes.created'),
         );
       }}
     >
@@ -246,51 +292,96 @@ export function ResponseRoutes(props: DeliverySection) {
       : route.target.chatId
         ? t('delivery.agentOneChat')
         : t('delivery.agentChats');
+  const instructionsOf = ({ target }: ResponseRoute) =>
+    'instructions' in target ? target.instructions : null;
+  const staleOf = (route: ResponseRoute) =>
+    destination(route)?.answers === false
+      ? t('delivery.takesNoAnswers')
+      : undefined;
+  const removeText = (route: ResponseRoute | undefined) => {
+    const name = route && destination(route)?.name;
+    return route && !('destinationId' in route.target)
+      ? t('web.notifications.responseRoutes.deleteBodyAgent')
+      : name
+        ? t('web.notifications.responseRoutes.deleteBody', { name })
+        : t('web.notifications.responseRoutes.deleteBodyRemoved');
+  };
+  const remove = (id: string) =>
+    removeRoute(control, {
+      id,
+      title: t('delivery.deleteResponseRouteTitle'),
+      text: removeText(
+        untracked(value).responseRoutes.find((one) => one.id === id),
+      ),
+      confirm: t('web.notifications.responseRoutes.delete'),
+      done: t('web.notifications.responseRoutes.deleted'),
+      run: () => responseRoutes.remove(id),
+    });
   return (
-    <Section
+    <SettingsSection
       title={t('delivery.responseRoutes')}
       description={t('delivery.responseRoutesText')}
       actions={
-        <Button
-          size="sm"
-          icon={IconPlus}
+        <AddButton
           label={t('delivery.newResponseRoute')}
           onPress={() => adding.set({ new: true })}
         />
       }
     >
-      <List
-        items={value().responseRoutes}
-        getKey={({ id }) => id}
-        empty={t('delivery.noResponseRoutes')}
-        renderItem={(route) => {
-          const instructions = () => {
-            const { target } = route();
-            return 'instructions' in target ? target.instructions : null;
-          };
-          return (
-            <RouteRow
-              control={control}
-              route={route}
-              icon={IconMessage}
-              from={matchName(value(), route())}
-              to={targetOf(route())}
-              more={instructions()}
-              stale={
-                destination(route())?.answers === false
-                  ? t('delivery.takesNoAnswers')
-                  : undefined
+      <OnDesk
+        desk={() => (
+          <If
+            when={value().responseRoutes.length > 0}
+            else={<NothingYet>{t('delivery.noResponseRoutes')}</NothingYet>}
+          >
+            <RoutesTable
+              label={t('delivery.responseRoutes')}
+              from={t('web.notifications.responseRoutes.column.answersTo')}
+              to={t('web.notifications.responseRoutes.column.sendTo')}
+              switchLabel={t('web.notifications.responseRoutes.enable')}
+              deleteLabel={t('web.notifications.responseRoutes.delete')}
+              rows={value().responseRoutes.map((route) => ({
+                id: route.id,
+                name: route.name,
+                enabled: route.enabled,
+                from: matchName(value(), route),
+                to: targetOf(route),
+                more: instructionsOf(route),
+                stale: staleOf(route),
+              }))}
+              busy={control.work.busy}
+              onSwitch={({ id }, on) =>
+                void control.turn('responseRoutes', id, on, () =>
+                  responseRoutes.enable(id, on),
+                )
               }
-              list="responseRoutes"
-              enable={(on) => responseRoutes.enable(route().id, on)}
-              remove={() => responseRoutes.remove(route().id)}
-              removeTitle={t('delivery.deleteResponseRouteTitle')}
-              removeText={t('delivery.deleteResponseRouteText', {
-                target: targetOf(route()),
-              })}
+              onDelete={({ id }) => void remove(id)}
             />
-          );
-        }}
+          </If>
+        )}
+        else={() => (
+          <List
+            items={value().responseRoutes}
+            getKey={({ id }) => id}
+            empty={t('delivery.noResponseRoutes')}
+            renderItem={(route) => {
+              return (
+                <RouteRow
+                  control={control}
+                  route={route}
+                  icon={IconMessage}
+                  from={matchName(value(), route())}
+                  to={targetOf(route())}
+                  more={instructionsOf(route())}
+                  stale={staleOf(route())}
+                  list="responseRoutes"
+                  enable={(on) => responseRoutes.enable(route().id, on)}
+                  remove={() => void remove(route().id)}
+                />
+              );
+            }}
+          />
+        )}
       />
       <EditWindow
         of={adding}
@@ -301,16 +392,24 @@ export function ResponseRoutes(props: DeliverySection) {
           <ResponseRouteForm control={control} value={value} edit={edit} />
         )}
       </EditWindow>
-    </Section>
+    </SettingsSection>
   );
 }
 
 function ResponseRouteForm(props: DeliverySection & { edit: Edit }) {
   const { control, value } = props;
+  const windows = DeskModeContext();
   const targets = () =>
-    destinationOptions(value().destinations.filter(({ answers }) => answers));
+    destinationOptions(
+      value().destinations.filter(({ answers }) => answers),
+      windows(),
+    );
   const match = signal<Match>(ANYTHING);
-  const to = signal(untracked(targets).length > 0 ? 'destination' : 'agent');
+  const to = signal<'destination' | 'agent'>(
+    untracked(windows) || untracked(targets).length > 0
+      ? 'destination'
+      : 'agent',
+  );
   return (
     <EditForm
       id="notification-response-route"
@@ -328,7 +427,7 @@ function ResponseRouteForm(props: DeliverySection & { edit: Edit }) {
               String(values.name ?? ''),
             ),
           t('delivery.addUnsure'),
-          t('delivery.saved'),
+          t('web.notifications.responseRoutes.created'),
         )
       }
     >
@@ -338,7 +437,8 @@ function ResponseRouteForm(props: DeliverySection & { edit: Edit }) {
         match={match()}
         onChange={match.set}
       />
-      <RadioGroup
+      <Choice
+        radios
         label={t('delivery.sendAnswerTo')}
         options={[
           { value: 'destination', label: t('delivery.toDestination') },
@@ -372,7 +472,7 @@ function ResponseRouteForm(props: DeliverySection & { edit: Edit }) {
       <TextField
         name="name"
         label={t('delivery.name')}
-        description={t('delivery.routeNameText')}
+        description={t('web.notifications.responseRoutes.nameDescription')}
         maxLength={MAX_NAME}
       />
     </EditForm>

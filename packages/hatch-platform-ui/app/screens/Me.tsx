@@ -44,9 +44,9 @@ import { oneAtATime } from '../core/promises';
 import type { MessageMode } from '../core/account';
 import type { HostConsents } from '../host/api';
 import { browser } from '../host/browser';
-import { createAccount } from './account-state';
 import type { AccountState } from './account-state';
 import type { Ctx } from './context';
+import { DeskModeContext } from './desk-mode';
 import { titleSearch } from './Search';
 import { errorText, isCancelled } from './context';
 import type { LanguageState } from './language-state';
@@ -60,6 +60,7 @@ import {
 import { RetryNote } from './RetryNote';
 import { Permissions } from './Permissions';
 import type { SettingsScreens } from './screens';
+import { SettingsPanes } from './SettingsPanes';
 import { createThemeState } from './theme-state';
 import type { ThemeState } from './theme-state';
 
@@ -71,6 +72,7 @@ type Route =
 
 export function Me(props: {
   ctx: Ctx;
+  account: AccountState;
   language: LanguageState;
   screens: SettingsScreens;
   /** The page a link asked for, until Me shows it; `null`: Me's own. */
@@ -81,14 +83,20 @@ export function Me(props: {
 }) {
   const nav = createNavStack<Route>([{ name: 'me' }]);
   const theme = createThemeState(props.ctx);
-  const account = createAccount(props.ctx);
-  cleanup(account.dispose);
+  const { account } = props;
+  const windows = DeskModeContext();
+  effect(() => {
+    if (windows() && nav.routes().length === 1)
+      untracked(() => nav.push({ name: 'settings', page: 'account' }));
+  });
   effect(() => {
     const request = props.opening();
     if (!request) return;
     untracked(() => {
       nav.popToRoot();
-      if (request.page) nav.push({ name: 'settings', page: request.page });
+      // A desk has no overview: its pages are beside each other.
+      const page = request.page ?? (windows() ? 'account' : null);
+      if (page) nav.push({ name: 'settings', page });
       props.onOpening();
     });
   });
@@ -123,7 +131,9 @@ export function Me(props: {
           />
         );
       case 'appearance':
-        return <Appearance ctx={props.ctx} theme={theme} />;
+        return (
+          <Appearance ctx={props.ctx} theme={theme} language={props.language} />
+        );
       case 'backends':
         return <Backends ctx={props.ctx} />;
       case 'builder':
@@ -138,7 +148,7 @@ export function Me(props: {
         return <Users ctx={props.ctx} />;
     }
   };
-  return (
+  const stack = (
     <NavStack stack={nav}>
       {(route) => {
         switch (route.name) {
@@ -168,6 +178,24 @@ export function Me(props: {
         }
       }}
     </NavStack>
+  );
+  // Only a browser has windows wide enough, and a native stack keeps its place.
+  return browser ? (
+    <SettingsPanes
+      ctx={props.ctx}
+      account={account}
+      page={() => {
+        const top = nav.routes().at(-1);
+        return top?.name === 'settings' ? top.page : null;
+      }}
+      show={(page) =>
+        nav.setRoutes([{ name: 'me' }, { name: 'settings', page }])
+      }
+    >
+      {stack}
+    </SettingsPanes>
+  ) : (
+    stack
   );
 }
 

@@ -15,7 +15,7 @@ import type { AskDraft, ComposerMention } from '@hatch/ui';
 import type { EnvEntry, PendingResult, RunCreated } from '../core/instance';
 import { otherMode } from '../core/account';
 import type { MessageMode } from '../core/account';
-import type { MessageText } from '../core/mentions';
+import type { MessageText, PendingFiles } from '../core/mentions';
 import type {
   ModelSelection,
   PendingMessage,
@@ -904,7 +904,10 @@ export function createChat(
     }
   }
 
-  const editPending = (message: PendingMessage, change: MessageText) =>
+  const editPending = (
+    message: PendingMessage,
+    change: MessageText & PendingFiles,
+  ) =>
     changeTray(() =>
       ctx.instance.updatePendingMessage(sessionId, message.id, change),
     );

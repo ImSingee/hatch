@@ -35,6 +35,10 @@ import type {
 import { ColorField } from './ColorField';
 import { errorText } from './context';
 import type { Ctx } from './context';
+import { Choice } from './desk/Choice';
+import { DeskModeContext } from './desk-mode';
+import { Words } from './desk/parts';
+import { OnDesk } from './OnDesk';
 import { ThemePicture } from './ThemePicture';
 import { colorName, problemText } from './theme-words';
 
@@ -88,6 +92,7 @@ export function ThemeEditor(props: {
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const windows = DeskModeContext();
   const { instance } = props.ctx;
   /** What was opened: it stays while the window closes. */
   const opened = signal<ThemeDraft | null>(null);
@@ -185,49 +190,40 @@ export function ThemeEditor(props: {
     }
   };
 
-  const fields = (document: () => ThemeDocument) => (
-    <Stack gap="lg" align="stretch">
-      <ThemePicture size="lg" document={document()} />
+  const fields = (document: () => ThemeDocument) => {
+    const name = () => (
       <TextField
         label={t('appearance.editor.name')}
         maxLength={MAX_THEME_NAME}
         value={document().name}
-        onChange={(name) => change({ name }, 'name')}
+        onChange={(value) => change({ name: value }, 'name')}
         error={nameTaken() ? errorText(failed()) : wrong('name')}
       />
-      <RadioGroup
-        label={t('appearance.editor.appearance')}
-        description={t('appearance.editor.appearanceHint')}
-        direction="row"
-        options={[
-          { value: 'light', label: t('appearance.light') },
-          { value: 'dark', label: t('appearance.dark') },
-        ]}
-        value={document().appearance}
-        onChange={(value) => pickAppearance(value as ThemeAppearance)}
-        error={wrong('appearance')}
-      />
-      <Grid columns={2} gap="md">
-        <Each of={THEME_COLORS}>
-          {(color) => (
-            <ColorField
-              label={colorName(color())}
-              value={document().colors[color()]}
-              onChange={(value) =>
-                change(
-                  {
-                    colors: { ...untracked(document).colors, [color()]: value },
-                  },
-                  `colors.${color()}`,
-                )
-              }
-              error={wrong(`colors.${color()}`)}
-            />
-          )}
-        </Each>
+    );
+    const colors = () => (
+      <Each of={THEME_COLORS}>
+        {(color) => (
+          <ColorField
+            label={colorName(color())}
+            value={document().colors[color()]}
+            onChange={(value) =>
+              change(
+                {
+                  colors: { ...untracked(document).colors, [color()]: value },
+                },
+                `colors.${color()}`,
+              )
+            }
+            error={wrong(`colors.${color()}`)}
+          />
+        )}
+      </Each>
+    );
+    const shape = () => (
+      <>
         <NumberField
           label={t('appearance.editor.radius')}
-          unit={t('appearance.editor.radiusUnit')}
+          unit={windows() ? 'px' : t('appearance.editor.radiusUnit')}
           min={0}
           max={MAX_THEME_RADIUS}
           value={document().radius}
@@ -260,19 +256,78 @@ export function ThemeEditor(props: {
           }
           error={wrong('fonts.mono')}
         />
-      </Grid>
-      <If when={problems().length > 0 || failed()}>
-        <Rejected>
-          <Each of={problems()}>
-            {(problem) => <Text size="sm">{problemText(problem())}</Text>}
-          </Each>
-          <If when={failed()}>
-            {(error) => <Text size="sm">{errorText(error())}</Text>}
-          </If>
-        </Rejected>
-      </If>
-    </Stack>
-  );
+      </>
+    );
+    const appearances = () =>
+      [
+        { value: 'light', label: t('appearance.light') },
+        { value: 'dark', label: t('appearance.dark') },
+      ] as const;
+    return (
+      <Stack gap={windows() ? 'md' : 'lg'} align="stretch">
+        <OnDesk
+          desk={() => (
+            <>
+              <View class="flex-row items-start gap-5 self-stretch">
+                <View class="min-w-0 flex-1 gap-3">
+                  {name()}
+                  <View class="gap-1">
+                    <Choice
+                      label={t('appearance.editor.appearance')}
+                      options={appearances()}
+                      value={document().appearance}
+                      onChange={pickAppearance}
+                    />
+                    <Words size="xs" tone="muted">
+                      {t('appearance.editor.appearanceHint')}
+                    </Words>
+                  </View>
+                </View>
+                <View class="w-22 shrink-0">
+                  <ThemePicture size="md" document={document()} />
+                </View>
+              </View>
+              <Grid columns={2} gap="md">
+                {colors()}
+              </Grid>
+              <Grid columns={3} gap="md">
+                {shape()}
+              </Grid>
+            </>
+          )}
+          else={() => (
+            <>
+              <ThemePicture size="lg" document={document()} />
+              {name()}
+              <RadioGroup
+                label={t('appearance.editor.appearance')}
+                description={t('appearance.editor.appearanceHint')}
+                direction="row"
+                options={[...appearances()]}
+                value={document().appearance}
+                onChange={(value) => pickAppearance(value as ThemeAppearance)}
+                error={wrong('appearance')}
+              />
+              <Grid columns={2} gap="md">
+                {colors()}
+                {shape()}
+              </Grid>
+            </>
+          )}
+        />
+        <If when={problems().length > 0 || failed()}>
+          <Rejected>
+            <Each of={problems()}>
+              {(problem) => <Text size="sm">{problemText(problem())}</Text>}
+            </Each>
+            <If when={failed()}>
+              {(error) => <Text size="sm">{errorText(error())}</Text>}
+            </If>
+          </Rejected>
+        </If>
+      </Stack>
+    );
+  };
 
   return (
     <Dialog

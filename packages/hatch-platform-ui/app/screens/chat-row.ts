@@ -3,8 +3,13 @@ import { t } from 'nsh/i18n';
 import type { ListItemProps } from '@hatch/ui';
 import type { SessionSummary } from '../core/types';
 
-export const chatName = (chat: SessionSummary): string =>
-  chat.title || t('agent.untitled');
+/** What the instance calls a chat it has not named yet. */
+const UNNAMED = 'New chat';
+
+export const chatTitle = (title: string): string =>
+  title && title !== UNNAMED ? title : t('agent.untitled');
+
+export const chatName = (chat: SessionSummary): string => chatTitle(chat.title);
 
 export function chatStatus(chat: SessionSummary): ListItemProps['status'] {
   switch (chat.activity) {

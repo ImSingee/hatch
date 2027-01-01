@@ -197,6 +197,8 @@ async function openAt(
   path: string,
   server: ReturnType<typeof instance>,
   options: OpenOptions = {},
+  /** What the first page shows once it is there. */
+  first = 'label:Apps',
 ): Promise<App> {
   const app = await open('./main.tsx', {
     platform: 'macos',
@@ -221,7 +223,7 @@ async function openAt(
     },
     ...options,
   });
-  await app.waitFor('label:Apps');
+  await app.waitFor(first);
   await link(app, path);
   return app;
 }
@@ -718,4 +720,15 @@ test('leads from an App to its tasks and back', async () => {
   await app.waitFor('text:Garden · Tasks');
   await app.press('label:App details');
   await app.waitFor('text:Run them, and see how their runs went');
+});
+
+test("shows a task's webhook with its secret on a desk, though the App has no webhook of its own", async () => {
+  const server = instance();
+  const app = await openAt(
+    '/app/garden/tasks/water',
+    server,
+    { platform: 'web' },
+    'text:All apps',
+  );
+  await app.waitFor('text:/tasks.water.webhook.secret=whs_0ld$/');
 });

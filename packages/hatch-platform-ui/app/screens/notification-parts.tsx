@@ -305,6 +305,8 @@ export function NotificationBody(props: {
   onLinkPress: (href: string) => void;
   /** The text can be selected and copied (the detail). */
   selectable?: boolean;
+  /** What shows it has the frame. */
+  bare?: boolean;
 }) {
   const shown = props.shown;
   const draft = props.draft;
@@ -328,25 +330,29 @@ export function NotificationBody(props: {
             draft={draft ? untracked(draft.draft) : undefined}
             onChange={draft?.onChange}
             onLinkPress={props.onLinkPress}
+            bare={props.bare}
           />
         )}
       </Drafted>
     );
-    return tree.type === 'Card' ? content : <Card>{content}</Card>;
+    return tree.type === 'Card' || props.bare ? (
+      content
+    ) : (
+      <Card>{content}</Card>
+    );
   }
   const text = shown.body ?? shown.text;
-  return (
-    <Card>
-      <Stack gap="xs">
-        <Heading level={4}>{notificationHeadline(shown)}</Heading>
-        {text ? (
-          <Text tone="muted" selectable={props.selectable}>
-            {text}
-          </Text>
-        ) : null}
-      </Stack>
-    </Card>
+  const words = (
+    <Stack gap="xs">
+      <Heading level={4}>{notificationHeadline(shown)}</Heading>
+      {text ? (
+        <Text tone="muted" selectable={props.selectable}>
+          {text}
+        </Text>
+      ) : null}
+    </Stack>
   );
+  return props.bare ? words : <Card>{words}</Card>;
 }
 
 /**

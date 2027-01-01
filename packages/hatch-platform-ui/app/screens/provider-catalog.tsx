@@ -20,6 +20,9 @@ import { MAX_BASE_URL } from '../core/providers';
 import type { CatalogStatus, ProviderRequests } from '../core/providers';
 import { agoText, errorText, isCancelled } from './context';
 import type { Ctx } from './context';
+import { DeskModeContext } from './desk-mode';
+import { CatalogBar } from './desk/CatalogBar';
+import { OnDesk } from './OnDesk';
 import { numberText } from './provider-parts';
 import { ReadPart } from './ReadPart';
 import type { Read } from './read';
@@ -34,7 +37,7 @@ const line = (status: CatalogStatus) =>
           count: numberText(status.modelCount),
         }),
     status.checkedAt &&
-      t('providers.catalog.checked', { when: agoText(status.checkedAt) }),
+      t('providers.catalog.checked', { time: agoText(status.checkedAt) }),
     status.autoUpdate
       ? t('providers.catalog.autoOn')
       : t('providers.catalog.autoOff'),
@@ -92,50 +95,73 @@ export function ModelCatalog(props: {
   };
   return (
     <>
-      <ReadPart
-        title={t('providers.catalog.title')}
-        description={t('providers.catalog.description')}
-        actions={
-          <>
-            <Button
-              size="sm"
-              label={t('providers.catalog.check')}
-              loading={checking()}
-              onPress={() => void check()}
-            />
-            <IconButton
-              icon={IconSettings}
-              label={t('providers.catalog.settings')}
-              disabled={read.value() === null}
-              onPress={() => open.set(true)}
-            />
-          </>
-        }
-        read={read}
-        failedTitle={t('providers.catalog.loadFailed')}
-      >
-        {(status) => (
-          <Card padding="md">
-            <Stack gap="xs" align="stretch">
-              <Text weight="strong">
-                {t('providers.catalog.updated', {
-                  when: agoText(status().changedAt),
-                })}
-              </Text>
-              <Text size="sm" tone="muted">
-                {line(status())}
-              </Text>
-              <If when={status().lastError}>
-                {(error) => (
-                  <Text size="sm" tone="danger">
-                    {t('providers.catalog.lastError', { error: error() })}
-                  </Text>
+      <OnDesk
+        desk={() => (
+          <If when={read.value()}>
+            {(status) => (
+              <CatalogBar
+                status={status()}
+                line={line(status())}
+                checking={checking()}
+                onCheck={() => void check()}
+                settings={() => (
+                  <CatalogFields
+                    ctx={props.ctx}
+                    requests={requests}
+                    read={read}
+                  />
                 )}
-              </If>
-            </Stack>
-          </Card>
+              />
+            )}
+          </If>
         )}
-      </ReadPart>
+        else={() => (
+          <ReadPart
+            title={t('providers.catalog.title')}
+            description={t('providers.catalog.description')}
+            actions={
+              <>
+                <Button
+                  size="sm"
+                  label={t('providers.catalog.check')}
+                  loading={checking()}
+                  onPress={() => void check()}
+                />
+                <IconButton
+                  icon={IconSettings}
+                  label={t('providers.catalog.settings')}
+                  disabled={read.value() === null}
+                  onPress={() => open.set(true)}
+                />
+              </>
+            }
+            read={read}
+            failedTitle={t('providers.catalog.loadFailed')}
+          >
+            {(status) => (
+              <Card padding="md">
+                <Stack gap="xs" align="stretch">
+                  <Text weight="strong">
+                    {t('providers.catalog.updated', {
+                      when: agoText(status().changedAt),
+                    })}
+                  </Text>
+                  <Text size="sm" tone="muted">
+                    {line(status())}
+                  </Text>
+                  <If when={status().lastError}>
+                    {(error) => (
+                      <Text size="sm" tone="danger">
+                        {t('providers.catalog.lastError', { error: error() })}
+                      </Text>
+                    )}
+                  </If>
+                </Stack>
+              </Card>
+            )}
+          </ReadPart>
+        )}
+      />
       <CatalogSettings
         ctx={props.ctx}
         requests={requests}
@@ -154,13 +180,33 @@ function CatalogSettings(props: {
   open: boolean;
   onClose: () => void;
 }) {
+  return (
+    <Dialog
+      open={props.open}
+      onOpenChange={(open) => {
+        if (!open) props.onClose();
+      }}
+      title={t('providers.catalog.settings')}
+    >
+      <CatalogFields {...props} />
+    </Dialog>
+  );
+}
+
+function CatalogFields(props: {
+  ctx: Ctx;
+  requests: ProviderRequests;
+  read: Read<CatalogStatus>;
+}) {
   const { read, requests } = props;
+  const windows = DeskModeContext();
   const switching = signal<boolean | null>(null);
   const setAuto = async (autoUpdate: boolean) => {
     if (untracked(switching) !== null) return;
     switching.set(autoUpdate);
     try {
       read.put(await requests.setCatalog({ autoUpdate }));
+      if (untracked(windows)) Toast.success(t('web.providers.catalog.saved'));
     } catch (error) {
       if (!isCancelled(error))
         Toast.error(t('providers.catalog.saveFailed'), errorText(error));
@@ -178,43 +224,36 @@ function CatalogSettings(props: {
   });
   const valid = () => validSource(source.value() ?? '');
   return (
-    <Dialog
-      open={props.open}
-      onOpenChange={(open) => {
-        if (!open) props.onClose();
-      }}
-      title={t('providers.catalog.settings')}
-    >
-      <Stack gap="lg" align="stretch">
-        <Switch
-          label={t('providers.catalog.auto')}
-          description={t('providers.catalog.autoDescription')}
-          checked={switching() ?? read.value()?.autoUpdate === true}
-          disabled={switching() !== null}
-          onChange={(on) => void setAuto(on)}
-        />
-        <TextField
-          kind="url"
-          label={t('providers.catalog.source')}
-          description={t('providers.catalog.sourceDescription')}
-          placeholder={read.value()?.effectiveSourceUrl}
-          value={source.value() ?? ''}
-          onChange={source.edit}
-          onSubmit={() => {
-            if (untracked(valid)) void source.save();
-          }}
-          error={
-            valid()
-              ? undefined
-              : t('providers.catalog.sourceInvalid', { max: MAX_BASE_URL })
-          }
-        />
-        <SaveLine
-          setting={source}
-          label={t('providers.catalog.saveSource')}
-          invalid={!valid()}
-        />
-      </Stack>
-    </Dialog>
+    <Stack gap="lg" align="stretch">
+      <Switch
+        label={t('providers.catalog.auto')}
+        description={t('providers.catalog.autoDescription')}
+        checked={switching() ?? read.value()?.autoUpdate === true}
+        disabled={switching() !== null}
+        onChange={(on) => void setAuto(on)}
+      />
+      <TextField
+        kind="url"
+        label={t('providers.catalog.source')}
+        description={t('providers.catalog.sourceDescription')}
+        placeholder={read.value()?.effectiveSourceUrl}
+        value={source.value() ?? ''}
+        onChange={source.edit}
+        onSubmit={() => {
+          if (untracked(valid)) void source.save();
+        }}
+        error={
+          valid()
+            ? undefined
+            : t('providers.catalog.sourceInvalid', { max: MAX_BASE_URL })
+        }
+      />
+      <SaveLine
+        setting={source}
+        label={t('providers.catalog.saveSource')}
+        invalid={!valid()}
+        done={t('web.providers.catalog.saved')}
+      />
+    </Stack>
   );
 }

@@ -50,6 +50,7 @@ export function createPinDialog(state: PinsState): {
     saving.set(true);
     try {
       if (Object.keys(values).length > 0) await state.updatePin(pin.id, values);
+      Toast.success(t('web.dock.pinUpdated'));
       // Closed meanwhile, another one may be open: that one stays.
       if (untracked(editing) === pin) editing.set(null);
     } catch (error) {
@@ -71,10 +72,10 @@ export function createPinDialog(state: PinsState): {
         onOpenChange={(open) => {
           if (!open) editing.set(null);
         }}
-        title={t('desk.pins.editTitle')}
+        title={t('web.dock.editPin')}
         actions={
           <Button
-            label={t('desk.pins.save')}
+            label={t('web.common.save')}
             kind="primary"
             loading={saving()}
             disabled={!ready()}
@@ -83,21 +84,21 @@ export function createPinDialog(state: PinsState): {
         }
       >
         {gone() ? (
-          <Text>{t('desk.pins.gone')}</Text>
+          <Text>{t('web.dock.pinGone')}</Text>
         ) : (
           <Stack>
             <TextField
               // oxlint-disable-next-line jsx-a11y/no-autofocus -- a dialog's first field
               autoFocus
-              label={t('desk.pins.nameLabel')}
+              label={t('web.dock.pinName')}
               value={label()}
               onChange={(value) => label.set(value)}
               onSubmit={() => void save()}
               maxLength={MAX_LABEL}
             />
             <TextField
-              label={t('desk.pins.pageLabel')}
-              description={t('desk.pins.pageDescription')}
+              label={t('web.dock.entryPoint')}
+              description={t('web.dock.entryPointDescription')}
               placeholder="/settings"
               value={route()}
               onChange={(value) => route.set(value)}

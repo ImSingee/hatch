@@ -44,6 +44,7 @@ import {
   Text,
   Toast,
   createNavStack,
+  memo,
   onScreen,
   signal,
 } from '@hatch/ui';
@@ -74,6 +75,10 @@ import {
 import type { CardDraft } from './notification-parts';
 import type { NotificationsState } from './notifications-state';
 import type { Screens } from './screens';
+import { DeskModeContext } from './desk-mode';
+import { LogWindow, TimelineWindow } from './desk/NotificationWindows';
+import type { StreamView } from './desk/Timeline';
+import { OnDesk } from './OnDesk';
 
 /** How long the newest must stay on screen before it counts as read. */
 const READ_AFTER_MS = 600;
@@ -101,7 +106,12 @@ export type NotificationActions = {
     round: number,
   ) => (answers: ReplyAnswers) => Promise<void>;
   /** Asks, then deletes; whether it was deleted. */
-  remove: (item: { id: string; headline: string }) => Promise<boolean>;
+  remove: (item: {
+    id: string;
+    headline: string;
+    /** Destinations have it, and keep their copies. */
+    delivered?: boolean;
+  }) => Promise<boolean>;
   /** What the user entered in a card not answered yet, for the version
    * and question it showed: a stream row that scrolled away is made again,
    * and the detail shows the same card. */
@@ -125,6 +135,10 @@ export function Notifications(props: {
 }) {
   const { ctx, state, Settings } = props;
   const nav = createNavStack<Route>([{ name: 'stream' }]);
+  /** In a window on a desk: the log is beside the one open, and what an
+   * edited one said before shows beside the stream. */
+  const desk = DeskModeContext();
+  const versionsOf = signal<string | null>(null);
   /** The section shows (whichever of its pages is on top). */
   const section = onScreen();
 
@@ -221,8 +235,18 @@ export function Notifications(props: {
         elsewhere: () => count() - taken - own,
       };
     },
-    open: (id) => nav.push({ name: 'detail', id }),
-    history: (id) => nav.push({ name: 'history', id }),
+    open: (id) =>
+      untracked(desk)
+        ? nav.setRoutes([
+            { name: 'stream' },
+            { name: 'log' },
+            { name: 'detail', id },
+          ])
+        : nav.push({ name: 'detail', id }),
+    history: (id) =>
+      untracked(desk)
+        ? versionsOf.set(untracked(versionsOf) === id ? null : id)
+        : nav.push({ name: 'history', id }),
     openLink,
     submit: (id, round) => async (answers) => {
       try {
@@ -244,8 +268,21 @@ export function Notifications(props: {
     },
     remove: async (item) => {
       const confirmed = await AlertDialog.confirm({
-        title: t('notifications.deleteTitle', { title: item.headline }),
-        description: t('notifications.deleteDescription'),
+        ...(untracked(desk)
+          ? {
+              title: t('web.notifications.delete.title'),
+              description: [
+                item.headline,
+                t('web.notifications.delete.body'),
+                item.delivered
+                  ? t('web.notifications.delete.delivered')
+                  : t('web.notifications.delete.undelivered'),
+              ].join('\n\n'),
+            }
+          : {
+              title: t('notifications.deleteTitle', { title: item.headline }),
+              description: t('notifications.deleteDescription'),
+            }),
         confirmLabel: t('notifications.delete'),
         cancelLabel: t('notifications.cancel'),
         destructive: true,
@@ -262,7 +299,57 @@ export function Notifications(props: {
     },
   };
 
-  return (
+  const toSettings = () =>
+    void ctx
+      .openUrl(`${ctx.instance.origin}/settings/notifications`)
+      .catch((error) => Toast.error(errorText(error)));
+  const inWindow = () => {
+    const top = () => nav.routes().at(-1);
+    const openId = () => {
+      const route = top();
+      return route?.name === 'detail' || route?.name === 'history'
+        ? route.id
+        : null;
+    };
+    const inLog = memo(() => openId() !== null || top()?.name === 'log');
+    return (
+      <If
+        when={inLog()}
+        else={
+          <Stream
+            actions={actions}
+            section={section}
+            covered={ctx.host.covered}
+            onLog={() => nav.push({ name: 'log' })}
+            onSettings={toSettings}
+            window={(stream) => (
+              <TimelineWindow
+                ctx={ctx}
+                actions={actions}
+                stream={stream}
+                versionsOf={versionsOf}
+                closeVersions={() => versionsOf.set(null)}
+                onLog={() => nav.push({ name: 'log' })}
+                onSetUp={toSettings}
+              />
+            )}
+          />
+        }
+      >
+        {() => (
+          <LogWindow
+            ctx={ctx}
+            actions={actions}
+            open={openId}
+            onTimeline={() => nav.popToRoot()}
+            onSettings={toSettings}
+            onGone={() => nav.setRoutes([{ name: 'stream' }, { name: 'log' }])}
+          />
+        )}
+      </If>
+    );
+  };
+  const inPages = () => (
     <NavStack stack={nav}>
       {(route) => {
         switch (route.name) {
@@ -304,6 +391,7 @@ export function Notifications(props: {
       }}
     </NavStack>
   );
+  return <OnDesk desk={inWindow} else={inPages} />;
 }
 
 /** The quiet groups opened, by row key. */
@@ -319,6 +407,8 @@ function Stream(props: {
   covered: () => boolean;
   onLog: () => void;
   onSettings: () => void;
+  /** Draws it in a window on a desk. */
+  window?: (stream: StreamView) => JSX.Element;
 }) {
   const { actions } = props;
   const { state } = actions;
@@ -455,6 +545,34 @@ function Stream(props: {
 
   const unreadCount = () => marker()?.unreadCount ?? 0;
 
+  const inWindow = props.window;
+  if (inWindow)
+    return inWindow({
+      rows,
+      loading: state.loading,
+      hasEarlier: state.hasEarlier,
+      failed: () => state.loadFailed(),
+      reload: () => void state.reload(),
+      jumpCount: () =>
+        !jumped() && firstUnread() !== null ? unreadCount() : 0,
+      jumping,
+      jump: () => void jump(),
+      unread: unreadCount,
+      quietOpen,
+      thread: {
+        onLoadOlder: loadOlder,
+        get loadingOlder() {
+          return state.loadingEarlier();
+        },
+        onViewable: (keys) => {
+          viewable.set(keys);
+          if (keys.includes('unread')) jumped.set(true);
+        },
+        get scrollTo() {
+          return scrollTo();
+        },
+      },
+    });
   const findButton = titleSearch();
   return (
     <Page

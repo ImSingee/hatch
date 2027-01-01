@@ -95,7 +95,10 @@ const start = async (
       },
     },
   });
-  await shown.waitFor('label:Desk');
+  // A wide browser window has a menu bar, the others the sidebar or tabs.
+  await shown.waitUntil(
+    () => shown.shows('label:Desk') || shown.shows('text:Desk'),
+  );
   return shown;
 };
 
@@ -105,10 +108,13 @@ const mod = (platform: string) => (platform === 'macos' ? 'cmd+k' : 'ctrl+k');
 
 for (const platform of ['macos', 'windows', 'web'] as const)
   test(`opens an App by its name from the keyboard (${platform})`, async () => {
+    // The menu bar's button has the same name.
+    const field =
+      platform === 'web' ? 'role:dialog >> label:Search apps and pages' : FIELD;
     const ui = await start(platform);
     await ui.keyboard.press(mod(platform));
-    await ui.waitFor(FIELD);
-    await ui.type(FIELD, 'sowing');
+    await ui.waitFor(field);
+    await ui.type(field, 'sowing');
     await ui.keyboard.press('enter');
     await ui.waitUntil(() => calls(ui, 'apps.open').length === 1);
     // It has ⌘K to itself, which the host must know.
@@ -117,7 +123,7 @@ for (const platform of ['macos', 'windows', 'web'] as const)
       route: '',
       reserved: ['mod+k'],
     });
-    expect(ui.shows(FIELD)).toBe(false);
+    expect(ui.shows(field)).toBe(false);
   });
 
 test('names nothing an App does not keep', async () => {

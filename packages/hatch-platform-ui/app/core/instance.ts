@@ -33,6 +33,7 @@ import type {
   MessageMode,
   ServerBuild,
   ThemeChoice,
+  ThemeChange,
   ThemeSettings,
   ThemedApp,
 } from './account';
@@ -75,7 +76,7 @@ import type { LayoutRequest } from './dashboard-draft';
 import { readHandoff } from './handoff';
 import type { Handoff } from './handoff';
 import { messageParts } from './mentions';
-import type { AppMention, MessageText } from './mentions';
+import type { AppMention, MessageText, PendingFiles } from './mentions';
 import type { AppSummary } from './apps';
 import {
   answersToJson,
@@ -1306,15 +1307,14 @@ export class Instance {
 
   /** Makes `theme` the user's, or picks an accent (`''` for none). */
   async setTheme(
-    change: { theme: string } | { accent: string },
+    change: ThemeChange,
     signal?: AbortSignal,
   ): Promise<ThemeSettings> {
-    const input =
-      'theme' in change
-        ? { theme: change.theme }
-        : change.accent
-          ? { accent: change.accent }
-          : { clearAccent: true };
+    const input = !('accent' in change)
+      ? change
+      : change.accent
+        ? { accent: change.accent }
+        : { clearAccent: true };
     return readThemeSettings(
       await this.rpc('ThemeService', 'SetTheme', input, signal),
     );
@@ -1544,7 +1544,7 @@ export class Instance {
   async updatePendingMessage(
     sessionId: string,
     messageId: string,
-    change: MessageText | { mode: MessageMode },
+    change: (MessageText & PendingFiles) | { mode: MessageMode },
     signal?: AbortSignal,
   ): Promise<PendingResult> {
     return this.pendingResult(
@@ -1557,7 +1557,13 @@ export class Instance {
             'text' in change
               ? // As a new message: no text is no text part, so a message
                 // of files only stays one.
-                { content: messageParts(change) }
+                {
+                  content: messageParts(change),
+                  ...(change.images ? { images: change.images } : {}),
+                  ...(change.attachmentIds
+                    ? { attachmentIds: change.attachmentIds }
+                    : {}),
+                }
               : { mode: change.mode },
           ),
           signal,

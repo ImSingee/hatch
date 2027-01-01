@@ -24,6 +24,9 @@ import {
   signal,
 } from '@hatch/ui';
 import { SectionsContext } from '@hatch/ui/surfaces';
+import { DeskModeContext } from './desk-mode';
+import { AgentWindow } from './desk/AgentWindow';
+import { OnDesk } from './OnDesk';
 import { UiError } from '../core/errors';
 import { oneAtATime } from '../core/promises';
 import {
@@ -100,6 +103,8 @@ export function Agent(props: {
   onTaken?: (id: string) => void;
 }) {
   const { ctx } = props;
+  /** In a window on a desk the list holds all chats at once. */
+  const desk = DeskModeContext();
   const list = signal<SessionList>(EMPTY_LIST);
   const loading = signal(true);
   const loadingMore = signal(false);
@@ -111,7 +116,9 @@ export function Agent(props: {
   /** Whether some chats are not there yet for the search. */
   const searchingOn = computed(
     () =>
-      needle() !== '' && list().nextCursor !== null && olderFailed() === null,
+      (needle() !== '' || desk()) &&
+      list().nextCursor !== null &&
+      olderFailed() === null,
   );
   /** Follows the calendar: the headings name days from today. */
   const today = signal(calendarDay());
@@ -151,8 +158,11 @@ export function Agent(props: {
     });
   };
 
-  /** Whether the user sees the section: no App fills the screen over it. */
-  const watched = () => shown() && !ctx.host.covered();
+  /** In a narrow window on a desk, the list of chats covers the open one. */
+  const listCovers = signal(false);
+  /** Whether the user sees the open chat: no App fills the screen over it,
+   * and no list. */
+  const watched = () => shown() && !ctx.host.covered() && !listCovers();
   /** The open chat is read up to its latest change, while it shows. */
   const markOpenSeen = () => {
     if (!untracked(watched)) return;
@@ -220,7 +230,7 @@ export function Agent(props: {
     let stale = false;
     ctx.instance
       .listSessions({
-        limit: untracked(needle) ? SEARCH_PAGE : PAGE,
+        limit: untracked(needle) || untracked(desk) ? SEARCH_PAGE : PAGE,
         cursor,
       })
       .then((page) => {
@@ -388,6 +398,7 @@ export function Agent(props: {
     try {
       await ctx.instance.renameSession(row.id, next.slice(0, MAX_TITLE));
       renaming.set(null);
+      if (untracked(desk)) Toast.success(t('web.agent.sessions.renamed'));
       await refresh();
       // A rename changes the chat: what was read stays read, when nothing
       // but the rename changed (another device may have added a reply).
@@ -409,8 +420,17 @@ export function Agent(props: {
 
   const remove = async (row: Row) => {
     const confirmed = await AlertDialog.confirm({
-      title: t('agent.deleteTitle', { title: chatName(row) }),
-      description: t('agent.deleteDescription'),
+      ...(untracked(desk)
+        ? {
+            title: t('web.agent.sessions.deleteTitle'),
+            description: t('web.agent.sessions.deleteConfirm', {
+              title: chatName(row),
+            }),
+          }
+        : {
+            title: t('agent.deleteTitle', { title: chatName(row) }),
+            description: t('agent.deleteDescription'),
+          }),
       confirmLabel: t('agent.delete'),
       cancelLabel: t('agent.cancel'),
       destructive: true,
@@ -551,146 +571,180 @@ export function Agent(props: {
 
   const findButton = titleSearch();
   const sections = SectionsContext();
+  const opener = () => {
+    const id = openId();
+    return list().sessions.find((row) => row.id === id) ?? null;
+  };
+  const inWindow = () => (
+    <AgentWindow
+      chats={{
+        all: () => list().sessions,
+        loading,
+        failed: () => (list().sessions.length === 0 ? loadFailed() : null),
+        open: opener,
+        seeking: () => seeking() !== null && !search.quiet,
+        select,
+        create: () => create(),
+        rename: (row) => startRename({ ...row, unread: false }),
+        remove: (row) => void remove({ ...row, unread: false }),
+        today,
+      }}
+      onCovered={(covered) => listCovers.set(covered)}
+      start={() => <props.NewChat ctx={ctx} chat={newChat} asked={asked} />}
+      chat={() => (
+        <Each of={opened() ? [opened()!] : []} key={({ id }) => id}>
+          {(one) => (
+            <props.Chat
+              ctx={ctx}
+              chat={untracked(one).chat}
+              openApp={props.openApp}
+            />
+          )}
+        </Each>
+      )}
+    />
+  );
+  const inPage = () => (
+    <ListDetailPage
+      title={t('agent.title')}
+      actions={
+        <>
+          {findButton()}
+          <IconButton
+            icon={IconPlus}
+            label={t('agent.newChat')}
+            onPress={() => create()}
+          />
+        </>
+      }
+      items={rows()}
+      getKey={(row) => row.id}
+      group={(row) => {
+        today();
+        return dayTitle(row.updatedAt);
+      }}
+      search={{
+        value: query(),
+        onChange: searchFor,
+        label: t('agent.search'),
+        matches: (row) =>
+          chatName(row).toLocaleLowerCase(locale()).includes(needle()),
+      }}
+      notice={
+        needle() && olderFailed()
+          ? {
+              title: t('agent.searchIncomplete'),
+              description: errorText(olderFailed()),
+              action: {
+                label: t('app.retry'),
+                onPress: () => olderFailed.set(null),
+              },
+            }
+          : // Elsewhere it shows by the sections, which have no room for it
+            // at the bottom.
+            sections() === null && props.runnerOffline()
+            ? {
+                title: t('runner.offlineTitle'),
+                description: t('runner.offlineDescription'),
+                action: {
+                  label: t('runner.openStatus'),
+                  onPress: props.openRunner,
+                },
+              }
+            : undefined
+      }
+      loading={loading()}
+      loadingMore={loadingMore() || searchingOn()}
+      onEndReached={() => {
+        if (!needle()) more();
+      }}
+      selectedKey={selected()}
+      onSelect={select}
+      empty={
+        loadFailed() && list().sessions.length === 0
+          ? {
+              icon: IconAlertTriangle,
+              title: t('agent.loadFailed'),
+              description: errorText(loadFailed()),
+              action: {
+                label: t('app.retry'),
+                onPress: () => void refresh(),
+              },
+            }
+          : needle() && list().sessions.length > 0
+            ? {
+                icon: IconMessages,
+                title: t('agent.noMatchTitle'),
+                description: t('agent.noMatchDescription'),
+                compact: true,
+              }
+            : {
+                icon: IconMessages,
+                title: t('agent.emptyTitle'),
+                description: t('agent.emptyDescription'),
+                action: {
+                  label: t('agent.newChat'),
+                  onPress: () => create(),
+                },
+              }
+      }
+      renderItem={(row) => ({
+        title: chatName(row),
+        value: clockTime(row.updatedAt),
+        status: chatStatus(row),
+        badge: row.unread
+          ? { label: t('agent.unread'), tone: 'accent' }
+          : undefined,
+        swipeActions: [
+          {
+            label: t('agent.rename'),
+            icon: IconPencil,
+            onPress: () => startRename(row),
+          },
+          {
+            label: t('agent.delete'),
+            icon: IconTrash,
+            destructive: true,
+            onPress: () => void remove(row),
+          },
+        ],
+        menu: [
+          {
+            label: t('agent.rename'),
+            icon: IconPencil,
+            onSelect: () => startRename(row),
+          },
+          'separator',
+          {
+            label: t('agent.delete'),
+            icon: IconTrash,
+            destructive: true,
+            onSelect: () => void remove(row),
+          },
+        ],
+      })}
+      start={{
+        title: t('agent.newChat'),
+        open: starting(),
+        onClose: () => starting.set(false),
+        render: () => <props.NewChat ctx={ctx} chat={newChat} asked={asked} />,
+      }}
+      // Looking again leaves what shows: the user may be writing there.
+      detailLoading={seeking() !== null && !search.quiet}
+      detailTitle={chatName}
+      detailScroll={false}
+      renderDetail={(row) => (
+        <Each of={chatOf(row().id)}>
+          {(chat) => (
+            <props.Chat ctx={ctx} chat={chat()} openApp={props.openApp} />
+          )}
+        </Each>
+      )}
+    />
+  );
   return (
     <>
-      <ListDetailPage
-        title={t('agent.title')}
-        actions={
-          <>
-            {findButton()}
-            <IconButton
-              icon={IconPlus}
-              label={t('agent.newChat')}
-              onPress={() => create()}
-            />
-          </>
-        }
-        items={rows()}
-        getKey={(row) => row.id}
-        group={(row) => {
-          today();
-          return dayTitle(row.updatedAt);
-        }}
-        search={{
-          value: query(),
-          onChange: searchFor,
-          label: t('agent.search'),
-          matches: (row) =>
-            chatName(row).toLocaleLowerCase(locale()).includes(needle()),
-        }}
-        notice={
-          needle() && olderFailed()
-            ? {
-                title: t('agent.searchIncomplete'),
-                description: errorText(olderFailed()),
-                action: {
-                  label: t('app.retry'),
-                  onPress: () => olderFailed.set(null),
-                },
-              }
-            : // Elsewhere it shows by the sections, which have no room for it
-              // at the bottom.
-              sections() === null && props.runnerOffline()
-              ? {
-                  title: t('runner.offlineTitle'),
-                  description: t('runner.offlineDescription'),
-                  action: {
-                    label: t('runner.openStatus'),
-                    onPress: props.openRunner,
-                  },
-                }
-              : undefined
-        }
-        loading={loading()}
-        loadingMore={loadingMore() || searchingOn()}
-        onEndReached={() => {
-          if (!needle()) more();
-        }}
-        selectedKey={selected()}
-        onSelect={select}
-        empty={
-          loadFailed() && list().sessions.length === 0
-            ? {
-                icon: IconAlertTriangle,
-                title: t('agent.loadFailed'),
-                description: errorText(loadFailed()),
-                action: {
-                  label: t('app.retry'),
-                  onPress: () => void refresh(),
-                },
-              }
-            : needle() && list().sessions.length > 0
-              ? {
-                  icon: IconMessages,
-                  title: t('agent.noMatchTitle'),
-                  description: t('agent.noMatchDescription'),
-                  compact: true,
-                }
-              : {
-                  icon: IconMessages,
-                  title: t('agent.emptyTitle'),
-                  description: t('agent.emptyDescription'),
-                  action: {
-                    label: t('agent.newChat'),
-                    onPress: () => create(),
-                  },
-                }
-        }
-        renderItem={(row) => ({
-          title: chatName(row),
-          value: clockTime(row.updatedAt),
-          status: chatStatus(row),
-          badge: row.unread
-            ? { label: t('agent.unread'), tone: 'accent' }
-            : undefined,
-          swipeActions: [
-            {
-              label: t('agent.rename'),
-              icon: IconPencil,
-              onPress: () => startRename(row),
-            },
-            {
-              label: t('agent.delete'),
-              icon: IconTrash,
-              destructive: true,
-              onPress: () => void remove(row),
-            },
-          ],
-          menu: [
-            {
-              label: t('agent.rename'),
-              icon: IconPencil,
-              onSelect: () => startRename(row),
-            },
-            'separator',
-            {
-              label: t('agent.delete'),
-              icon: IconTrash,
-              destructive: true,
-              onSelect: () => void remove(row),
-            },
-          ],
-        })}
-        start={{
-          title: t('agent.newChat'),
-          open: starting(),
-          onClose: () => starting.set(false),
-          render: () => (
-            <props.NewChat ctx={ctx} chat={newChat} asked={asked} />
-          ),
-        }}
-        // Looking again leaves what shows: the user may be writing there.
-        detailLoading={seeking() !== null && !search.quiet}
-        detailTitle={chatName}
-        detailScroll={false}
-        renderDetail={(row) => (
-          <Each of={chatOf(row().id)}>
-            {(chat) => (
-              <props.Chat ctx={ctx} chat={chat()} openApp={props.openApp} />
-            )}
-          </Each>
-        )}
-      />
+      <OnDesk desk={inWindow} else={inPage} />
       <Dialog
         open={renaming() !== null}
         onOpenChange={(open) => {

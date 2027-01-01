@@ -1,30 +1,30 @@
 /** The notification settings' destinations, and the groups that join them. */
-import { signal, untracked } from 'nsh';
+import { View, signal, untracked } from 'nsh';
 import type { Signal } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
-  Button,
   Checkbox,
   Each,
+  Badge,
+  Combobox,
   IconApps,
+  IconButton,
   IconDeviceMobile,
   IconKey,
   IconLink,
   IconPencil,
-  IconPlus,
   IconSend,
   IconTrash,
   IconUsers,
+  If,
   List,
   ListItem,
   Menu,
   Row,
-  Section,
   Stack,
   Switch,
   Text,
-  TextArea,
   TextField,
 } from '@hatch/ui';
 import { currentPane } from '@hatch/ui/surfaces';
@@ -33,6 +33,14 @@ import { webAddress } from '../core/notification-settings';
 import type { Destination, Group } from '../core/notification-settings';
 import { destinationOptions } from './delivery-parts';
 import type { DeliverySection } from './delivery-parts';
+import { SigningSecret } from './desk/Secret';
+import { Rich, Words } from './desk/parts';
+import type { Ctx } from './context';
+import { AddButton } from './desk/AddButton';
+import { DestinationsTable, GroupsTable, NothingYet } from './desk/delivery';
+import { RedIconButton } from './desk/kit';
+import { SettingsSection } from './desk/settings';
+import { OnDesk } from './OnDesk';
 import { EditForm, EditWindow } from './EditWindow';
 import { showOnce, unsure } from './once';
 
@@ -52,9 +60,16 @@ function about({ type, device, url, app, edits, answers }: Destination) {
         device.sandbox && t('delivery.developmentBuild'),
       ]
     : type === 'webhook'
-      ? [url, edits && t('delivery.edits')]
+      ? [
+          edits
+            ? t('web.notifications.destinations.webhookWithEdits', {
+                url: url ?? '',
+              })
+            : url,
+        ]
       : app?.accepting
         ? [
+            t('web.notifications.destinationType.app'),
             app.slug && `/app/${app.slug}`,
             edits && t('delivery.receivesEdits'),
             answers && t('delivery.acceptsAnswers'),
@@ -86,9 +101,10 @@ function problems({ device, lastError }: Destination): string[] {
 const icon = (type: string) =>
   type === 'device' ? IconDeviceMobile : type === 'app' ? IconApps : IconLink;
 
-const secret = (name: string, value: string, description: () => string) => ({
+const secret = (name: string, value: string, replaced: boolean) => ({
   title: () => t('delivery.secretTitle', { name }),
-  description,
+  description: () =>
+    replaced ? t('delivery.secretRotated') : t('delivery.secretOnce'),
   value,
   copy: () => t('delivery.copySecret'),
   copied: () => t('delivery.secretCopied'),
@@ -96,6 +112,31 @@ const secret = (name: string, value: string, description: () => string) => ({
   more: () => [
     { label: t('delivery.signingTitle'), text: t('delivery.signing') },
   ],
+  desk: {
+    title: () =>
+      replaced
+        ? t('web.notifications.webhook.newSecret')
+        : t('web.notifications.webhook.added'),
+    body: (ctx: Ctx) => (
+      <SigningSecret
+        ctx={ctx}
+        secret={value}
+        lead={
+          replaced ? (
+            <Words>{t('web.notifications.webhook.secretRotated')}</Words>
+          ) : (
+            <Rich
+              mono={['header']}
+              text={t('web.notifications.webhook.signing').replace(
+                '<signed/>',
+                '<code><x-hatch-timestamp>.<body></code>',
+              )}
+            />
+          )
+        }
+      />
+    ),
+  },
 });
 
 export function Destinations(props: DeliverySection) {
@@ -119,7 +160,7 @@ export function Destinations(props: DeliverySection) {
             secret(
               one.name,
               await requests.destinations.newSecret(one.id),
-              () => t('delivery.secretRotated'),
+              true,
             ),
           ),
           () => t('delivery.secretUnsure', { name: one.name }),
@@ -141,7 +182,7 @@ export function Destinations(props: DeliverySection) {
         one.id,
         t('delivery.removeFailed'),
         () => requests.destinations.remove(one.id),
-        t('delivery.removed'),
+        t('web.notifications.destinations.removed'),
       );
   };
   const menu = (one: Destination): MenuEntry[] => [
@@ -161,7 +202,7 @@ export function Destinations(props: DeliverySection) {
       ? [
           {
             icon: IconPencil,
-            label: t('delivery.rename'),
+            label: t('web.common.rename'),
             onSelect: () => renaming.set(one),
           },
         ]
@@ -170,7 +211,7 @@ export function Destinations(props: DeliverySection) {
       ? [
           {
             icon: IconPencil,
-            label: t('delivery.editWebhook'),
+            label: t('web.common.edit'),
             onSelect: () => webhook.set({ of: one }),
           },
           {
@@ -195,62 +236,83 @@ export function Destinations(props: DeliverySection) {
 
   const pane = currentPane();
   return (
-    <Section
+    <SettingsSection
       title={t('delivery.destinations')}
       description={t('delivery.destinationsText')}
       actions={
-        <Button
-          size="sm"
-          icon={IconPlus}
+        <AddButton
           label={t('delivery.addWebhook')}
           onPress={() => webhook.set({ of: null })}
         />
       }
     >
-      <List
-        items={value().destinations}
-        getKey={({ id }) => id}
-        empty={t('delivery.noDestinations')}
-        renderItem={(one) => (
-          <ListItem
-            icon={icon(one().type)}
-            title={one().name}
-            // What is wrong comes first: a phone has room for six lines.
-            description={[
-              ...problems(one()),
-              about(one()),
-              one().device?.onlyApp &&
-                t('delivery.onlyApp', { app: one().device?.onlyApp ?? '' }),
-            ]
-              .filter((line) => line)
-              .join('\n')}
-            wrap
-            badge={
-              pane.width() >= 640 && problems(one()).length > 0
-                ? { label: t('delivery.problem'), tone: 'warning' }
-                : undefined
-            }
-            disabled={control.work.busy(one().id)}
-            menu={menu(one())}
-            control={
-              <Row gap="xs" align="center">
-                <Switch
-                  label={t('delivery.use', { name: one().name })}
-                  labelHidden
-                  checked={one().enabled}
-                  disabled={control.work.busy(one().id)}
-                  onChange={(on) =>
-                    void control.turn('destinations', one().id, on, () =>
-                      requests.destinations.enable(one().id, on),
-                    )
-                  }
-                />
-                <Menu
-                  label={t('delivery.menu', { name: one().name })}
-                  items={menu(one())}
-                />
-              </Row>
-            }
+      <OnDesk
+        desk={() => (
+          <If
+            when={value().destinations.length > 0}
+            else={<NothingYet>{t('delivery.noDestinations')}</NothingYet>}
+          >
+            <DestinationsTable
+              rows={value().destinations}
+              about={about}
+              problems={problems}
+              menu={menu}
+              busy={control.work.busy}
+              onSwitch={({ id }, on) =>
+                void control.turn('destinations', id, on, () =>
+                  requests.destinations.enable(id, on),
+                )
+              }
+            />
+          </If>
+        )}
+        else={() => (
+          <List
+            items={value().destinations}
+            getKey={({ id }) => id}
+            empty={t('delivery.noDestinations')}
+            renderItem={(one) => (
+              <ListItem
+                icon={icon(one().type)}
+                title={one().name}
+                // What is wrong comes first: a phone has room for six lines.
+                description={[
+                  ...problems(one()),
+                  about(one()),
+                  one().device?.onlyApp &&
+                    t('delivery.onlyApp', { app: one().device?.onlyApp ?? '' }),
+                ]
+                  .filter((line) => line)
+                  .join('\n')}
+                wrap
+                badge={
+                  pane.width() >= 640 && problems(one()).length > 0
+                    ? { label: t('delivery.problem'), tone: 'warning' }
+                    : undefined
+                }
+                disabled={control.work.busy(one().id)}
+                menu={menu(one())}
+                control={
+                  <Row gap="xs" align="center">
+                    <Switch
+                      label={t('delivery.use', { name: one().name })}
+                      labelHidden
+                      checked={one().enabled}
+                      disabled={control.work.busy(one().id)}
+                      onChange={(on) =>
+                        void control.turn('destinations', one().id, on, () =>
+                          requests.destinations.enable(one().id, on),
+                        )
+                      }
+                    />
+                    <Menu
+                      label={t('delivery.menu', { name: one().name })}
+                      items={menu(one())}
+                    />
+                  </Row>
+                }
+              />
+            )}
           />
         )}
       />
@@ -258,7 +320,6 @@ export function Destinations(props: DeliverySection) {
         of={renaming}
         unsaved={control.unsaved}
         title={() => t('delivery.rename')}
-        description={() => t('delivery.renameText')}
         size="sm"
       >
         {(one, edit) => (
@@ -280,6 +341,7 @@ export function Destinations(props: DeliverySection) {
               autoFocus
               name="name"
               label={t('delivery.name')}
+              description={t('delivery.renameText')}
               required
               maxLength={MAX_NAME}
             />
@@ -324,7 +386,7 @@ export function Destinations(props: DeliverySection) {
               return of
                 ? control.save(
                     () => requests.destinations.changeWebhook(of, draft),
-                    t('delivery.saved'),
+                    t('web.notifications.webhook.updated'),
                   )
                 : control.add(
                     () =>
@@ -332,7 +394,7 @@ export function Destinations(props: DeliverySection) {
                         secret(
                           draft.name,
                           await requests.destinations.addWebhook(draft),
-                          () => t('delivery.secretOnce'),
+                          false,
                         ),
                       ),
                     t('delivery.webhookUnsure'),
@@ -357,7 +419,7 @@ export function Destinations(props: DeliverySection) {
               required
               maxLength={MAX_URL}
             />
-            <Switch
+            <Checkbox
               name="edits"
               label={t('delivery.sendEdits')}
               description={t('delivery.sendEditsText')}
@@ -365,7 +427,7 @@ export function Destinations(props: DeliverySection) {
           </EditForm>
         )}
       </EditWindow>
-    </Section>
+    </SettingsSection>
   );
 }
 
@@ -393,7 +455,7 @@ export function Groups(props: DeliverySection) {
         group.id,
         t('delivery.deleteFailed'),
         () => requests.groups.remove(group.id),
-        t('delivery.deleted'),
+        t('web.notifications.groups.deleted'),
       );
   };
   const menu = (group: Group): MenuEntry[] => [
@@ -410,44 +472,80 @@ export function Groups(props: DeliverySection) {
     },
   ];
   return (
-    <Section
+    <SettingsSection
       title={t('delivery.groups')}
       description={t('delivery.groupsText')}
       actions={
-        <Button
-          size="sm"
-          icon={IconPlus}
+        <AddButton
           label={t('delivery.newGroup')}
           onPress={() => editing.set({ of: null })}
         />
       }
     >
-      <List
-        items={value().groups}
-        getKey={({ id }) => id}
-        empty={t('delivery.noGroups')}
-        renderItem={(group) => (
-          <ListItem
-            icon={IconUsers}
-            title={group().name}
-            description={[
-              group().description,
-              members(group()),
-              group().addsDevices && t('delivery.addsDevices'),
-            ]
-              .filter((line) => line)
-              .join('\n')}
-            wrap
-            chevron={false}
-            disabled={control.work.busy(group().id)}
-            menu={menu(group())}
-            control={
-              <Menu
-                label={t('delivery.menu', { name: group().name })}
-                items={menu(group())}
+      <OnDesk
+        desk={() => (
+          <If
+            when={value().groups.length > 0}
+            else={<NothingYet>{t('delivery.noGroups')}</NothingYet>}
+          >
+            <GroupsTable
+              rows={value().groups}
+              nameOf={(id) =>
+                value().destinations.find((one) => one.id === id)?.name
+              }
+              busy={control.work.busy}
+              actions={(group) => (
+                <View class="flex-row items-center gap-1">
+                  <IconButton
+                    size="sm"
+                    icon={IconPencil}
+                    label={t('web.notifications.editName', {
+                      name: group().name,
+                    })}
+                    onPress={() => editing.set({ of: untracked(group) })}
+                  />
+                  <RedIconButton
+                    icon={IconTrash}
+                    label={t('web.notifications.deleteName', {
+                      name: group().name,
+                    })}
+                    disabled={control.work.busy(group().id)}
+                    onPress={() => void remove(untracked(group))}
+                  />
+                </View>
+              )}
+            />
+          </If>
+        )}
+        else={() => (
+          <List
+            items={value().groups}
+            getKey={({ id }) => id}
+            empty={t('delivery.noGroups')}
+            renderItem={(group) => (
+              <ListItem
+                icon={IconUsers}
+                title={group().name}
+                description={[
+                  group().description,
+                  members(group()),
+                  group().addsDevices && t('delivery.addsDevices'),
+                ]
+                  .filter((line) => line)
+                  .join('\n')}
+                wrap
+                chevron={false}
+                disabled={control.work.busy(group().id)}
+                menu={menu(group())}
+                control={
+                  <Menu
+                    label={t('delivery.menu', { name: group().name })}
+                    items={menu(group())}
+                  />
+                }
+                onPress={() => editing.set({ of: group() })}
               />
-            }
-            onPress={() => editing.set({ of: group() })}
+            )}
           />
         )}
       />
@@ -481,11 +579,11 @@ export function Groups(props: DeliverySection) {
                     addsDevices: values.addsDevices === true,
                   });
                 return of
-                  ? control.save(save, t('delivery.saved'))
+                  ? control.save(save, t('web.notifications.groups.updated'))
                   : control.add(
                       save,
                       t('delivery.addUnsure'),
-                      t('delivery.saved'),
+                      t('web.notifications.groups.created'),
                     );
               }}
             >
@@ -498,7 +596,7 @@ export function Groups(props: DeliverySection) {
                 required
                 maxLength={MAX_NAME}
               />
-              <TextArea
+              <TextField
                 name="description"
                 label={t('delivery.descriptionLabel')}
                 maxLength={MAX_DESCRIPTION}
@@ -513,7 +611,7 @@ export function Groups(props: DeliverySection) {
           );
         }}
       </EditWindow>
-    </Section>
+    </SettingsSection>
   );
 }
 
@@ -525,40 +623,68 @@ function Members(props: {
   const { chosen } = props;
   const options = () => destinationOptions(props.value().destinations);
   const types = () => [...new Set(options().map(({ group }) => group ?? ''))];
+  const nameOf = (id: string) =>
+    options().find((one) => one.value === id)?.label ??
+    t('web.notifications.groups.removedMember');
   return (
-    <Stack gap="md" align="stretch">
-      <Text weight="strong">{t('delivery.destinations')}</Text>
-      {types().length > 0 ? null : (
-        <Text size="sm" tone="muted">
-          {t('delivery.noTargets')}
-        </Text>
+    <OnDesk
+      desk={() => (
+        <View class="gap-2 self-stretch">
+          <Combobox
+            label={t('delivery.destinations')}
+            multiple
+            placeholder={t('web.notifications.groups.chooseDestinations')}
+            options={options()}
+            value={chosen()}
+            onChange={chosen.set}
+          />
+          <If when={chosen().length > 0}>
+            <View class="flex-row flex-wrap gap-1.5">
+              <Each of={chosen()} key={(id) => id}>
+                {(id) => <Badge label={nameOf(id())} />}
+              </Each>
+            </View>
+          </If>
+        </View>
       )}
-      <Each of={types()} key={(type) => type}>
-        {(type) => (
-          <Stack gap="sm" align="stretch">
+      else={() => (
+        <Stack gap="md" align="stretch">
+          <Text weight="strong">{t('delivery.destinations')}</Text>
+          {types().length > 0 ? null : (
             <Text size="sm" tone="muted">
-              {type()}
+              {t('delivery.noTargets')}
             </Text>
-            <Each
-              of={options().filter(({ group }) => group === type())}
-              key={({ value }) => value}
-            >
-              {(one) => (
-                <Checkbox
-                  label={one().label}
-                  disabled={one().disabled}
-                  checked={chosen().includes(one().value)}
-                  onChange={(on) => {
-                    const id = untracked(one).value;
-                    const others = untracked(chosen).filter((it) => it !== id);
-                    chosen.set(on ? [...others, id] : others);
-                  }}
-                />
-              )}
-            </Each>
-          </Stack>
-        )}
-      </Each>
-    </Stack>
+          )}
+          <Each of={types()} key={(type) => type}>
+            {(type) => (
+              <Stack gap="sm" align="stretch">
+                <Text size="sm" tone="muted">
+                  {type()}
+                </Text>
+                <Each
+                  of={options().filter(({ group }) => group === type())}
+                  key={({ value }) => value}
+                >
+                  {(one) => (
+                    <Checkbox
+                      label={one().label}
+                      disabled={one().disabled}
+                      checked={chosen().includes(one().value)}
+                      onChange={(on) => {
+                        const id = untracked(one).value;
+                        const others = untracked(chosen).filter(
+                          (it) => it !== id,
+                        );
+                        chosen.set(on ? [...others, id] : others);
+                      }}
+                    />
+                  )}
+                </Each>
+              </Stack>
+            )}
+          </Each>
+        </Stack>
+      )}
+    />
   );
 }

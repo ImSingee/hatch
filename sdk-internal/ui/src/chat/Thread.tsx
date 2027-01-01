@@ -8,11 +8,13 @@ import {
   untracked,
 } from 'nsh';
 import type { JSX, ListRef } from 'nsh';
+import { Button as BaseButton } from 'nsh/base';
 import { Each, If } from '../core/control';
 import { byLook, mobileLook } from '../core/env';
 import { CHAT_FOLLOW_THRESHOLD } from '../core/metrics';
 import { heldLoad } from '../display/List';
 import { Spinner } from '../display/Spinner';
+import { Glyph } from '../icons/Icon';
 import { IconChevronDown, IconChevronUp } from '../icons/icons.gen';
 import { Button } from '../input/Button';
 import { KeepPlaceContext } from './keep-place';
@@ -49,6 +51,11 @@ export type ChatThreadProps<T> = {
    * request (a new object) scrolls once, when that message is listed.
    * `animated: false` goes there at once. */
   scrollTo?: { key: string; animated?: boolean } | null;
+  /** Where messages shorter than the thread rest: at its `end`, next to the
+   * composer (default), or at its `start`. */
+  rest?: 'start' | 'end';
+  /** The widest the messages get, in points. */
+  maxWidth?: number;
 };
 
 /**
@@ -190,7 +197,7 @@ function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
       contentStyle={list.contentStyle()}
       each={props.items}
       keyExtractor={(item) => props.getKey(item)}
-      alignment="bottom"
+      alignment={untracked(() => props.rest) === 'start' ? 'top' : 'bottom'}
       initialScrollAtEnd
       maintainVisibleContentPosition={{
         autoscrollToBottomThreshold: CHAT_FOLLOW_THRESHOLD,
@@ -209,7 +216,10 @@ function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
       {(item) => (
         // A cell is reused for other messages: each message gets a row of
         // its own, so a recycled cell never shows another's state.
-        <View class="w-full max-w-3xl self-center px-4">
+        <View
+          class="w-full max-w-3xl self-center px-4"
+          style={{ maxWidth: props.maxWidth }}
+        >
           <Each of={[item()]} key={props.getKey}>
             {(value) => (
               <KeepPlaceContext.Provider
@@ -266,6 +276,8 @@ export type ChatMessageProps = {
     onToggle: () => void;
     /** What the button says: "Show all", "Show less". */
     labels: { open: string; close: string };
+    /** The button is a chevron at the end of the bubble. */
+    inside?: boolean;
   };
   /** The reply is still arriving: Markdown its end leaves open shows as
    * if closed, and a caret marks where the text grows. */
@@ -423,8 +435,25 @@ function Folded(props: {
             {props.children}
           </View>
         </View>
+        <If when={long() && props.fold?.inside ? props.fold : undefined}>
+          {(fold) => (
+            <BaseButton
+              class="h-7 items-center justify-center self-stretch rounded-(--radius-sm) focus-visible:outline-2 focus-visible:outline-primary-foreground"
+              accessibilityLabel={
+                fold().open ? fold().labels.close : fold().labels.open
+              }
+              onPress={() => keepPlace(() => fold().onToggle(), fold().open)}
+            >
+              <Glyph
+                icon={fold().open ? IconChevronUp : IconChevronDown}
+                size="sm"
+                color="primary-foreground"
+              />
+            </BaseButton>
+          )}
+        </If>
       </View>
-      <If when={long() ? props.fold : undefined}>
+      <If when={long() && !props.fold?.inside ? props.fold : undefined}>
         {(fold) => (
           <Button
             label={fold().open ? fold().labels.close : fold().labels.open}

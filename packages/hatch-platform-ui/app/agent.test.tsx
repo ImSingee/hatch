@@ -261,7 +261,7 @@ test('searches the chats that are not listed yet too', async () => {
   await app.press('text:Agent');
   await app.waitFor('text:Chat 175');
   await app.press('text:Chat 175');
-  await app.waitFor('text:Ask the Agent');
+  await app.waitFor('text:Describe an app to build');
   await app.type('label:Search chats', 'CHAT 7');
   await app.waitFor('text:Chat 70');
   // The last page does not come: what is there shows, and it can be asked
@@ -273,7 +273,7 @@ test('searches the chats that are not listed yet too', async () => {
   await app.waitFor('text:Chat 7');
   expect(app.shows('text:Older chats could not be searched')).toBe(false);
   // The open chat stays, though the search leaves it out.
-  expect(app.shows('text:Ask the Agent')).toBe(true);
+  expect(app.shows('text:Describe an app to build')).toBe(true);
   // So does the search when a link (the browser's back too) goes to a chat
   // it leaves out, or to the list.
   await app.host.send('hatch.host.link.open', { path: '/agent/c174' });
@@ -299,7 +299,7 @@ test('renames and deletes a chat from its menu, keeping the open chat', async ()
   });
   await app.waitFor('text:Chat 3');
   await app.press('text:Chat 3');
-  await app.waitFor('text:Ask the Agent');
+  await app.waitFor('text:Describe an app to build');
   await app.rightClick('label:/^Chat 1,/');
   await app.press('label:Rename');
   await app.waitFor('text:Rename chat');
@@ -309,7 +309,7 @@ test('renames and deletes a chat from its menu, keeping the open chat', async ()
   await app.waitFor('text:Seed swap');
   expect(chats.find((chat) => chat.id === 'c1')?.title).toBe('Seed swap');
   // The open chat stayed open.
-  expect(app.shows('text:Ask the Agent')).toBe(true);
+  expect(app.shows('text:Describe an app to build')).toBe(true);
   // The first row menu has finished closing.
   await app.waitUntil(() => !app.shows('text:Rename'));
   await app.rightClick('label:/^Chat 2,/');
@@ -502,7 +502,7 @@ for (const platform of ['macos', 'windows', 'web', 'ios', 'android'] as const) {
     ]);
     // The question went with the answer; nothing kept reconnecting.
     await app.waitUntil(() => !app.shows('text:Which platforms first?'));
-    expect(app.shows('text:Reconnecting…')).toBe(false);
+    expect(app.shows('text:Reconnecting to the agent…')).toBe(false);
   });
 }
 
@@ -542,7 +542,7 @@ test('stops following a run the instance no longer has', async () => {
   chat.activity = 'idle';
   await app.wait(3000);
   expect(events()).toBe(1);
-  expect(app.shows('text:Reconnecting…')).toBe(false);
+  expect(app.shows('text:Reconnecting to the agent…')).toBe(false);
   // The composer is free again.
   expect(app.shows('label:Send')).toBe(true);
 });
@@ -1024,8 +1024,8 @@ test('opens a chat it created even when the list read after it fails', async () 
   });
   await app.waitFor('text:Seed swap');
   await startChat(app);
-  await app.waitFor('text:Ask the Agent');
-  expect(app.shows('text:Untitled chat')).toBe(true);
+  await app.waitFor('text:Describe an app to build');
+  expect(app.shows('text:New chat')).toBe(true);
 });
 
 test('follows the run again once the host replaces a refused token', async () => {
@@ -1210,7 +1210,7 @@ test('opens the list in the browser once the open chat was deleted elsewhere', a
   };
   await app.waitFor('text:Chat 2');
   await app.press('text:Chat 2');
-  await app.waitFor('text:Ask the Agent');
+  await app.waitFor('text:Describe an app to build');
   expect(await browser()).toEqual(['/agent/c2']);
   chats.shift();
   await app.clock?.runFor(10_000);
@@ -1246,6 +1246,32 @@ test('keeps a reply unread while the Apps section shows', async () => {
   expect(seen()).toBe(at(5));
   // Back to the Agent, the open chat shows what it has: it is read.
   await app.press('label:Agent');
+  await app.waitUntil(() => seen() === at(9));
+});
+
+test('keeps a reply unread while the list of a narrow window covers its chat', async () => {
+  const chat = quietChat();
+  const app = await open('./main.tsx', {
+    platform: 'web',
+    width: 700,
+    height: 760,
+    network: instance([chat]).network,
+    host: host(),
+    clock: {},
+  });
+  await app.press('label:Open chats');
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  const seen = () => JSON.parse(app.storage()[READ_KEY]).seen[chat.id];
+  await app.waitUntil(() => seen() === at(5));
+  await app.press('label:Open chats');
+  const before = listReads(app);
+  chat.updatedAt = at(9);
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(() => listReads(app) > before);
+  await app.wait(100);
+  expect(seen()).toBe(at(5));
+  await app.press('label:Open chats');
   await app.waitUntil(() => seen() === at(9));
 });
 
@@ -2178,7 +2204,7 @@ test('gives the Agent the environment values it asks for, and keeps them nowhere
   await app.type('label:SEED_REGION', REGION);
   // The Agent asked for the region in plain text: it would be shared.
   await app.waitFor(
-    'text:2 variables will be saved. 1 value will be shared with the AI and kept in the chat history.',
+    'text:2 variables will be saved. 1 value will be shared with the AI in plaintext and retained in the chat history.',
   );
   await app.press('label:Keep SEED_REGION private');
   await app.press('text:Save values');
@@ -2687,12 +2713,12 @@ test('says a value named like a built-in is shared when it is', async () => {
   await app.type('label:toString', 'invented-hook');
   expect(
     app.shows(
-      'text:1 variable will be saved. 1 value will be shared with the AI and kept in the chat history.',
+      'text:1 variable will be saved. 1 value will be shared with the AI in plaintext and retained in the chat history.',
     ),
   ).toBe(true);
   expect(
     app.shows(
-      'text:This plain value is sent to the AI and kept in the chat history.',
+      'text:This plaintext value will be sent to the AI and retained in the chat history.',
     ),
   ).toBe(true);
 });
@@ -3058,14 +3084,14 @@ test('keeps a chat the user starts while a link still looks for its own', async 
   // still until the test moves it past the page.
   app.clock?.pause();
   await startChat(app);
-  await app.waitFor('text:Ask the Agent');
+  await app.waitFor('text:Describe an app to build');
   // The page comes; the search, ended, reads no further: the new chat
   // stays open.
   const reads = listReads(app);
   await app.clock?.runFor(1_000);
   await app.clock?.runFor(100);
   expect(listReads(app)).toBe(reads);
-  expect(app.shows('text:Ask the Agent')).toBe(true);
+  expect(app.shows('text:Describe an app to build')).toBe(true);
   expect(app.shows('text:What do you want to build?')).toBe(false);
 });
 
@@ -4056,7 +4082,7 @@ for (const platform of ['web', 'macos', 'ios', 'android'] as const)
     expect(app.shows('label:Water the beds, water')).toBe(false);
     // The end of the thread stays in view, for all that folded above it.
     const inThread = (what: string) => {
-      const thread = app.layout('label:Conversation')!;
+      const thread = app.layout('label:Chats')!;
       const row = app.layout(what);
       return (
         row !== null &&
@@ -4212,16 +4238,16 @@ test('a long message of the user shows in part, and stays open once opened', asy
     host: host(),
   });
   await openChat(app);
-  await app.press('label:Show all');
-  await app.waitFor('label:Show less');
+  await app.press('label:Expand message');
+  await app.waitFor('label:Collapse message');
   // Far away its row goes; made again, it is as the user left it.
-  await app.scroll('label:Conversation', -4000);
+  await app.scroll('label:Chats', -4000);
   await app.waitFor('text:Note 0');
-  await app.waitUntil(() => app.layout('label:Show less') === null);
-  await app.scroll('label:Conversation', 4000);
+  await app.waitUntil(() => app.layout('label:Collapse message') === null);
+  await app.scroll('label:Chats', 4000);
   await app.waitFor('text:Swapped.');
-  await app.waitFor('label:Show less');
-  expect(app.shows('label:Show all')).toBe(false);
+  await app.waitFor('label:Collapse message');
+  expect(app.shows('label:Expand message')).toBe(false);
 });
 
 /** A chat of some notes, and a reply whose one step prints a lot. */
@@ -4298,9 +4324,9 @@ test('a short thread lets go of the blank space scrolled out of view', async () 
   await app.waitFor(step);
   await app.press(step);
   await app.waitFor('text:Output');
-  const top = app.layout('label:Conversation')!.y;
+  const top = app.layout('label:Chats')!.y;
   expect(app.layout('text:Note 0')!.y).toBeGreaterThan(top + 200);
-  await app.scroll('label:Conversation', 2000);
+  await app.scroll('label:Chats', 2000);
   await app.wait(300);
   // What is left fits, and starts at the top.
   expect(app.shows('text:Request')).toBe(true);
@@ -4624,7 +4650,7 @@ test('makes a new chat with its first message, and once', async () => {
   await app.waitFor('text:Could not start a chat');
   expect(app.value('label:Message')).toBe('A daily habit tracker');
   await app.press('label:Send');
-  await app.waitFor('text:Ask the Agent');
+  await app.waitFor('text:Describe an app to build');
   expect(server.made).toEqual(['n1']);
   const sends = runStarts(app);
   expect(sends).toHaveLength(3);
@@ -4652,11 +4678,11 @@ test('makes another chat once the one of a failed start is opened', async () => 
   await startChat(app);
   await app.waitFor('text:Could not start a chat');
   await app.clock?.runFor(10_000);
-  await app.waitFor('text:Untitled chat');
+  await app.waitFor('text:New chat');
   // The user made it, and it says nothing yet.
   expect(unreadCount(app)).toBe(0);
-  await app.press('text:Untitled chat');
-  await app.waitFor('text:Ask the Agent');
+  await app.press('text:New chat');
+  await app.waitFor('text:Describe an app to build');
   await app.press('label:New chat');
   await app.waitFor('text:What do you want to build?');
   await app.press('label:Send');
@@ -4716,9 +4742,9 @@ test('stores the files of a failed start again for the next chat', async () => {
   await app.waitFor('text:Could not start a chat');
   await app.clock?.runFor(10_000);
   // Opened, the chat it made is a page of its own.
-  await app.waitFor('text:Untitled chat');
-  await app.press('text:Untitled chat');
-  await app.waitFor('text:Ask the Agent');
+  await app.waitFor('text:New chat');
+  await app.press('text:New chat');
+  await app.waitFor('text:Describe an app to build');
   await app.press('label:New chat');
   await app.waitFor('text:beds.csv');
   await app.press('label:Send');
@@ -4778,7 +4804,7 @@ test('marks a first message that went after all as unread once it is answered', 
   await startChat(app);
   await app.waitFor('text:Could not start a chat');
   await app.clock?.runFor(10_000);
-  await app.waitFor('text:Untitled chat');
+  await app.waitFor('text:New chat');
   expect(unreadCount(app)).toBe(0);
   server.chats[0].messages = quietChat().messages;
   server.chats[0].updatedAt = at(12);
@@ -4861,8 +4887,8 @@ test('leaves a chat to the user who opened it while its first message failed', a
   await app.press('label:Send');
   await app.waitUntil(() => storedIn(app).length === 1);
   await app.clock?.runFor(10_000);
-  await app.press('text:Untitled chat');
-  await app.waitFor('text:Ask the Agent');
+  await app.press('text:New chat');
+  await app.waitFor('text:Describe an app to build');
   await app.clock?.runFor(10_000);
   await app.press('label:New chat');
   await app.waitFor('text:Could not start a chat');
@@ -5071,7 +5097,7 @@ test('leads to the providers while the instance has no model, and starts a chat 
   });
   await app.waitFor('text:Connect an AI provider to start');
   expect(app.shows('label:Message')).toBe(false);
-  await app.press('label:Open Settings');
+  await app.press('label:Go to Settings');
   await app.press('label:Use Router');
   await app.waitUntil(() => enabled);
   await app.press('label:Agent');
@@ -5287,7 +5313,7 @@ test('finds a model by its name, and leads to the page of the models', async () 
   await app.waitFor('label:Bloom');
   await app.press('label:Bloom');
   await app.press('text:Manage models');
-  await app.waitFor('text:AI providers');
+  await app.waitFor('text:AI Providers');
 });
 
 test('the menu of the models follows a change of the language', async () => {

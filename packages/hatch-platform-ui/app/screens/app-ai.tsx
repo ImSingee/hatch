@@ -47,7 +47,7 @@ const option = (model: AiModel, disabled = false) => ({
 
 /** The models to choose from, and the picked one when it is none of them: it
  * is off. */
-function optionsOf(role: AiRole, ai: AppAi) {
+export function aiOptions(role: AiRole, ai: AppAi) {
   const models = ai.models[role.kind];
   const shown = models.map((model) => option(model));
   const { model } = role;
@@ -140,7 +140,7 @@ export function AppAiPage(props: { ctx: Ctx; appId: string }) {
     return (
       <Select
         label={t('appAi.model')}
-        options={optionsOf(role(), all())}
+        options={aiOptions(role(), all())}
         value={value()}
         placeholder={unpicked(role())}
         searchable

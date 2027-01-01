@@ -18,6 +18,8 @@ import {
 import type { TasksPage } from '../core/links';
 import type { AppTask } from '../core/tasks';
 import { agoText } from './context';
+import { TasksWindow } from './desk/TasksWindow';
+import { OnDesk } from './OnDesk';
 import { ReadPage } from './ReadPage';
 import { TaskPage } from './TaskPage';
 import { TaskRunPage } from './TaskRunPage';
@@ -34,6 +36,15 @@ import {
 import type { TaskPageProps } from './task-parts';
 
 export function Tasks(props: TaskPageProps & { page: TasksPage }) {
+  return (
+    <OnDesk
+      desk={() => <TasksWindow {...props} />}
+      else={() => pageOf(props)}
+    />
+  );
+}
+
+function pageOf(props: TaskPageProps & { page: TasksPage }) {
   const { page, ...rest } = props;
   switch (page.name) {
     case 'tasks':

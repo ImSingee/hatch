@@ -223,6 +223,11 @@ function ToolBody(props: { step: ToolStep }) {
           />
         )}
       </Each>
+      <Value
+        label={t('chat.step.request')}
+        text={requestJson(props.step.name, props.step.args) ?? ''}
+        empty={t('chat.step.requestUnavailable')}
+      />
       <If when={diff()}>
         {(lines) => <StepDiff label={t('chat.step.changes')} diff={lines()} />}
       </If>
@@ -250,11 +255,6 @@ function ToolBody(props: { step: ToolStep }) {
           />
         )}
       </If>
-      <Value
-        label={t('chat.step.request')}
-        text={requestJson(props.step.name, props.step.args) ?? ''}
-        empty={t('chat.step.requestUnavailable')}
-      />
     </>
   );
 }

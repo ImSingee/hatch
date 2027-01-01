@@ -240,7 +240,11 @@ export type AppAi = {
 };
 
 /** `images`: how many it made; 0 for a chat model. */
-type AiAmount = { inputTokens: number; outputTokens: number; images: number };
+export type AiAmount = {
+  inputTokens: number;
+  outputTokens: number;
+  images: number;
+};
 export type AiTotal = AiAmount & {
   role: string;
   model: string;

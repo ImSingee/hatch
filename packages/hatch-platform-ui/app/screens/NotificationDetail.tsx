@@ -37,6 +37,7 @@ import { contentToMarkup } from '../core/shared/text.gen';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
 import type { NotificationActions } from './Notifications';
+import type { NotificationsState } from './notifications-state';
 import { NotificationDeliveries } from './NotificationDeliveries';
 import {
   Drafted,
@@ -55,21 +56,17 @@ import {
 } from './notification-parts';
 import { RetryNote } from './RetryNote';
 
-export function NotificationDetail(props: {
-  ctx: Ctx;
-  id: string;
-  actions: NotificationActions;
-  /** It was deleted here: its pages leave, wherever they are on the
-   * stack (others may have been pushed meanwhile). */
-  onGone: () => void;
-}) {
-  const { ctx, id, actions } = props;
-  ctx.showsAt(() => `/notifications/log/${encodeURIComponent(id)}`);
+/** One notification as it is read, kept current until the component that
+ * made this is gone. */
+export function createDetail(
+  ctx: Ctx,
+  id: string,
+  state: Pick<NotificationsState, 'onEvent'>,
+) {
   const detail = signal<Detail | null>(null);
   const failed = signal<unknown>(null);
   /** Deleted elsewhere, or expired from history. */
   const gone = signal(false);
-  const deleting = signal(false);
   const controller = new AbortController();
   cleanup(() => controller.abort());
 
@@ -86,11 +83,27 @@ export function NotificationDetail(props: {
   });
   void load();
   cleanup(
-    actions.state.onEvent((event) => {
+    state.onEvent((event) => {
       if (event.type === 'notification.read') return;
       if (event.type === 'resync' || event.notificationId === id) void load();
     }),
   );
+
+  return { detail, failed, gone, load };
+}
+
+export function NotificationDetail(props: {
+  ctx: Ctx;
+  id: string;
+  actions: NotificationActions;
+  /** It was deleted here: its pages leave, wherever they are on the
+   * stack (others may have been pushed meanwhile). */
+  onGone: () => void;
+}) {
+  const { ctx, id, actions } = props;
+  ctx.showsAt(() => `/notifications/log/${encodeURIComponent(id)}`);
+  const { detail, failed, gone, load } = createDetail(ctx, id, actions.state);
+  const deleting = signal(false);
 
   const remove = async (item: Detail) => {
     deleting.set(true);

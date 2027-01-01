@@ -66,6 +66,12 @@ export type AppThemeChange =
   | { accent: string | null }
   | 'reset';
 
+/** One change of the user's theme; the accent `''` is none. */
+export type ThemeChange =
+  | { theme: string }
+  | { accent: string }
+  | { dockLabels: boolean };
+
 /** The user's theme and accent, and the accents they may pick. */
 export type ThemeSettings = {
   theme: ThemeChoice | null;
@@ -74,6 +80,8 @@ export type ThemeSettings = {
   accents: readonly AccentChoice[];
   /** The accent shows in place of the theme's own primary. */
   accentOverridesPrimary: boolean;
+  /** The Dock names its Apps. */
+  dockLabels: boolean;
 };
 
 /** An App the user gave a theme or an accent. */
@@ -175,6 +183,7 @@ export function readThemeSettings(value: unknown): ThemeSettings {
         : [],
     ),
     accentOverridesPrimary: state.accentOverridesPrimary === true,
+    dockLabels: state.dockLabels === true,
   };
 }
 

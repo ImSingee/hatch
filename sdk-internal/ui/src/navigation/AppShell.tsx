@@ -9,6 +9,7 @@ import {
   currentPane,
   BottomCoveredContext,
   SectionsContext,
+  SectionsListedContext,
   pageInsets,
   look,
   touch,
@@ -656,7 +657,12 @@ function TabIcon(props: {
 }
 
 /** Where each layout has the sections (`SectionsContext`). */
-const AROUND = { sidebar: 'beside', top: 'above', bottom: null } as const;
+const AROUND = {
+  sidebar: 'beside',
+  top: 'above',
+  bottom: null,
+  listed: 'above',
+} as const;
 
 /** The section id an address names: its first segment, decoded. */
 function sectionOf(path: RoutePath): string {
@@ -746,7 +752,9 @@ export function AppShell(props: AppShellProps): JSX.Element {
     });
   });
   const pane = currentPane();
-  const layout = (): 'sidebar' | 'bottom' | 'top' => {
+  const listed = SectionsListedContext();
+  const layout = (): keyof typeof AROUND => {
+    if (listed()) return 'listed';
     // Over a fold the sections take the whole width, a part on each side
     // (`ListDetailPage`): a sidebar would leave the first part too narrow.
     if (pane.width() >= SIDEBAR_MIN && pane.fold() === null) return 'sidebar';
@@ -844,7 +852,7 @@ export function AppShell(props: AppShellProps): JSX.Element {
   );
   return (
     <View
-      class={`flex-1 self-stretch ${SHELL.root} ${layout() === 'sidebar' ? 'flex-row' : 'flex-col'}`}
+      class={`flex-1 self-stretch ${layout() === 'listed' ? '' : SHELL.root} ${layout() === 'sidebar' ? 'flex-row' : 'flex-col'}`}
     >
       {/* `If`, not ternaries: `layout()` reads the pane width, and a
           ternary would rebuild the navigation (losing its focus) on every
@@ -855,7 +863,15 @@ export function AppShell(props: AppShellProps): JSX.Element {
       <If when={layout() === 'top'}>
         <TopTabs {...props} selected={selected} />
       </If>
-      <View class={layout() === 'top' ? SHELL.topContent : SHELL.content}>
+      <View
+        class={
+          layout() === 'top'
+            ? SHELL.topContent
+            : layout() === 'listed'
+              ? 'flex-1 self-stretch'
+              : SHELL.content
+        }
+      >
         {panels}
       </View>
       <If when={layout() === 'bottom'}>

@@ -5,16 +5,27 @@ import { Page } from '@hatch/ui';
 import type { TasksPage } from '../core/links';
 import type { DetailsTarget } from './AppDetails';
 import type { Ctx } from './context';
+import { ExecutionsWindow } from './desk/ExecutionsWindow';
+import { OnDesk } from './OnDesk';
 import { RunPages, createRunPages } from './run-pages';
 import { RunRow } from './task-parts';
 
-export function Executions(props: {
+type Props = {
   ctx: Ctx;
   /** Shows a page about the tasks of an App. */
   open: (app: DetailsTarget, page: TasksPage) => void;
   /** Shows the list of all Apps. */
   browseApps: () => void;
-}) {
+};
+
+export const Executions = (props: Props) => (
+  <OnDesk
+    desk={() => <ExecutionsWindow {...props} />}
+    else={() => <ExecutionsPage {...props} />}
+  />
+);
+
+function ExecutionsPage(props: Props) {
   const { ctx } = props;
   const runs = createRunPages(ctx, (page, stop) =>
     ctx.instance.allTaskRuns(page, stop),

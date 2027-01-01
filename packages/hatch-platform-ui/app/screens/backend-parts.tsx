@@ -74,7 +74,7 @@ type Act = 'start' | 'stop' | 'forceStop' | 'restart';
 
 /** What can be asked of a backend now. Stopping one that is starting, or
  * about to be started again, ends that. */
-function possible(backend: AppBackend): Record<Act, boolean> {
+export function possible(backend: AppBackend): Record<Act, boolean> {
   const stoppable = backend.state !== 'stopped' || backend.keepAlive;
   return {
     start: backend.supported && backend.state === 'stopped',

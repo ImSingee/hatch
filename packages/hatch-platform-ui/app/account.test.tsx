@@ -346,11 +346,11 @@ for (const method of ['GetStatus', 'GetAvatar'])
     server.state.picture = '/api/users/u1/avatar?v=01old';
     server.state.fails.set(method, DOWN);
     const app = await openAccount(server);
-    await app.waitFor('text:Could not load your profile');
+    await app.waitFor('text:Profile could not be loaded');
     await app.type('label:Nickname', ' the second');
     server.state.fails.clear();
     await app.press('text:Try again');
-    await app.waitUntil(() => !app.shows('text:Could not load your profile'));
+    await app.waitUntil(() => !app.shows('text:Profile could not be loaded'));
     await app.waitFor('text:Replace the picture');
     expect(app.value('label:Nickname')).toContain('the second');
   });
