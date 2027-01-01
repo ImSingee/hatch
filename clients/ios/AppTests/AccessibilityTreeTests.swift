@@ -32,7 +32,7 @@ final class AccessibilityTreeTests: XCTestCase {
         }
         XCTAssertNil(failure)
         XCTAssertEqual(tree.reached, Self.reached)
-        XCTAssertEqual(tree.names, ["Period", "Soil", "Beds", "Harvest", "Notes", "Empty shed"])
+        XCTAssertEqual(tree.names, ["Period", "Soil", "Beds", "Harvest", "Notes", "Empty shed", "Bed saved. In the garden"])
         XCTAssertEqual(tree.namedScrollViews, [])
         XCTAssertEqual(tree.passedOver, [])
     }
@@ -44,7 +44,9 @@ final class AccessibilityTreeTests: XCTestCase {
         "Beds", "North bed", "South bed",
         "plan.pdf", "Remove plan.pdf",
         "Page 1 of 3", "Page 2 of 3", "Page 3 of 3",
-        "Crop", "Weight", "Tomato 12",
+        // The views' order: NSH puts a table's header in after its rows. It is
+        // drawn above them.
+        "Tomato", "12", "Crop", "Weight",
         "West bed",
         "Frost tonight",
         "Nothing here yet",
