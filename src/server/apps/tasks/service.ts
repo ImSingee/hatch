@@ -41,6 +41,7 @@ import {
   type NormalizedTasks,
   taskRunUrl,
 } from '../manifest';
+import { testSourceAppId } from '../access';
 import { nextRun, parseCron } from '../cron-expr';
 import { type DedicatedRunHandle, runInDedicatedInstance } from '../runtime';
 import { webhookSecretUse } from '../webhook-secret';
@@ -1234,6 +1235,7 @@ export async function listAppTasks(
           (taskName === null || row.taskName === taskName),
       )
       .reduce((sum, row) => sum + row.count, 0);
+  const scheduled = !(await testSourceAppId(appId));
   const { tasks: anyWebhook } = webhookSecretUse(null, {
     tasks: context.tasks,
   });
@@ -1257,7 +1259,7 @@ export async function listAppTasks(
           name: job.name,
           schedule: job.schedule,
           input: job.input,
-          nextRun: nextRunOf(job.schedule),
+          nextRun: scheduled ? nextRunOf(job.schedule) : null,
         })),
         webhook: {
           enabled: task.webhook,
@@ -1285,7 +1287,8 @@ export async function loadTaskCronJobs(): Promise<
   }[]
 > {
   const apps = await db.query.apps.findMany({
-    where: { status: 'deployed' },
+    // A test App's schedules never fire; see test-apps.ts.
+    where: { status: 'deployed', testSourceAppId: { isNull: true } },
     columns: { id: true, capabilities: true, currentDeploymentId: true },
   });
   const taskApps = apps.filter(

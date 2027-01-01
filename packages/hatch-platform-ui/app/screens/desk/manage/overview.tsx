@@ -21,7 +21,7 @@ import {
   TextField,
   Toast,
 } from '@hatch/ui';
-import { IconPhotoUp } from '../icons';
+import { IconFlask, IconPhotoUp } from '../icons';
 import type { IconData } from '@hatch/ui';
 import type {
   AppThemeChange,
@@ -124,6 +124,25 @@ export function CompatibilityNotice(props: Pick<SectionProps, 'ctx' | 'app'>) {
           />
         );
       }}
+    </If>
+  );
+}
+
+/** What a test App is of, and when it goes. */
+export function TestAppNotice(props: Pick<SectionProps, 'app'>) {
+  return (
+    <If when={props.app().test}>
+      {(test) => (
+        <Notice
+          tone="neutral"
+          icon={IconFlask}
+          title={t('web.testApp.title')}
+          text={t('web.testApp.body', {
+            name: test().name,
+            time: stampText(test().expiresAt),
+          })}
+        />
+      )}
     </If>
   );
 }

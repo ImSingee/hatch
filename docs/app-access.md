@@ -34,6 +34,8 @@ or alias and `<kind>` is `rpc`, `data`, `tasks` or `hook`
    buffered by the relay. A bad or stale signature is 401.
 3. The grant comes from the caller's **current** deployment, so a rollback
    restores the older grants. An undeclared target or item is 403.
+   A test App (`hatch app test create`) may only use `data/query`; anything
+   else is 403, because it could change the target.
 4. The target must be deployed, supported and have the capability (404 / 503).
 5. Dispatch:
    - `rpc/<package.Service>/<Method>` and `hook/<path>` forward through

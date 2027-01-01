@@ -22,6 +22,7 @@ import {
   runDeleteDatabase,
 } from './delete-database';
 import { parseRenameCommand, runRename } from './rename';
+import { parseTestAppCommand, runTestApp } from './test-app';
 import { parseStandaloneCommand, runStandalone } from './standalone';
 import {
   NATIVE_PACKAGE_OPERATIONS,
@@ -126,6 +127,8 @@ try {
     parseDeploymentsCommand(args, offset);
   if (!showHelp && name === 'app' && args[offset + 1] === 'rename')
     parseRenameCommand(args, offset);
+  if (!showHelp && name === 'app' && operation === 'test')
+    parseTestAppCommand(args, offset);
   if (!showHelp && name === 'app' && args[offset + 1] === 'standalone')
     parseStandaloneCommand(args, offset);
   if (!showHelp && name === 'app' && isArchiveOperation(operation))
@@ -198,6 +201,8 @@ try {
     await runDeployments(args, offset, controller.signal);
   else if (name === 'app' && operation === 'rename')
     await runRename(args, offset, controller.signal);
+  else if (name === 'app' && operation === 'test')
+    await runTestApp(args, offset, controller.signal);
   else if (name === 'app' && operation === 'standalone')
     await runStandalone(args, offset, controller.signal);
   else if (name === 'app' && isArchiveOperation(operation))

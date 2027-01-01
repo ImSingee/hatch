@@ -156,6 +156,7 @@ const resourceViewSchema = z.looseObject({
   slug: z.string(),
   createdAt: z.string(),
 });
+export type ResourceView = z.infer<typeof resourceViewSchema>;
 const basicResource = (value: Resource) => ({
   id: value.id,
   slug: value.slug,
@@ -1094,6 +1095,15 @@ function runtimeTrustView(value: {
 
 export function cliClient(transport: Transport) {
   const apps = createClient(AppService, transport);
+  const resource = (value: Resource) => {
+    const result = resourceViewSchema.safeParse({
+      ...basicResource(value),
+      ...jsonObject(toJson(ValueSchema, required(value.view))),
+      ...(value.iconPath === undefined ? {} : { iconPath: value.iconPath }),
+    });
+    if (!result.success) throw invalidResponse();
+    return result.data;
+  };
   function lifecycle(client: {
     list: (
       request: Record<string, never>,
@@ -1110,15 +1120,6 @@ export function cliClient(transport: Transport) {
       version: number;
     }) => Promise<{ restored?: RestoredVersion }>;
   }) {
-    const resource = (value: Resource) => {
-      const result = resourceViewSchema.safeParse({
-        ...basicResource(value),
-        ...jsonObject(toJson(ValueSchema, required(value.view))),
-        ...(value.iconPath === undefined ? {} : { iconPath: value.iconPath }),
-      });
-      if (!result.success) throw invalidResponse();
-      return result.data;
-    };
     return {
       list: async (_input: Record<string, never>) =>
         (await client.list({})).resources.map((value) => resource(value)),
@@ -2437,6 +2438,15 @@ export function cliClient(transport: Transport) {
           previousSlug: result.previousSlug,
           changed: result.changed,
         };
+      },
+      test: {
+        create: async (input: {
+          sourceId: string;
+          slug?: string;
+          ttlSeconds?: number;
+        }) => resource(required((await apps.createTestApp(input)).resource)),
+        setLifetime: async (input: { id: string; ttlSeconds: number }) =>
+          resource(required((await apps.setTestAppLifetime(input)).resource)),
       },
       archive: async (input: { id: string }) =>
         appArchiveView(await apps.archiveApp(input)),

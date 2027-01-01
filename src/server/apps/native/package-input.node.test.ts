@@ -67,12 +67,14 @@ describe.skipIf(!packageToolsAvailable())('a native package input', () => {
   async function finalize(
     dir: string,
     committedManifest?: () => Promise<SourceManifest>,
+    testAppId?: string,
   ) {
     const outDir = path.join(root, `out-${++counter}`);
     await finalizeBuild({
       packageDir: dir,
       outDir,
-      appId: APP.id,
+      appId: testAppId ?? APP.id,
+      testSourceAppId: testAppId && APP.id,
       deploymentId: 'dep-1',
       commit: null,
       tooling: host().tooling,
@@ -87,6 +89,45 @@ describe.skipIf(!packageToolsAvailable())('a native package input', () => {
         ),
       ) as Input,
     };
+  }
+
+  /** The package the platform signs for `appId`, verified with its root. */
+  async function signed(outDir: string, appId: string) {
+    const keys = path.join(root, `instance-keys-${++counter}`);
+    const state = await runNshpkg<{ activeReleaseKeyId: string }>([
+      'keygen',
+      '--out',
+      keys,
+      '--apps',
+      'dev.hatch.app.*',
+      '--days',
+      '1',
+    ]);
+    const release = path.join(keys, 'release', state.activeReleaseKeyId);
+    const file = path.join(keys, 'signed.nshpkg');
+    await runNshpkg([
+      'pack',
+      '--input',
+      path.join(outDir, NATIVE_PACKAGE_INPUT_DIR),
+      '--id',
+      nshAppId(appId),
+      '--app-version',
+      '1.0.0',
+      '--build',
+      '1',
+      '--key',
+      `${release}.secret`,
+      '--cert',
+      `${release}.cert`,
+      '--out',
+      file,
+    ]);
+    return runNshpkg<{ results: Verified[] }>([
+      'verify',
+      '--root',
+      path.join(keys, 'root.pub'),
+      file,
+    ]);
   }
 
   it("keeps a local build's bytecode, with the capabilities the platform derived, in a package that verifies", async () => {
@@ -104,45 +145,17 @@ describe.skipIf(!packageToolsAvailable())('a native package input', () => {
 
     // Signed as the platform signs it, the package carries that bytecode
     // and verifies against the signer's root.
-    const keys = path.join(root, 'instance-keys');
-    const state = await runNshpkg<{ activeReleaseKeyId: string }>([
-      'keygen',
-      '--out',
-      keys,
-      '--apps',
-      'dev.hatch.app.*',
-      '--days',
-      '1',
-    ]);
-    const release = path.join(keys, 'release', state.activeReleaseKeyId);
-    const signed = path.join(root, 'signed.nshpkg');
-    await runNshpkg([
-      'pack',
-      '--input',
-      path.join(outDir, NATIVE_PACKAGE_INPUT_DIR),
-      '--id',
-      nshAppId(APP.id),
-      '--app-version',
-      '1.0.0',
-      '--build',
-      '1',
-      '--key',
-      `${release}.secret`,
-      '--cert',
-      `${release}.cert`,
-      '--out',
-      signed,
-    ]);
-    const { results } = await runNshpkg<{ results: Verified[] }>([
-      'verify',
-      '--root',
-      path.join(keys, 'root.pub'),
-      signed,
-    ]);
+    const { results } = await signed(outDir, APP.id);
     expect(results[0].ok).toBe(true);
     expect(
       results[0].files?.find((file) => file.kind === 'bytecode')?.sha256,
     ).toBe(bytecode?.sha256);
+  }, 120_000);
+
+  it("is signed as the test App when it is the tested App's source", async () => {
+    const { outDir } = await finalize(packageDir, undefined, 'pkgdemo-test');
+    expect((await signed(outDir, 'pkgdemo-test')).results[0].ok).toBe(true);
+    await expect(signed(outDir, APP.id)).rejects.toThrow(/app id/);
   }, 120_000);
 
   it('refuses a build whose package grants itself a capability the manifest does not', async () => {

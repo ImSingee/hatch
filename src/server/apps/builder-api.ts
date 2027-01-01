@@ -32,6 +32,7 @@ import {
   renewBuildLease,
   followBuildChanges,
 } from './builds';
+import { testSourceAppId } from './access';
 import { archiveAppCommit } from './git';
 
 const MAX_JSON_BYTES = LOG_BATCH_MAX_BYTES;
@@ -170,7 +171,8 @@ export async function handleBuilderApiRequest(
     const leased: LeasedBuild | null = build
       ? {
           id: build.id,
-          appId: build.appId,
+          // The App the source names, which its package will name too.
+          appId: (await testSourceAppId(build.appId)) ?? build.appId,
           commit: build.commit,
           token: buildLeaseToken({
             buildId: build.id,

@@ -12,6 +12,19 @@ service AppService {
   rpc ListApps(ListAppsRequest) returns (ListAppsResponse);
   rpc CreateApp(CreateAppRequest) returns (CreateAppResponse);
   rpc GetApp(GetAppRequest) returns (GetAppResponse);
+  // Create a test App of the App `source_id` names: an ordinary App with its
+  // own address, source repository, databases and files, which starts with
+  // the source App's master, icon, AI model picks and themes, and with empty
+  // data. Nothing is deployed. It runs the source App's source as it is (the
+  // manifest keeps naming that App). Its schedules do not fire, its
+  // notifications reach no device or webhook, and of other Apps it can only
+  // read the Data Tables it is granted. It is deleted with everything it has
+  // at its `expiresAt`, and with the source App. CONFLICT when the source is
+  // archived, is a test App itself or has five test Apps already.
+  rpc CreateTestApp(CreateTestAppRequest) returns (CreateTestAppResponse);
+  // Let a test App live for `ttl_seconds` from now, longer or shorter than
+  // before. CONFLICT when the App is not a test App.
+  rpc SetTestAppLifetime(SetTestAppLifetimeRequest) returns (SetTestAppLifetimeResponse);
   // Deploy a commit already pushed to master. The deployment is built by the
   // dedicated Builder (`build: builder`) or by the caller, which uploads the
   // build package with UploadAppDeploymentArtifact (`build: local`).
@@ -221,6 +234,45 @@ message CreateAppResponse {
   string slug = 2;
   string name = 3;
   repeated File files = 4;
+}
+
+message CreateTestAppRequest {
+  // The App to test, by id or slug.
+  string source_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+  // Defaults to `<source slug>-test`, or the first free `-test-<n>`.
+  optional string slug = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+    pattern: "^[a-z0-9][a-z0-9-]*$"
+  }];
+  // Ten minutes to seven days; a day by default.
+  optional uint32 ttl_seconds = 3 [(buf.validate.field).uint32 = {
+    gte: 600
+    lte: 604800
+  }];
+}
+
+message CreateTestAppResponse {
+  // `view.test` names the source App and when the test App is deleted.
+  Resource resource = 1;
+}
+
+message SetTestAppLifetimeRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+  uint32 ttl_seconds = 2 [(buf.validate.field).uint32 = {
+    gte: 600
+    lte: 604800
+  }];
+}
+
+message SetTestAppLifetimeResponse {
+  Resource resource = 1;
 }
 
 message GetAppRequest {

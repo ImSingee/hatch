@@ -91,6 +91,7 @@ import {
   stopBackendForApp,
 } from '~server/apps/backends';
 import { createApp } from '~server/apps/scaffold';
+import { createTestApp, setTestAppLifetime } from '~server/apps/test-apps';
 import { authenticatePublicApi } from './auth';
 import { listAppsForAgent, getAppDetailForAgent } from '~server/apps/inspect';
 import { listAppDocs, readAppDoc } from '~server/apps/docs';
@@ -306,6 +307,13 @@ async function list() {
   });
 }
 /** Icon path per App id, for Apps that have a stored icon. */
+/** One App as `list` shows it. */
+async function summary(id: string) {
+  const found = (await list()).find((resource) => resource.id === id);
+  if (!found) throw publicApiError('NOT_FOUND');
+  return found;
+}
+
 async function appIconPaths(id?: string): Promise<Map<string, string>> {
   const rows = await db.query.apps.findMany({
     where: { id: id ?? EmptyFilter },
@@ -516,6 +524,32 @@ const apps = {
         view: jsonValue(view),
       },
     };
+  },
+  createTest: async (
+    input: { sourceId: string; slug?: string; ttlSeconds?: number },
+    context: HandlerContext,
+  ) => {
+    const source = await find(input.sourceId);
+    const { run } = context.values.get(publicApiContext);
+    try {
+      const { id } = await createTestApp(source.id, {
+        slug: input.slug,
+        ttlMs: input.ttlSeconds && input.ttlSeconds * 1000,
+        sessionId: run?.sessionId,
+      });
+      return { resource: await summary(id) };
+    } catch (error) {
+      throw publicError(error);
+    }
+  },
+  setTestLifetime: async (input: { id: string; ttlSeconds: number }) => {
+    const row = await find(input.id);
+    try {
+      await setTestAppLifetime(row.id, input.ttlSeconds * 1000);
+      return { resource: await summary(row.id) };
+    } catch (error) {
+      throw publicError(error);
+    }
   },
   rollback: async (
     input: { id: string; version: number },
@@ -1614,6 +1648,8 @@ export function registerPlatformApi(
   router.rpc(AppService.method.listApps, apps.list);
   router.rpc(AppService.method.createApp, apps.create);
   router.rpc(AppService.method.getApp, apps.get);
+  router.rpc(AppService.method.createTestApp, apps.createTest);
+  router.rpc(AppService.method.setTestAppLifetime, apps.setTestLifetime);
   router.rpc(AppService.method.rollbackApp, apps.rollback);
   router.rpc(AppService.method.renameApp, apps.rename);
   router.rpc(AppService.method.archiveApp, (input) =>

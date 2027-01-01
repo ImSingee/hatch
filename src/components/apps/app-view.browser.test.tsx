@@ -116,6 +116,7 @@ function app(overrides: Partial<AppDetail> = {}): AppDetail {
     id: 'app-one',
     slug: 'app-one',
     name: 'Example app',
+    test: null,
     description: null,
     status: 'deployed',
     capabilities: frontendCapabilities,

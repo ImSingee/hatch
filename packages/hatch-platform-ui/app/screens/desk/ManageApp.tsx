@@ -93,6 +93,7 @@ import {
   CompatibilityNotice,
   HomeScreenGroup,
   OverviewGroup,
+  TestAppNotice,
   ThemeGroup,
 } from './manage/overview';
 import {
@@ -509,6 +510,7 @@ function Managed(
       }
     >
       <WindowBody label={t('web.appManage.windowTitle', { name: app().name })}>
+        <TestAppNotice {...common} />
         <CompatibilityNotice {...common} />
         <If when={app().description}>
           {(text) => <PageHeading description={text()} />}

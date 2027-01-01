@@ -17,6 +17,7 @@ const core = createGitSource({
 });
 
 export const ensureAppRepo = core.ensureRepo;
+export const copyAppMaster = core.copyMaster;
 export const appMasterCommit = core.masterCommit;
 export const archiveAppCommit = core.archiveCommit;
 export const checkoutAppCommit = core.checkoutCommitInto;

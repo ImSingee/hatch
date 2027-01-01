@@ -7,6 +7,7 @@ import {
   mkdtemp,
   open,
   readdir,
+  readFile,
   realpath,
   rename,
   rm,
@@ -34,6 +35,11 @@ export type Workspace = {
   id: string;
   generation: string;
   masterCommit: string | null;
+  /**
+   * Set when `id` is a test App this checkout of another App deploys to
+   * (`deploy --test-app`); kept in a file of its own.
+   */
+  testOf?: string;
   /**
    * A deploy this checkout started and has not seen finish. `deploymentId`
    * is set once the platform created the deployment.
@@ -263,8 +269,35 @@ export async function workspace(
     );
   return value;
 }
+/** What this checkout of `source` keeps about deploying to a test App. */
+export async function testWorkspace(
+  root: string,
+  source: Workspace,
+  app: { id: string; createdAt: string },
+): Promise<Workspace> {
+  const fresh: Workspace = {
+    version: 1,
+    kind: 'app',
+    url: source.url,
+    id: app.id,
+    generation: app.createdAt,
+    masterCommit: null,
+    testOf: source.id,
+  };
+  const saved = await readFile(metadataFile(root, fresh), 'utf8').catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    },
+  );
+  return saved ? { ...fresh, ...(JSON.parse(saved) as Workspace) } : fresh;
+}
+function metadataFile(root: string, value: Workspace) {
+  const name = value.testOf ? `hatch-test-${value.id}.json` : 'hatch-cli.json';
+  return join(root, '.git', name);
+}
 export async function saveWorkspace(root: string, value: Workspace) {
-  const destination = join(root, '.git', 'hatch-cli.json');
+  const destination = metadataFile(root, value);
   const temporary = `${destination}.${randomUUID()}.tmp`;
   const file = await open(temporary, 'wx', 0o600);
   try {

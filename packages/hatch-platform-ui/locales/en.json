@@ -4381,6 +4381,10 @@
         "title": "%{app} · Tasks"
       }
     },
+    "testApp": {
+      "body": "This App is for testing %{name}. It has its own data, runs nothing on a schedule and sends no notifications to devices. It is deleted with its data on %{time}.",
+      "title": "Test App"
+    },
     "today": {
       "empty": "Nothing has run today",
       "executionsLink": "Executions ›",

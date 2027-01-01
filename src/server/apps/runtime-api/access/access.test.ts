@@ -262,6 +262,40 @@ describe('authorization', () => {
   });
 });
 
+describe('a test App', () => {
+  it('reads the Data Tables its App may read, and can change nothing', async () => {
+    await db
+      .update(schema.apps)
+      .set({ testSourceAppId: 'target', testExpiresAt: new Date() })
+      .where(eq(schema.apps.id, 'caller'));
+    mocks.queryDataTable.mockResolvedValue({ items: [], nextCursor: null });
+    const body = (value: unknown) => ({
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(value),
+    });
+    expect(
+      (
+        await call(
+          signed('todos/data/query', body({ table: 'items', limit: 10 })),
+        )
+      ).status,
+    ).toBe(200);
+    for (const path of [
+      'todos/data/mutate',
+      'todos/rpc/app.v1.TodoService/ListTodos',
+      'todos/tasks/digest/runs',
+      'todos/hook/ingest',
+    ])
+      expect(await call(signed(path, body({})))).toMatchObject({
+        status: 403,
+        body: { code: 'permission_denied' },
+      });
+    expect(mocks.proxyAppRequest).not.toHaveBeenCalled();
+    expect(mocks.mutateDataTable).not.toHaveBeenCalled();
+    expect(mocks.startTaskRun).not.toHaveBeenCalled();
+  });
+});
+
 describe('rpc', () => {
   it('forwards a granted method with the caller identity, by alias or id', async () => {
     for (const target of ['todos', 'target']) {

@@ -18,6 +18,7 @@ import {
   pushHead,
   safeTree,
   saveWorkspace,
+  testWorkspace,
   writeFiles,
   withWorkspaceLock,
   workspace,
@@ -26,6 +27,7 @@ import type { Workspace } from './workspace';
 import { readInput } from './input';
 import { isValidAppSlug } from '../../hatch-manifest/src/app-schema.js';
 import { adopt } from './adopt';
+import { testOf } from './test-app';
 import { refreshRunEnvironment } from './run-credential';
 import type { DeploymentView } from './client';
 import { buildLocally, localBuildTooling } from './local-build';
@@ -86,6 +88,7 @@ export async function runLifecycle(
               directory: { type: 'string' },
               message: { type: 'string' },
               commit: { type: 'string' },
+              'test-app': { type: 'string' },
               'allow-destructive-data-migration': { type: 'boolean' },
               'data-migration-approval-token': { type: 'string' },
               reconcile: { type: 'boolean' },
@@ -167,6 +170,14 @@ export async function runLifecycle(
     throw new CliError(
       'invalid_arguments',
       '--commit must be a full 40-character lowercase commit id.',
+    );
+  if (
+    values['test-app'] !== undefined &&
+    !/^[a-z0-9][a-z0-9-]*$/.test(String(values['test-app']))
+  )
+    throw new CliError(
+      'invalid_arguments',
+      '--test-app must be the id or slug of a test App.',
     );
   if (values.commit !== undefined && values.reconcile)
     throw new CliError(
@@ -433,8 +444,20 @@ export async function runLifecycle(
     return;
   }
   await withWorkspaceLock(directory, async (root) => {
-    const metadata = await workspace(root, credential);
-    const detail = await api.get({ id: metadata.id });
+    const checkout = await workspace(root, credential);
+    const detail = await api.get({
+      id: values['test-app'] ? String(values['test-app']) : checkout.id,
+    });
+    const tested = testOf(detail)?.source.id;
+    if (values['test-app'] && tested !== checkout.id)
+      throw new CliError(
+        'not_a_test_app',
+        `${detail.id} (${detail.slug}) is not a test App of this checkout's App ${checkout.id}. Make one with hatch app test create ${checkout.id}; hatch app test list ${checkout.id} shows those it has.`,
+        6,
+      );
+    const metadata = values['test-app']
+      ? await testWorkspace(root, checkout, detail)
+      : checkout;
     if (detail.id !== metadata.id || detail.createdAt !== metadata.generation)
       throw new CliError(
         'RESOURCE_GENERATION_CONFLICT',
@@ -502,7 +525,7 @@ export async function runLifecycle(
       return;
     }
     await client.apps.associate({ params: { id: metadata.id }, body: {} });
-    await configureOrigin(root, credential, metadata.id, signal, helperConfig);
+    await configureOrigin(root, credential, checkout.id, signal, helperConfig);
     // A plain push or a deploy of an already pushed commit never reads the
     // working tree, so uncommitted work does not block it.
     if (operation === 'update' || (operation === 'deploy' && !values.commit))
@@ -597,7 +620,19 @@ export async function runLifecycle(
         metadata.id,
         timeout,
         signal,
-      );
+      ).catch((error: unknown) => {
+        if (
+          values['test-app'] &&
+          error instanceof CliError &&
+          error.code === 'non_fast_forward'
+        )
+          throw new CliError(
+            error.code,
+            `The test App has commits that are not in this history (it was rebased or amended, or someone else deployed there). Make a new test App, or merge its master: git fetch ${credential.url}/api/git/app/${metadata.id}.git master. No source was reset.`,
+            error.exitCode,
+          );
+        throw error;
+      });
       metadata.masterCommit = commit;
       await saveWorkspace(root, metadata);
       return state;
@@ -652,7 +687,7 @@ export async function runLifecycle(
         throw new CliError(
           'deployment_in_progress',
           pending.requestId
-            ? `The deploy of ${pending.commit} started at ${pending.startedAt} may still be created. Run hatch app deploy --reconcile after ${new Date(Date.parse(pending.createDeadline ?? pending.startedAt) + CREATE_SETTLE_GRACE_MS).toISOString()}.`
+            ? `The deploy of ${pending.commit} started at ${pending.startedAt} may still be created. Run hatch app deploy ${values['test-app'] ? `--test-app ${metadata.id} ` : ''}--reconcile after ${new Date(Date.parse(pending.createDeadline ?? pending.startedAt) + CREATE_SETTLE_GRACE_MS).toISOString()}.`
             : `The platform cannot tell whether the deploy of ${pending.commit} started at ${pending.startedAt} was created. Inspect hatch app deployments list ${metadata.id}, then retry with --retry-after-confirming ${pending.commit}.`,
           6,
           undefined,
@@ -792,7 +827,8 @@ export async function runLifecycle(
         const sdk = await releaseClient.sdk.get();
         archive = await buildLocally({
           root,
-          appId: metadata.id,
+          // The App the source names.
+          appId: tested ?? metadata.id,
           deploymentId: created.deploymentId,
           commit,
           sdkFiles: sdk.files,
