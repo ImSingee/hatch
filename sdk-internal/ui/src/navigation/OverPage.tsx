@@ -1,4 +1,4 @@
-import { View } from 'nsh';
+import { View, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { If } from '../core/control';
 import { ShellScopeContext } from '../core/shell';
@@ -41,7 +41,7 @@ export function OverPage(props: {
             value={{ canGoBack: () => true, back: props.onBack }}
           >
             <BackScopeContext.Provider value={back}>
-              {props.page()}
+              {untracked(() => props.page())}
             </BackScopeContext.Provider>
           </PageNavContext.Provider>
         </View>

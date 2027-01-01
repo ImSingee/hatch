@@ -7,7 +7,7 @@ Apps their tests run. The engines and views themselves are the clients'.
 
 | Path                        | What                                                                                                                                                                                                       |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `nsh-sdk.json`              | The NSH embedding SDK: release URL and SHA-256 per platform (NSH 0.11.0).                                                                                                                                  |
+| `nsh-sdk.json`              | The NSH embedding SDK: release URL and SHA-256 per platform (NSH 0.12.0).                                                                                                                                  |
 | `scripts/fetch-nsh-sdk.mjs` | Downloads and checks the SDK into `ios/vendor` and `android/vendor`, and the `nsh` CLI of that release (macOS arm64 or Linux x86_64) into `cli/` (all gitignored). The clients' `scripts/build.sh` run it. |
 | `ios/HatchAppCore`          | Swift package, Foundation only: the host bridge, the platform client, the run rules.                                                                                                                       |
 | `ios/HatchAppRuntime`       | Swift package: the NSH SDK (`NativeShell`), and how an engine registers a native capability's components.                                                                                                  |

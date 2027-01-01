@@ -20,7 +20,7 @@ final class PlatformUiPackageTests: XCTestCase {
         return [
             "nshAppId": PlatformUiPackageInfo.nshAppId, "version": version, "build": 3,
             "hostApi": ["major": 1, "minor": 1], "commit": "30741956de20bfd3f603085a9257ad08589096b5",
-            "nshVersion": "0.11.0", "sha256": hasher.hexDigest(), "size": size ?? bytes.count,
+            "nshVersion": "0.12.0", "sha256": hasher.hexDigest(), "size": size ?? bytes.count,
             "keyId": "0123456789abcdef", "bytecode": true,
         ]
     }
@@ -126,7 +126,7 @@ final class PlatformUiPackageTests: XCTestCase {
         throw CocoaError(.fileNoSuchFile)
     }
 
-    /// A package laid out as NSH 0.11.0 writes one: `NSHP`, format 2, the
+    /// A package laid out as NSH 0.12.0 writes one: `NSHP`, format 2, the
     /// header's length, the header, the files, a signature.
     static func package(header: String) -> Data {
         let json = Data(header.utf8)

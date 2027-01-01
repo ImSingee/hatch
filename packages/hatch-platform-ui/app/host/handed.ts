@@ -76,14 +76,9 @@ async function drawable(photo: Blob) {
   // macOS turns a camera's photo upright as it reads it, Windows does
   // not: it is read as stored everywhere, and turned here.
   const orientation = takeOrientation(bytes);
-  // What NSH's canvas cannot draw it leaves out without an error, and the
-  // photo would be blank: it takes no `blob:` URL, and no long string put
-  // together with `+` or a template (QuickJS keeps one as a rope, which
-  // `drawImage` does not see as a string). `join` makes a plain one, needed
-  // until https://github.com/longbridge/nsh/issues/7696 is fixed.
-  const url = ['data:', photo.type, ';base64,', bytes.toString('base64')].join(
-    '',
-  );
+  // NSH's canvas takes no `blob:` URL: it leaves the photo out without an
+  // error, and the picture would be blank.
+  const url = `data:${photo.type};base64,${bytes.toString('base64')}`;
   return { url, orientation };
 }
 

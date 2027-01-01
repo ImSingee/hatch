@@ -1,4 +1,4 @@
-//! What a capability declaration or grant allows, as NSH 0.11.0 reads it:
+//! What a capability declaration or grant allows, as NSH 0.12.0 reads it:
 //! check 5 of `docs/platform-ui-host.md` ("How check 5 reads
 //! capabilities" lists every leaf). `scripts/grant.ts` and the Swift and
 //! Kotlin cores read the same way; `packages/hatch-platform-ui/grant-vectors.json`
@@ -17,7 +17,7 @@ use crate::strict_json::{Json, utf16_order};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refused(pub String);
 
-/// The keys NSH 0.11.0 reads in each object of `capabilities`, in its order.
+/// The keys NSH 0.12.0 reads in each object of `capabilities`, in its order.
 pub const KEYS: [(&str, &[&str]); 8] = [
     (
         "capabilities",
@@ -124,7 +124,7 @@ struct WebView {
     runtime_origin: bool,
 }
 
-/// A declaration or a grant as NSH 0.11.0 reads it.
+/// A declaration or a grant as NSH 0.12.0 reads it.
 #[derive(Debug, Clone)]
 pub struct Grant {
     windows: Option<Windows>,
@@ -146,7 +146,7 @@ pub struct Grant {
 
 impl Grant {
     /// The host's grant: the JSON of its built-in copy's `nsh.json`
-    /// `capabilities`. `None` when it is not plain JSON or NSH 0.11.0
+    /// `capabilities`. `None` when it is not plain JSON or NSH 0.12.0
     /// would not read it whole.
     pub fn from_json(bytes: &[u8]) -> Option<Grant> {
         Grant::read(&Json::read(bytes).ok()?).ok()
@@ -439,7 +439,7 @@ fn some_or_all(
     Ok((!list.is_empty()).then_some(list))
 }
 
-// Values: what NSH 0.11.0's strict parse accepts in each leaf (`access.rs`),
+// Values: what NSH 0.12.0's strict parse accepts in each leaf (`access.rs`),
 // read as on a Unix-like host.
 
 fn alphanumeric(c: char) -> bool {

@@ -335,7 +335,7 @@ The requests have no parameters and say nothing about the version, the system
 or the user (`User-Agent: Hatch`, no cookie, no credential). One manifest serves
 every platform. Neither address may redirect.
 
-**The manifest** has the format of `nsh-updater` 0.11.0, and
+**The manifest** has the format of `nsh-updater` 0.12.0, and
 `nsh update-manifest` writes it: `id`, `version` (semantic), `notes`, and
 `platforms` by `<os>-<arch>` (`macos-aarch64`), each with a `url` (relative to
 the manifest, or absolute with `https://`), `sha256`, `size` and perhaps

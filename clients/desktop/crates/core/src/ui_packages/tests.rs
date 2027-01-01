@@ -16,7 +16,7 @@ pub fn info_of(bytes: &[u8], build: u64) -> PackageInfo {
         version: version(build),
         build,
         host_api: (1, 1),
-        nsh_version: "0.11.0".into(),
+        nsh_version: "0.12.0".into(),
         sha256: sha2::Sha256::digest(bytes)
             .iter()
             .map(|b| format!("{b:02x}"))
@@ -564,17 +564,47 @@ fn a_definite_download_error_drops_the_cache() {
     );
 }
 
-/// A store whose state file is damaged starts again rather than keeping
-/// the instance's package off for good.
+/// Damages those of the trust store's files.
+fn damage(root: &Path, files: &[&str]) {
+    for file in files {
+        let file = root.join("trust").join(KEY).join(file);
+        assert!(file.is_file());
+        std::fs::write(file, b"{ not json").unwrap();
+    }
+}
+
+/// NSH keeps its state twice: with one copy damaged or gone, the store knows
+/// what it accepted, and the instance's package starts.
+#[test]
+fn a_trust_store_with_one_good_copy_goes_on() {
+    for gone in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let (packages, source, running) = staged_and_running(root.path());
+        damage(root.path(), &["nsh-trust.json"]);
+        if gone {
+            let state = root.path().join("trust").join(KEY).join("nsh-trust.json");
+            std::fs::remove_file(state).unwrap();
+        }
+        assert_eq!(
+            packages.choose(KEY).map(|c| c.info.clone()),
+            Some(running.info.clone())
+        );
+        source.serve(2, json!({}));
+        assert_eq!(
+            block_on(packages.refresh(KEY, &source, Some(&running.info))),
+            Ok(Refreshed::Staged)
+        );
+        assert_eq!(packages.choose(KEY).unwrap().loaded.app.build, 2);
+    }
+}
+
+/// A store whose state is damaged in both copies starts again rather than
+/// keeping the instance's package off for good.
 #[test]
 fn a_damaged_trust_store_starts_again() {
     let root = tempfile::tempdir().unwrap();
     let (packages, source, _) = staged_and_running(root.path());
-    std::fs::write(
-        root.path().join("trust").join(KEY).join("nsh-trust.json"),
-        b"{ not json",
-    )
-    .unwrap();
+    damage(root.path(), &["nsh-trust.json", "nsh-trust.json.bak"]);
     // Until the material is applied again, nothing verifies: the built-in
     // copy starts.
     assert!(packages.choose(KEY).is_none());
@@ -607,11 +637,7 @@ fn a_removed_instance_gets_nothing_written_again() {
 fn a_running_package_the_store_cannot_check_is_dropped_not_refused() {
     let root = tempfile::tempdir().unwrap();
     let (packages, source, running) = staged_and_running(root.path());
-    std::fs::write(
-        root.path().join("trust").join(KEY).join("nsh-trust.json"),
-        b"{ not json",
-    )
-    .unwrap();
+    damage(root.path(), &["nsh-trust.json", "nsh-trust.json.bak"]);
     let broken = Rotated {
         inner: &source,
         trust: RuntimeTrust::default(),

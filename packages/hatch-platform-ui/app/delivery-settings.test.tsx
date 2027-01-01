@@ -645,13 +645,19 @@ test('says that something new may be there when no answer came', async () => {
 
 test('shows one secret after another', async () => {
   const server = instance();
-  server.slow.RotateWebhookSecret = 300;
+  // No answer comes before both are asked for: the first secret would cover
+  // the page.
+  let answerSecret = () => {};
+  server.held.RotateWebhookSecret = new Promise((answer) => {
+    answerSecret = answer;
+  });
   server.slow.RotateChannelToken = 300;
   const app = await openSettings(server);
   await act(app, 'House', 'Replace secret');
   await app.press('role:alertdialog >> label:Replace secret');
   await act(app, 'CI', 'Replace token');
   await app.press('role:alertdialog >> label:Replace token');
+  answerSecret();
   await app.waitFor('text:whsec-2');
   await app.waitFor('text:Signing secret of House');
   await app.waitUntil(() => server.sent('RotateChannelToken').length === 1);

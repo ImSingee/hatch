@@ -92,7 +92,7 @@ function OverlayHeader(props: {
 const WINDOW = byLook({
   web: {
     window:
-      'overflow-hidden rounded-(--radius-window) bg-card shadow-window max-h-[92%] max-sm:m-0 max-sm:h-full max-sm:max-h-full max-sm:max-w-none max-sm:rounded-none',
+      'overflow-hidden rounded-(--radius-window) bg-card shadow-window max-sm:m-0 max-sm:h-full max-sm:max-w-none max-sm:rounded-none',
     safe: 'max-sm:pt-[env(safe-area-inset-top)]',
     head: 'px-6 pt-5',
     body: 'gap-4 px-6 pb-6 pt-4',
@@ -102,7 +102,7 @@ const WINDOW = byLook({
   },
   ios: {
     window:
-      'overflow-hidden rounded-(--radius-window) bg-card shadow-window max-h-[92%] max-sm:m-0 max-sm:h-full max-sm:max-h-full max-sm:max-w-none max-sm:rounded-none',
+      'overflow-hidden rounded-(--radius-window) bg-card shadow-window max-sm:m-0 max-sm:h-full max-sm:max-w-none max-sm:rounded-none',
     safe: 'max-sm:pt-[env(safe-area-inset-top)]',
     head: 'px-6 pt-5',
     body: 'gap-4 px-6 pb-6 pt-4',
@@ -112,7 +112,7 @@ const WINDOW = byLook({
   },
   android: {
     window:
-      'overflow-hidden rounded-(--radius-window) bg-card shadow-window max-h-[92%] max-sm:m-0 max-sm:h-full max-sm:max-h-full max-sm:max-w-none max-sm:rounded-none',
+      'overflow-hidden rounded-(--radius-window) bg-card shadow-window max-sm:m-0 max-sm:h-full max-sm:max-w-none max-sm:rounded-none',
     safe: 'max-sm:pt-[env(safe-area-inset-top)]',
     head: 'px-6 pt-5',
     body: 'gap-4 px-6 pb-6 pt-4',
@@ -122,7 +122,7 @@ const WINDOW = byLook({
   },
   macos: {
     window:
-      'overflow-hidden rounded-(--radius-lg) border border-hairline bg-card shadow-window max-h-[92%] max-sm:m-0 max-sm:h-full max-sm:max-h-full max-sm:max-w-none max-sm:rounded-none',
+      'overflow-hidden rounded-(--radius-lg) border border-hairline bg-card shadow-window max-sm:m-0 max-sm:h-full max-sm:max-w-none max-sm:rounded-none',
     safe: '',
     head: 'px-5 pt-4',
     body: 'gap-3 px-5 pb-4 pt-3',
@@ -131,7 +131,7 @@ const WINDOW = byLook({
   },
   windows: {
     window:
-      'overflow-hidden rounded-(--radius-sm) border border-hairline bg-card shadow-window max-h-[92%] max-sm:m-0 max-sm:h-full max-sm:max-h-full max-sm:max-w-none max-sm:rounded-none',
+      'overflow-hidden rounded-(--radius-sm) border border-hairline bg-card shadow-window max-sm:m-0 max-sm:h-full max-sm:max-w-none max-sm:rounded-none',
     safe: '',
     head: 'px-6 pt-6',
     body: 'gap-4 px-6 pb-6 pt-4',
@@ -250,6 +250,13 @@ export function Dialog(props: DialogProps): JSX.Element {
    * which are below the safe area already. */
   const corner = () =>
     windowSize().width < DIALOG_FILLS ? windowCorner() : null;
+  // In points, and only where it does not fill the window: in NSH 0.12.0 a
+  // dialog with a maximum loses its heights in percent (longbridge/nsh#9274,
+  // fixed after it).
+  const tallest = () =>
+    windowSize().width < DIALOG_FILLS
+      ? undefined
+      : { maxHeight: windowSize().height * 0.92 };
   const below = (top: number | undefined) =>
     top === undefined ? undefined : { paddingTop: top };
   return (
@@ -263,6 +270,7 @@ export function Dialog(props: DialogProps): JSX.Element {
       closeOnBackdropPress={props.locked !== true}
       backdropClass={BACKDROP}
       class={`m-auto w-full ${DIALOG_WIDTH[props.size ?? 'md']} ${WINDOW.window}`}
+      style={tallest()}
     >
       <InOverlayContext.Provider value>
         <OverlayBody

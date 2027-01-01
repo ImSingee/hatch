@@ -23,7 +23,7 @@ keychains="$(security list-keychains)"
 
 # --- A small app, as package-macos.sh --to-sign packs it --------------------
 
-nsh="${HATCH_DESKTOP_NSH_BIN:-$HOME/.nsh-0.11.0/bin/nsh}"
+nsh="${HATCH_DESKTOP_NSH_BIN:-$HOME/.nsh-0.12.0/bin/nsh}"
 "$nsh" keygen "$work/updates" > /dev/null
 export HATCH_CENTRAL_SERVER_URL=https://updates.example.com
 HATCH_UPDATE_PUBLIC_KEY="$(cat "$work/updates.pub")"

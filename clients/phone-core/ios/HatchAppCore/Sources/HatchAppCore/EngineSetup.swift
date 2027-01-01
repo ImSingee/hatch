@@ -34,7 +34,7 @@ public struct EngineSetup: Equatable {
         if let widget {
             params["surface"] = "widget:\(widget.widgetId)"
             params["units"] = ["w": widget.width, "h": widget.height] as [String: Int]
-            // Engines that name one directory share its entries (NSH 0.11.0,
+            // Engines that name one directory share its entries (NSH 0.12.0,
             // `SharedStorageTests` of clients/ios). Placements are apart by
             // the host contract: each keeps its own.
             storageDirectory = accountDirectory.appendingPathComponent(

@@ -164,7 +164,7 @@ class AppOpenFailure(val code: String, message: String, val publicCode: String? 
             }
         }
 
-        /** NSH's words for a package it does not run because of its runtime or its build (0.11.0). */
+        /** NSH's words for a package it does not run because of its runtime or its build (0.12.0). */
         private val INCOMPATIBLE =
             listOf(
                 "or newer; the host runs",

@@ -566,7 +566,7 @@ function CompiledCardView(
 }
 
 /** Reads a card's Markdown; the source as it is where NSH's reader fails on
- * it (`- <!--`, then `1. a`), so the rest of the card still shows. */
+ * it (`- > <!--`, then `1. a`), so the rest of the card still shows. */
 const OPTIONS = {
   markdownToBlocks(source: string): ContentNode[] {
     try {
@@ -607,7 +607,7 @@ function documentBlocks(source: string): ContentNode[] | null {
   try {
     blocks = markdownToBlocks(source);
   } catch {
-    // The platform's reader fails on some texts (`- <!--`, then `1. a`).
+    // The platform's reader fails on some texts (`- > <!--`, then `1. a`).
     return null;
   }
   let words = false;

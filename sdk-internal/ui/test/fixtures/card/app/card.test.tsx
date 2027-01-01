@@ -69,7 +69,7 @@ function outlineOf(root: AccessibilityNode | null): Entry[] {
 }
 
 /** `main.tsx`'s Markdown that NSH's reader fails on. */
-const UNREADABLE = '- <!-- old\n1. Update now';
+const UNREADABLE = '- > <!-- old 1. Update now';
 
 const squeeze = (text: string) => text.replace(/\s+/g, '');
 
