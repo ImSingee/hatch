@@ -817,12 +817,14 @@ export function SmallButton(props: {
   name: string;
   icon?: IconData;
   trailing?: IconData;
+  /** Without an outline. */
+  plain?: boolean;
   disabled?: boolean;
   onPress: () => void;
 }) {
   return (
     <BaseButton
-      class="h-7 flex-row items-center gap-1 rounded-(--radius-sm) border border-hairline bg-card px-2.5 hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50"
+      class={`h-7 flex-row items-center gap-1 rounded-(--radius-sm) hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-50 ${props.plain ? 'px-2' : 'border border-hairline bg-card px-2.5'}`}
       accessibilityLabel={props.name}
       disabled={props.disabled}
       onPress={props.onPress}

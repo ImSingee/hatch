@@ -2652,10 +2652,6 @@
         "unknown": "The model provider returned an unknown error."
       },
       "header": {
-        "apps": {
-          "one": "App",
-          "other": "Apps"
-        },
         "openApp": "Open %{name}"
       },
       "layout": {
@@ -3184,9 +3180,9 @@
       "title": "Dashboards"
     },
     "deployment": {
+      "deployed": "Deployed",
       "deployedApp": "Deployed app",
       "deployedApps": "Deployed apps",
-      "deployedAppsCount": "Deployed apps · %{count}",
       "manageApp": "Manage app",
       "manageName": "Manage %{name}",
       "moreActions": "More actions for %{name}",

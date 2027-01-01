@@ -154,6 +154,7 @@ export function buildAppTheme(
         'surface-dock': c['surface-dock'],
         'surface-widget': c['surface-widget'],
         'surface-bubble': c['surface-bubble'],
+        'composer-border': c['composer-border'],
         'surface-sunken': c['surface-sunken'],
         'surface-hover': c['surface-hover'],
         'surface-pressed': c['surface-pressed'],

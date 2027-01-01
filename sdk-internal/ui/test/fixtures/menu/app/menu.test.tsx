@@ -37,6 +37,12 @@ for (const show of ['press', 'longPress'] as const) {
   });
 }
 
+test('a button trigger is named by its label and its detail', async () => {
+  const app = await open('./main.tsx', { platform: 'macos' });
+  await app.press('label:Bloom, Medium');
+  await app.waitFor('text:Rename bed');
+});
+
 test('a menu with a search field shows what matches, and Down goes to it', async () => {
   const app = await open('./search.tsx', { platform: 'macos', height: 600 });
   const search = 'label:Search beds';

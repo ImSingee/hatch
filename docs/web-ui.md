@@ -105,6 +105,8 @@ page: the same arrangement, words and functions, in NSH's own look
 tabs or the sidebar of `AppShell`. A page that looks different in the two asks
 `DeskModeContext`, or picks with `OnDesk`; what only the desk shows is in
 `app/screens/desk/`. Its words are React's, under `web.` and React's own key.
+The chat page is the exception: its header, composer, notices and App cards
+have a layout of their own (`DESIGN.md`, "Chat in a browser").
 
 - **Menu bar**: the Desk, the Agent and all Apps; the Runner's warning,
   search, notifications and the account (`MenuBar.tsx`). Up to 768 points the

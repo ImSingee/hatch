@@ -398,10 +398,10 @@ for (const platform of ['ios', 'android', 'macos', 'web'] as const) {
     expect(thread.height).toBeGreaterThan(300);
     expect(composer.y).toBeGreaterThan(thread.y + thread.height - 1);
     expect(app.shows('text:Message 39')).toBe(true);
-    // The first message is out of view: Android's list recycles the rows it
-    // scrolled past, the others lay it out above the pane, clipped.
+    // The first message is out of view: the lists of Android and the web
+    // drop the rows far above the pane, the others lay it out there, clipped.
     const first = app.layout('text:Message 0');
-    if (platform === 'android') {
+    if (platform === 'android' || platform === 'web') {
       expect(first).toBeNull();
     } else {
       expect(first).not.toBeNull();

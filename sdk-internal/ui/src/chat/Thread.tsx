@@ -15,6 +15,7 @@ import { CHAT_FOLLOW_THRESHOLD } from '../core/metrics';
 import { heldLoad } from '../display/List';
 import { Spinner } from '../display/Spinner';
 import { Glyph } from '../icons/Icon';
+import type { GlyphColor } from '../icons/Icon';
 import { IconChevronDown, IconChevronUp } from '../icons/icons.gen';
 import { Button } from '../input/Button';
 import { KeepPlaceContext } from './keep-place';
@@ -295,33 +296,44 @@ export type ChatMessageProps = {
  * lines. */
 const FOLDED_HEIGHT = 180;
 
-/** The user's bubble: the accent, with one tight corner toward its
- * sender's side (iMessage, Material and the Desk alike). */
+const ON_ACCENT = {
+  glyph: 'primary-foreground' as GlyphColor,
+  focus: 'focus-visible:outline-primary-foreground',
+};
+
+/** The user's bubble: a quiet neutral on the web; on the platform looks the
+ * accent, with one tight corner toward its sender's side (iMessage and
+ * Material alike). `glyph` and `focus` are for the button in it. */
 const BUBBLE = byLook({
   web: {
-    shape:
-      'rounded-(--radius-xl) rounded-br-(--radius-xs) px-3.5 py-2 bg-primary',
-    text: 'text-body text-primary-foreground',
+    shape: 'rounded-(--radius-lg) px-3.5 py-2 bg-surface-bubble',
+    text: 'text-body text-foreground',
+    glyph: 'muted-foreground' as GlyphColor,
+    focus: 'focus-visible:outline-ring',
   },
   ios: {
     shape:
       'rounded-(--radius-xl) rounded-br-(--radius-xs) px-3.5 py-2 bg-primary',
     text: 'text-ios-body font-regular text-primary-foreground',
+    ...ON_ACCENT,
   },
   android: {
     shape:
       'rounded-(--radius-xl) rounded-br-(--radius-xs) px-4 py-2.5 bg-primary',
     text: 'text-m3-body-lg font-regular text-primary-foreground',
+    ...ON_ACCENT,
   },
   macos: {
     shape:
       'rounded-(--radius-lg) rounded-br-(--radius-xs) px-3 py-1.5 bg-primary',
     text: 'text-mac-body font-regular text-primary-foreground',
+    ...ON_ACCENT,
   },
   windows: {
     shape:
       'rounded-(--radius-md) rounded-br-(--radius-xs) px-3 py-2 bg-primary',
     text: 'text-win-body font-regular text-primary-foreground',
+    ...ON_ACCENT,
   },
 });
 
@@ -348,7 +360,7 @@ const REPLY = byLook({
 });
 
 /**
- * One message of a conversation. The user's sits at the end in an accent
+ * One message of a conversation. The user's sits at the end in a
  * bubble; the Agent's reply fills the column as Markdown, as it streams
  * in.
  */
@@ -438,7 +450,7 @@ function Folded(props: {
         <If when={long() && props.fold?.inside ? props.fold : undefined}>
           {(fold) => (
             <BaseButton
-              class="h-7 items-center justify-center self-stretch rounded-(--radius-sm) focus-visible:outline-2 focus-visible:outline-primary-foreground"
+              class={`h-7 items-center justify-center self-stretch rounded-(--radius-sm) focus-visible:outline-2 ${BUBBLE.focus}`}
               accessibilityLabel={
                 fold().open ? fold().labels.close : fold().labels.open
               }
@@ -447,7 +459,7 @@ function Folded(props: {
               <Glyph
                 icon={fold().open ? IconChevronUp : IconChevronDown}
                 size="sm"
-                color="primary-foreground"
+                color={BUBBLE.glyph}
               />
             </BaseButton>
           )}

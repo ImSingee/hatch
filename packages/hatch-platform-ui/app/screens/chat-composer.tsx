@@ -27,6 +27,10 @@ import { DeskModeContext } from './desk-mode';
 import { waits } from './uploads-state';
 import type { Upload } from './uploads-state';
 
+/** The web has the model beside the send button, the clients beside the
+ * attachments. */
+const WEB = platform.os === 'web';
+
 /** What the composer needs of a chat, or of one that is not made yet. */
 export type ComposerState = Pick<
   ChatState,
@@ -111,6 +115,10 @@ const SOURCE_ICON = {
 const take = (chat: ComposerState, handed: Handed) =>
   void chat.attachHanded(handedFiles(handed));
 
+/** The width of a chat on a desk, in points: its text, its cards and the
+ * composer. */
+export const CHAT_COLUMN = 820;
+
 export function ChatComposer(props: {
   ctx: Ctx;
   chat: ComposerState;
@@ -158,7 +166,7 @@ export function ChatComposer(props: {
 
   return (
     <Composer
-      maxWidth={desk() ? 860 : undefined}
+      maxWidth={desk() ? CHAT_COLUMN : undefined}
       label={t('chat.message')}
       placeholder={props.placeholder}
       value={chat.text()}
@@ -189,9 +197,10 @@ export function ChatComposer(props: {
               onSelect: () => pick(source),
             }))}
           />
-          <ModelMenu ctx={props.ctx} chat={chat} />
+          {WEB ? null : <ModelMenu ctx={props.ctx} chat={chat} />}
         </>
       }
+      endTools={WEB ? <ModelMenu ctx={props.ctx} chat={chat} /> : undefined}
       onSend={(text: string, mentions: ComposerMention[]) =>
         send(text, mentions)
       }

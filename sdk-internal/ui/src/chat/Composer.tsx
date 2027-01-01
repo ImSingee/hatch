@@ -134,6 +134,9 @@ export type ComposerProps = {
   /** Controls of the App's beside the text: a model picker, a mode. Small
    * buttons and selects. They sit in a row under the text. */
   tools?: JSX.Element;
+  /** Controls at the end of that row, beside the send button. On phones they
+   * follow `tools`. */
+  endTools?: JSX.Element;
   /** Typing `@` offers these to mention. */
   mentions?: ComposerMentions;
   disabled?: boolean;
@@ -151,7 +154,7 @@ export type ComposerProps = {
  * Material's filled bar, with the buttons beside the field, or below it when
  * there are tools. */
 const FRAME = byLook({
-  web: 'self-stretch gap-1.5 rounded-(--radius-xl) border border-control-border bg-card p-2 focus-within:border-ring',
+  web: 'self-stretch gap-1.5 rounded-(--radius-xl) border border-composer-border bg-card pb-2.5 pl-3.5 pr-2.5 pt-3 shadow-card focus-within:border-control-border',
   ios: 'min-h-9 flex-1 flex-row items-end gap-1 rounded-(--radius-xl) border border-hairline bg-card py-0.5 pl-3.5 pr-1',
   android:
     'min-h-12 flex-1 flex-row items-end gap-1 rounded-(--radius-xl) bg-muted py-1.5 pl-4 pr-1.5',
@@ -162,9 +165,9 @@ const FRAME = byLook({
 });
 
 /** The field's padding inside the frame, around the input: the input
- * itself is as tall as its text. */
+ * itself is as tall as its text, and two lines at least on the web. */
 const FIELD_PAD = byLook({
-  web: 'px-1.5 py-1',
+  web: 'pr-1',
   ios: 'py-1.5',
   android: 'py-1.5',
   macos: 'px-1 py-0.5',
@@ -182,6 +185,34 @@ const ROUND = byLook({
   windows: 'size-7',
 });
 
+const FIELD_MIN = byLook({
+  web: 'min-h-10 pointer-coarse:min-h-12',
+  ios: '',
+  android: '',
+  macos: '',
+  windows: '',
+});
+
+/** The row of tools under the field. On the web the first icon lines up
+ * with the text: its button's space goes past the text's edge. */
+const TOOLS_ROW = byLook({
+  web: '-ml-1.5 gap-1',
+  ios: 'gap-1',
+  android: 'gap-1',
+  macos: 'gap-1',
+  windows: 'gap-1',
+});
+
+/** While there is nothing to send, the send button is a neutral circle on
+ * the web, and the accent at part strength on the other looks. */
+const NEUTRAL_IDLE = byLook({
+  web: true,
+  ios: false,
+  android: false,
+  macos: false,
+  windows: false,
+});
+
 /** An element was given: `undefined` or a condition's `false` is none. */
 function hasElements(element: JSX.Element): boolean {
   return Array.isArray(element)
@@ -191,7 +222,7 @@ function hasElements(element: JSX.Element): boolean {
 
 /**
  * The field a message is written in, with its send and stop button. It
- * starts one line tall and grows with the text. On the web and the
+ * starts one line tall (two on the web) and grows with the text. On the web and the
  * desktops Return sends and Shift+Return starts a new line; on touch
  * screens Return starts a new line and the send button sends. A Return
  * never sends while an input method composes, nor the Return that picks
@@ -302,13 +333,15 @@ export function Composer(props: ComposerProps): JSX.Element {
   // Beside tools or large buttons a phone's field would hold a few letters:
   // it takes a line of its own, with them below it.
   const tools = computed(() => props.tools);
-  const stacked = () => largeText() || hasElements(tools());
+  const endTools = computed(() => props.endTools);
+  const stacked = () =>
+    largeText() || hasElements(tools()) || hasElements(endTools());
 
   const input = (
     <View
       class={`${!mobileLook ? 'self-stretch' : stacked() ? 'w-full' : 'flex-1'} ${FIELD_PAD}`}
     >
-      {field.input(`self-stretch ${FIELD_TEXT}`)}
+      {field.input(`self-stretch ${FIELD_TEXT} ${FIELD_MIN}`)}
     </View>
   );
 
@@ -405,6 +438,7 @@ export function Composer(props: ComposerProps): JSX.Element {
                   class={`min-w-0 shrink flex-row items-center gap-1 ${stacked() ? '-ml-2 flex-1' : ''}`}
                 >
                   {tools()}
+                  {endTools()}
                 </View>
                 {buttons}
               </View>
@@ -429,10 +463,11 @@ export function Composer(props: ComposerProps): JSX.Element {
             {field.list}
             {strip}
             {input}
-            <View class="flex-row items-center gap-1">
+            <View class={`flex-row items-center ${TOOLS_ROW}`}>
               {attach}
               {tools()}
               <View class="flex-1" />
+              {endTools()}
               {buttons}
             </View>
           </View>
@@ -455,8 +490,21 @@ function RoundButton(props: {
   hint?: string;
   onPress: () => void;
 }): JSX.Element {
+  const idle = () =>
+    NEUTRAL_IDLE &&
+    props.kind === 'send' &&
+    props.busy !== true &&
+    (props.disabled === true || props.dimmed === true);
   const color = (): GlyphColor =>
-    props.kind === 'send' ? 'primary-foreground' : 'background';
+    idle()
+      ? 'control-border'
+      : props.kind === 'send'
+        ? 'primary-foreground'
+        : 'background';
+  const fill = () => {
+    if (idle()) return 'bg-neutral-fill';
+    return `disabled:opacity-40 ${props.dimmed ? 'opacity-40' : ''} ${props.kind === 'send' ? 'bg-primary' : 'bg-foreground'}`;
+  };
   return (
     <BaseButton
       onPress={() => {
@@ -470,7 +518,7 @@ function RoundButton(props: {
       }
       // A finger's target stays 44 points around the smaller circle.
       hitSlop={mobileLook ? 6 : undefined}
-      class={`${ROUND} items-center justify-center rounded-full transition-opacity disabled:opacity-40 active:opacity-70 ${props.dimmed ? 'opacity-40' : ''} ${props.kind === 'send' ? 'bg-primary' : 'bg-foreground'} ${FOCUS_RING}`}
+      class={`${ROUND} items-center justify-center rounded-full transition-opacity active:opacity-70 ${fill()} ${FOCUS_RING}`}
     >
       <If
         when={props.busy === true}
@@ -512,6 +560,15 @@ const CHIP_TEXT = byLook({
     name: 'text-win-caption font-semibold',
     detail: 'text-win-caption font-regular',
   },
+});
+
+/** A chip whose file is fine, and the square its icon sits in. */
+const CHIP = byLook({
+  web: { box: 'border-muted bg-muted', icon: 'bg-neutral-fill' },
+  ios: { box: 'border-hairline bg-card', icon: 'bg-muted' },
+  android: { box: 'border-hairline bg-card', icon: 'bg-muted' },
+  macos: { box: 'border-hairline bg-card', icon: 'bg-muted' },
+  windows: { box: 'border-hairline bg-card', icon: 'bg-muted' },
 });
 
 /**
@@ -601,7 +658,7 @@ function AttachmentChip(props: {
   return (
     <View
       onLayout={(event) => props.onPlace(event.bounds)}
-      class={`max-w-64 flex-row items-center gap-2 rounded-(--radius-md) border py-1.5 pl-2 pr-1 ${failed() ? 'border-danger bg-danger-tint' : 'border-hairline bg-card'}`}
+      class={`max-w-64 flex-row items-center gap-2 rounded-(--radius-md) border py-1.5 pl-2 pr-1 ${failed() ? 'border-danger bg-danger-tint' : CHIP.box}`}
     >
       <View
         class="shrink flex-row items-center gap-2"
@@ -610,7 +667,9 @@ function AttachmentChip(props: {
           .filter((part) => part)
           .join(', ')}
       >
-        <View class="size-8 items-center justify-center overflow-hidden rounded-(--radius-sm) bg-muted">
+        <View
+          class={`size-8 items-center justify-center overflow-hidden rounded-(--radius-sm) ${CHIP.icon}`}
+        >
           <If
             when={uploading()}
             else={

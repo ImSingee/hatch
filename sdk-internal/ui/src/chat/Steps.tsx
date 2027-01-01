@@ -31,14 +31,21 @@ const MARK = {
   thinking: IconSparkles,
 };
 
-/** The steps of a reply sit close, quieter than the text around them. */
+/** The steps of a reply sit close, quieter than the text around them. On
+ * the web they start flush with it, each mark in a small box, and the line
+ * over the work ends in a divider. */
 const STEP = byLook({
   web: {
-    row: 'min-h-8 gap-2 rounded-(--radius-sm) px-2 pointer-coarse:min-h-11',
+    row: '-mx-1.5 min-h-7.5 gap-2 rounded-(--radius-sm) px-1.5 pointer-coarse:min-h-11',
     press: 'hover:bg-surface-hover active:bg-surface-pressed',
-    text: 'text-caption',
+    text: 'text-control-sm',
     label: 'font-strong',
     code: 'text-caption',
+    mark: 'size-5.5 rounded-(--radius-xs) border border-hairline',
+    rail: 'ml-2.75',
+    workRow:
+      '-mx-1.5 min-h-6.5 gap-1.5 rounded-(--radius-sm) px-1.5 pointer-coarse:min-h-11',
+    workEnd: 'border-b border-hairline pb-2',
   },
   ios: {
     row: 'min-h-11 gap-2 rounded-(--radius-md) px-2',
@@ -46,6 +53,10 @@ const STEP = byLook({
     text: 'text-ios-footnote',
     label: 'font-semibold',
     code: 'text-ios-footnote',
+    mark: 'size-4',
+    rail: 'ml-4',
+    workRow: 'min-h-11 gap-2 rounded-(--radius-md) px-2',
+    workEnd: '',
   },
   android: {
     row: 'min-h-12 gap-3 rounded-(--radius-md) px-2',
@@ -53,6 +64,10 @@ const STEP = byLook({
     text: 'text-m3-body-md',
     label: 'font-medium',
     code: 'text-m3-body-sm',
+    mark: 'size-4',
+    rail: 'ml-4',
+    workRow: 'min-h-12 gap-3 rounded-(--radius-md) px-2',
+    workEnd: '',
   },
   macos: {
     row: 'min-h-7 gap-1.5 rounded-(--radius-xs) px-1.5',
@@ -60,6 +75,10 @@ const STEP = byLook({
     text: 'text-mac-callout',
     label: 'font-semibold',
     code: 'text-mac-callout',
+    mark: 'size-4',
+    rail: 'ml-4',
+    workRow: 'min-h-7 gap-1.5 rounded-(--radius-xs) px-1.5',
+    workEnd: '',
   },
   windows: {
     row: 'min-h-8 gap-2 rounded-(--radius-xs) px-2',
@@ -67,6 +86,10 @@ const STEP = byLook({
     text: 'text-win-caption',
     label: 'font-semibold',
     code: 'text-win-caption',
+    mark: 'size-4',
+    rail: 'ml-4',
+    workRow: 'min-h-8 gap-2 rounded-(--radius-xs) px-2',
+    workEnd: '',
   },
 });
 
@@ -92,7 +115,7 @@ export function StepRow(props: StepRowProps): JSX.Element {
   const keepPlace = KeepPlaceContext();
   const line = () => (
     <>
-      <View class="size-4 items-center justify-center">
+      <View class={`items-center justify-center ${STEP.mark}`}>
         <If
           when={props.mark === 'running'}
           else={
@@ -145,7 +168,9 @@ export function StepRow(props: StepRowProps): JSX.Element {
         </BaseButton>
       </If>
       <If when={props.open && props.onToggle !== undefined}>
-        <View class="mb-2 ml-4 gap-3 self-stretch border-l border-hairline py-1 pl-3">
+        <View
+          class={`mb-2 gap-3 self-stretch border-l border-hairline py-1 pl-3 ${STEP.rail}`}
+        >
           {props.children}
         </View>
       </If>
@@ -211,30 +236,32 @@ export function WorkLine(props: WorkLineProps): JSX.Element {
     </>
   );
   return (
-    <If
-      when={props.open !== null}
-      else={
-        <View class={`flex-row items-center self-start ${STEP.row}`}>
-          {line()}
-        </View>
-      }
-    >
-      <BaseButton
-        onPress={() => keepPlace(props.onToggle)}
-        expanded={props.open === true}
-        accessibilityLabel={[props.name, props.detail]
-          .filter(Boolean)
-          .join(', ')}
-        class={`max-w-full flex-row items-center self-start ${STEP.row} ${STEP.press} ${FOCUS_RING_INSET}`}
+    <View class={`self-stretch ${STEP.workEnd}`}>
+      <If
+        when={props.open !== null}
+        else={
+          <View class={`flex-row items-center self-start ${STEP.workRow}`}>
+            {line()}
+          </View>
+        }
       >
-        {line()}
-        <Icon
-          icon={props.open ? IconChevronDown : IconChevronRight}
-          size="sm"
-          tone="muted"
-        />
-      </BaseButton>
-    </If>
+        <BaseButton
+          onPress={() => keepPlace(props.onToggle)}
+          expanded={props.open === true}
+          accessibilityLabel={[props.name, props.detail]
+            .filter(Boolean)
+            .join(', ')}
+          class={`max-w-full flex-row items-center self-start ${STEP.workRow} ${STEP.press} ${FOCUS_RING_INSET}`}
+        >
+          {line()}
+          <Icon
+            icon={props.open ? IconChevronDown : IconChevronRight}
+            size="sm"
+            tone="muted"
+          />
+        </BaseButton>
+      </If>
+    </View>
   );
 }
 
