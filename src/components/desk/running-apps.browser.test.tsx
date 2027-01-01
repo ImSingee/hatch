@@ -11,6 +11,7 @@ import {
   useParams,
 } from '@tanstack/react-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { Toaster } from 'sonner';
 import { render } from 'vitest-browser-react';
 import { page } from 'vitest/browser';
 import type { AppDetail } from '~server/apps';
@@ -39,6 +40,8 @@ const fixtures = vi.hoisted(() => ({
   pins: [] as Pin[],
   /** The live deployment of each App, as the platform reports it. */
   revisions: new Map<string, string>(),
+  /** Running deployments (`<App id> <revision>`) whose Data Tables changed. */
+  dataStale: new Set<string>(),
   /** Apps whose live deployment has no frontend. */
   frontendless: new Set<string>(),
   /** Delays a fresh App detail read until the test releases it. */
@@ -129,6 +132,11 @@ vi.mock('~server/apps', () => {
     },
     getAppDeploymentRevision: async ({ data: appId }: { data: string }) =>
       fixtures.revisions.get(appId.replace(/^id-/, '')) ?? 'r1',
+    isAppDataStaleFn: async ({
+      data,
+    }: {
+      data: { id: string; deploymentRevision: string };
+    }) => fixtures.dataStale.has(`${data.id} ${data.deploymentRevision}`),
     // `journal` is Notes after `renameNotes`, and lists only then.
     listApps: async () =>
       Object.keys(NAMES)
@@ -301,6 +309,7 @@ async function renderDesk(initialEntry: string) {
     >
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
+        <Toaster />
       </QueryClientProvider>
     </MantineProvider>,
   );
@@ -354,6 +363,7 @@ beforeEach(() => {
   sessionStorage.clear();
   fixtures.pins = [];
   fixtures.revisions.clear();
+  fixtures.dataStale.clear();
   fixtures.frontendless.clear();
   fixtures.detailWaits.clear();
   fixtures.detailReads.clear();
@@ -548,6 +558,65 @@ test('a new deployment marks a running App instead of replacing it', async () =>
   await expect
     .element(page.getByRole('button', { name: 'Reload app' }))
     .toBeVisible();
+});
+
+test('a deployment that changed the Data Tables reloads a running App by itself', async () => {
+  const activate = () => {
+    fixtures.revisions.set('notes', 'r2');
+    fixtures.dataStale.add('id-notes r1');
+    TestEventSource.current!.dispatchEvent(
+      new MessageEvent('platform', {
+        data: JSON.stringify({
+          type: 'app.deployment.activated',
+          appId: 'id-notes',
+          deploymentRevision: 'r2',
+          occurredAt: new Date().toISOString(),
+        }),
+      }),
+    );
+  };
+  // On screen: told first, and loaded again at once when the user asks.
+  const { router } = await renderDesk('/app/notes');
+  const first = await loaded('notes');
+  first.history.pushState(null, '', '#/drafts');
+  await vi.waitFor(() => expect(router.state.location.hash).toBe('/drafts'));
+  const document1 = first.document;
+  activate();
+  await expect.element(page.getByText('Notes was updated')).toBeVisible();
+  expect(frameOf('notes')!.contentDocument).toBe(document1);
+  (
+    page.getByRole('button', { name: 'Reload now' }).element() as HTMLElement
+  ).click();
+  await vi.waitFor(() =>
+    expect(frameOf('notes')!.contentDocument).not.toBe(document1),
+  );
+  const second = await loaded('notes');
+  expect(second.location.hash).toBe('#/drafts');
+  await expect
+    .element(page.getByText('Notes was updated'))
+    .not.toBeInTheDocument();
+
+  // Waiting on the desk: at once, and where it was.
+  await router.navigate({ to: '/agent' });
+  await vi.waitFor(() => expect(placementOf('notes')).toBe('hidden'));
+  const document2 = second.document;
+  fixtures.dataStale.add('id-notes r2');
+  fixtures.revisions.set('notes', 'r3');
+  TestEventSource.current!.dispatchEvent(
+    new MessageEvent('platform', {
+      data: JSON.stringify({
+        type: 'app.deployment.activated',
+        appId: 'id-notes',
+        deploymentRevision: 'r3',
+        occurredAt: new Date().toISOString(),
+      }),
+    }),
+  );
+  await vi.waitFor(() =>
+    expect(frameOf('notes')!.contentDocument).not.toBe(document2),
+  );
+  expect((await loaded('notes')).location.hash).toBe('#/drafts');
+  expect(placementOf('notes')).toBe('hidden');
 });
 
 test('returning from outside the browser applies an available update', async () => {

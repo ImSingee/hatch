@@ -1,5 +1,6 @@
 import { deleteAppDatabase } from './apps/database';
 import { deleteAppDataDatabase } from './apps/data-table/delete';
+import { deploymentDataIsStale } from './apps/data-table/deployment-access';
 /** Server functions for app management (list/detail, deployments, ops, KV). */
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
@@ -202,6 +203,21 @@ export const getAppDeploymentRevision = createServerFn({ method: 'GET' })
     });
     return app?.currentDeploymentId ?? null;
   });
+
+/**
+ * Whether the page of `id` that runs `deploymentRevision` must load again:
+ * the Data Tables it was built for have changed since.
+ */
+export const isAppDataStaleFn = createServerFn({ method: 'GET' })
+  .middleware([authMiddleware])
+  .validator((input: { id: string; deploymentRevision: string }) =>
+    z
+      .object({ id: idSchema, deploymentRevision: z.string().min(1) })
+      .parse(input),
+  )
+  .handler(({ data }) =>
+    deploymentDataIsStale(data.id, data.deploymentRevision),
+  );
 
 export type AppRow = NonNullable<Awaited<ReturnType<typeof getAppBySlug>>>;
 

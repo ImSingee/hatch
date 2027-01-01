@@ -37,6 +37,9 @@ export const resourceSchema = z
 export const appSummarySchema = resourceSchema
   .extend({
     currentVersion: z.number().nullable(),
+    /** Hash of the live Data Table schema; null without Data Tables. A client
+     * built for another one has to be loaded again. */
+    dataSchemaHash: nullable,
     compatibility: compatibilitySchema.nullable(),
     capabilities: z.array(str),
   })

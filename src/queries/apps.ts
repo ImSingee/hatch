@@ -7,6 +7,7 @@ import {
   getDeploymentBuildLog,
   getNormalizedManifest,
   inspectAppDataTablesFn,
+  isAppDataStaleFn,
   listAppBackendsFn,
   listAppKvFn,
   listApps,
@@ -38,6 +39,26 @@ export const appViewQueryOptions = (slug: string) =>
       if (!app) throw notFound();
       return app;
     },
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/**
+ * Whether the App's page of deployment `revision` must load again now that
+ * `live` is the live one: its Data Tables refuse it.
+ */
+export const appDataStaleQueryOptions = (
+  appId: string,
+  revision: string | null,
+  live: string | null,
+) =>
+  queryOptions({
+    queryKey: ['app-data-stale', appId, revision, live],
+    queryFn: () =>
+      revision === null
+        ? false
+        : isAppDataStaleFn({
+            data: { id: appId, deploymentRevision: revision },
+          }),
     staleTime: Number.POSITIVE_INFINITY,
   });
 

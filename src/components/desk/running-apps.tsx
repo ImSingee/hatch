@@ -11,9 +11,9 @@ import { useAppDeploymentUpdate } from '~components/apps/use-app-deployment-upda
 import { useAppTheme } from '~components/system/use-app-theme';
 import { useExternalWindowFocus } from '~hooks/use-external-window-focus';
 import { useLatestCommitted } from '~hooks/use-latest-committed';
-import { useErrorText } from '~i18n';
+import { useErrorText, useI18n } from '~i18n';
 import { DEFAULT_BACKGROUND_APP_MINUTES } from '~/desk-preferences';
-import { appViewQueryOptions } from '~queries/apps';
+import { appDataStaleQueryOptions, appViewQueryOptions } from '~queries/apps';
 import { deskPreferencesQueryOptions } from '~queries/desk-preferences';
 import { AppThemeProvider, coverPageWithAppTheme } from '~ui/theme';
 import { type AppDetail, getAppDeploymentRevision } from '~server/apps';
@@ -28,6 +28,11 @@ import {
   canonicalRoute,
 } from './app-surface';
 import { DeskWindow, type WindowPlacement } from './window';
+
+/** How long the notice shows before an App whose data changed loads again. */
+const RELOAD_NOTICE_MS = 8_000;
+/** How long after a failed try the next one comes. */
+const RELOAD_RETRY_MS = 15_000;
 
 const readDeploymentRevision = (appId: string) =>
   getAppDeploymentRevision({ data: appId });
@@ -252,6 +257,7 @@ function RunningAppWindow({
   placement,
 }: RunningAppWindowProps) {
   const errorText = useErrorText();
+  const { t } = useI18n();
   const store = useAppSessionStore();
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -310,7 +316,16 @@ function RunningAppWindow({
   // same title; equal values keep the state.
   const onTitleChange = (title: string | null) => setPageTitle(title);
 
-  const reload = async () => {
+  // The live deployment changed the Data Tables: the page that runs can
+  // neither read nor save, so it loads again even unasked.
+  const { data: dataStale = false } = useQuery({
+    ...appDataStaleQueryOptions(app.id, revision, pendingRevision),
+    enabled: updateAvailable && revision !== null,
+  });
+  const mustReload = updateAvailable && dataStale;
+  const [failedReloads, setFailedReloads] = useState(0);
+
+  const reload = async ({ unasked = false } = {}) => {
     if (reloading) return;
     setReloading(true);
     try {
@@ -334,8 +349,8 @@ function RunningAppWindow({
       // The user may have hidden this window while its details were loading:
       // replacing or stopping the frame now would discard the state this
       // shield protects. Leave the running revision alone so the update
-      // stays pending.
-      if (placementAtReload.current === 'hidden') return;
+      // stays pending. One whose data changed has nothing left to protect.
+      if (placementAtReload.current === 'hidden' && !mustReload) return;
       // A reload applies the live deployment: one that cannot run here stops
       // the App (in front, its page then says why).
       if (!canRunApp(fresh)) {
@@ -344,6 +359,7 @@ function RunningAppWindow({
       }
       const renamed = session.frameSlug !== current;
       store.reloaded(current, fresh.deploymentRevision);
+      setFailedReloads(0);
       // A renamed App's frame source changes, which loads it afresh anyway.
       if (!renamed) surface.current?.reload();
     } catch (error) {
@@ -355,7 +371,9 @@ function RunningAppWindow({
         if (front) await router.invalidate();
         return;
       }
-      toast.error(errorText(error, 'appDetail.reloadFailed'));
+      setFailedReloads((count) => count + 1);
+      // The next try comes by itself, and the title bar offers one.
+      if (!unasked) toast.error(errorText(error, 'appDetail.reloadFailed'));
     } finally {
       setReloading(false);
     }
@@ -370,6 +388,34 @@ function RunningAppWindow({
     updateAvailable && placement !== 'hidden',
   );
 
+  const noticeId = `app-data-changed-${session.key}`;
+  const hidden = placement === 'hidden';
+  const reloadUnasked = useEffectEvent(() => void reload({ unasked: true }));
+  const showNotice = useEffectEvent(() => {
+    toast.info(t('appDetail.dataChanged.title', { name: app.name }), {
+      id: noticeId,
+      description: t('appDetail.dataChanged.body'),
+      duration: RELOAD_NOTICE_MS,
+      action: {
+        label: t('appDetail.dataChanged.reload'),
+        onClick: () => void reload(),
+      },
+    });
+  });
+  useEffect(() => {
+    if (!mustReload || reloading) return;
+    const first = failedReloads === 0;
+    if (first && !hidden) showNotice();
+    const timer = setTimeout(
+      reloadUnasked,
+      first ? (hidden ? 0 : RELOAD_NOTICE_MS) : RELOAD_RETRY_MS,
+    );
+    return () => {
+      clearTimeout(timer);
+      toast.dismiss(noticeId);
+    };
+  }, [mustReload, reloading, failedReloads, hidden, noticeId]);
+
   return (
     <DeskWindow
       fill
@@ -383,7 +429,7 @@ function RunningAppWindow({
           canOpen
           updateAvailable={updateAvailable}
           reloading={reloading}
-          onReload={reload}
+          onReload={() => void reload()}
         />
       }
       // Minimising (and Escape, and the back button) leaves the App running

@@ -34,8 +34,8 @@ import type {
   AppSessions,
   ShowAgainSince,
 } from '../core/app-sessions';
-import { canOpen, goneApps, openRequest } from '../core/apps';
-import type { AppSummary } from '../core/apps';
+import { canOpen, goneApps, openRequest, updateOf } from '../core/apps';
+import type { AppBuild, AppSummary } from '../core/apps';
 import { inFlight, oneAtATime } from '../core/promises';
 import { UiError, isCancelled } from '../core/errors';
 import type {
@@ -120,6 +120,17 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
    * the list: those whose session runs or opens, or whose close is out. */
   const held = (): ReadonlySet<string> =>
     new Set([...heldApps(sessions()), ...closing()]);
+  /** What each session was loaded from, by its id. */
+  const builds = signal<Readonly<Record<string, AppBuild & { appId: string }>>>(
+    {},
+  );
+  const loadedFrom = (sessionId: string, app: AppSummary | undefined) => {
+    const known = untracked(builds);
+    // A session that ran already runs what it was loaded from.
+    if (!app || known[sessionId]?.appId === app.id) return;
+    const { id: appId, version, dataSchema } = app;
+    builds.set({ ...known, [sessionId]: { appId, version, dataSchema } });
+  };
   /** Apps whose Show again is out (one at a time per App), with the
    * session it shows and what happened to the request since
    * (`shownAgain`). `next` is the route asked for last that nothing was
@@ -202,23 +213,25 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
     app: AppSummary,
     route = '',
   ): Promise<
-    AppsOpenRequest | Extract<AppsOpenResponse, { error: unknown }>
+    | { send: AppsOpenRequest; from: AppSummary }
+    | Extract<AppsOpenResponse, { error: unknown }>
   > => {
     const listed = openRequest(app, route);
-    if (listed) return listed;
+    if (listed) return { send: listed, from: app };
     const detail = await ctx.instance.app(app.id);
-    return (
-      openRequest(detail, route) ?? {
-        error: {
-          code: !detail.live
-            ? 'not_deployed'
-            : detail.hasPage
-              ? 'instance_outdated'
-              : 'no_frontend',
-          message: '',
-        },
-      }
-    );
+    const send = openRequest(detail, route);
+    return send
+      ? { send, from: detail }
+      : {
+          error: {
+            code: !detail.live
+              ? 'not_deployed'
+              : detail.hasPage
+                ? 'instance_outdated'
+                : 'no_frontend',
+            message: '',
+          },
+        };
   };
 
   /** The App whose session `sessionId` was: it has none now, because of
@@ -352,8 +365,11 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
           sessions.set(movedTo(untracked(sessions), sessionId, to));
         }
         const answer = await hostApps.open(
-          to === '' ? { ...request, home: true } : request,
+          to === '' ? { ...request.send, home: true } : request.send,
         );
+        // Another session than the one that ran is of what was read now.
+        if (!('error' in answer) && answer.sessionId !== sessionId)
+          loadedFrom(answer.sessionId, request.from);
         if (disposed) {
           if (!('error' in answer)) cleanup(answer.sessionId, shown.byUser);
           return null;
@@ -413,8 +429,22 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
     return showAgain(app, next());
   }
 
+  /** What is live of the App that its session does not run (`updateOf`). */
+  const update = (appId: string): ReturnType<typeof updateOf> => {
+    const session = sessionOf(sessions(), appId);
+    if (session?.kind !== 'running') return null;
+    const build = builds()[session.sessionId];
+    return build?.appId === appId
+      ? updateOf(
+          build,
+          apps().find((app) => app.id === appId),
+        )
+      : null;
+  };
+
   return {
     hostApps,
+    update,
     apps,
     departed,
     loading,
@@ -435,8 +465,15 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
       const now = sessions();
       let next = now;
       for (const { appId, sessionId } of servers)
-        if (appId !== null && !closing().has(appId))
+        if (appId !== null && !closing().has(appId)) {
           next = adopted(next, over(), appId, sessionId);
+          // The host loaded what was live then, which the list has.
+          if (holderOf(next, sessionId) === appId)
+            loadedFrom(
+              sessionId,
+              apps().find((app) => app.id === appId),
+            );
+        }
       if (next !== now) sessions.set(next);
     },
 
@@ -466,7 +503,11 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
               ? null
               : 'error' in request
                 ? request
-                : hostApps.open(request),
+                : hostApps.open(request.send).then((answer) => {
+                    if (!('error' in answer))
+                      loadedFrom(answer.sessionId, request.from);
+                    return answer;
+                  }),
           )
           .then((answer) => {
             if (!answer) return;

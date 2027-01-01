@@ -58,10 +58,20 @@ type AppSummary = {
   status: AppStatus;
   /** Version of the live deployment, or null when never successfully deployed. */
   currentVersion: number | null;
+  /** The live Data Table schema; null without Data Tables. */
+  dataSchemaHash: string | null;
   compatibility: AppCompatibility | null;
   capabilities: string[];
   updatedAt: string;
 };
+
+/** The hash is kept when an App gives its Data Tables up. */
+function liveDataSchemaHash(app: {
+  capabilities: AppCapabilities | null;
+  dataSchemaHash: string | null;
+}): string | null {
+  return app.capabilities?.dataTable ? app.dataSchemaHash : null;
+}
 
 /** All apps, newest-updated first, with a compact summary for discovery. */
 export async function listAppsForAgent(): Promise<AppSummary[]> {
@@ -96,6 +106,7 @@ export async function listAppsForAgent(): Promise<AppSummary[]> {
     currentVersion: app.currentDeploymentId
       ? (versionByDeploymentId.get(app.currentDeploymentId) ?? null)
       : null,
+    dataSchemaHash: liveDataSchemaHash(app),
     compatibility: app.currentDeploymentId
       ? (compatibilityByDeploymentId.get(app.currentDeploymentId) ?? null)
       : null,
@@ -173,6 +184,8 @@ export type AppDetail = {
   dbName: string | null;
   dataDbName: string | null;
   currentVersion: number | null;
+  /** The live Data Table schema; null without Data Tables. */
+  dataSchemaHash: string | null;
   currentDeploymentId: string | null;
   compatibility: AppCompatibility | null;
   currentSourceCommit: string | null;
@@ -251,6 +264,7 @@ export async function getAppDetailForAgent(
     dbName: app.dbName ?? null,
     dataDbName: app.dataDbName ?? null,
     currentVersion: currentDeployment?.version ?? null,
+    dataSchemaHash: liveDataSchemaHash(app),
     currentDeploymentId: app.currentDeploymentId ?? null,
     compatibility: currentDeployment
       ? appCompatibility(currentDeployment.compatibilityVersion)

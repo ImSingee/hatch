@@ -201,6 +201,61 @@ test('reads the Apps again when the instance says they changed', async () => {
   await app.waitFor('text:Harvest log');
 });
 
+test('offers a new version of an App that runs, and loads one whose data changed again', async () => {
+  let view: Record<string, unknown> = {
+    currentVersion: 4,
+    dataSchemaHash: 'a',
+    frontend: { runtime: 'native' },
+  };
+  const release = (next: Record<string, unknown>) => {
+    view = { ...view, ...next };
+  };
+  let sessions = 0;
+  const app = await openApps({
+    clock: {},
+    host: host(['apps.open', 'apps.attach', 'apps.close'], {
+      'hatch.host.apps.open': () => ({
+        sessionId: `s${++sessions}`,
+        presentation: 'embedded',
+      }),
+      'hatch.host.apps.attach': { attached: true },
+      'hatch.host.apps.close': null,
+    }),
+    network: network(undefined, () => [{ ...APPS[0], view }, APPS[1]]),
+  });
+  // The list is read every 30 seconds.
+  const readAgain = () => app.clock?.runFor(30_000);
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+
+  // The page that runs works as before: the user loads the new one.
+  release({ currentVersion: 5 });
+  await readAgain();
+  await app.waitFor('text:A new version of Seed swap is available');
+  await app.clock?.runFor(60_000);
+  expect(app.shows('text:A new version of Seed swap is available')).toBe(false);
+  expect(calls(app, 'apps.close')).toHaveLength(0);
+
+  // Its data is another now: it says so, and loads again by itself.
+  release({ currentVersion: 6, dataSchemaHash: 'b' });
+  await readAgain();
+  await app.waitFor('text:Seed swap was updated');
+  expect(calls(app, 'apps.close')).toHaveLength(0);
+  await app.clock?.runFor(8_000);
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
+  expect(calls(app, 'apps.close')).toHaveLength(1);
+  await app.clock?.runFor(60_000);
+  expect(app.shows('text:Seed swap was updated')).toBe(false);
+  expect(calls(app, 'apps.open')).toHaveLength(2);
+
+  // Out of sight it says nothing, and is ready when the user comes back.
+  await app.press('label:Agent');
+  release({ currentVersion: 7, dataSchemaHash: 'c' });
+  await readAgain();
+  await app.waitUntil(() => calls(app, 'apps.open').length === 3);
+  expect(app.shows('text:Seed swap was updated')).toBe(false);
+});
+
 test('hears on a phone of the theme and of the Apps over one connection', async () => {
   let listed: readonly unknown[] = APPS;
   let sent = '';

@@ -86,6 +86,7 @@ import { createAppThemes } from './app-themes-state';
 import { pageAddress } from './page-address';
 import type { ChatRequest } from './Agent';
 import { appActions } from './app-actions';
+import { followUpdates } from './app-updates';
 import type { AppActions, BesideControl } from './app-actions';
 import { createApps } from './apps-state';
 import type { AppsState } from './apps-state';
@@ -867,6 +868,21 @@ function Signed(props: {
   const frontApp = computed(() =>
     section() === 'apps' && appsRoot() ? knownApp(frontId()) : null,
   );
+  effect(() => {
+    const made = appsMade() ? apps.made() : null;
+    if (!made) return;
+    untracked(() =>
+      followUpdates({
+        state: made.state,
+        shown: (id) =>
+          (split() !== null && besideId() === id) ||
+          (section() === 'apps' && appsRoot() && frontId() === id),
+        // A window has it in its title bar.
+        offers: () => !deskMode(),
+        reload: (app, route) => void made.actions.reload(app, route),
+      }),
+    );
+  });
   const goHome = () => openLink(SECTION_PATHS.desk);
   /** Closes the window in front: back to the desk. An App ends. */
   const closeFront = () => {
@@ -892,17 +908,38 @@ function Signed(props: {
       colorKey: app.id,
     },
   });
+  /** Where the App is. */
+  const at = (app: () => AppSummary) => {
+    const session = sessionOf(
+      untracked(appsOf().state.sessions),
+      untracked(app).id,
+    );
+    return session?.kind === 'running' ? session.route : '';
+  };
   /** `app` is read on each press: what it names may have changed. */
   const appTools = (app: () => AppSummary) => {
     const { actions } = appsOf();
     return (
       <>
-        <IconButton
-          icon={IconRefresh}
-          size="sm"
-          label={t('apps.reload')}
-          onPress={() => void actions.reload(untracked(app))}
-        />
+        <If
+          when={actions.state.update(app().id) !== null}
+          else={
+            <IconButton
+              icon={IconRefresh}
+              size="sm"
+              label={t('apps.reload')}
+              onPress={() => void actions.reload(untracked(app))}
+            />
+          }
+        >
+          <Button
+            kind="tint"
+            size="sm"
+            icon={IconRefresh}
+            label={t('web.appDetail.updateAvailable')}
+            onPress={() => void actions.reload(untracked(app), at(app))}
+          />
+        </If>
         <IconButton
           icon={IconExternalLink}
           size="sm"
