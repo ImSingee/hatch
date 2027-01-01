@@ -15,9 +15,10 @@ import {
   platform,
   untracked,
 } from 'nsh';
-import type { JSX } from 'nsh';
+import type { JSX, Signal } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
+  Badge,
   Button,
   Each,
   EmptyState,
@@ -41,11 +42,19 @@ import {
   IconSortDescending,
   IconSparkles,
   IconButton,
+  IconSearch,
+  IconTile,
+  IconTileGrid,
   IconX,
+  If,
   ListDetailPage,
   Menu,
   NavStack,
+  Page,
   Row,
+  Section,
+  Skeleton,
+  TextField,
   Toast,
   createNavStack,
   onScreen,
@@ -62,7 +71,12 @@ import {
   usePaint,
 } from '@hatch/ui/surfaces';
 import type { DetailOrigin } from '@hatch/ui/surfaces';
-import type { BadgeProps, ListItemProps, MenuEntry } from '@hatch/ui';
+import type {
+  BadgeProps,
+  EmptyStateProps,
+  ListItemProps,
+  MenuEntry,
+} from '@hatch/ui';
 import { UiError, isCancelled } from '../core/errors';
 import { sessionOf } from '../core/app-sessions';
 import type { AppSession } from '../core/app-sessions';
@@ -84,7 +98,9 @@ import type { Ctx } from './context';
 import type { Screens } from './screens';
 import { titleSearch } from './Search';
 import { errorText } from './context';
+import { DeskModeContext } from './desk-mode';
 import { createRead } from './read';
+import { RetryNote } from './RetryNote';
 
 function stateBadge(app: AppSummary): BadgeProps | undefined {
   if (app.live) return undefined;
@@ -357,6 +373,8 @@ function ListedApp(props: {
   app: () => AppSummary;
   actions: AppActions;
   themes: AppThemes;
+  /** In a window of its own, whose title bar closes it. */
+  framed?: boolean;
 }) {
   const page = ThemeScopeContext();
   const seen = onScreen();
@@ -372,6 +390,8 @@ function ListedApp(props: {
     <Detail
       app={props.app}
       actions={props.actions}
+      bare={props.framed}
+      centered={props.framed}
       theme={() => props.themes.of(props.app().id)}
     />
   );
@@ -400,6 +420,11 @@ export function Apps(props: {
   /** The pages about an App's tasks. */
   Tasks: Screens['Tasks'];
   Executions: Screens['Executions'];
+  /** The App the list shows, by id, which the title bar of its window on a
+   * desk names. */
+  selected: Signal<string | null>;
+  /** Whether nothing lies over the list, or the App in its place. */
+  onRoot?: (root: boolean) => void;
   /** Whether an App itself, not a page about it, is what the section shows. */
   onAppShown?: (shown: boolean) => void;
   /** The page the App that shows was opened from, unless that is the list. */
@@ -439,6 +464,7 @@ export function Apps(props: {
   const appShown = signal(false);
   effect(() => props.onAppShown?.(appShown() && nav.routes().length === 1));
   cleanup(() => props.onAppShown?.(false));
+  effect(() => props.onRoot?.(nav.routes().length === 1));
   /** A link to the section asked for the list itself, with no App shown
    * beside or instead of it; its sessions keep running. */
   const home = signal(0);
@@ -570,6 +596,7 @@ export function Apps(props: {
                 state={shared.state}
                 actions={shared.actions}
                 beside={props.beside}
+                selected={props.selected}
                 request={wanted}
                 home={home}
                 onAppShown={(shown) => appShown.set(shown)}
@@ -592,6 +619,7 @@ function AppList(props: {
   state: AppsState;
   actions: AppActions;
   beside: BesideControl;
+  selected: Signal<string | null>;
   request: () => (AppTarget & { at: number }) | null;
   /** Changes when a link asks for the list: the selected App is shown no
    * more (its session keeps running). */
@@ -605,7 +633,7 @@ function AppList(props: {
   askAgent: (appId?: string) => void;
   onChanged: (listener: (what: DeskChange) => void) => () => void;
 }) {
-  const { state, actions, beside } = props;
+  const { state, actions, beside, selected } = props;
   const { apps, departed, loading, loadFailed, sessions, icons, refresh } =
     state;
   const query = signal('');
@@ -637,7 +665,6 @@ function AppList(props: {
       )
       .finally(() => void pins.follow());
   };
-  const selected = signal<string | null>(null);
   effect(() => {
     if (props.home() > 0) untracked(() => selected.set(null));
   });
@@ -992,123 +1019,241 @@ function AppList(props: {
 
   const { appThemes } = props.ctx;
   const findButton = titleSearch();
-  return (
-    <DetailThemeContext.Provider
-      // With an App beside the sections, no App has the whole window.
-      value={(id) => (beside.shown() ? null : appThemes.of(id))}
-    >
-      <ListDetailPage
-        title={t('apps.title')}
-        actions={
-          <Row gap="xs">
-            {findButton()}
-            <IconButton
-              icon={IconRefresh}
-              label={t('apps.refresh')}
-              onPress={() => void refresh()}
-            />
-            <Menu
-              label={t('apps.order')}
-              icon={IconSortDescending}
-              items={[
-                {
-                  label: t('apps.byName'),
-                  checked: order() === 'name',
-                  onSelect: () => order.set('name'),
-                },
-                {
-                  label: t('apps.byRecent'),
-                  checked: order() === 'recent',
-                  onSelect: () => order.set('recent'),
-                },
-              ]}
-            />
-            <IconButton
-              icon={IconActivity}
-              label={t('executions.title')}
-              onPress={props.executions}
-            />
-            <IconButton
-              icon={IconPlus}
-              label={t('apps.newApp')}
-              onPress={() => props.askAgent()}
-            />
-          </Row>
-        }
-        search={{
-          value: query(),
-          onChange: (value) => query.set(value),
-          label: t('apps.search'),
-        }}
-        items={shown()}
-        getKey={(app) => app.id}
-        group={heading}
-        loading={loading()}
-        notice={
-          // Whenever rows show: an App kept while it runs is one too.
-          loadFailed() && (apps().length > 0 || shown().length > 0)
-            ? {
-                title: t('apps.refreshFailed'),
-                description: errorText(loadFailed()),
-                action: {
-                  label: t('app.retry'),
-                  onPress: () => void refresh(),
-                },
-              }
-            : undefined
-        }
-        selectedKey={selected()}
-        onSelect={select}
-        empty={
-          loadFailed() && apps().length === 0
-            ? {
-                icon: IconAlertTriangle,
-                title: t('apps.loadFailed'),
-                description: errorText(loadFailed()),
-                action: {
-                  label: t('app.retry'),
-                  onPress: () => void refresh(),
-                },
-              }
-            : query().trim()
-              ? {
-                  icon: IconApps,
-                  title: t('apps.noMatchTitle'),
-                  description: t('apps.noMatchDescription'),
-                  compact: true,
-                }
-              : {
-                  icon: IconApps,
-                  title: t('apps.emptyTitle'),
-                  description: t('apps.emptyDescription'),
-                  action: {
-                    label: t('apps.newApp'),
-                    onPress: () => props.askAgent(),
-                  },
-                }
-        }
-        renderItem={(app) => {
-          const session = sessionOf(sessions(), app.id);
-          return {
-            title: app.name,
-            description: serverText(session),
-            avatar: {
-              name: app.name,
-              src: (app.iconPath && icons()[app.iconPath]) || undefined,
-              shape: 'tile',
-              colorKey: app.id,
-            },
-            status: status(session),
-            badge: stateBadge(app),
-            ...rowActions(app, session),
-          };
-        }}
-        detailTitle={(app) => app.name}
-        detailScroll={false}
-        renderDetail={(app) => (
-          <ListedApp app={app} actions={actions} themes={appThemes} />
-        )}
+  const tools = () => (
+    <Row gap="xs">
+      {findButton()}
+      <IconButton
+        icon={IconRefresh}
+        label={t('apps.refresh')}
+        onPress={() => void refresh()}
       />
-    </DetailThemeContext.Provider>
+      <Menu
+        label={t('apps.order')}
+        icon={IconSortDescending}
+        items={[
+          {
+            label: t('apps.byName'),
+            checked: order() === 'name',
+            onSelect: () => order.set('name'),
+          },
+          {
+            label: t('apps.byRecent'),
+            checked: order() === 'recent',
+            onSelect: () => order.set('recent'),
+          },
+        ]}
+      />
+      <IconButton
+        icon={IconActivity}
+        label={t('executions.title')}
+        onPress={props.executions}
+      />
+      <IconButton
+        icon={IconPlus}
+        label={t('apps.newApp')}
+        onPress={() => props.askAgent()}
+      />
+    </Row>
+  );
+  const notice = () =>
+    // Whenever rows show: an App kept while it runs is one too.
+    loadFailed() && (apps().length > 0 || shown().length > 0)
+      ? {
+          title: t('apps.refreshFailed'),
+          description: errorText(loadFailed()),
+          action: {
+            label: t('app.retry'),
+            onPress: () => void refresh(),
+          },
+        }
+      : undefined;
+  const empty = (): EmptyStateProps =>
+    loadFailed() && apps().length === 0
+      ? {
+          icon: IconAlertTriangle,
+          title: t('apps.loadFailed'),
+          description: errorText(loadFailed()),
+          action: {
+            label: t('app.retry'),
+            onPress: () => void refresh(),
+          },
+        }
+      : query().trim()
+        ? {
+            icon: IconApps,
+            title: t('apps.noMatchTitle'),
+            description: t('apps.noMatchDescription'),
+            compact: true,
+          }
+        : {
+            icon: IconApps,
+            title: t('apps.emptyTitle'),
+            description: t('apps.emptyDescription'),
+            action: {
+              label: t('apps.newApp'),
+              onPress: () => props.askAgent(),
+            },
+          };
+
+  const picture = (app: AppSummary) => ({
+    name: app.name,
+    src: (app.iconPath && icons()[app.iconPath]) || undefined,
+    colorKey: app.id,
+  });
+  /** The Apps as icons, in their groups: a window's list. */
+  const grid = () => {
+    const groups = computed(() => {
+      const made: { title: string; apps: AppSummary[] }[] = [];
+      for (const app of shown()) {
+        const title = heading(app);
+        const last = made.at(-1);
+        if (last?.title === title) last.apps.push(app);
+        else made.push({ title, apps: [app] });
+      }
+      return made;
+    });
+    const tiles = (list: () => AppSummary[]) => (
+      <IconTileGrid minTileWidth={112}>
+        <Each of={list()} key={(app) => app.id}>
+          {(app) => {
+            const session = () => sessionOf(sessions(), app().id);
+            const badge = () =>
+              stateBadge(app()) ??
+              (session()
+                ? { label: t('apps.running'), tone: 'success' as const }
+                : undefined);
+            return (
+              <View class="items-stretch">
+                <IconTile
+                  label={app().name}
+                  icon={picture(app())}
+                  onPress={() => select(untracked(app).id)}
+                  menu={rowActions(app(), session()).menu}
+                />
+                <If when={badge()}>
+                  {(now) => (
+                    <View class="items-center">
+                      <Badge label={now().label} tone={now().tone} />
+                    </View>
+                  )}
+                </If>
+              </View>
+            );
+          }}
+        </Each>
+      </IconTileGrid>
+    );
+    return (
+      <Page title={t('apps.title')} actions={tools()}>
+        <TextField
+          label={t('apps.search')}
+          labelHidden
+          kind="search"
+          icon={IconSearch}
+          value={query()}
+          onChange={(value) => query.set(value)}
+          placeholder={t('apps.search')}
+        />
+        <If when={notice()}>
+          {(now) => (
+            <RetryNote
+              title={now().title}
+              description={now().description}
+              onRetry={() => void refresh()}
+            />
+          )}
+        </If>
+        <If when={loading()}>
+          <Skeleton lines={3} />
+        </If>
+        <If when={!loading() && shown().length === 0}>
+          <EmptyState {...empty()} />
+        </If>
+        <Each of={groups()} key={(group) => group.title}>
+          {(group) => (
+            <If when={group().title !== ''} else={tiles(() => group().apps)}>
+              <Section title={group().title}>
+                {tiles(() => group().apps)}
+              </Section>
+            </If>
+          )}
+        </Each>
+      </Page>
+    );
+  };
+  /** In a window of its own: one App, or all of them. */
+  const framed = () => {
+    const what = () =>
+      selectedApp() ? `app:${selected()}` : pending() ? 'pending' : 'list';
+    return (
+      <Each of={[what()]}>
+        {(key) =>
+          untracked(() => {
+            if (key() === 'list') return grid();
+            if (key() === 'pending')
+              return (
+                <Page title={t('apps.title')} hideTitle>
+                  <Skeleton lines={3} />
+                </Page>
+              );
+            let last = selectedApp() as AppSummary;
+            const app = () => (last = selectedApp() ?? last);
+            return (
+              <Page title={app().name} hideTitle scroll={false} width="full">
+                <ListedApp
+                  app={app}
+                  actions={actions}
+                  themes={appThemes}
+                  framed
+                />
+              </Page>
+            );
+          })
+        }
+      </Each>
+    );
+  };
+  const windows = DeskModeContext();
+  return (
+    <If when={!windows()} else={framed()}>
+      <DetailThemeContext.Provider
+        // With an App beside the sections, no App has the whole window.
+        value={(id) => (beside.shown() ? null : appThemes.of(id))}
+      >
+        <ListDetailPage
+          title={t('apps.title')}
+          actions={tools()}
+          search={{
+            value: query(),
+            onChange: (value) => query.set(value),
+            label: t('apps.search'),
+          }}
+          items={shown()}
+          getKey={(app) => app.id}
+          group={heading}
+          loading={loading()}
+          notice={notice()}
+          selectedKey={selected()}
+          onSelect={select}
+          empty={empty()}
+          renderItem={(app) => {
+            const session = sessionOf(sessions(), app.id);
+            return {
+              title: app.name,
+              description: serverText(session),
+              avatar: { ...picture(app), shape: 'tile' },
+              status: status(session),
+              badge: stateBadge(app),
+              ...rowActions(app, session),
+            };
+          }}
+          detailTitle={(app) => app.name}
+          detailScroll={false}
+          renderDetail={(app) => (
+            <ListedApp app={app} actions={actions} themes={appThemes} />
+          )}
+        />
+      </DetailThemeContext.Provider>
+    </If>
   );
 }

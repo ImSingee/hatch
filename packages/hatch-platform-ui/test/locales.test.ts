@@ -16,6 +16,7 @@ const SAME_EVERYWHERE = new Set([
   'delivery.topic',
   'delivery.url',
   'delivery.webhooks',
+  'dock.label',
   'account.homepage.page.agent',
   'agent.title',
   'app.name',

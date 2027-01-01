@@ -123,6 +123,19 @@ export const SectionsContext = context<() => 'beside' | 'above' | null>(
 );
 
 /**
+ * True where a shell lists the sections itself, in a bar above its window:
+ * `AppShell` then shows the selected one alone.
+ */
+export const SectionsListedContext = context<() => boolean>(() => false);
+
+/**
+ * True where a shell draws a ground behind the page: a page that is the first
+ * of its stack, or in none, is seen through to it. A page pushed over another
+ * hides that one as everywhere.
+ */
+export const GroundContext = context<() => boolean>(() => false);
+
+/**
  * What keeps a part of the page clear of the window's insets, each a class
  * and a style to set together on one view (reactive).
  */

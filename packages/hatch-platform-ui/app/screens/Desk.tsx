@@ -95,6 +95,7 @@ import { errorText } from './context';
 import { createDesk } from './desk-state';
 import type { DeskState } from './desk-state';
 import type { PinsState } from './pins-state';
+import { DeskModeContext } from './desk-mode';
 import { Movable, MovableTiles } from './Movable';
 import { createPinDialog } from './pin-dialog';
 import { AttachedSurface } from './surface';
@@ -114,7 +115,7 @@ const IN_COLUMN_KEY = 'hatch.platform-ui.widgets-in-column';
 
 /** From this width on, the Desk has a column beside the widgets: a chat to
  * start and what ran today. It is the app's width, with the sections'
- * sidebar: the widgets keep the 960 their desktop layout needs
+ * sidebar where there is one: the widgets keep the 960 their desktop layout needs
  * (`breakpointOf`), and some to spare. React waits for 1920, with a column
  * for each. */
 const COLUMN_FROM = 1680;
@@ -576,6 +577,8 @@ export function Desk(props: {
   AppPart: Screens['AppPart'];
   /** The pinned Apps, which the sidebar has too. */
   pins: PinsState;
+  /** Whether the Desk itself shows, with no page over it. */
+  onHome?: (home: boolean) => void;
   openApp: (target: AppTarget) => void;
   /** Shows the tasks of the App `app` (its id or slug), or a page about
    * them, in Apps. */
@@ -606,6 +609,7 @@ export function Desk(props: {
   onChanged: (listener: (what: DeskChange) => void) => () => void;
 }) {
   const nav = createNavStack<Route>([{ name: 'desk' }]);
+  effect(() => props.onHome?.(nav.routes().length === 1));
   // The Desk and its Dashboards page show the same list.
   const desk = createDesk(props.ctx, props.pins);
   cleanup(() => desk.dispose());
@@ -980,6 +984,7 @@ function DeskHome(props: {
     platform.os === 'web' && breakpoint() === 'mobile' && places().length > 1;
   const paged = () => pageable() && column() === false;
   const pane = currentPane();
+  const windows = DeskModeContext();
   /** Room for the column beside the widgets, and whether there ever was. */
   const room = memo(() => pane.width() >= COLUMN_FROM);
   const hadRoom = memo((had?: boolean): boolean => had === true || room());
@@ -1218,7 +1223,10 @@ function DeskHome(props: {
               </Stack>
             )}
           </View>
-          <If when={!noApps() || (desk.pins()?.length ?? 0) > 0}>
+          {/* On a desk the Dock has them. */}
+          <If
+            when={!windows() && (!noApps() || (desk.pins()?.length ?? 0) > 0)}
+          >
             <Pins desk={desk} openApp={props.openApp} details={props.details} />
           </If>
         </View>

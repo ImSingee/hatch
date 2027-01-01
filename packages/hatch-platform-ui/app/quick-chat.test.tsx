@@ -177,7 +177,7 @@ test('leaves the user where they went while the chat was started', async () => {
   await app.type('label:Message', 'A log of my harvest');
   await app.press('label:Send');
   await app.waitUntil(() => runs.length === 1);
-  await app.press('text:Apps');
+  await app.press('text:All Apps');
   await app.waitUntil(() => written(app).at(-1) === 'push /apps');
   answer({
     body: { runId: 'r1', startedAt: '2026-12-07T09:01:00.000Z', userTurn: 1 },
@@ -212,7 +212,7 @@ test('keeps what is written while the window is too narrow, and asks nothing', a
   const asked = lists.length;
   await app.clock?.runFor(60_000);
   // Neither when the user comes back to the Desk.
-  await app.press('text:Me');
+  await app.press('label:Notifications');
   await app.press('text:Desk');
   await app.clock?.runFor(60_000);
   expect(lists).toHaveLength(asked);

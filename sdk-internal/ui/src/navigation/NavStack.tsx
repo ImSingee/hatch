@@ -16,6 +16,7 @@ import {
 } from 'nsh/base';
 import type { NavStackState } from 'nsh/base';
 import {
+  GroundContext,
   StackInsetsContext,
   currentPane,
   mobileLook,
@@ -203,6 +204,7 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
     scope.report(path);
   });
 
+  const ground = GroundContext();
   const native = uikit ? afterShown(props.stack) : null;
 
   const pages = () => (
@@ -213,7 +215,8 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
       {(route, index) => (
         <NavPage
           headerVisible={false}
-          class="flex-1 bg-surface-window"
+          class={`flex-1 ${ground() && index() === 0 ? '' : 'bg-surface-window'}`}
+          contentBackground={!(ground() && index() === 0)}
           onTransitionEnd={native?.onShown}
           onDismiss={native ? () => props.stack.remove(route) : undefined}
         >

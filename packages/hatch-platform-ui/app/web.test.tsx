@@ -84,6 +84,15 @@ const written = (app: App) =>
     .filter(({ history }) => history)
     .map(({ url, history }) => `${history} ${url.slice(ORIGIN.length)}`);
 
+/** Presses what `selector` names in the Dock, which waits below the edge. */
+const inDock = async (app: App, selector: string, menu?: string) => {
+  await app.hover('dock-edge');
+  await app.waitFor(selector);
+  if (menu === undefined) return app.press(selector);
+  await app.rightClick(selector);
+  await app.press(menu);
+};
+
 test('starts with what the address names, and makes no other section', async () => {
   const app = await page('/agent');
   await app.waitFor('text:Seed swap');
@@ -114,13 +123,19 @@ test('says each time that the session was refused, which has no token to tell it
 });
 
 test('writes the address of an App that did not open, as of one that did', async () => {
-  const app = await page('/app/seed-swap#beds/3');
+  const app = await page(
+    '/app/seed-swap#beds/3',
+    undefined,
+    {},
+    undefined,
+    700,
+  );
   await app.waitFor('text:Could not open Seed swap');
   // It names the App already, and where in it.
   expect(written(app)).toEqual([]);
-  await app.press('text:Agent');
+  await app.press('label:Agent');
   await app.waitUntil(() => written(app).length === 1);
-  await app.press('text:Apps');
+  await app.press('label:Apps');
   await app.waitUntil(() => written(app).length === 2);
   expect(written(app)).toEqual(['push /agent', 'push /app/seed-swap#beds/3']);
 });
@@ -228,8 +243,7 @@ test('adds one entry for an App opened from another page before the Apps are rea
       },
     },
   });
-  await app.waitFor('text:Swaps');
-  await app.press('text:Swaps');
+  await inDock(app, 'label:Swaps');
   await app.waitFor('text:Could not open Seed swap');
   await app.wait(500);
   // Not the list's first: Back would stop there.
@@ -257,13 +271,11 @@ test('follows the user on from a section that has not come', async () => {
     PINNED,
     './dev/late-apps-page.tsx',
   );
-  await app.waitFor('text:Swaps');
-  await app.press('text:Swaps');
+  await inDock(app, 'label:Swaps');
   await app.wait(200);
-  await app.press('text:Notifications');
+  await app.press('label:Notifications');
   await app.waitUntil(() => written(app).length === 1);
-  await app.rightClick('text:Swaps');
-  await app.press('text:App details');
+  await inDock(app, 'label:Swaps', 'text:App details');
   await app.wait(200);
   await app.press('text:Agent');
   await app.waitUntil(() => written(app).length === 2);

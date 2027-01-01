@@ -2638,5 +2638,26 @@
       "magicDnsDisabled": "请在 Tailscale DNS 设置中启用 MagicDNS。Hatch 检测到更改后会自动继续。",
       "httpsCertificatesDisabled": "请在 Tailscale DNS 设置中启用 HTTPS 证书。Hatch 检测到更改后会自动继续。"
     }
+  },
+  "windows": {
+    "home": "Hatch，回到桌面",
+    "allApps": "全部 App",
+    "settings": "设置",
+    "overview": "概览",
+    "minimise": "最小化",
+    "maximize": "最大化",
+    "restore": "还原",
+    "close": "关闭窗口",
+    "account": "账户：%{name}",
+    "unread": "通知，%{count} 条未读"
+  },
+  "dock": {
+    "label": "Dock",
+    "running": "%{name}，运行中",
+    "addApp": "固定 App",
+    "newWithAgent": "用 Agent 新建 App",
+    "noApps": "没有可固定的 App",
+    "quit": "退出",
+    "pin": "固定到 Dock"
   }
 }

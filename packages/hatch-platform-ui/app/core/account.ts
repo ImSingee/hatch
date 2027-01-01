@@ -74,6 +74,8 @@ export type ThemeSettings = {
   accents: readonly AccentChoice[];
   /** The accent shows in place of the theme's own primary. */
   accentOverridesPrimary: boolean;
+  /** The Dock names its Apps. */
+  dockLabels: boolean;
 };
 
 /** An App the user gave a theme or an accent. */
@@ -175,6 +177,7 @@ export function readThemeSettings(value: unknown): ThemeSettings {
         : [],
     ),
     accentOverridesPrimary: state.accentOverridesPrimary === true,
+    dockLabels: state.dockLabels === true,
   };
 }
 

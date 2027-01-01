@@ -2638,5 +2638,26 @@
       "magicDnsDisabled": "Turn on MagicDNS in your Tailscale DNS settings. Hatch notices and goes on by itself.",
       "httpsCertificatesDisabled": "Turn on HTTPS certificates in your Tailscale DNS settings. Hatch notices and goes on by itself."
     }
+  },
+  "windows": {
+    "home": "Hatch, to the desk",
+    "allApps": "All Apps",
+    "settings": "Settings",
+    "overview": "Overview",
+    "minimise": "Minimize",
+    "maximize": "Maximize",
+    "restore": "Restore",
+    "close": "Close window",
+    "account": "Account: %{name}",
+    "unread": "Notifications, %{count} unread"
+  },
+  "dock": {
+    "label": "Dock",
+    "running": "%{name}, running",
+    "addApp": "Pin an App",
+    "newWithAgent": "New App with the Agent",
+    "noApps": "No Apps to pin",
+    "quit": "Quit",
+    "pin": "Pin to the Dock"
   }
 }

@@ -256,10 +256,10 @@ test('no longer asks for changes of a dashboard that was deleted', async () => {
   await changeDashboard(app);
   state.dashboards = [OTHER];
   await app.press('text:Agent');
-  await app.press('text:Desk');
   await app.clock?.runFor(2_000);
   expect(asks(app)).toBe(true);
-  await app.press('label:Back');
+  // Which shows the Desk itself, with its dashboards read again.
+  await app.press('text:Desk');
   await app.waitUntil(() => !asks(app));
 
   // Here.

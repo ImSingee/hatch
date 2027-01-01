@@ -44,7 +44,6 @@ import { oneAtATime } from '../core/promises';
 import type { MessageMode } from '../core/account';
 import type { HostConsents } from '../host/api';
 import { browser } from '../host/browser';
-import { createAccount } from './account-state';
 import type { AccountState } from './account-state';
 import type { Ctx } from './context';
 import { titleSearch } from './Search';
@@ -60,6 +59,7 @@ import {
 import { RetryNote } from './RetryNote';
 import { Permissions } from './Permissions';
 import type { SettingsScreens } from './screens';
+import { SettingsPanes } from './SettingsPanes';
 import { createThemeState } from './theme-state';
 import type { ThemeState } from './theme-state';
 
@@ -71,6 +71,7 @@ type Route =
 
 export function Me(props: {
   ctx: Ctx;
+  account: AccountState;
   language: LanguageState;
   screens: SettingsScreens;
   /** The page a link asked for, until Me shows it; `null`: Me's own. */
@@ -81,8 +82,7 @@ export function Me(props: {
 }) {
   const nav = createNavStack<Route>([{ name: 'me' }]);
   const theme = createThemeState(props.ctx);
-  const account = createAccount(props.ctx);
-  cleanup(account.dispose);
+  const { account } = props;
   effect(() => {
     const request = props.opening();
     if (!request) return;
@@ -138,7 +138,7 @@ export function Me(props: {
         return <Users ctx={props.ctx} />;
     }
   };
-  return (
+  const stack = (
     <NavStack stack={nav}>
       {(route) => {
         switch (route.name) {
@@ -168,6 +168,26 @@ export function Me(props: {
         }
       }}
     </NavStack>
+  );
+  // Only a browser has windows wide enough, and a native stack keeps its place.
+  return browser ? (
+    <SettingsPanes
+      account={account}
+      page={() => {
+        const top = nav.routes().at(-1);
+        return top?.name === 'settings' ? top.page : null;
+      }}
+      show={(page) =>
+        nav.setRoutes([
+          { name: 'me' },
+          ...(page === null ? [] : [{ name: 'settings' as const, page }]),
+        ])
+      }
+    >
+      {stack}
+    </SettingsPanes>
+  ) : (
+    stack
   );
 }
 

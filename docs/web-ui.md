@@ -97,6 +97,28 @@ closes the Apps open in the tab.
 through `/api/auth/handoffs/consume`. That answer also chooses React for the
 view: they draw the platform UI themselves.
 
+## The desk
+
+In a browser window 720 points or wider, the NSH UI is arranged as React's
+(`app/screens/desk-mode.ts`). A narrower one, and every native app, has the
+tabs or the sidebar of `AppShell`.
+
+- **Menu bar**: the Desk, the Agent and all Apps; the Runner's warning,
+  search, notifications and the account (`MenuBar.tsx`).
+- **Dock**: the pinned Apps, the running ones that are not pinned, and all
+  Apps. With a mouse it waits below the bottom edge; on touch it has a row of
+  its own (`Dock.tsx`). Its names follow React's setting for them.
+- **Windows**: every page but the Desk's home is in a window over it
+  (`DeskWindow.tsx`, `BesideLayout`). One is in front, the one the address
+  names, and one running App can be beside it. Minimizing a window leaves its
+  App running and the Dock marks it; closing ends the App. Escape minimizes,
+  unless a field or something over the window has the key.
+- A maximized window fills the page, and with a mouse the menu bar waits
+  above the top edge. The browser keeps that for both UIs (`hatch.desk.windowMaximized`).
+
+The sections stay mounted in `AppShell`, which shows the selected one alone
+(`SectionsListedContext`), so a window resized over the limit keeps its pages.
+
 ## Finding and copying in a chat
 
 NSH's list keeps only the messages near the screen in the page. The page host

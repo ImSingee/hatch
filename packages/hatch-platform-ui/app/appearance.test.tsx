@@ -177,7 +177,9 @@ async function openAppearance(
     },
     ...options,
   });
-  await app.waitFor('label:Me');
+  await app.waitUntil(
+    () => app.shows('label:Me') || app.shows('label:Account: Avery'),
+  );
   await app.host.send('hatch.host.link.open', {
     path: '/settings/appearance',
   });

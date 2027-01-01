@@ -119,7 +119,8 @@ export function titleSearch(): () => JSX.Element | undefined {
     ) : undefined;
 }
 
-const SETTINGS: Record<
+/** The pages of the settings, as the lists of them name them. */
+export const SETTINGS: Record<
   SettingsPage,
   {
     title: () => string;
