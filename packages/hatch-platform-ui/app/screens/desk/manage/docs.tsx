@@ -372,6 +372,7 @@ export function DocsGroup(props: DocsProps & { item?: string }) {
   const active = () => docs().find(({ id }) => id === picked()) ?? docs()[0];
   const body = (id: string) => {
     const doc = createRead(ctx, (stop) => requests.doc(id, stop));
+    props.managed.also(() => void doc.follow());
     const content = () => {
       const now = doc.value();
       return typeof now === 'string' || now === null ? null : now.content;

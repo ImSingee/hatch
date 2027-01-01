@@ -291,13 +291,13 @@ export function Table<T>(props: {
       {props.headed ? (
         <View class="flex-row items-center gap-3 border-b border-hairline px-3 py-2">
           {/* oxlint-disable-next-line react/jsx-key -- NSH has no key for a list that stays as it is. */}
-          {untracked(() => props.columns).map((column) => (
+          {untracked(() => props.columns).map((column, index) => (
             <View
               style={cellStyle(column)}
               class={`min-w-0 ${column.end ? 'items-end' : 'items-start'}`}
             >
               <Text class="truncate text-caption font-heading text-foreground">
-                {column.title ?? ''}
+                {props.columns[index]?.title ?? ''}
               </Text>
             </View>
           ))}

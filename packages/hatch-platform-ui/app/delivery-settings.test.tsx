@@ -263,18 +263,22 @@ function instance() {
 
 async function openSettings(
   server: ReturnType<typeof instance>,
-  platform: 'android' | 'macos' = 'macos',
+  platform: 'android' | 'macos' | 'web' = 'macos',
   /** The device's own push, on a host that has it: on or off. */
   push?: { enabled: boolean },
   /** What the host does with a text to copy, when it can. */
   copy?: (request: unknown) => unknown,
 ): Promise<App> {
-  const app = await open('./main.tsx', {
+  const web = platform === 'web';
+  const app = await open(web ? './dev/web-page.tsx' : './main.tsx', {
     platform,
-    width: platform === 'macos' ? 1200 : 412,
+    width: platform === 'android' ? 412 : 1200,
     height: 3600,
     network: server.network,
     host: {
+      ...(web
+        ? { params: { address: `${ORIGIN}/settings/notifications` } }
+        : {}),
       handlers: {
         'hatch.host.hello': {
           contract: { min: 1, max: 1 },
@@ -300,16 +304,18 @@ async function openSettings(
         },
         'hatch.host.session.get': {
           origin: ORIGIN,
-          token: 't0k3n',
+          token: web ? null : 't0k3n',
           user: { id: 'u1', name: 'Avery', email: null },
         },
       },
     },
   });
-  await app.waitFor('label:Apps');
-  await app.host.send('hatch.host.link.open', {
-    path: '/settings/notifications',
-  });
+  if (!web) {
+    await app.waitFor('label:Apps');
+    await app.host.send('hatch.host.link.open', {
+      path: '/settings/notifications',
+    });
+  }
   await app.waitFor('text:House');
   return app;
 }
@@ -665,6 +671,30 @@ test('shows one secret after another', async () => {
   expect(app.shows('text:whsec-2')).toBe(true);
   await app.press('label:Done');
   await app.waitFor('text:/x-hatch-secret: chtok-2/');
+});
+
+test('shows one secret after another on a desk', async () => {
+  const server = instance();
+  server.state.channels.push({
+    ...server.state.channels[0],
+    id: 'c2',
+    name: 'Doors',
+  });
+  let answerTokens = () => {};
+  server.held.RotateChannelToken = new Promise((answer) => {
+    answerTokens = answer;
+  });
+  const app = await openSettings(server, 'web');
+  for (const name of ['CI', 'Doors']) {
+    await act(app, name, 'Rotate token');
+    await app.press('role:alertdialog >> label:Rotate token');
+  }
+  await app.waitUntil(() => server.sent('RotateChannelToken').length === 2);
+  answerTokens();
+  await app.waitFor('text:/chtok-2/');
+  await app.press('label:Done');
+  await app.waitFor('text:/chtok-3/');
+  expect(app.shows('text:/chtok-2/')).toBe(false);
 });
 
 test('says of each secret whether that one was copied', async () => {

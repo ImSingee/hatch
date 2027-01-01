@@ -172,12 +172,12 @@ function instance(count = 3) {
 
 async function openDetails(
   server: ReturnType<typeof instance>,
-  platform: 'android' | 'macos' = 'macos',
+  platform: 'android' | 'macos' | 'web' = 'macos',
 ): Promise<App> {
   const app = await open('./main.tsx', {
     platform,
-    width: platform === 'macos' ? 1200 : 412,
-    height: platform === 'macos' ? 2600 : 844,
+    width: platform === 'android' ? 412 : 1200,
+    height: platform === 'android' ? 844 : 2600,
     network: server.network,
     host: {
       handlers: {
@@ -194,9 +194,9 @@ async function openDetails(
       },
     },
   });
-  await app.waitFor('label:Apps');
+  await app.waitFor(platform === 'web' ? 'text:All apps' : 'label:Apps');
   await app.host.send('hatch.host.link.open', { path: '/app/garden/manage' });
-  await app.waitFor('text:At a glance');
+  await app.waitFor(platform === 'web' ? 'text:Bed 1' : 'text:At a glance');
   return app;
 }
 
@@ -457,6 +457,21 @@ test('takes the fields of a table as they are when a row opens', async () => {
   expect(server.sent('mutate').at(-1)).toMatchObject({
     operations: [{ value: { size: 5 }, unset: [] }],
   });
+});
+
+test('shows the columns a new version gave the table on a desk', async () => {
+  const server = instance();
+  const app = await openDetails(server, 'web');
+  (server.schema.beds as { fields: Json }).fields.size = {
+    kind: 'integer',
+    optional: true,
+  };
+  server.state.rows[1].size = 47;
+  // A change reads the table again.
+  await app.press('label:Delete row1');
+  await app.press('role:alertdialog >> label:Delete');
+  await app.waitFor('text:size');
+  await app.waitFor('text:47');
 });
 
 test('goes a page back when the last row of a later page is deleted', async () => {

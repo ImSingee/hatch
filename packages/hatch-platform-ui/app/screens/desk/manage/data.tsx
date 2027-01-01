@@ -306,11 +306,20 @@ export function DataTablesSection(props: SectionProps) {
                       </Words>
                     }
                   >
-                    {/* Its columns are those of the table that shows. */}
-                    <Each of={[value().at.table]} key={(table) => table}>
-                      {(table) => (
+                    {/* Made anew with the columns of the table that shows: a
+                        deployment may change them. */}
+                    <Each
+                      of={[
+                        {
+                          table: value().at.table,
+                          fields: value().fields.map(({ name }) => name),
+                        },
+                      ]}
+                      key={(one) => JSON.stringify(one)}
+                    >
+                      {(one) => (
                         <Table<DataRow>
-                          label={table()}
+                          label={one().table}
                           headed
                           minWidth={Math.max(
                             700,

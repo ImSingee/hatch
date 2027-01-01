@@ -39,7 +39,8 @@ export type Once = {
 };
 
 /** The first one shows; the others wait for its Done. */
-const waiting = signal<readonly Once[]>([]);
+const waiting = signal<readonly (Once & { id: number })[]>([]);
+let ids = 0;
 const shown = () => waiting()[0] ?? null;
 const done = () => waiting.set(untracked(waiting).slice(1));
 /** Answers on their way. */
@@ -50,7 +51,8 @@ export async function showOnce(ask: () => Promise<Once>): Promise<void> {
   asked.set(untracked(asked) + 1);
   try {
     const one = await ask();
-    waiting.set([...untracked(waiting), one]);
+    ids += 1;
+    waiting.set([...untracked(waiting), { ...one, id: ids }]);
   } finally {
     asked.set(untracked(asked) - 1);
   }
@@ -103,6 +105,11 @@ export function ShownOnce(props: { ctx: Ctx }) {
   const { copied, press } = copying(copy, () => shown()?.value ?? '');
   const windows = DeskModeContext();
   const desk = () => (windows() ? shown()?.desk : undefined);
+  const parts = () => {
+    const one = shown();
+    const look = desk();
+    return one && look ? [{ id: one.id, look }] : [];
+  };
   props.ctx.holdsUnsaved(() => asked() > 0 || shown() !== null);
   cleanup(() => waiting.set([]));
   return (
@@ -145,7 +152,10 @@ export function ShownOnce(props: { ctx: Ctx }) {
           </Stack>
         }
       >
-        {(look) => untracked(look).body(props.ctx)}
+        {/* Each has a body of its own, also when the next one follows. */}
+        <Each of={parts()} key={({ id }) => id}>
+          {(part) => untracked(part).look.body(props.ctx)}
+        </Each>
       </If>
     </Dialog>
   );
