@@ -117,6 +117,40 @@ describe.skipIf(!adminUrl)('Dashboard order on PostgreSQL', () => {
       .where(inArray(schema.dashboards.id, made));
   });
 
+  it('moves nothing beside a dashboard that is being deleted', async () => {
+    const { db, schema } = platform;
+    const userId = 'beside-gone';
+    await db
+      .insert(schema.user)
+      .values({ id: userId, name: userId, email: `${userId}@pins.test` });
+    const made = ['g0', 'g1', 'g2', 'g3'];
+    await db.insert(schema.dashboards).values(
+      made.map((id, index) => ({
+        id,
+        name: id,
+        createdAt: new Date(2028, 0, index + 1),
+      })),
+    );
+    let outcome: unknown;
+    // The delete holds the row, uncommitted, while the move runs.
+    await db.transaction(async (tx) => {
+      await tx.delete(schema.dashboards).where(eq(schema.dashboards.id, 'g2'));
+      outcome = await pins.moveDashboard(userId, 'g0', 'after', 'g2').then(
+        () => 'moved',
+        (error: { status?: number }) => error.status,
+      );
+    });
+    expect(outcome).toBe(404);
+    expect(
+      (await read.readDashboards(userId))
+        .map((dashboard) => dashboard.id)
+        .filter((id) => made.includes(id)),
+    ).toEqual(['g0', 'g1', 'g3']);
+    await db
+      .delete(schema.dashboards)
+      .where(inArray(schema.dashboards.id, made));
+  });
+
   // Only the order where the delete is still in flight is checked. A first
   // visit that pins the oldest dashboard before the delete reaches it holds
   // the delete back until it commits, and the delete then removes that pin

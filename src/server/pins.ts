@@ -367,8 +367,8 @@ export async function moveDashboard(
       });
     order.splice(side === 'before' ? at : at + 1, 0, moved);
     const written = new Set(await writeDashboardOrder(tx, userId, order));
-    // Being deleted while it was moved.
-    if (!written.has(id))
+    // One of them is being deleted: nothing moves.
+    if (!written.has(id) || !written.has(otherId))
       throw new AppError('Dashboard not found.', 404, {
         code: 'shell.dashboardNotFound',
       });
