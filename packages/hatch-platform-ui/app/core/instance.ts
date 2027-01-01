@@ -958,8 +958,8 @@ export class Instance {
     await this.rpc('AccountService', 'ClearAvatar', {});
   }
 
-  /** A stored image as a `data:` URL; `null` when it is not a PNG, JPEG or
-   * WebP image, or (with `missing`) when the instance has none. */
+  /** A stored image as a `data:` URL; `null` when it is not a PNG, JPEG,
+   * GIF or WebP image, or (with `missing`) when the instance has none. */
   async image(
     path: string,
     signal?: AbortSignal,
@@ -980,7 +980,9 @@ export class Instance {
         .toLowerCase();
       const bytes = new Uint8Array(await response.arrayBuffer());
       if (
-        !['image/png', 'image/jpeg', 'image/webp'].includes(type) ||
+        !['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(
+          type,
+        ) ||
         bytes.byteLength === 0 ||
         bytes.byteLength > (options.maxBytes ?? MAX_ICON_BYTES)
       )
