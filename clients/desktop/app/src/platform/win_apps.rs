@@ -877,6 +877,9 @@ pub(super) struct Slot {
     visuals: RefCell<Option<Visuals>>,
     /// Where the last frame drew it; `None`: it did not.
     at: Cell<Option<Placement>>,
+    /// NSH took it out of a window that is minimized or hidden, where `at`
+    /// stays: how many checks found the window open since ([`settle_places`]).
+    taken_out: Cell<Option<u8>>,
     shown: RefCell<Option<Shown>>,
     /// Answers screen readers for what it shows.
     reader: RefCell<Option<Reader>>,
@@ -931,6 +934,39 @@ impl Slot {
         }
     }
 
+    /// A frame drew it at `at`; `None`: it did not.
+    fn put(self: &Rc<Self>, at: Option<Placement>) {
+        self.taken_out.set(None);
+        let before = self.at.replace(at);
+        if before == at {
+            return;
+        }
+        if let (Some(at), Some(visuals)) = (&at, &*self.visuals.borrow())
+            && let Err(error) = visuals.place(at)
+        {
+            log::warn!("hatch: an App's view was not placed: {error}");
+        }
+        // An App's window is in this one: shown after it, hidden before it.
+        let late = at.is_some() && self.stand_reader();
+        if let Some(shown) = self.shown() {
+            if late {
+                // It could not enter before.
+                shown.enter(self);
+            } else {
+                shown.place(self, at.as_ref());
+            }
+        }
+        // Only hidden, not made: an App enters it as it is made.
+        if at.is_none()
+            && let Some(reader) = &*self.reader.borrow()
+        {
+            reader.hide();
+        }
+        if before.is_some() != at.is_some() {
+            on_main(Box::new(report_visible));
+        }
+    }
+
     /// Whether the user can see it: drawn, in a window that is open, not
     /// minimized and on this virtual desktop. (Win32 does not say whether
     /// other apps' windows cover it.)
@@ -980,6 +1016,7 @@ pub fn register_surface(view: &AppView) {
                     ctx,
                     visuals: RefCell::new(None),
                     at: Cell::new(None),
+                    taken_out: Cell::new(None),
                     shown: RefCell::new(None),
                     reader: RefCell::new(None),
                 }),
@@ -1046,35 +1083,16 @@ impl NativeComponent for Surface {
         Some(outer)
     }
 
+    /// NSH takes every surface out of a window that is minimized or hidden,
+    /// and puts it back with the first frame after. The App stays where it was
+    /// meanwhile: hidden, it would lose the keyboard it is to have when the
+    /// window is back, and its dialog.
     fn placed(&mut self, at: Option<Placement>) {
-        let before = self.slot.at.replace(at);
-        if before == at {
+        if at.is_none() && self.slot.at.get().is_some() && !window_open() {
+            self.slot.taken_out.set(Some(0));
             return;
         }
-        if let (Some(at), Some(visuals)) = (&at, &*self.slot.visuals.borrow())
-            && let Err(error) = visuals.place(at)
-        {
-            log::warn!("hatch: an App's view was not placed: {error}");
-        }
-        // An App's window is in this one: shown after it, hidden before it.
-        let late = at.is_some() && self.slot.stand_reader();
-        if let Some(shown) = self.slot.shown() {
-            if late {
-                // It could not enter before.
-                shown.enter(&self.slot);
-            } else {
-                shown.place(&self.slot, at.as_ref());
-            }
-        }
-        // Only hidden, not made: an App enters it as it is made.
-        if at.is_none()
-            && let Some(reader) = &*self.slot.reader.borrow()
-        {
-            reader.hide();
-        }
-        if before.is_some() != at.is_some() {
-            on_main(Box::new(report_visible));
-        }
+        self.slot.put(at);
     }
 
     fn set_prop(&mut self, name: &str, value: Option<&Value>) {
@@ -1239,6 +1257,29 @@ fn dismiss_left() {
     }
 }
 
+/// Whether the main window is open and not minimized.
+fn window_open() -> bool {
+    // SAFETY: plain queries.
+    main_hwnd().is_some_and(|window| unsafe {
+        IsWindowVisible(window).as_bool() && !IsIconic(window).as_bool()
+    })
+}
+
+/// A surface NSH took out of a hidden window and did not put back once the
+/// window was open for a second is no longer drawn: the platform UI went to
+/// another screen meanwhile.
+fn settle_places() {
+    let open = window_open();
+    for slot in slots() {
+        match slot.taken_out.get() {
+            None => {}
+            Some(_) if !open => slot.taken_out.set(Some(0)),
+            Some(0) => slot.taken_out.set(Some(1)),
+            Some(_) => slot.put(None),
+        }
+    }
+}
+
 /// Starts the once-a-second visibility check, once.
 fn watch_visibility() {
     static STARTED: std::sync::Once = std::sync::Once::new();
@@ -1247,6 +1288,7 @@ fn watch_visibility() {
             loop {
                 std::thread::sleep(std::time::Duration::from_secs(1));
                 on_main(Box::new(|| {
+                    settle_places();
                     report_visible();
                     dismiss_left();
                 }));
