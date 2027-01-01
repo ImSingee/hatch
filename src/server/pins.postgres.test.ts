@@ -151,6 +151,39 @@ describe.skipIf(!adminUrl)('Dashboard order on PostgreSQL', () => {
       .where(inArray(schema.dashboards.id, made));
   });
 
+  it('reports the stored order when a delete of another dashboard is undone', async () => {
+    const { db, schema } = platform;
+    const userId = 'beside-undone';
+    await db
+      .insert(schema.user)
+      .values({ id: userId, name: userId, email: `${userId}@pins.test` });
+    const made = ['r0', 'r1', 'r2', 'r3'];
+    await db.insert(schema.dashboards).values(
+      made.map((id, index) => ({
+        id,
+        name: id,
+        createdAt: new Date(2028, 0, index + 1),
+      })),
+    );
+    let moved: string[] = [];
+    await expect(
+      db.transaction(async (tx) => {
+        await tx
+          .delete(schema.dashboards)
+          .where(eq(schema.dashboards.id, 'r1'));
+        moved = await pins.moveDashboard(userId, 'r3', 'before', 'r2');
+        throw new Error('undo the delete');
+      }),
+    ).rejects.toThrow('undo the delete');
+    expect(moved).toContain('r1');
+    expect(moved).toEqual(
+      (await read.readDashboards(userId)).map((dashboard) => dashboard.id),
+    );
+    await db
+      .delete(schema.dashboards)
+      .where(inArray(schema.dashboards.id, made));
+  });
+
   // Only the order where the delete is still in flight is checked. A first
   // visit that pins the oldest dashboard before the delete reaches it holds
   // the delete back until it commits, and the delete then removes that pin

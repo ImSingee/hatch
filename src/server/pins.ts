@@ -372,7 +372,9 @@ export async function moveDashboard(
       throw new AppError('Dashboard not found.', 404, {
         code: 'shell.dashboardNotFound',
       });
-    return order.map((entry) => entry.id).filter((one) => written.has(one));
+    // Read back: a dashboard the write skipped because someone is deleting it
+    // stays until that delete commits, at the place it had.
+    return (await readUserDashboards(tx, userId)).map((row) => row.id);
   });
   pinsChanged(userId);
   return ordered;
