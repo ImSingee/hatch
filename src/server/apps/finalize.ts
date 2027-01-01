@@ -109,8 +109,8 @@ export type FinalizeBuildOptions = {
   outDir: string;
   appId: string;
   /**
-   * For a test App, the App it was made from: its source and packages name
-   * that App. What is released names `appId`, and the test App's name.
+   * For a test App, the App it was made from, which its source names. What is
+   * released names `appId`, and the test App's name.
    */
   testSourceAppId?: string | null;
   deploymentId: string;
@@ -337,11 +337,8 @@ function packageRecordsWidgetRuntime(manifest: unknown): boolean {
 async function extractNativePackageInput(options: {
   root: string;
   out: string;
-  /** The App the build packed, and its manifest. */
-  sourceId: string;
+  appId: string;
   manifest: SourceManifest;
-  /** The App it is released as, where that is another one (a test App). */
-  releasedAs: { appId: string; name: string } | null;
 }): Promise<{ bytecode: boolean; files: number }> {
   const packageFile = path.join(options.root, BUILD_PACKAGE_NATIVE_PACKAGE);
   const packageRoot = path.join(
@@ -356,7 +353,6 @@ async function extractNativePackageInput(options: {
       'toolchain_mismatch',
     );
   }
-  const inputDir = path.join(options.out, NATIVE_PACKAGE_INPUT_DIR);
   const capabilities = path.join(
     path.dirname(options.out),
     `.capabilities-${randomUUID()}.json`,
@@ -377,9 +373,9 @@ async function extractNativePackageInput(options: {
       '--root',
       packageRoot,
       '--out',
-      inputDir,
+      path.join(options.out, NATIVE_PACKAGE_INPUT_DIR),
       '--id',
-      nshAppId(options.sourceId),
+      nshAppId(options.appId),
       '--name',
       options.manifest.name,
       '--app-version',
@@ -389,16 +385,6 @@ async function extractNativePackageInput(options: {
       '--capabilities',
       capabilities,
     ]);
-    if (options.releasedAs) {
-      // Shells tell packages apart by this id, and the platform signs for it.
-      const file = path.join(inputDir, 'package-input.json');
-      const description = JSON.parse(await fs.readFile(file, 'utf8')) as {
-        app: { id: string; name: string };
-      };
-      description.app.id = nshAppId(options.releasedAs.appId);
-      description.app.name = options.releasedAs.name;
-      await fs.writeFile(file, `${JSON.stringify(description, null, 2)}\n`);
-    }
     return {
       bytecode: Boolean(input.bytecodeVersion),
       files: input.files.length,
@@ -423,8 +409,7 @@ export async function finalizeBuild(
   const { packageDir: root, outDir: out, appId: id } = options;
   await assertPackageTree(root);
   const pkg = await readPackageManifest(root);
-  const sourceId = options.testSourceAppId ?? id;
-  if (pkg.appId !== sourceId || pkg.deploymentId !== options.deploymentId) {
+  if (pkg.appId !== id || pkg.deploymentId !== options.deploymentId) {
     throw new BuildPackageError(
       'The build package was built for another deployment.',
       'app_build_invalid',
@@ -487,13 +472,13 @@ export async function finalizeBuild(
   // The manifest id drives every generated URL (app/widget/RPC), but
   // artifacts and the DB row are keyed by the App id. If they diverge, the
   // deploy "succeeds" with URLs pointing at a different slug.
+  const sourceId = options.testSourceAppId ?? id;
   if (manifest.id !== sourceId) {
     throw manifestInvalid(
       ['id'],
       `does not match the App id "${sourceId}"`,
     ).inFile(manifestFile);
   }
-  const packed = manifest;
   if (options.testSourceAppId) {
     manifest = { ...manifest, id, name: testAppName(manifest.name) };
   }
@@ -593,11 +578,8 @@ export async function finalizeBuild(
       const input = await extractNativePackageInput({
         root,
         out,
-        sourceId,
-        manifest: packed,
-        releasedAs: options.testSourceAppId
-          ? { appId: id, name: manifest.name }
-          : null,
+        appId: id,
+        manifest,
       });
       logs.push(
         `kept the native package input: ${input.files} file(s), ` +

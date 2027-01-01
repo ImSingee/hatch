@@ -31,6 +31,11 @@ vi.mock('~server/platform-events', async (importOriginal) => ({
   ...(await importOriginal<typeof import('~server/platform-events')>()),
   publishPlatformEvent: fixture.publishPlatformEvent,
 }));
+// The data cutover lock lives in a database server.
+vi.mock('~server/apps/data-table/provision', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  withAppDataCutoverLock: (_id: string, fn: () => Promise<unknown>) => fn(),
+}));
 const dataDir = await mkdtemp(path.join(os.tmpdir(), 'hatch-test-app-rpc-'));
 vi.stubEnv('HATCH_DATA_DIR', dataDir);
 vi.stubEnv('SECRET', 'test-app-rpc-secret-at-least-32-characters');

@@ -337,7 +337,7 @@ here works on it.
 ```sh
 hatch app test create notes --slug notes-try --expires-in 2h --json
 hatch app deploy --directory ./notes --test-app notes-try --json
-hatch app test list notes --json
+hatch app test list notes --limit 20 --json
 hatch app test extend notes-try --expires-in 3d --json
 hatch app test delete notes-try --yes --json
 ```
@@ -359,10 +359,12 @@ hatch app test delete notes-try --yes --json
 - **Ends by itself** with everything it has after `--expires-in` (`10m` to `7d`, 24
   hours by default), or with the App it tests. `test extend` counts from now.
   `test delete` ends it at once and refuses any other App (`not_a_test_app`).
+- **Lists** page with `--limit` (1–100) and `--cursor`, the printed `nextCursor`;
+  JSON is `{apps, nextCursor}`.
 - **Limits:** five test Apps per App. One more, a test App of a test App and an
   archived App are refused with `CONFLICT`.
 
-In JSON, `view.test` is `{source:{id,slug,name},expiresAt}` for a test App and
+In JSON, `test` is `{source:{id,slug,name},expiresAt}` for a test App and
 `null` for any other, in `app list` and `app get`.
 
 ### Plain Git

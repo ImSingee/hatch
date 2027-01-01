@@ -413,6 +413,8 @@ function runDriver(
 export type LocalBuildInput = {
   root: string;
   appId: string;
+  /** For a test App, the App its source names. */
+  sourceAppId?: string;
   deploymentId: string;
   commit: string;
   sdkFiles: { path: string; contentBase64: string }[];
@@ -487,6 +489,7 @@ export async function buildLocally(input: LocalBuildInput): Promise<Buffer> {
       request,
       JSON.stringify({
         appId: input.appId,
+        sourceAppId: input.sourceAppId,
         deploymentId: input.deploymentId,
         commit: input.commit,
         sourceDir: source,

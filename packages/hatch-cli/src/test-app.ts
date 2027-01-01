@@ -19,6 +19,8 @@ export type TestAppCommand = {
   id?: string;
   slug?: string;
   ttlSeconds?: number;
+  limit: number;
+  cursor?: string;
   json: boolean;
   timeoutMs: number;
   config?: string;
@@ -69,6 +71,9 @@ export function parseTestAppCommand(
         ...(operation === 'create' || operation === 'extend'
           ? { 'expires-in': { type: 'string' } }
           : {}),
+        ...(operation === 'list'
+          ? { limit: { type: 'string' }, cursor: { type: 'string' } }
+          : {}),
         ...(operation === 'delete' ? { yes: { type: 'boolean' } } : {}),
       } as const,
       allowPositionals: true,
@@ -101,6 +106,12 @@ export function parseTestAppCommand(
     throw invalid(
       'Deleting a test App removes its deployments and data for good; pass --yes.',
     );
+  const limit = text('limit') ?? '20';
+  if (!/^[1-9]\d?$|^100$/.test(limit))
+    throw invalid('--limit must be a whole number from 1 to 100.');
+  const cursor = text('cursor');
+  if (cursor !== undefined && !/^[0-9a-z-]{1,191}$/i.test(cursor))
+    throw invalid('--cursor must be the nextCursor of the previous page.');
   // Deleting waits for a release in progress and drops databases.
   const seconds =
     v.timeout === undefined
@@ -125,6 +136,8 @@ export function parseTestAppCommand(
     id,
     slug,
     ttlSeconds: expiresIn === undefined ? undefined : lifetime(expiresIn),
+    limit: Number(limit),
+    cursor,
     json: v.json === true,
     timeoutMs: Math.ceil(seconds * 1000),
     config: text('config'),
@@ -143,6 +156,21 @@ export function testOf(
 export function testAppText(view: ResourceView): string {
   const test = testOf(view);
   return `${view.id} (${view.slug}) tests ${test?.source.id} (${test?.source.slug}), ${view.status === 'draft' ? 'not deployed yet' : view.status}, at /app/${view.slug}, deleted at ${test?.expiresAt}`;
+}
+
+/** A page in the order of the ids, newest first, so that it stays put. */
+export function testAppPage<T extends { id: string }>(
+  apps: T[],
+  { limit, cursor }: { limit: number; cursor?: string },
+): { apps: T[]; nextCursor: string | null } {
+  const rest = apps
+    .filter((app) => cursor === undefined || app.id < cursor)
+    .sort((a, b) => (a.id < b.id ? 1 : -1));
+  const page = rest.slice(0, limit);
+  return {
+    apps: page,
+    nextCursor: rest.length > limit ? (page.at(-1)?.id ?? null) : null,
+  };
 }
 
 export async function runTestApp(
@@ -180,7 +208,16 @@ export async function runTestApp(
         const test = testOf(view);
         return test && (!source || test.source.id === source.id);
       });
-      print(found, found.map(testAppText).join('\n') || 'No test Apps.');
+      const page = testAppPage(found, command);
+      print(
+        page,
+        [
+          ...(page.apps.length
+            ? page.apps.map(testAppText)
+            : ['No test Apps.']),
+          ...(page.nextCursor ? [`next cursor: ${page.nextCursor}`] : []),
+        ].join('\n'),
+      );
     } else {
       // Neither an App's id nor what it tests ever changes, so what this
       // check allows is what gets deleted.

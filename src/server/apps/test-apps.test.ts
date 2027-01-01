@@ -183,6 +183,17 @@ describe('the end of a test App', () => {
     expect(await exists(id)).toBe(true);
   });
 
+  it('does not extend one that is being deleted', async () => {
+    await addApp('notes');
+    const { id } = await createTestApp('notes');
+    await expire(id);
+    const deletion = deleteTestApp(id, { onlyExpired: true });
+    await expect(setTestAppLifetime(id, 60 * 60 * 1000)).rejects.toThrow(
+      'not a test App',
+    );
+    await expect(deletion).resolves.toEqual({ deleted: true });
+  });
+
   it('never deletes or limits an App that is not a test App', async () => {
     await addApp('notes');
     await expect(deleteTestApp('notes')).resolves.toEqual({ deleted: false });

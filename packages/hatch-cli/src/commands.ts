@@ -340,9 +340,10 @@ const definitions: readonly CliCommandDefinition[] = [
   },
   {
     path: ['app', 'test', 'list'],
-    usage: 'app test list [<id-or-slug>] [--json]',
+    usage:
+      'app test list [<id-or-slug>] [--limit <1-100>] [--cursor <cursor>] [--json]',
     description:
-      'Read-only. List test Apps, all of them or those of one App, with what each tests and when it is deleted.',
+      'Read-only. List test Apps, all of them or those of one App, with what each tests and when it is deleted. --limit sets the page size (20 by default); pass the printed nextCursor as --cursor for the next page (null on the last). With --json prints {apps, nextCursor}.',
   },
   {
     path: ['app', 'test', 'extend'],

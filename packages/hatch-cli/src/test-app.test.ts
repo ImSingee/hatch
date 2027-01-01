@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CliError } from './error';
-import { parseTestAppCommand } from './test-app';
+import { parseTestAppCommand, testAppPage } from './test-app';
 
 const parse = (...args: string[]) =>
   parseTestAppCommand(['app', 'test', ...args], 0);
@@ -28,6 +28,19 @@ describe('hatch app test arguments', () => {
     expect(parse('delete', 'notes-test', '--yes').timeoutMs).toBe(300_000);
   });
 
+  it('pages through a list to its end', () => {
+    const apps = ['b', 'd', 'a', 'c'].map((id) => ({ id }));
+    const first = testAppPage(apps, { limit: 3 });
+    expect(first).toEqual({
+      apps: [{ id: 'd' }, { id: 'c' }, { id: 'b' }],
+      nextCursor: 'b',
+    });
+    expect(testAppPage(apps, { limit: 3, cursor: 'b' })).toEqual({
+      apps: [{ id: 'a' }],
+      nextCursor: null,
+    });
+  });
+
   it('rejects unusable input locally, naming the flag', () => {
     const cases: [RegExp, string[]][] = [
       [/Use app test create/, ['drop', 'notes']],
@@ -38,6 +51,9 @@ describe('hatch app test arguments', () => {
       [/--expires-in must be/, ['create', 'notes', '--expires-in', '9m']],
       [/--expires-in must be/, ['create', 'notes', '--expires-in', '8d']],
       [/--expires-in must be/, ['create', 'notes', '--expires-in', '24']],
+      [/--limit must be/, ['list', '--limit', '0']],
+      [/--cursor must be/, ['list', '--cursor', 'a b']],
+      [/--limit is not a flag/, ['create', 'notes', '--limit', '2']],
       [/--expires-in is required/, ['extend', 'notes-test']],
       [/pass --yes/, ['delete', 'notes-test']],
       [/--slug is not a flag/, ['extend', 'notes-test', '--slug', 'x']],

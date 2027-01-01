@@ -23,6 +23,8 @@ import { testAppName } from '~/test-app';
 import { AppError } from '~server/errors';
 import { publishPlatformEvent } from '~server/platform-events';
 import { appSlugExists, claimAppSlug } from './access';
+import { withAppDataCutoverLock } from './data-table/provision';
+import { appDeployLock } from './deploy';
 import { copyAppMaster, ensureAppRepo } from './git';
 import { readAppIcon, setAppIcon } from './icon';
 import { deleteTestApp } from './manage';
@@ -226,11 +228,19 @@ export async function setTestAppLifetime(
   ttlMs: number,
 ): Promise<void> {
   assertTtl(ttlMs);
-  const [updated] = await db
-    .update(schema.apps)
-    .set({ testExpiresAt: new Date(Date.now() + ttlMs) })
-    .where(and(eq(schema.apps.id, id), isNotNull(schema.apps.testSourceAppId)))
-    .returning({ id: schema.apps.id });
+  // Deleting holds these too, so a test App that is being deleted is gone by
+  // the time this looks, instead of taking a longer life it will not have.
+  const [updated] = await appDeployLock.withLock(id, () =>
+    withAppDataCutoverLock(id, () =>
+      db
+        .update(schema.apps)
+        .set({ testExpiresAt: new Date(Date.now() + ttlMs) })
+        .where(
+          and(eq(schema.apps.id, id), isNotNull(schema.apps.testSourceAppId)),
+        )
+        .returning({ id: schema.apps.id }),
+    ),
+  );
   if (!updated) throw new AppError('This App is not a test App.', 409);
   publishPlatformEvent({ type: 'apps.updated' });
 }

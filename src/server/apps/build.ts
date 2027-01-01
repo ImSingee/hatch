@@ -38,6 +38,8 @@ export type BuildAppOptions = {
   sourceDir?: string;
   outputDir?: string;
   deploymentId?: string;
+  /** For a test App, the App its source names. */
+  testSourceAppId?: string;
 };
 
 /** Report any failure that is not the host's own as a build rejection. */
@@ -77,6 +79,7 @@ export async function buildApp(
   try {
     await buildAppSource(host, {
       appId: id,
+      sourceAppId: options.testSourceAppId,
       deploymentId,
       commit: null,
       sourceDir: options.sourceDir ?? appSrcDir(id),
@@ -86,6 +89,7 @@ export async function buildApp(
       packageDir,
       outDir: stage,
       appId: id,
+      testSourceAppId: options.testSourceAppId,
       deploymentId,
       commit: null,
       tooling: host.tooling,

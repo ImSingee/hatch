@@ -71,6 +71,11 @@ export function boundFailureMessage(message: string): string {
 export type LeasedBuild = {
   id: string;
   appId: string;
+  /**
+   * For a test App, the App its source names. A Builder that does not know
+   * the field fails the build over the manifest id.
+   */
+  sourceAppId?: string;
   commit: string;
   token: string;
   /** The SDK digest a package for this platform must record. */

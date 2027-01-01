@@ -827,8 +827,8 @@ export async function runLifecycle(
         const sdk = await releaseClient.sdk.get();
         archive = await buildLocally({
           root,
-          // The App the source names.
-          appId: tested ?? metadata.id,
+          appId: metadata.id,
+          sourceAppId: tested,
           deploymentId: created.deploymentId,
           commit,
           sdkFiles: sdk.files,

@@ -46,9 +46,13 @@ import { readAppApi } from './api';
 import { composeAppHtml } from './app-html';
 import type { BuildHost } from './host';
 import { buildNativeFrontend } from './native';
+import { testAppName } from '../test-app';
 
 export type BuildAppSourceOptions = {
+  /** The App the package is for: its pages call this one and store under it. */
   appId: string;
+  /** For a test App, the App it was made from, which its source names. */
+  sourceAppId?: string;
   /** The deployment the package is built for; baked into browser bundles. */
   deploymentId: string;
   /** The source commit, when the source came from the App repository. */
@@ -727,14 +731,18 @@ export async function buildAppSource(
       const { manifest } =
         legacy ?? (await toolchain.evaluateManifest(parseSourceManifest));
 
-      // The manifest id drives every generated URL (app/widget/RPC). The
-      // platform checks it again; failing here saves the rest of the build.
-      if (manifest.id !== id) {
+      // The platform checks the manifest id again; failing here saves the
+      // rest of the build.
+      const sourceId = options.sourceAppId ?? id;
+      if (manifest.id !== sourceId) {
         throw manifestInvalid(
           ['id'],
-          `does not match the App id "${id}"`,
+          `does not match the App id "${sourceId}"`,
         ).inFile(manifestFile);
       }
+      const name = options.sourceAppId
+        ? testAppName(manifest.name)
+        : manifest.name;
 
       // Connect codegen from proto (if the app has a backend RPC service), and
       // the compiled descriptor set the platform reads the App's API from.
@@ -834,7 +842,7 @@ export async function buildAppSource(
         }
       };
 
-      const define = browserDefine(id, manifest.name, deploymentId);
+      const define = browserDefine(id, name, deploymentId);
       const nativeFrontend =
         manifest.capabilities.frontend && manifest.app?.runtime === 'native';
       const storageInstall =
@@ -855,7 +863,7 @@ export async function buildAppSource(
           workDir: host.workDir,
           app: {
             id,
-            name: manifest.name,
+            name,
             entry: manifest.app.entry,
             native: manifest.app.native,
             widgets: nativeWidgets(manifest).map((widget) => ({

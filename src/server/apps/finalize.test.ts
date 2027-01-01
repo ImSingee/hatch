@@ -150,15 +150,14 @@ describe('accepting a build package', () => {
         commit: COMMIT,
         tooling: async () => TOOLING,
       });
-    const { normalized } = await accept();
+    const { normalized } = await accept({ appId: 'demo-copy' });
     expect(normalized).toMatchObject({ id: 'demo-copy', name: 'Demo (test)' });
     // The source keeps naming the App it is the source of.
-    await expect(accept({}, { id: 'demo-copy' })).rejects.toThrow(
-      /does not match the App id "demo"/,
-    );
-    await expect(accept({ appId: 'demo-copy' })).rejects.toThrow(
-      /another deployment/,
-    );
+    await expect(
+      accept({ appId: 'demo-copy' }, { id: 'demo-copy' }),
+    ).rejects.toThrow(/does not match the App id "demo"/);
+    // Pages built for the tested App would call it.
+    await expect(accept()).rejects.toThrow(/another deployment/);
   });
 
   it('refuses output of another toolchain', async () => {

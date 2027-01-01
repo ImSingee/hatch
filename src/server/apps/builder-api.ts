@@ -171,8 +171,8 @@ export async function handleBuilderApiRequest(
     const leased: LeasedBuild | null = build
       ? {
           id: build.id,
-          // The App the source names, which its package will name too.
-          appId: (await testSourceAppId(build.appId)) ?? build.appId,
+          appId: build.appId,
+          sourceAppId: (await testSourceAppId(build.appId)) ?? undefined,
           commit: build.commit,
           token: buildLeaseToken({
             buildId: build.id,

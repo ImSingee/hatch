@@ -416,6 +416,40 @@ describe('buildApp backend', () => {
     });
   });
 
+  it("calls and stores as the test App when it builds the tested App's source", async () => {
+    const print =
+      'declare const __RPC_BASE_URL__: string;\n' +
+      'declare const __DATA_BASE_URL__: string;\n' +
+      'console.log(__RPC_BASE_URL__, __DATA_BASE_URL__);\n';
+    const { sourceDir, outputDir } = await makeAppSource(
+      {
+        id: 'demo',
+        name: 'Demo',
+        compatibilityVersion: 2,
+        capabilities: { frontend: true, widgets: true },
+        app: { entry: 'app/main.ts', html: 'app/index.html', routes: [] },
+        widgets: [{ id: 'note', name: 'Note', entry: 'widgets/note.ts' }],
+      },
+      {
+        'app/main.ts': print,
+        'app/index.html': '<html><head></head><body></body></html>',
+        'widgets/note.ts': `${print}export function mount() { return () => {}; }\n`,
+      },
+    );
+    const { normalized } = await buildApp('trial', {
+      sourceDir,
+      outputDir,
+      testSourceAppId: 'demo',
+    });
+    expect(normalized).toMatchObject({ id: 'trial', name: 'Demo (test)' });
+    for (const file of ['app/index.html', 'widgets/note.js']) {
+      const built = await fs.readFile(path.join(outputDir, file), 'utf8');
+      expect(built).toContain('/api/app/trial/rpc');
+      expect(built).toContain('/api/app/trial/data');
+      expect(built).not.toMatch(/\/api\/app\/demo\/|["'`]demo["'`]/);
+    }
+  });
+
   it.each(['backend/main#api.ts', 'backend/main%20api.ts'])(
     'checks and bundles the literal deno-serve entry %s',
     async (entry) => {
