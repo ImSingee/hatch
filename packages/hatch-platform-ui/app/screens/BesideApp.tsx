@@ -28,7 +28,7 @@ export function BesideApp(props: {
   hide: () => void;
   /** Its picture and its tools, in the title bar of a window on a desk. */
   icon: (app: AppSummary) => WindowIcon;
-  tools: (app: AppSummary) => JSX.Element;
+  tools: (app: () => AppSummary) => JSX.Element;
 }) {
   const windows = DeskModeContext();
   const { actions } = props;
@@ -78,7 +78,7 @@ export function BesideApp(props: {
                 <WindowBar
                   title={name()}
                   icon={props.icon(app())}
-                  tools={untracked(() => props.tools(app()))}
+                  tools={untracked(() => props.tools(app))}
                   onMinimise={props.hide}
                   onClose={close}
                   closeLabel={t('web.window.closeNamed', { name: name() })}

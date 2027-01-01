@@ -3,7 +3,7 @@
  * menu bar, a Dock, and the page in a window on the desk. Elsewhere, and in
  * the native apps, `AppShell` lays them out.
  */
-import { cleanup, context, signal, untracked } from 'nsh';
+import { cleanup, context, inputModality, signal, untracked } from 'nsh';
 
 /** Narrower, `AppShell`'s tabs take the place of the menu bar and the Dock. */
 export const DESK_MIN = 561;
@@ -73,7 +73,7 @@ export function createReveal() {
     },
     onFocusIn: () => {
       // A press focuses what it lands on: that must not keep it here.
-      focus = !pointer;
+      focus = untracked(inputModality) === 'keyboard';
       settle();
     },
     onFocusOut: () => {
@@ -83,6 +83,12 @@ export function createReveal() {
     /** Keeps it while a menu opened from it is open. */
     hold: (on: boolean) => {
       held = Math.max(0, held + (on ? 1 : -1));
+      settle();
+    },
+    /** What was in it is gone, and says no more that it left or closed. */
+    reset: () => {
+      pointer = focus = false;
+      held = 0;
       settle();
     },
   };

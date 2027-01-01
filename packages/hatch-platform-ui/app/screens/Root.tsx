@@ -892,7 +892,8 @@ function Signed(props: {
       colorKey: app.id,
     },
   });
-  const appTools = (app: AppSummary) => {
+  /** `app` is read on each press: what it names may have changed. */
+  const appTools = (app: () => AppSummary) => {
     const { actions } = appsOf();
     return (
       <>
@@ -900,19 +901,19 @@ function Signed(props: {
           icon={IconRefresh}
           size="sm"
           label={t('apps.reload')}
-          onPress={() => void actions.reload(app)}
+          onPress={() => void actions.reload(untracked(app))}
         />
         <IconButton
           icon={IconExternalLink}
           size="sm"
           label={t('apps.openInBrowser')}
-          onPress={() => actions.inBrowser(app)}
+          onPress={() => actions.inBrowser(untracked(app))}
         />
         <IconButton
           icon={IconSettings}
           size="sm"
           label={t('apps.details')}
-          onPress={() => openLink(managePath(app.slug))}
+          onPress={() => openLink(managePath(untracked(app).slug))}
         />
       </>
     );
@@ -951,6 +952,11 @@ function Signed(props: {
   });
   const dockReveal = createReveal();
   const barReveal = createReveal();
+  // Made again as the layout changes.
+  effect(() => {
+    if (!deskMode() || deskView() !== 'maximized') barReveal.reset();
+    if (!deskMode()) dockReveal.reset();
+  });
   const running = () => {
     const made = appsMade() ? apps.made() : null;
     if (!made) return [];
@@ -1013,11 +1019,12 @@ function Signed(props: {
       <SearchButton search={search} />
     </MenuBar>
   );
-  const dockNames = lazily(() => {
-    const theme = createRead(ctx, (stop) => instance.themeSettings(stop));
-    followThemes(ctx, theme);
-    return theme;
-  });
+  /** Whether the Dock has names. Here, not in the Dock: that one goes as the
+   * window gets narrow, and its reads with it. */
+  const dockNames = browser
+    ? createRead(ctx, (stop) => instance.themeSettings(stop))
+    : null;
+  if (dockNames) followThemes(ctx, dockNames);
   const desk = {
     on: deskMode,
     view: deskView,
@@ -1070,7 +1077,7 @@ function Signed(props: {
         tools={
           <>
             <Each of={frontApp() ? [frontApp() as AppSummary] : []} key="index">
-              {(app) => appTools(app())}
+              {(app) => appTools(app)}
             </Each>
             <Each of={front().tools ? [front().tools] : []}>
               {(tools) => untracked(() => tools()?.())}
@@ -1091,7 +1098,7 @@ function Signed(props: {
         pins={pins}
         running={running}
         icons={() => (appsMade() ? (apps.made()?.state.icons() ?? {}) : {})}
-        named={() => dockNames.get().value()?.dockLabels === true}
+        named={() => dockNames?.value()?.dockLabels === true}
         openApp={openApp}
         beside={besideFromDock}
         quit={(app) => {
@@ -1122,6 +1129,9 @@ function Signed(props: {
             width={props.width}
             fold={props.fold}
             split={split}
+            waits={() =>
+              deskMode() && deskView() === 'home' && besideApp() !== null
+            }
             column={() => (
               <BesideApp
                 app={besideApp}

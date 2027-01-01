@@ -99,12 +99,18 @@ export function BesideLayout(props: {
   fold: () => PaneFold | null;
   /** Where the parts go while an App is beside; `null`: no App, or no room. */
   split: () => PaneSplit | null;
+  /** The App beside is out of sight, and goes on as it is: a browser that
+   * cannot move a frame would load it again. */
+  waits: () => boolean;
   column: () => JSX.Element;
   desk: DeskFrame;
   children?: JSX.Element;
 }) {
   const { desk } = props;
   const shown = () => props.split() !== null;
+  let last = 0;
+  // oxlint-disable-next-line react/immutability -- NSH runs a component once; this is its state.
+  const beside = () => (last = props.split()?.trailing ?? last);
   const view = () => (desk.on() ? desk.view() : null);
   /** Over a maximized window the bar waits above the edge, for a mouse. */
   const fitted = () => (shown() || !desk.on() ? null : desk.height());
@@ -154,17 +160,15 @@ export function BesideLayout(props: {
         </View>
         {/* Built when the App comes beside, not on every resize: the view the
             host attached stays as the parts move. */}
-        <If when={shown()}>
+        <If when={shown() || props.waits()}>
           <View
-            class={framed() ? frame() : 'bg-background'}
+            class={!shown() ? 'hidden' : framed() ? frame() : 'bg-background'}
             style={{
               width: props.split()?.trailing,
               marginLeft: props.split()?.gutter,
             }}
           >
-            <PaneLayout width={() => props.split()?.trailing ?? 0}>
-              {untracked(props.column)}
-            </PaneLayout>
+            <PaneLayout width={beside}>{untracked(props.column)}</PaneLayout>
           </View>
         </If>
       </View>

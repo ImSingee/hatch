@@ -151,6 +151,11 @@ test('puts an App of the Dock beside the window in front', async () => {
   await ui.press('text:Desk');
   await ui.waitUntil(() => !ui.shows('label:Close Garden'));
   expect(calls(ui, 'close')).toHaveLength(0);
+  // Its view stays meanwhile: one made again would load the App again.
+  const attached = calls(ui, 'attach').length;
+  await ui.press('text:Agent');
+  await ui.waitFor('label:Close Garden');
+  expect(calls(ui, 'attach')).toHaveLength(attached);
 });
 
 test('fills the window with the one in front, and keeps the menu bar at hand', async () => {
