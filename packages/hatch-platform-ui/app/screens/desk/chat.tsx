@@ -82,7 +82,7 @@ export function ChatHead(props: {
   };
   const only = () => {
     const [app, another] = apps();
-    return app && !another && canOpen(app) ? app : null;
+    return app && !another ? app : null;
   };
   return (
     <View class="min-h-12 flex-row items-center gap-3 self-stretch border-b border-hairline py-2 pl-5 pr-3">
@@ -107,16 +107,30 @@ export function ChatHead(props: {
       </View>
       <If when={only()}>
         {(app) => (
-          <SmallButton
-            plain
-            icon={IconExternalLink}
-            label={t('web.agent.header.openApp', { name: app().name })}
-            name={t('web.agent.header.openApp', { name: app().name })}
-            onPress={() => {
-              const { id, slug } = untracked(app);
-              props.openApp({ appId: id, slug, route: '' });
-            }}
-          />
+          // An App that never went live has no card with a way to manage it.
+          <If
+            when={canOpen(app())}
+            else={
+              <SmallButton
+                plain
+                icon={IconSettings}
+                label={t('web.deployment.manageName', { name: app().name })}
+                name={t('web.deployment.manageName', { name: app().name })}
+                onPress={() => manage(ctx, untracked(app))}
+              />
+            }
+          >
+            <SmallButton
+              plain
+              icon={IconExternalLink}
+              label={t('web.agent.header.openApp', { name: app().name })}
+              name={t('web.agent.header.openApp', { name: app().name })}
+              onPress={() => {
+                const { id, slug } = untracked(app);
+                props.openApp({ appId: id, slug, route: '' });
+              }}
+            />
+          </If>
         )}
       </If>
     </View>
