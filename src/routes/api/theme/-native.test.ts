@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
     vi.fn<(userId: string | null, appId?: string | null) => Promise<unknown>>(),
 }));
 
+vi.mock('~/db', () => ({ db: {} }));
 vi.mock('~auth/server', () => ({
   auth: { api: { getSession: mocks.getSession } },
 }));
