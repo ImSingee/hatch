@@ -357,6 +357,17 @@ impl Device for Player {
         }
     }
 
+    fn resumed(&mut self) -> bool {
+        let Some(item) = self.0.item().filter(|item| item.stopped.take()) else {
+            return false;
+        };
+        // SAFETY: on the main thread.
+        let plays = unsafe { self.0.player.borrow().rate() } != 0.0;
+        item.plays.set(plays);
+        item.stopped.set(!plays);
+        plays
+    }
+
     fn set_rate(&mut self, rate: f64) {
         if let Some(item) = self.0.item() {
             item.rate.set(rate);
@@ -742,8 +753,7 @@ impl Inner {
         let status = unsafe { self.player.borrow().timeControlStatus() };
         match status {
             AVPlayerTimeControlStatus::Playing => {
-                if item.stopped.take() {
-                    item.plays.set(true);
+                if item.stopped.get() {
                     self.report(item, Report::Resumed);
                 }
                 self.report(item, Report::Moves(true));

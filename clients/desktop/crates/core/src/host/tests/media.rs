@@ -42,6 +42,9 @@ impl Device for Played {
     fn play(&mut self) {}
     fn pause(&mut self) {}
     fn seek(&mut self, _: f64) {}
+    fn resumed(&mut self) -> bool {
+        false
+    }
     fn set_rate(&mut self, _: f64) {}
     fn show_video(&mut self, _: Option<&Owner>) {}
     fn keeps_awake(&mut self, _: bool) {}

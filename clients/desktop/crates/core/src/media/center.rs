@@ -72,7 +72,7 @@ pub enum Report {
     Measured,
     /// The system paused it.
     Paused,
-    /// The system went on with what it paused.
+    /// The system went on with what it paused ([`Device::resumed`]).
     Resumed,
     Ended,
     /// It plays no more, and is told to [`unload`](Device::unload) it.
@@ -90,6 +90,9 @@ pub trait Device {
     fn play(&mut self);
     fn pause(&mut self);
     fn seek(&mut self, seconds: f64);
+    /// Whether it still plays what the system went on with, and was asked
+    /// for nothing since: then it is as if asked to play.
+    fn resumed(&mut self) -> bool;
     fn set_rate(&mut self, rate: f64);
     /// `None` while it has none, also during a seek.
     fn position(&self) -> Option<Position>;
@@ -492,8 +495,11 @@ impl MediaCenter {
                 let _ = queue.playback.make(Move::Pause);
             }
             Report::Resumed => {
-                // It plays already.
-                let _ = queue.playback.make(Move::Resume);
+                let paused = queue.playback.status() == Status::Paused;
+                if paused && self.parts.device.resumed() {
+                    // It plays already.
+                    let _ = queue.playback.make(Move::Resume);
+                }
             }
             Report::Ended => {
                 let effect = queue.playback.item_ended();

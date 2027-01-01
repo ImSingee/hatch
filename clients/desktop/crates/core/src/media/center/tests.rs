@@ -29,6 +29,8 @@ struct Seen {
     position: Option<Position>,
     video: Option<String>,
     awake: bool,
+    /// What the system paused goes on.
+    resumed: bool,
     shown: Option<Shown>,
 }
 
@@ -85,6 +87,9 @@ impl Device for World {
         self.did(format!("seek {seconds}"));
         let mut seen = self.seen();
         seen.position = seen.position.map(|(_, duration)| (seconds, duration));
+    }
+    fn resumed(&mut self) -> bool {
+        self.seen().resumed
     }
     fn set_rate(&mut self, rate: f64) {
         self.did(format!("rate {rate}"));
@@ -537,8 +542,13 @@ fn the_systems_controls_move_it() {
     test.report(PLAYING);
     test.report(Report::Paused);
     assert_eq!(test.heard()["status"], "paused");
-    // And go on by itself, which is no order to play.
+    // And go on by itself, which is no order to play. Paused again before
+    // that is heard, it stays so.
     let orders = test.device().len();
+    test.report(Report::Resumed);
+    test.report(PLAYING);
+    assert_eq!(test.heard()["status"], "paused");
+    test.seen().resumed = true;
     test.report(Report::Resumed);
     test.report(PLAYING);
     assert_eq!(test.heard()["status"], "playing");
