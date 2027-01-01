@@ -64,6 +64,7 @@ describe('Agent system prompt skills', () => {
     const prompt = buildSystemPrompt(appUrl);
 
     expect(prompt).toContain('references/tasks.md');
+    expect(prompt).toContain('references/looking-at-the-app.md');
     expect(prompt).not.toMatch(/workflow/i);
   });
 

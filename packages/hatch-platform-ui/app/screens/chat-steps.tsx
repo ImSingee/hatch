@@ -4,7 +4,8 @@
  * opens in place to what the call was given and what came of it; an edited
  * file shows the lines that changed.
  */
-import { View, cleanup, effect, locale, signal } from 'nsh';
+import { Image, View, cleanup, effect, locale, signal } from 'nsh';
+import { Button as BaseButton } from 'nsh/base';
 import { t } from 'nsh/i18n';
 import { Each, If } from '@hatch/ui';
 import { StepDiff, StepRow, StepText, WorkLine } from '@hatch/ui/surfaces';
@@ -14,6 +15,7 @@ import {
   stepInputs,
   stepOutput,
   stepTarget,
+  toolPicture,
 } from '../core/steps';
 import type { InputField, StepOutput } from '../core/steps';
 import type { Step } from '../core/transcript';
@@ -21,6 +23,7 @@ import { workDuration } from '../core/work';
 import type { WorkItem, WorkPhase } from '../core/work';
 import { createBounded } from './bounded-text';
 import type { ChatState } from './chat-state';
+import { createPicture } from './picture-state';
 
 type ToolStep = Extract<Step, { kind: 'tool' }>;
 type ThinkingStep = Extract<Step, { kind: 'thinking' }>;
@@ -259,30 +262,63 @@ function ToolBody(props: { step: ToolStep }) {
   );
 }
 
+/** A picture the Agent looked at, under its step; a press shows it larger.
+ * Its box is there before it loads, so that the chat does not move. */
+function StepPicture(props: { chat: ChatState; id: string; step: string }) {
+  const picture = createPicture(
+    () => props.id,
+    (id, stop) => props.chat.stepPicture(id, stop),
+  );
+  const key = () => `${props.step}:picture`;
+  const open = () => props.chat.openSteps().has(key());
+  return (
+    <BaseButton
+      onPress={() => props.chat.toggleStep(key())}
+      expanded={open()}
+      accessibilityLabel={t('chat.step.picture')}
+      class={`mb-2 ml-7.5 rounded-(--radius-md) bg-muted ${
+        open() ? 'h-120 self-stretch' : 'h-40 w-50 self-start'
+      }`}
+    >
+      <Image
+        src={picture() ?? undefined}
+        class="size-full rounded-(--radius-md) object-contain"
+      />
+    </BaseButton>
+  );
+}
+
 function ToolRow(props: { chat: ChatState; step: ToolStep }) {
   const target = () =>
     stepTarget(props.step.name, props.step.args, props.step.result);
   const canceled = () => stepCanceled(props.step.name, props.step.result);
   return (
-    <StepRow
-      label={toolLabel(props.step)}
-      detail={target()?.value}
-      detailCut={target()?.cut}
-      mark={canceled() ? 'canceled' : props.step.state}
-      state={
-        canceled()
-          ? t('chat.step.canceled')
-          : props.step.state === 'running'
-            ? t('chat.stepRunning')
-            : props.step.state === 'failed'
-              ? t('chat.stepFailed')
-              : undefined
-      }
-      open={props.chat.openSteps().has(props.step.key)}
-      onToggle={() => props.chat.toggleStep(props.step.key)}
-    >
-      <ToolBody step={props.step} />
-    </StepRow>
+    <>
+      <StepRow
+        label={toolLabel(props.step)}
+        detail={target()?.value}
+        detailCut={target()?.cut}
+        mark={canceled() ? 'canceled' : props.step.state}
+        state={
+          canceled()
+            ? t('chat.step.canceled')
+            : props.step.state === 'running'
+              ? t('chat.stepRunning')
+              : props.step.state === 'failed'
+                ? t('chat.stepFailed')
+                : undefined
+        }
+        open={props.chat.openSteps().has(props.step.key)}
+        onToggle={() => props.chat.toggleStep(props.step.key)}
+      >
+        <ToolBody step={props.step} />
+      </StepRow>
+      <If when={toolPicture(props.step.name, props.step.result?.details)}>
+        {(id) => (
+          <StepPicture chat={props.chat} id={id()} step={props.step.key} />
+        )}
+      </If>
+    </>
   );
 }
 

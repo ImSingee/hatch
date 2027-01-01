@@ -722,6 +722,7 @@ export type TranslationResource = {
   'agent.tool.output.directoryEmpty': '(empty directory)';
   'agent.tool.output.output': 'Output';
   'agent.tool.output.outputEmpty': '(no output)';
+  'agent.tool.picture': 'Picture the Agent looked at';
   'agent.tool.request': 'Request';
   'agent.tool.requestUnavailable': '(request arguments unavailable)';
   'agent.tool.requestNotJson': '(request arguments cannot be shown as JSON)';

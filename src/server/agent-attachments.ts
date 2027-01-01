@@ -123,6 +123,8 @@ export async function uploadAgentAttachment(input: {
   contentType: string;
   body: ReadableStream<Uint8Array> | null;
   declaredBytes?: number;
+  /** In the chat as soon as it is stored, not when a message names it. */
+  attached?: boolean;
 }): Promise<AgentAttachmentRef> {
   const id = requireAttachmentId(input.id);
   if (
@@ -198,7 +200,14 @@ export async function uploadAgentAttachment(input: {
         }
         const [inserted] = await tx
           .insert(schema.agentAttachments)
-          .values({ id, sessionId: input.sessionId, name, contentType, size })
+          .values({
+            id,
+            sessionId: input.sessionId,
+            name,
+            contentType,
+            size,
+            attachedAt: input.attached ? new Date() : null,
+          })
           .returning();
         return asRef(inserted);
       } catch (error) {

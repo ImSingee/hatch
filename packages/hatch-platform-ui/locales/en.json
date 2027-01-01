@@ -290,6 +290,7 @@
     "stepRunning": "running",
     "stepFailed": "failed",
     "step": {
+      "picture": "Picture the Agent looked at",
       "filePath": "File path",
       "filePathEmpty": "(empty file path)",
       "fileContents": "File contents",

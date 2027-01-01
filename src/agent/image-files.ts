@@ -1,11 +1,20 @@
 /** Picture files the Agent reads to look at. */
+import { z } from 'zod';
 import type { JsonValue } from '~/db/schema';
+
+export const imageMimeTypeSchema = z.enum([
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+]);
+type ImageMimeType = z.infer<typeof imageMimeTypeSchema>;
 
 /** Under the 5 MB of base64 the strictest provider takes per picture. */
 export const MAX_IMAGE_FILE_BYTES = 3_700_000;
 
 /** The type a picture's first bytes name, or null for anything else. */
-export function imageMimeType(bytes: Buffer): string | null {
+export function imageMimeType(bytes: Buffer): ImageMimeType | null {
   const ascii = (start: number, end: number) =>
     bytes.toString('latin1', start, end);
   if (ascii(0, 8) === '\x89PNG\r\n\x1a\n') return 'image/png';

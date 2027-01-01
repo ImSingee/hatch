@@ -9,6 +9,7 @@
  *                                                → a fresh Run credential
  *   GET  /internal/api/agent-sessions/:sessionId/attachments/:attachmentId
  *                                                → the attachment bytes
+ *   PUT  (the same path)                         ← a picture the Agent looked at
  *   /internal/api/builds/*                       → the Builder API
  *                                                  (src/builder/protocol.ts)
  */
@@ -16,7 +17,12 @@ import type http from 'node:http';
 import { z } from 'zod';
 import { AppError } from '~server/errors';
 import { mintRunToken, RunTokenError } from './run-auth';
-import { getAgentAttachment } from '~server/agent-attachments';
+import { Readable } from 'node:stream';
+import { imageMimeTypeSchema, MAX_IMAGE_FILE_BYTES } from '~agent/image-files';
+import {
+  getAgentAttachment,
+  uploadAgentAttachment,
+} from '~server/agent-attachments';
 import { handleBuilderApiRequest } from '~server/apps/builder-api';
 
 /** JSON body cap: the only body is a small Run token request. */
@@ -144,7 +150,7 @@ export async function handleInternalApiRequest(
       return;
     }
     if (resource === 'agent-sessions') {
-      await handleAgentSessions(res, method, rest);
+      await handleAgentSessions(req, res, method, rest);
       return;
     }
     throw new AppError('Not found.', 404);
@@ -166,15 +172,38 @@ export async function handleInternalApiRequest(
 }
 
 async function handleAgentSessions(
+  req: http.IncomingMessage,
   res: http.ServerResponse,
   method: string,
   rest: string[],
 ): Promise<void> {
-  if (method !== 'GET' || rest.length !== 3 || rest[1] !== 'attachments') {
+  if (
+    !['GET', 'PUT'].includes(method) ||
+    rest.length !== 3 ||
+    rest[1] !== 'attachments'
+  ) {
     throw new AppError('Not found.', 404);
   }
   const sessionId = decodeURIComponent(rest[0]);
   const attachmentId = decodeURIComponent(rest[2]);
+  if (method === 'PUT') {
+    const type = imageMimeTypeSchema.safeParse(req.headers['content-type']);
+    if (!type.success) throw new AppError('Expected a picture.', 415);
+    const size = Number(req.headers['content-length']);
+    if (!(size > 0 && size <= MAX_IMAGE_FILE_BYTES))
+      throw new AppError('The picture is too large.', 413);
+    const attachment = await uploadAgentAttachment({
+      id: attachmentId,
+      sessionId,
+      name: decodeURIComponent(String(req.headers['x-attachment-name'] ?? '')),
+      contentType: type.data,
+      body: Readable.toWeb(req) as ReadableStream<Uint8Array>,
+      declaredBytes: size,
+      attached: true,
+    });
+    json(res, 200, { attachment });
+    return;
+  }
   const got = await getAgentAttachment(attachmentId, sessionId);
   if (!got) throw new AppError('Attachment not found.', 404);
   res.writeHead(200, {

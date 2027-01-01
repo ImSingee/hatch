@@ -2,10 +2,14 @@
  * PlatformClient implementation: authenticated REST calls to the platform's
  * internal API (see src/server/agent-runner/internal-api.ts for the routes).
  */
+import { randomUUID } from 'node:crypto';
 import type {
   DownloadedAttachment,
   PlatformClient,
 } from '~agent/platform-client';
+
+/** The Agent waits for it, and only the chat needs it. */
+const PICTURE_TIMEOUT_MS = 10_000;
 
 export function createPlatformRestClient(opts: {
   baseUrl: string;
@@ -48,6 +52,26 @@ export function createPlatformRestClient(opts: {
         size: body.byteLength,
         body,
       } satisfies DownloadedAttachment;
+    },
+    storePicture: async (sessionId, picture, signal) => {
+      const id = randomUUID();
+      const timeout = AbortSignal.timeout(PICTURE_TIMEOUT_MS);
+      const res = await fetch(
+        `${opts.baseUrl}/internal/api/agent-sessions/${enc(sessionId)}/attachments/${id}`,
+        {
+          method: 'PUT',
+          headers: {
+            authorization: `Bearer ${opts.token}`,
+            'content-type': picture.mimeType,
+            'x-attachment-name': enc(picture.name),
+          },
+          body: Buffer.from(picture.body),
+          signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+        },
+      );
+      await res.body?.cancel();
+      if (!res.ok) throw new Error(`Picture upload failed (${res.status}).`);
+      return id;
     },
   };
 }

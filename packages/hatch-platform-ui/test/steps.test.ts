@@ -10,6 +10,7 @@ import {
   expandNativeWebSearches,
   toolDetail,
   toolInputDetails,
+  toolPicture as webToolPicture,
   toolRequestJson,
 } from '~components/agent/types';
 import {
@@ -24,6 +25,7 @@ import {
   stepInputs,
   stepOutput,
   stepTarget,
+  toolPicture,
 } from '../app/core/steps';
 import { storedItems } from '../app/core/transcript';
 import type { Step } from '../app/core/transcript';
@@ -217,6 +219,20 @@ describe("a call's outcome", () => {
     ).toEqual(
       results.map((result) => [result.content[0].text, result.isError]),
     );
+  });
+});
+
+describe('a picture the Agent looked at', () => {
+  it.each<[string, JsonValue | undefined, string | undefined]>([
+    ['read_file', { pictureId: 'p1' }, 'p1'],
+    ['read_file', { pictureId: 4 }, undefined],
+    ['read_file', ['p1'], undefined],
+    ['read_file', null, undefined],
+    ['read_file', undefined, undefined],
+    ['run_command', { pictureId: 'p1' }, undefined],
+  ])('%s %j', (name, details, expected) => {
+    expect(toolPicture(name, details)).toBe(expected);
+    expect(webToolPicture(name, details)).toBe(expected);
   });
 });
 

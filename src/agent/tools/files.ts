@@ -4,11 +4,11 @@ import { z } from 'zod';
 import type { AgentTool } from '@earendil-works/pi-agent-core';
 import type { ExecutionEnv } from '../execution-env';
 import { isAppManagedPathSegment } from '~/app-managed-path';
+import { imageMimeType, MAX_IMAGE_FILE_BYTES } from '../image-files';
 import { isEditFileDetails } from '../edit-file-details';
 import { type FilePathDetails, isFilePathDetails } from '../file-path-details';
 import { isWriteFileDetails } from '../write-file-details';
 import { generateEditFileDetails } from './edit-diff';
-import { imageMimeType, MAX_IMAGE_FILE_BYTES } from './image-file';
 import { MAX_FILE_CHARS, text, tool, unwrap } from './shared';
 
 function isInsidePath(root: string, target: string): boolean {
@@ -296,6 +296,11 @@ async function resolveWritableTextFile(
 
 export type CreateFileToolsOptions = {
   readOnlyRoots?: string[];
+  /** Keep a picture the Agent looks at, for the chat to show; its id. */
+  storePicture?: (
+    picture: { name: string; mimeType: string; body: Uint8Array },
+    signal?: AbortSignal,
+  ) => Promise<string>;
 };
 
 export function createFileTools(
@@ -392,7 +397,21 @@ export function createFileTools(
           unwrap(await env.readBinaryFile(resolved.canonicalPath, signal)),
         );
         const mimeType = imageMimeType(bytes);
-        if (mimeType)
+        if (mimeType) {
+          // The Agent goes on without: only the chat misses the picture.
+          const pictureId = await options
+            .storePicture?.(
+              {
+                name: path.basename(resolved.canonicalPath),
+                mimeType,
+                body: bytes,
+              },
+              signal,
+            )
+            .catch((error: unknown) => {
+              console.error('[agent] could not keep a picture:', error);
+              return undefined;
+            });
           return {
             content: [
               {
@@ -406,8 +425,10 @@ export function createFileTools(
               relativePath: resolved.relativePath,
               absolutePath: resolved.canonicalPath,
               mimeType,
+              ...(pictureId ? { pictureId } : {}),
             },
           };
+        }
       }
       const content = unwrap(
         await env.readTextFile(resolved.canonicalPath, signal),
