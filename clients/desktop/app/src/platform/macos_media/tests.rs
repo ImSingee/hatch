@@ -229,9 +229,9 @@ pub fn a_queue_plays(mtm: MainThreadMarker) {
     });
     assert!(!plays());
 
-    // 100 s take 20 s to load: it plays meanwhile, and a seek asks for that
-    // place only.
-    let long = silence(100.0);
+    // 600 s take two minutes to load: it plays meanwhile, and a seek asks for
+    // that place only. A busy machine does not get to its end.
+    let long = silence(600.0);
     playing
         .server
         .answer(move |request| Answer::ranged(&long, request).pace(80_000));
@@ -243,7 +243,7 @@ pub fn a_queue_plays(mtm: MainThreadMarker) {
     assert!(ranges.iter().any(|from| *from >= 79 * 16000), "{ranges:?}");
 
     playing.order(Move::Pause);
-    // A busy machine stops a moment later, and then stands still.
+    // A busy machine stops some seconds later, and then stands still.
     let mut places = std::iter::from_fn(|| {
         settle(0.2);
         Some(playing.seconds())
@@ -251,7 +251,7 @@ pub fn a_queue_plays(mtm: MainThreadMarker) {
     let mut last = f64::NAN;
     let stands = places
         .by_ref()
-        .take(10)
+        .take(100)
         .any(|now| now == replace(&mut last, now));
     assert!(stands, "still plays at {last}");
     // SAFETY: on the main thread.
@@ -288,6 +288,11 @@ pub fn a_queue_plays(mtm: MainThreadMarker) {
     // SAFETY: on the main thread.
     unsafe { playing.player.0.player.borrow().pause() };
     playing.wait_for("paused", |_| true);
+
+    // And it may go on by itself.
+    // SAFETY: on the main thread.
+    unsafe { playing.player.0.player.borrow().setRate(0.5) };
+    playing.wait_for("playing", |_| true);
 }
 
 pub fn the_display_stays_on_for_a_video(mtm: MainThreadMarker) {

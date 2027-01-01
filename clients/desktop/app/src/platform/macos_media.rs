@@ -39,7 +39,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 mod controls;
 
@@ -166,6 +166,10 @@ struct Item {
     /// Where to begin, until the item is ready for it.
     start: Cell<Option<f64>>,
     seeks: Cell<u32>,
+    /// Where the last seek goes, and since when.
+    sought: Cell<Option<(f64, Instant)>>,
+    /// The system paused it, and may go on with it.
+    stopped: Cell<bool>,
     /// The resource loader does not keep its delegate.
     _delegate: Retained<LoaderDelegate>,
     _watches: Vec<Watch>,
@@ -176,6 +180,17 @@ impl Item {
     /// it has and never asks again.
     fn lost(&self) -> bool {
         self.start.get().is_none() && self.loader.failure().is_some()
+    }
+
+    /// `seconds` is no place from before a seek. `AVPlayer` may play from the
+    /// new place for many seconds before it says that the seek is done.
+    fn arrived(&self, seconds: f64) -> bool {
+        self.seeks.get() == 0
+            || self.sought.get().is_some_and(|(to, since)| {
+                // At the highest rate there is.
+                let played = since.elapsed().as_secs_f64() * 2.0;
+                (to - 0.1..=to + played + 0.1).contains(&seconds)
+            })
     }
 }
 
@@ -304,12 +319,14 @@ impl Device for Player {
             return self.0.again(&item, self.0.seconds(), true);
         }
         item.plays.set(true);
+        item.stopped.set(false);
         self.0.begin(&item);
     }
 
     fn pause(&mut self) {
         if let Some(item) = self.0.item() {
             item.plays.set(false);
+            item.stopped.set(false);
         }
         self.0.pause();
     }
@@ -338,7 +355,7 @@ impl Device for Player {
 
     fn position(&self) -> Option<Position> {
         let item = self.0.item()?;
-        if item.start.get().is_some() || item.seeks.get() > 0 {
+        if item.start.get().is_some() {
             return None;
         }
         // SAFETY: on the main thread.
@@ -348,7 +365,8 @@ impl Device for Player {
                 item.item.duration().seconds(),
             )
         };
-        Some((seconds, duration.is_finite().then_some(duration)))
+        let duration = duration.is_finite().then_some(duration);
+        item.arrived(seconds).then_some((seconds, duration))
     }
 
     fn unload(&mut self) {
@@ -536,6 +554,8 @@ impl Inner {
             rate: Cell::new(load.rate),
             start: Cell::new(Some(load.seconds)),
             seeks: Cell::new(0),
+            sought: Cell::new(None),
+            stopped: Cell::new(false),
             load,
             item,
             loader,
@@ -571,6 +591,7 @@ impl Inner {
 
     fn seek(&self, item: &Item, seconds: f64) {
         item.seeks.set(item.seeks.get() + 1);
+        item.sought.set(Some((seconds, Instant::now())));
         let number = item.number;
         let done = self.later(move |inner: &Rc<Inner>, _: ()| {
             let Some(item) = inner.numbered(number) else {
@@ -702,7 +723,13 @@ impl Inner {
         // SAFETY: on the main thread.
         let status = unsafe { self.player.borrow().timeControlStatus() };
         match status {
-            AVPlayerTimeControlStatus::Playing => self.report(item, Report::Moves(true)),
+            AVPlayerTimeControlStatus::Playing => {
+                if item.stopped.take() {
+                    item.plays.set(true);
+                    self.report(item, Report::Resumed);
+                }
+                self.report(item, Report::Moves(true));
+            }
             AVPlayerTimeControlStatus::WaitingToPlayAtSpecifiedRate => {
                 self.report(item, Report::Moves(false));
                 self.check_failure(item);
@@ -740,6 +767,7 @@ impl Inner {
 
     fn paused(&self, item: &Item) {
         item.plays.set(false);
+        item.stopped.set(true);
         self.report(item, Report::Paused);
     }
 

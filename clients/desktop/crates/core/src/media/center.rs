@@ -72,6 +72,8 @@ pub enum Report {
     Measured,
     /// The system paused it.
     Paused,
+    /// The system went on with what it paused.
+    Resumed,
     Ended,
     /// It plays no more, and is told to [`unload`](Device::unload) it.
     Failed(Lost),
@@ -488,6 +490,10 @@ impl MediaCenter {
             Report::Paused => {
                 // It stands still already.
                 let _ = queue.playback.make(Move::Pause);
+            }
+            Report::Resumed => {
+                // It plays already.
+                let _ = queue.playback.make(Move::Resume);
             }
             Report::Ended => {
                 let effect = queue.playback.item_ended();

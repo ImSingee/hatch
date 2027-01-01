@@ -537,6 +537,12 @@ fn the_systems_controls_move_it() {
     test.report(PLAYING);
     test.report(Report::Paused);
     assert_eq!(test.heard()["status"], "paused");
+    // And go on by itself, which is no order to play.
+    let orders = test.device().len();
+    test.report(Report::Resumed);
+    test.report(PLAYING);
+    assert_eq!(test.heard()["status"], "playing");
+    assert_eq!(test.device().len(), orders);
     test.center.command(Move::Next);
     assert_eq!(test.heard()["itemId"], "42");
 }
