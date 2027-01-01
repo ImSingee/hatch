@@ -25,6 +25,10 @@ such as X-App-Token, a provider signature header, or a raw-body signature.
   Only a query secret that authenticated the call is removed from the forwarded URL.
   Cookie-only calls require a trusted Origin or same-origin fetch metadata on a
   trusted request origin; cross-site and unproven-origin Cookie requests fail.
+  Safari sends neither for an `<a download>`: such a GET passes when its
+  `Referer` is a page of the same App (`/app/<slug>/embed/`) on the request's
+  origin. A link with `noreferrer`, or a page with a `no-referrer` policy, gives
+  no such proof and fails there.
   Successful authentication uses the existing per-App raw-body HMAC forwarding,
   or that of a [streamed upload](#streamed-uploads).
 - `none`: public and unsigned at the platform layer. Invalid incoming platform

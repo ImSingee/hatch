@@ -76,11 +76,14 @@ function instance(boards: Board[]) {
             : entry,
         );
         return { id: body.dashboardId, pinned: body.pinned };
-      case 'ReorderDashboards': {
-        const ids = body.dashboardIds as string[];
-        if (!ids.every(find)) return null;
-        state.boards = ids.flatMap((id) => find(id) ?? []);
-        return { dashboardIds: ids };
+      case 'MoveDashboard': {
+        const moved = find(body.dashboardId);
+        const other = find(body.beforeId ?? body.afterId);
+        if (!moved || !other) return null;
+        const rest = state.boards.filter((entry) => entry !== moved);
+        rest.splice(rest.indexOf(other) + (body.afterId ? 1 : 0), 0, moved);
+        state.boards = rest;
+        return { dashboardIds: rest.map((entry) => entry.id) };
       }
       case 'ListPins':
         return { appPins: [] };
@@ -202,9 +205,9 @@ test('orders dashboards at once, and keeps the order when an older list answers 
     expect(listed(app, names)).toEqual(['Kitchen', 'Attic', 'Garden']);
   }
   expect(listed(app, names)).toEqual(['Kitchen', 'Attic', 'Garden']);
-  expect(sent(app, 'ReorderDashboards')).toEqual([
-    { dashboardIds: ['d2', 'd1', 'd3'] },
-    { dashboardIds: ['d2', 'd3', 'd1'] },
+  expect(sent(app, 'MoveDashboard')).toEqual([
+    { dashboardId: 'd1', afterId: 'd2' },
+    { dashboardId: 'd1', afterId: 'd3' },
   ]);
 });
 
@@ -233,10 +236,10 @@ test('orders dashboards by dragging a row', async () => {
   expect(listed(app, names)).toEqual(['Kitchen', 'Attic', 'Garden']);
   await app.drag(row('Garden'), { y: -down - 8 });
   expect(listed(app, names)).toEqual(names);
-  await app.waitUntil(() => sent(app, 'ReorderDashboards').length === 2);
-  expect(sent(app, 'ReorderDashboards')).toEqual([
-    { dashboardIds: ['d2', 'd3', 'd1'] },
-    { dashboardIds: ['d1', 'd2', 'd3'] },
+  await app.waitUntil(() => sent(app, 'MoveDashboard').length === 2);
+  expect(sent(app, 'MoveDashboard')).toEqual([
+    { dashboardId: 'd1', afterId: 'd3' },
+    { dashboardId: 'd1', beforeId: 'd2' },
   ]);
 });
 
@@ -249,7 +252,7 @@ test('takes a refused order and pin back, and says so', async () => {
   await manage(app, 'Garden');
   // The instance cannot be read either: nothing else puts it right.
   for (const method of [
-    'ReorderDashboards',
+    'MoveDashboard',
     'SetDashboardPinned',
     'ListDashboards',
   ])
@@ -273,7 +276,7 @@ test('takes back every one of several refused changes', async () => {
   const names = ['Garden', 'Kitchen', 'Attic'];
   // As when the network goes: the list cannot be read either.
   for (const method of [
-    'ReorderDashboards',
+    'MoveDashboard',
     'SetDashboardPinned',
     'ListDashboards',
   ]) {
@@ -286,7 +289,7 @@ test('takes back every one of several refused changes', async () => {
   // All three are under way, and show.
   expect(app.shows('text:Pinned')).toBe(true);
   expect(listed(app, names)).toEqual(['Kitchen', 'Attic', 'Garden']);
-  await app.waitUntil(() => sent(app, 'ReorderDashboards').length === 2);
+  await app.waitUntil(() => sent(app, 'MoveDashboard').length === 2);
   await app.waitUntil(() => listed(app, names).join() === names.join());
   expect(app.shows('text:Pinned')).toBe(false);
 });
@@ -309,10 +312,10 @@ test('moves a dashboard while another is being deleted', async () => {
   await choose(app, 'Attic', 'Move up');
   await choose(app, 'Attic', 'Move up');
   await app.waitUntil(() => !app.shows('label:Options for Kitchen'));
-  await app.waitUntil(() => sent(app, 'ReorderDashboards').length > 0);
+  await app.waitUntil(() => sent(app, 'MoveDashboard').length > 0);
   await app.wait(200);
-  expect(sent(app, 'ReorderDashboards')).toEqual([
-    { dashboardIds: ['d3', 'd1'] },
+  expect(sent(app, 'MoveDashboard')).toEqual([
+    { dashboardId: 'd3', beforeId: 'd1' },
   ]);
   expect(app.shows('text:Could not move the dashboard')).toBe(false);
   expect(listed(app, ['Garden', 'Attic'])).toEqual(['Attic', 'Garden']);

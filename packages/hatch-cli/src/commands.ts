@@ -955,7 +955,13 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['pin', 'reorder'],
     usage: 'pin reorder (--pin <pin-id>... | --dashboard <id>...)',
     description:
-      'Reorder your App pins or your dashboard order. Repeat the flag in the new order; listed items move to the front and unlisted ones keep their relative order after them. Prints the complete new order.',
+      'Reorder your App pins or your dashboard order. Repeat the flag in the new order; listed items move to the front and unlisted ones keep their relative order after them. --dashboard replaces what was reordered elsewhere since you read the order; use pin move to move one dashboard. Prints the complete new order.',
+  },
+  {
+    path: ['pin', 'move'],
+    usage: 'pin move --dashboard <id> (--before <id> | --after <id>)',
+    description:
+      'Move one dashboard, pinned or not, just before or after another in your dashboard order, as the order is by then; all other dashboards keep their relative order, also as changed elsewhere at the same time. NOT_FOUND when either dashboard is gone; nothing moves then. Prints the complete new order.',
   },
   {
     path: ['agent', 'session', 'list'],

@@ -1304,6 +1304,7 @@ hatch pin add --app my-app --label Inbox --entry /inbox
 hatch pin add --app my-app --if-absent
 hatch pin update <pin-id> --label 'Inbox' --clear-entry
 hatch pin reorder --pin <pin-id> --pin <pin-id>
+hatch pin move --dashboard <dashboard-id> --after <dashboard-id>
 hatch pin remove --pin <pin-id>
 hatch pin add --dashboard <dashboard-id>
 hatch pin remove --dashboard <dashboard-id>
@@ -1405,7 +1406,10 @@ omitted fields unchanged and `--clear-entry` makes the pin open the App root.
 `--dashboard` only sets the pinned flag. `pin reorder` moves
 the listed ids to the front in the order given, keeps unlisted ones in their
 relative order after them, and prints the complete new order; `--dashboard`
-orders all dashboards, pinned or not.
+orders all dashboards, pinned or not. `pin move --dashboard <id>` with
+`--before <id>` or `--after <id>` moves only that dashboard, in the order you
+have by then, so it keeps what another device or session changed at the same
+time. A platform from before `pin move` answers it with `NOT_FOUND`.
 
 Local rejections exit 2 with `invalid_arguments`: an `--accent` the tokens do
 not define, `--accent` with `--clear-accent`, `--dock-labels` with
@@ -1418,7 +1422,8 @@ or `invalid_input` before any request. For pins: no target or more than one of `
 `--entry` longer than 512 characters (the platform also rejects one, never
 shortening it),
 `--entry` with `--clear-entry`, `pin update` with nothing to change, and a
-repeated id in `pin reorder`, a `--limit` outside 1–100, a `--cursor` that
+repeated id in `pin reorder`, `pin move` without `--dashboard`, without
+exactly one of `--before` and `--after` or beside itself, a `--limit` outside 1–100, a `--cursor` that
 is not a printed `nextCursor`, a flag the command does not take and a flag
 given without its value (the message names the flag). Platform errors: `NOT_FOUND` (5) for an unknown
 App, dashboard or pin id (another user's pin id included), `CONFLICT` (6) in a

@@ -386,7 +386,9 @@ empty header wins). The `secret` query parameter is removed only when it actuall
 authenticated the request. With no explicit credential or secret, a valid Cookie
 session requires trusted Origin or positive same-origin browser fetch metadata;
 cross-site and missing-origin/missing-metadata Cookie calls are denied, including
-GET. Native callers should use explicit credentials. No CORS access is added.
+GET. A page of the App may link its own webhook with `<a download>`; keep
+`noreferrer` and a `no-referrer` policy off it, because Safari proves such a
+download's origin only by its `Referer`. Native callers should use explicit credentials. No CORS access is added.
 
 Invoke through the existing endpoint using the CLI's current profile or complete
 environment credentials, without reading the App webhook secret:

@@ -19,7 +19,7 @@ export function createPins(instance: Instance) {
   /** The pins, with those of archived Apps: they keep their place. */
   const allPins = createEditedList<PinnedApp>({
     read: () => instance.listPins(),
-    reorder: (ids) => instance.reorderPins(ids),
+    move: (_id, _side, _other, order) => instance.reorderPins(order),
   });
   /** The pins that show; `null` until they are read. */
   const pins = () => (allPins.loaded() ? shownPins(allPins.items()) : null);

@@ -9,6 +9,7 @@ vi.mock('~/db', async () => {
 const { db, schema } = await import('~/db');
 const {
   listPins,
+  moveDashboard,
   pinApp,
   reorderAppPins,
   reorderDashboards,
@@ -236,6 +237,35 @@ describe('Dashboard pins', () => {
     ]);
     await setDashboardPinned(U, 'd3', false);
     expect(await order()).toEqual(['d3', 'd1', 'd2']);
+  });
+
+  it('moves one dashboard beside another in the order of now', async () => {
+    await db.insert(schema.dashboards).values(
+      ['d1', 'd2', 'd3', 'd4'].map((id, day) => ({
+        id,
+        name: id,
+        createdAt: new Date(2026, 0, day + 1),
+      })),
+    );
+    const order = async () => (await readDashboards(U)).map((d) => d.id);
+    expect(await moveDashboard(U, 'd1', 'after', 'd3')).toEqual([
+      'd2',
+      'd3',
+      'd1',
+      'd4',
+    ]);
+    // Another device that still shows d1, d2, d3, d4 moves the last one up.
+    await moveDashboard(U, 'd4', 'before', 'd3');
+    expect(await order()).toEqual(['d2', 'd4', 'd3', 'd1']);
+    for (const [id, other, status] of [
+      ['d1', 'd1', 400],
+      ['gone', 'd1', 404],
+      ['d1', 'gone', 404],
+    ] as const)
+      await expect(moveDashboard(U, id, 'before', other)).rejects.toMatchObject(
+        { status },
+      );
+    expect(await order()).toEqual(['d2', 'd4', 'd3', 'd1']);
   });
 });
 

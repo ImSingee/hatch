@@ -1323,6 +1323,26 @@ describe('interactive Platform API contracts and authority', () => {
     ).toBe(429);
   });
 
+  it('lets a person open several approval pages, and still bounds guessing', async () => {
+    // On in production only.
+    const { rateLimit } = await auth.$context;
+    rateLimit.enabled = true;
+    vi.useFakeTimers({ now: Date.now(), toFake: ['Date'] });
+    try {
+      const guess = async () =>
+        (await authCall('device?user_code=AAAAAAAA', undefined, { cookie }))
+          .status;
+      for (let opened = 0; opened < 20; opened++)
+        expect(await guess()).toBe(400);
+      expect(await guess()).toBe(429);
+      vi.setSystemTime(Date.now() + 61_000);
+      expect(await guess()).toBe(400);
+    } finally {
+      vi.useRealTimers();
+      rateLimit.enabled = false;
+    }
+  });
+
   it.each(['hatch-mobile', 'hatch-desktop'])(
     'authorizes %s through the existing explicit browser device approval',
     async (clientId) => {

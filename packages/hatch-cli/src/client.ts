@@ -1754,6 +1754,21 @@ export function cliClient(transport: Transport) {
           await pins.reorderDashboards({ dashboardIds: input.dashboardIds })
         ).dashboardIds,
       }),
+      moveDashboard: async (input: {
+        dashboardId: string;
+        side: 'before' | 'after';
+        otherId: string;
+      }) => ({
+        dashboardIds: (
+          await pins.moveDashboard({
+            dashboardId: input.dashboardId,
+            place: {
+              case: input.side === 'before' ? 'beforeId' : 'afterId',
+              value: input.otherId,
+            },
+          })
+        ).dashboardIds,
+      }),
       setDashboardPinned: async (input: {
         dashboardId: string;
         pinned: boolean;

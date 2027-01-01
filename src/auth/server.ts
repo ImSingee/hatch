@@ -61,6 +61,16 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
   },
+  rateLimit: {
+    customRules: {
+      // Opening the approval page looks a user code up here. The plugin allows
+      // five lookups per ten minutes, right codes included, for one address,
+      // and for everyone together when no proxy names the client. Its limit
+      // keeps codes from being guessed, and so does this one: about 200 tries
+      // in the ten minutes a code of 32^8 lives are a chance of 1 in 2^32.
+      '/device': { window: 60, max: 20 },
+    },
+  },
   session: {
     // Any valid session may manage credentials without reauthentication.
     // Session expiration and authentication requirements remain enforced.

@@ -2298,7 +2298,7 @@ known only at run time; the host may narrow it to the signed-in origin.
   `UpdateDashboard`, `DeleteDashboard`, `ListAvailableWidgets` (what the Apps
   offer to add) and `SaveDashboardLayout` (the widgets and all three layouts
   as one change), `PinService.ListPins`, `PinApp` (with `ifAbsent`),
-  `UnpinApp`, `SetDashboardPinned` and `ReorderDashboards`, and `AuthService.CreateHandoff` for each web widget's
+  `UnpinApp`, `SetDashboardPinned` and `MoveDashboard`, and `AuthService.CreateHandoff` for each web widget's
   view. These are the RPCs `hatch dashboard` and `hatch pin` use.
 - App icons from the authenticated icon route `ListApps` names
   (`/api/app/<id>/icon?v=<key>&size=64`), shown as `data:` URLs because an

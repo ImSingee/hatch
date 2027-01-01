@@ -98,6 +98,7 @@ export async function handleTaskWebhook({
 
   const authenticated = await authenticateAppWebhook(
     request,
+    app.id,
     app.webhookSecret,
   );
   if (!authenticated.ok) return authenticated.response;

@@ -191,6 +191,7 @@ import {
 import { PinService } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/pin_pb';
 import {
   listPins,
+  moveDashboard,
   pinApp,
   reorderAppPins,
   reorderDashboards,
@@ -1477,6 +1478,18 @@ export function registerPlatformApi(
         input.dashboardIds,
       ),
     }),
+    moveDashboard: async (input, context) => {
+      const { dashboardId, place } = input;
+      if (place.case === undefined) throw publicApiError('BAD_REQUEST');
+      return {
+        dashboardIds: await moveDashboard(
+          await preferenceUserId(context),
+          dashboardId,
+          place.case === 'beforeId' ? 'before' : 'after',
+          place.value,
+        ),
+      };
+    },
     setDashboardPinned: async (input, context) =>
       setDashboardPinned(
         await preferenceUserId(context),

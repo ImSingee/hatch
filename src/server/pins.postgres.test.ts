@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -83,6 +83,38 @@ describe.skipIf(!adminUrl)('Dashboard order on PostgreSQL', () => {
       { id: 'd3', pinned: false },
       { id: 'd1', pinned: true },
     ]);
+  });
+
+  it('keeps every move made at the same time', async () => {
+    const { db, schema } = platform;
+    const userId = 'mover';
+    await db
+      .insert(schema.user)
+      .values({ id: userId, name: userId, email: `${userId}@pins.test` });
+    const made = Array.from({ length: 12 }, (_, index) => `m${index}`);
+    await db.insert(schema.dashboards).values(
+      made.map((id, index) => ({
+        id,
+        name: id,
+        createdAt: new Date(2027, 0, index + 1),
+      })),
+    );
+    // Every odd one goes before the even one it follows.
+    await Promise.all(
+      made.flatMap((id, index) =>
+        index % 2
+          ? [pins.moveDashboard(userId, id, 'before', made[index - 1])]
+          : [],
+      ),
+    );
+    expect(
+      (await read.readDashboards(userId))
+        .map((dashboard) => dashboard.id)
+        .filter((id) => made.includes(id)),
+    ).toEqual(made.map((_, index) => made[index % 2 ? index - 1 : index + 1]));
+    await db
+      .delete(schema.dashboards)
+      .where(inArray(schema.dashboards.id, made));
   });
 
   // Only the order where the delete is still in flight is checked. A first

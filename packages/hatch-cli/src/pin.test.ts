@@ -68,6 +68,15 @@ describe('pin command arguments', () => {
       kind: 'reorder-dashboards',
       dashboardIds: ['d2'],
     });
+    for (const side of ['before', 'after'] as const)
+      expect(
+        command('pin', 'move', '--dashboard', 'd2', `--${side}`, 'd1'),
+      ).toEqual({
+        kind: 'move-dashboard',
+        dashboardId: 'd2',
+        side,
+        otherId: 'd1',
+      });
   });
 
   it('distinguishes unchanged, replaced and cleared pin fields', () => {
@@ -129,6 +138,10 @@ describe('pin command arguments', () => {
       ['pin', 'reorder', '--pin', 'a', '--dashboard', 'd'],
       ['pin', 'reorder', '--pin', 'a', '--pin', 'a'],
       ['pin', 'reorder', '--pin', ''],
+      ['pin', 'move', '--before', 'd1'],
+      ['pin', 'move', '--dashboard', 'd2'],
+      ['pin', 'move', '--dashboard', 'd2', '--before', 'd1', '--after', 'd3'],
+      ['pin', 'move', '--dashboard', 'd2', '--after', 'd2'],
     ])
       expect({ args, code: rejected(...args) }).toEqual({
         args,

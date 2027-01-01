@@ -56,20 +56,32 @@ test('a handle list drags from its handle only, and nested lists stay apart', as
     screen.getByRole('button', { name: 'grip a2' }),
     screen.getByRole('button', { name: 'grip a1' }),
   );
-  expect(inner).toHaveBeenLastCalledWith(['a2', 'a1']);
+  expect(inner).toHaveBeenLastCalledWith(['a2', 'a1'], {
+    id: 'a2',
+    side: 'before',
+    otherId: 'a1',
+  });
   expect(outer).not.toHaveBeenCalled();
 
   await userEvent.dragAndDrop(
     screen.getByRole('button', { name: 'grip b' }),
     screen.getByRole('button', { name: 'grip a' }),
   );
-  expect(outer).toHaveBeenLastCalledWith(['b', 'a']);
+  expect(outer).toHaveBeenLastCalledWith(['b', 'a'], {
+    id: 'b',
+    side: 'before',
+    otherId: 'a',
+  });
 
   // The keyboard moves a row one place.
   inner.mockClear();
   await userEvent.click(screen.getByRole('button', { name: 'grip b1' }));
   await userEvent.keyboard('{ArrowDown}');
-  expect(inner).toHaveBeenLastCalledWith(['b2', 'b1']);
+  expect(inner).toHaveBeenLastCalledWith(['b2', 'b1'], {
+    id: 'b1',
+    side: 'after',
+    otherId: 'b2',
+  });
 });
 
 test('quick key presses build on the order just submitted', async () => {
@@ -97,7 +109,10 @@ test('quick key presses build on the order just submitted', async () => {
 
   await userEvent.click(screen.getByRole('button', { name: 'grip a' }));
   await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}');
-  expect(onReorder.mock.calls).toEqual([[['b', 'a', 'c']], [['b', 'c', 'a']]]);
+  expect(onReorder.mock.calls).toEqual([
+    [['b', 'a', 'c'], { id: 'a', side: 'after', otherId: 'b' }],
+    [['b', 'c', 'a'], { id: 'a', side: 'after', otherId: 'c' }],
+  ]);
 });
 
 test('a keyboard order is dropped once items move on, even back to the old order', async () => {

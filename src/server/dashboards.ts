@@ -18,10 +18,10 @@ import {
   type DashboardDraftInput,
 } from './dashboard-service';
 import {
-  reorderDashboards as reorderDashboardOrder,
+  moveDashboard as moveDashboardInOrder,
   setDashboardPinned,
 } from './pins';
-import { idListSchema, idSchema, nameSchema } from './validation';
+import { idSchema, nameSchema } from './validation';
 
 export type {
   AvailableWidget,
@@ -98,12 +98,18 @@ export const deleteDashboard = createServerFn({ method: 'POST' })
     return { ok: true };
   });
 
-export const reorderDashboards = createServerFn({ method: 'POST' })
+const moveSchema = z.object({
+  id: idSchema,
+  side: z.enum(['before', 'after']),
+  otherId: idSchema,
+});
+
+export const moveDashboard = createServerFn({ method: 'POST' })
   .middleware([authMiddleware])
-  .validator((orderedIds: string[]) => idListSchema.parse(orderedIds))
-  .handler(async ({ data: orderedIds }) => {
+  .validator((input: z.input<typeof moveSchema>) => moveSchema.parse(input))
+  .handler(async ({ data }) => {
     const { user } = await requireSession();
-    await reorderDashboardOrder(user.id, orderedIds);
+    await moveDashboardInOrder(user.id, data.id, data.side, data.otherId);
     return { ok: true };
   });
 

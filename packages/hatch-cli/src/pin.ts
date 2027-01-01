@@ -31,7 +31,13 @@ export type PinCommand =
   | { kind: 'remove-app'; app: string }
   | { kind: 'set-dashboard'; dashboardId: string; pinned: boolean }
   | { kind: 'reorder-pins'; pinIds: string[] }
-  | { kind: 'reorder-dashboards'; dashboardIds: string[] };
+  | { kind: 'reorder-dashboards'; dashboardIds: string[] }
+  | {
+      kind: 'move-dashboard';
+      dashboardId: string;
+      side: 'before' | 'after';
+      otherId: string;
+    };
 
 function label(flags: Flags): string | undefined {
   const value = textFlag(flags, 'label');
@@ -195,7 +201,27 @@ export function parsePinCommand(
       flags,
     };
   }
-  throw invalid('Use hatch pin list, add, update, remove or reorder.');
+  if (operation === 'move') {
+    const { flags } = parse({
+      dashboard: { type: 'string' },
+      before: { type: 'string' },
+      after: { type: 'string' },
+    });
+    const dashboardId = textFlag(flags, 'dashboard');
+    if (dashboardId === undefined)
+      throw invalid('Supply --dashboard <id>, the dashboard to move.');
+    const { name: side, value: otherId } = oneTarget(flags, [
+      'before',
+      'after',
+    ] as const);
+    if (otherId === dashboardId)
+      throw invalid(`--${side} must name another dashboard than --dashboard.`);
+    return {
+      command: { kind: 'move-dashboard', dashboardId, side, otherId },
+      flags,
+    };
+  }
+  throw invalid('Use hatch pin list, add, update, remove, move or reorder.');
 }
 
 export async function runPin(
@@ -215,6 +241,8 @@ export async function runPin(
     result = await pins.setDashboardPinned(command);
   else if (command.kind === 'reorder-pins')
     result = await pins.reorderAppPins(command);
+  else if (command.kind === 'move-dashboard')
+    result = await pins.moveDashboard(command);
   else result = await pins.reorderDashboards(command);
   printResult(result, flags);
 }

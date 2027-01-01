@@ -809,13 +809,23 @@ export class Instance {
     );
   }
 
-  /** Puts the user's dashboards in this order; those left out follow in
-   * the order they had (`ReorderDashboards`). */
-  async reorderDashboards(
-    dashboardIds: readonly string[],
+  /** Puts a dashboard just before or after another in the order the user has
+   * by then (`MoveDashboard`). */
+  async moveDashboard(
+    dashboardId: string,
+    side: 'before' | 'after',
+    other: string,
     signal?: AbortSignal,
   ): Promise<void> {
-    await this.rpc('PinService', 'ReorderDashboards', { dashboardIds }, signal);
+    await this.rpc(
+      'PinService',
+      'MoveDashboard',
+      {
+        dashboardId,
+        ...(side === 'before' ? { beforeId: other } : { afterId: other }),
+      },
+      signal,
+    );
   }
 
   /** The pinned Apps in the user's order (`ListPins`, unpaged). */
