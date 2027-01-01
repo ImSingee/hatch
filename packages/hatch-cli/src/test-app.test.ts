@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CliError } from './error';
-import { parseTestAppCommand, testAppPage } from './test-app';
+import { linkUrl, parseTestAppCommand, testAppPage } from './test-app';
 
 const parse = (...args: string[]) =>
   parseTestAppCommand(['app', 'test', ...args], 0);
@@ -24,6 +24,11 @@ describe('hatch app test arguments', () => {
       id: undefined,
       json: true,
     });
+    expect(parse('link', 'notes-test', '--platform', 'ios')).toMatchObject({
+      operation: 'link',
+      id: 'notes-test',
+      platform: 'ios',
+    });
     // Deleting waits for a release in progress.
     expect(parse('delete', 'notes-test', '--yes').timeoutMs).toBe(300_000);
   });
@@ -41,6 +46,21 @@ describe('hatch app test arguments', () => {
     });
   });
 
+  it('links to the name the browser of a Run knows the platform by', () => {
+    const run = {
+      HATCH_CLI_URL: 'http://app:3700',
+      HATCH_CLI_BROWSER_URL: 'http://hatch.localhost:3700',
+    };
+    const path = '/api/app-preview/t?platform=ios';
+    expect(linkUrl(path, 'http://app:3700', run)).toBe(
+      `http://hatch.localhost:3700${path}`,
+    );
+    // A logged-in profile of another platform is not that one.
+    expect(linkUrl(path, 'https://hatch.test', run)).toBe(
+      `https://hatch.test${path}`,
+    );
+  });
+
   it('rejects unusable input locally, naming the flag', () => {
     const cases: [RegExp, string[]][] = [
       [/Use app test create/, ['drop', 'notes']],
@@ -54,6 +74,8 @@ describe('hatch app test arguments', () => {
       [/--limit must be/, ['list', '--limit', '0']],
       [/--cursor must be/, ['list', '--cursor', 'a b']],
       [/--limit is not a flag/, ['create', 'notes', '--limit', '2']],
+      [/--platform must be one of/, ['link', 'notes-test', '--platform', 'tv']],
+      [/exactly one App/, ['link']],
       [/--expires-in is required/, ['extend', 'notes-test']],
       [/pass --yes/, ['delete', 'notes-test']],
       [/--slug is not a flag/, ['extend', 'notes-test', '--slug', 'x']],

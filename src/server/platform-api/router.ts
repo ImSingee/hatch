@@ -92,6 +92,7 @@ import {
 } from '~server/apps/backends';
 import { createApp } from '~server/apps/scaffold';
 import { createTestApp, setTestAppLifetime } from '~server/apps/test-apps';
+import { createPreviewLink, type PreviewPlatform } from '~server/apps/viewer';
 import { authenticatePublicApi } from './auth';
 import { listAppsForAgent, getAppDetailForAgent } from '~server/apps/inspect';
 import { listAppDocs, readAppDoc } from '~server/apps/docs';
@@ -547,6 +548,21 @@ const apps = {
     try {
       await setTestAppLifetime(row.id, input.ttlSeconds * 1000);
       return { resource: await summary(row.id) };
+    } catch (error) {
+      throw publicError(error);
+    }
+  },
+  createTestLink: async (
+    input: { id: string; platform?: string },
+    context: HandlerContext,
+  ) => {
+    const row = await find(input.id);
+    try {
+      const link = await createPreviewLink(row.id, {
+        userId: await actingUserId(context),
+        platform: input.platform as PreviewPlatform | undefined,
+      });
+      return { path: link.path, expiresAt: link.expiresAt.toISOString() };
     } catch (error) {
       throw publicError(error);
     }
@@ -1650,6 +1666,7 @@ export function registerPlatformApi(
   router.rpc(AppService.method.getApp, apps.get);
   router.rpc(AppService.method.createTestApp, apps.createTest);
   router.rpc(AppService.method.setTestAppLifetime, apps.setTestLifetime);
+  router.rpc(AppService.method.createTestAppLink, apps.createTestLink);
   router.rpc(AppService.method.rollbackApp, apps.rollback);
   router.rpc(AppService.method.renameApp, apps.rename);
   router.rpc(AppService.method.archiveApp, (input) =>

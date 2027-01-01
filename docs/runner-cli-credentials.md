@@ -21,6 +21,25 @@ default 300). This only shortens native Better Auth Run credentials, and is usef
 for validating renewal. The signing keys, issuer, audience, verification and live
 Run/assignment/lease policy are unchanged.
 
+## The browser
+
+The image carries `agent-browser` and Debian's headless Chromium, with which the
+Agent looks at and operates test Apps (`hatch app test link`). Each command also
+gets their settings (`src/runner/browser-env.ts`):
+
+- A page reaches the platform's own address only; other sites, ports and loopback
+  services fail. This confines the App's page, not the Agent, whose commands have
+  the network.
+- A platform on plain HTTP is opened as `http://hatch.localhost:<port>`. Browsers
+  open some names only over HTTPS, Compose's `app` among them, and a page under
+  `localhost` counts as secure, as on the HTTPS address people use.
+  `HATCH_CLI_BROWSER_URL` tells the CLI that address.
+- The browser runs as the chat's own identity, stays open between commands and
+  ends after ten idle minutes.
+
+A Runner outside the image needs `agent-browser` on its PATH and
+`AGENT_BROWSER_EXECUTABLE_PATH`.
+
 ## Process lifecycle
 
 1. Scheduling persists the active Run and its assigned Runner before `run.start`.

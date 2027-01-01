@@ -132,6 +132,23 @@ describe('agent file tools', () => {
     },
   );
 
+  it('shows a picture file to the model, and reads text named like one', async () => {
+    const { root, getTool } = await setup({ 'notes.png': 'not a picture' });
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    await writeFile(path.join(root, 'shot.png'), png);
+    const read = (file: string) =>
+      getTool('read_file').execute('read', { path: file, offset: 0, limit: 0 });
+
+    expect((await read('shot.png')).content).toEqual([
+      { type: 'text', text: 'shot.png (image/png, 16 bytes)' },
+      { type: 'image', data: png.toString('base64'), mimeType: 'image/png' },
+    ]);
+    expect(textOf(await read('notes.png'))).toBe('not a picture');
+
+    await writeFile(path.join(root, 'big.png'), Buffer.alloc(3_700_001, png));
+    await expect(read('big.png')).rejects.toThrow('Make a smaller copy');
+  });
+
   it('returns a continuation offset when the default read is truncated', async () => {
     const firstPage = 'a'.repeat(MAX_FILE_CHARS);
     const { root, getTool } = await setup({

@@ -338,6 +338,7 @@ here works on it.
 hatch app test create notes --slug notes-try --expires-in 2h --json
 hatch app deploy --directory ./notes --test-app notes-try --json
 hatch app test list notes --limit 20 --json
+hatch app test link notes-try --platform ios --json
 hatch app test extend notes-try --expires-in 3d --json
 hatch app test delete notes-try --yes --json
 ```
@@ -356,6 +357,13 @@ hatch app test delete notes-try --yes --json
   are sent to no device or webhook. `appAccess` only reads the Data Tables of
   other Apps; RPC, tasks, webhooks and writes answer 403. Native capabilities
   start ungranted. Outbound network and AI calls work as the manifest says.
+- **Opens without a login.** `test link` prints `{url,expiresAt}`: a link that
+  opens the test App's page in any browser for two hours, so an agent can look
+  at the App and operate it. That browser reaches the page, the App's RPC
+  methods and its Data Tables, and nothing else of the platform. Anyone with
+  the link can use it. `--platform` picks the look of a native frontend: `web`,
+  `ios`, `android`, `macos` or `windows`. Any other App, and a test App with no
+  live page, is refused with `CONFLICT`.
 - **Ends by itself** with everything it has after `--expires-in` (`10m` to `7d`, 24
   hours by default), or with the App it tests. `test extend` counts from now.
   `test delete` ends it at once and refuses any other App (`not_a_test_app`).

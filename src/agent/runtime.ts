@@ -50,6 +50,7 @@ import { loadAgentSkills } from './skills';
 import { buildSystemPrompt } from './system-prompt';
 import { createTools, type AskBridge, type EnvBridge } from './tools';
 import { isCommandResultDetails } from './tools/command';
+import { withoutToolImages } from './tools/image-file';
 import type {
   StreamDetailsSelector,
   StreamStartDetailsSelector,
@@ -695,7 +696,7 @@ export async function runAgentTurn(
 
   const buildTranscript = async (): Promise<JsonValue[]> => {
     const messages = addToolStartDetailsToTranscript(
-      transcript.serialize(),
+      withoutToolImages(transcript.serialize()),
       toolStartDetailsById,
     );
     return annotateRunUserMessages(messages, {

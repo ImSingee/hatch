@@ -12,6 +12,7 @@ import {
   BackendDeploymentChangedError,
   proxyAppRequest,
 } from '~server/apps/runtime';
+import { fromOwnPage, previewViewer } from '~server/apps/viewer';
 
 /** Route-owned failures use Connect JSON, without management error envelopes. */
 function rpcError(status: number, code: string, message: string) {
@@ -26,26 +27,33 @@ export async function handleRpcRequest(
   retried = false,
 ): Promise<Response> {
   const headers = request.headers;
+  const url = new URL(request.url);
+  const parsed = parseAppApiPath(url.pathname);
+  // The Agent's browser reaches the platform on an internal address, so its
+  // own page is what it may ask from, whatever APP_URL is.
+  const preview =
+    !!parsed &&
+    fromOwnPage(request) &&
+    !!(await previewViewer(request, parsed.id));
   const origin = headers.get('origin');
   if (
-    (origin &&
+    !preview &&
+    ((origin &&
       origin !== getPlatformEnv().appUrl &&
       origin !== getTailscaleManager().trustedOrigin()) ||
-    (!headers.has('authorization') &&
-      !headers.has('x-api-key') &&
-      headers.get('sec-fetch-site') === 'cross-site')
+      (!headers.has('authorization') &&
+        !headers.has('x-api-key') &&
+        headers.get('sec-fetch-site') === 'cross-site'))
   ) {
     return rpcError(403, 'permission_denied', 'Cross-origin request denied.');
   }
   try {
-    await authenticateCredential(request);
+    if (!preview) await authenticateCredential(request);
   } catch (error) {
     if (error instanceof CredentialError || error instanceof RunTokenError)
       return rpcError(401, 'unauthenticated', 'Authentication required.');
     return rpcError(503, 'unavailable', 'Authentication unavailable.');
   }
-  const url = new URL(request.url);
-  const parsed = parseAppApiPath(url.pathname);
   if (!parsed || (parsed.rest !== '/rpc' && !parsed.rest.startsWith('/rpc/'))) {
     return rpcError(404, 'not_found', 'App backend not found.');
   }

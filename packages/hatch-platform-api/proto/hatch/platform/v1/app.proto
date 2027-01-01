@@ -25,6 +25,12 @@ service AppService {
   // Let a test App live for `ttl_seconds` from now, longer or shorter than
   // before. CONFLICT when the App is not a test App.
   rpc SetTestAppLifetime(SetTestAppLifetimeRequest) returns (SetTestAppLifetimeResponse);
+  // Mint a link that opens a test App's page in a browser nobody signed in
+  // to, for two hours. The browser can use that page, the App's RPC methods
+  // and its Data Tables, and nothing else of the platform. Anyone with the
+  // link can. The page is drawn in the caller's theme. CONFLICT when the App
+  // is not a test App or has no live page.
+  rpc CreateTestAppLink(CreateTestAppLinkRequest) returns (CreateTestAppLinkResponse);
   // Deploy a commit already pushed to master. The deployment is built by the
   // dedicated Builder (`build: builder`) or by the caller, which uploads the
   // build package with UploadAppDeploymentArtifact (`build: local`).
@@ -273,6 +279,31 @@ message SetTestAppLifetimeRequest {
 
 message SetTestAppLifetimeResponse {
   Resource resource = 1;
+}
+
+message CreateTestAppLinkRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+  // The platform whose look a native frontend's page takes; the browser's
+  // own by default. A web frontend ignores it.
+  optional string platform = 2 [(buf.validate.field).string = {
+    in: [
+      "web",
+      "ios",
+      "android",
+      "macos",
+      "windows"
+    ]
+  }];
+}
+
+message CreateTestAppLinkResponse {
+  // To resolve against the address the caller reaches the platform at.
+  string path = 1;
+  // ISO 8601.
+  string expires_at = 2;
 }
 
 message GetAppRequest {

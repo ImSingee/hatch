@@ -346,6 +346,13 @@ const definitions: readonly CliCommandDefinition[] = [
       'Read-only. List test Apps, all of them or those of one App, with what each tests and when it is deleted. --limit sets the page size (20 by default); pass the printed nextCursor as --cursor for the next page (null on the last). With --json prints {apps, nextCursor}.',
   },
   {
+    path: ['app', 'test', 'link'],
+    usage:
+      'app test link <id-or-slug> [--platform <web|ios|android|macos|windows>] [--json]',
+    description:
+      "Print a link that opens a test App's page in a browser nobody is signed in to, such as the one an agent looks at the App with. The first open answers with a cookie and goes on to the page; for two hours that browser can use the page, the App's RPC methods and its Data Tables, and nothing else of the platform. Anyone with the link can, so treat it as a secret. The page is drawn in your theme. --platform picks the look of a native frontend (a web frontend ignores it); by default the browser's own. Deploying the test App again needs no new link: reload the page. An App that is not a test App, or one with no live page yet, is refused with CONFLICT (exit 6). Changes nothing. Prints {url, expiresAt}.",
+  },
+  {
     path: ['app', 'test', 'extend'],
     usage: 'app test extend <id-or-slug> --expires-in <24h> [--json]',
     description:

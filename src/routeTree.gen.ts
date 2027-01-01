@@ -42,6 +42,7 @@ import { Route as AppSettingsProvidersRouteImport } from './routes/_app/settings
 import { Route as AppSettingsTailscaleRouteImport } from './routes/_app/settings/tailscale'
 import { Route as AppSettingsUsersRouteImport } from './routes/_app/settings/users'
 import { Route as ApiAgentRunsRouteImport } from './routes/api/agent/runs'
+import { Route as ApiAppPreviewTokenRouteImport } from './routes/api/app-preview/$token'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiGitSplatRouteImport } from './routes/api/git/$'
 import { Route as ApiImagesAppIconsRouteImport } from './routes/api/images/app-icons'
@@ -260,6 +261,11 @@ const AppSettingsUsersRoute = AppSettingsUsersRouteImport.update({
 const ApiAgentRunsRoute = ApiAgentRunsRouteImport.update({
   id: '/api/agent/runs',
   path: '/api/agent/runs',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAppPreviewTokenRoute = ApiAppPreviewTokenRouteImport.update({
+  id: '/api/app-preview/$token',
+  path: '/api/app-preview/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
@@ -584,6 +590,7 @@ export interface FileRoutesByFullPath {
   '/settings/tailscale': typeof AppSettingsTailscaleRoute
   '/settings/users': typeof AppSettingsUsersRoute
   '/api/agent/runs': typeof ApiAgentRunsRouteWithChildren
+  '/api/app-preview/$token': typeof ApiAppPreviewTokenRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/git/$': typeof ApiGitSplatRoute
   '/api/images/app-icons': typeof ApiImagesAppIconsRoute
@@ -668,6 +675,7 @@ export interface FileRoutesByTo {
   '/settings/tailscale': typeof AppSettingsTailscaleRoute
   '/settings/users': typeof AppSettingsUsersRoute
   '/api/agent/runs': typeof ApiAgentRunsRouteWithChildren
+  '/api/app-preview/$token': typeof ApiAppPreviewTokenRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/git/$': typeof ApiGitSplatRoute
   '/api/images/app-icons': typeof ApiImagesAppIconsRoute
@@ -758,6 +766,7 @@ export interface FileRoutesById {
   '/_app/settings/tailscale': typeof AppSettingsTailscaleRoute
   '/_app/settings/users': typeof AppSettingsUsersRoute
   '/api/agent/runs': typeof ApiAgentRunsRouteWithChildren
+  '/api/app-preview/$token': typeof ApiAppPreviewTokenRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/git/$': typeof ApiGitSplatRoute
   '/api/images/app-icons': typeof ApiImagesAppIconsRoute
@@ -848,6 +857,7 @@ export interface FileRouteTypes {
     | '/settings/tailscale'
     | '/settings/users'
     | '/api/agent/runs'
+    | '/api/app-preview/$token'
     | '/api/auth/$'
     | '/api/git/$'
     | '/api/images/app-icons'
@@ -932,6 +942,7 @@ export interface FileRouteTypes {
     | '/settings/tailscale'
     | '/settings/users'
     | '/api/agent/runs'
+    | '/api/app-preview/$token'
     | '/api/auth/$'
     | '/api/git/$'
     | '/api/images/app-icons'
@@ -1021,6 +1032,7 @@ export interface FileRouteTypes {
     | '/_app/settings/tailscale'
     | '/_app/settings/users'
     | '/api/agent/runs'
+    | '/api/app-preview/$token'
     | '/api/auth/$'
     | '/api/git/$'
     | '/api/images/app-icons'
@@ -1093,6 +1105,7 @@ export interface RootRouteChildren {
   CliAuthorizeRoute: typeof CliAuthorizeRoute
   PasskeysAddRoute: typeof PasskeysAddRoute
   ApiAgentRunsRoute: typeof ApiAgentRunsRouteWithChildren
+  ApiAppPreviewTokenRoute: typeof ApiAppPreviewTokenRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiGitSplatRoute: typeof ApiGitSplatRoute
   ApiImagesAppIconsRoute: typeof ApiImagesAppIconsRoute
@@ -1363,6 +1376,13 @@ declare module '@tanstack/react-router' {
       path: '/api/agent/runs'
       fullPath: '/api/agent/runs'
       preLoaderRoute: typeof ApiAgentRunsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/app-preview/$token': {
+      id: '/api/app-preview/$token'
+      path: '/api/app-preview/$token'
+      fullPath: '/api/app-preview/$token'
+      preLoaderRoute: typeof ApiAppPreviewTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/auth/$': {
@@ -1946,6 +1966,7 @@ const rootRouteChildren: RootRouteChildren = {
   CliAuthorizeRoute: CliAuthorizeRoute,
   PasskeysAddRoute: PasskeysAddRoute,
   ApiAgentRunsRoute: ApiAgentRunsRouteWithChildren,
+  ApiAppPreviewTokenRoute: ApiAppPreviewTokenRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiGitSplatRoute: ApiGitSplatRoute,
   ApiImagesAppIconsRoute: ApiImagesAppIconsRoute,

@@ -10,26 +10,25 @@
  * foreground.
  */
 import { createFileRoute } from '@tanstack/react-router';
-import { auth } from '~auth/server';
 import { appIdOfReferrer } from '~server/apps/page-referrer';
 import { viewerNativeTheme } from '~server/apps/native/viewer-theme';
+import { appViewer } from '~server/apps/viewer';
 
 export async function handle({
   request,
 }: {
   request: Request;
 }): Promise<Response> {
-  const session = await auth.api.getSession({ headers: request.headers });
   // Players deployed before Apps had themes of their own ask without `app`;
   // the browser still names the page, `/app/<slug>/embed/`, in `Referer` (the
   // page asks for that in its `Referrer-Policy`). A native host sends none.
   const appId =
     new URL(request.url).searchParams.get('app') ||
     (await appIdOfReferrer(request.headers));
-  return Response.json(
-    await viewerNativeTheme(session?.user.id ?? null, appId),
-    { headers: { 'cache-control': 'no-store' } },
-  );
+  const viewer = await appViewer(request, appId ?? '');
+  return Response.json(await viewerNativeTheme(viewer?.userId ?? null, appId), {
+    headers: { 'cache-control': 'no-store' },
+  });
 }
 
 export const Route = createFileRoute('/api/theme/native')({
