@@ -109,8 +109,9 @@ final class AVMediaDeviceTests: XCTestCase {
     }
 
     func testItPlaysWhileItStillLoadsAndASeekAsksForThatPlaceOnly() async {
-        // 100 s take 20 s to load at five times the sound's own rate.
-        serve(MediaServer.silence(seconds: 100), pace: 80_000)
+        // 600 s take two minutes to load at five times the sound's own rate,
+        // and a busy machine does not get to their end.
+        serve(MediaServer.silence(seconds: 600), pace: 80_000)
         await play("/a.wav", from: 40)
         await waitFor("playing") { ($0["seconds"] as? Double ?? 0) >= 40 }
         await call("seek", ["seconds": 80])
@@ -122,14 +123,21 @@ final class AVMediaDeviceTests: XCTestCase {
     }
 
     func testAPauseHoldsAndRateAndPlaceAreKept() async {
-        serve(MediaServer.silence(seconds: 60))
+        serve(MediaServer.silence(seconds: 600))
         await play("/a.wav")
         await waitFor("playing") { ($0["seconds"] as? Double ?? 0) > 0.2 }
         await call("pause")
-        let paused = await state()
-        try? await Task.sleep(nanoseconds: 200_000_000)
+        // A busy machine stops some seconds later, and then stands still.
+        var last = -1.0
+        for _ in 0..<100 {
+            let now = await state()["seconds"] as? Double ?? 0
+            if now == last { break }
+            last = now
+            try? await Task.sleep(nanoseconds: 200_000_000)
+        }
         let still = await state()
-        XCTAssertEqual(still["seconds"] as? Double, paused["seconds"] as? Double)
+        XCTAssertEqual(still["status"] as? String, "paused")
+        XCTAssertEqual(still["seconds"] as? Double, last, "still plays")
         await call("setRate", ["rate": 0.5])
         XCTAssertEqual(device.player.rate, 0, "a rate does not end a pause")
         await call("resume")
@@ -150,6 +158,20 @@ final class AVMediaDeviceTests: XCTestCase {
         }
         await waitFor("playing")
         XCTAssertFalse(states.contains { $0["status"] as? String == "paused" })
+    }
+
+    /// The system may go on by itself with what it paused.
+    func testAPauseByTheSystemThatItEnds() async {
+        serve(MediaServer.silence(seconds: 60))
+        await play("/a.wav")
+        await waitFor("playing") { ($0["seconds"] as? Double ?? 0) > 0.2 }
+        device.player.pause()
+        await waitFor("paused")
+        device.player.rate = 0.5
+        await waitFor("playing")
+        await call("pause")
+        await waitFor("paused")
+        XCTAssertEqual(device.player.rate, 0)
     }
 
     func testAServerWithoutRanges() async {

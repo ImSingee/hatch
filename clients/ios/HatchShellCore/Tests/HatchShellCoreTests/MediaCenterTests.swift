@@ -339,6 +339,14 @@ final class MediaCenterTests: XCTestCase {
         device.report(.interrupted)
         device.report(.interruptionEnded(resumes: true))
         XCTAssertEqual(heard.last?["status"] as? String, "loading")
+        // It may go on by itself, which is no order to play.
+        device.report(.moves(true))
+        device.report(.paused)
+        let orders = device.calls.count
+        device.report(.resumed)
+        device.report(.moves(true))
+        XCTAssertEqual(heard.last?["status"] as? String, "playing")
+        XCTAssertEqual(device.calls.count, orders)
         // Headphones unplugged, and a call later: it stays paused.
         device.report(.moves(true))
         device.report(.paused)

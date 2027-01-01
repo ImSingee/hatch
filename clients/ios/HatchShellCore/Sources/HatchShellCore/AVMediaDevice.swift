@@ -20,12 +20,24 @@ public final class AVMediaDevice: MediaDevice {
     /// Where to begin, until the item is ready for it.
     private var start: Double?
     private var seeks = 0
+    private var sought: Sought?
+    /// The system paused it, and may go on with it.
+    private var stopped = false
     private var retryAfter: TimeInterval = 1
     private var stillness = MediaLoader.stillness
     #if os(iOS)
         private var before: AVAudioSession.Category?
         private var session: Set<AnyCancellable> = []
     #endif
+
+    /// The last seek.
+    private struct Sought {
+        let from: Double
+        let to: Double
+        let since = ContinuousClock.now
+        /// The player was seen at the new place.
+        var arrived = false
+    }
 
     public init() {
         watchPlayer()
@@ -82,6 +94,7 @@ public final class AVMediaDevice: MediaDevice {
     public func play() {
         if lost { return again(from: player.currentTime().seconds, plays: true) }
         plays = true
+        stopped = false
         begin()
     }
 
@@ -98,6 +111,7 @@ public final class AVMediaDevice: MediaDevice {
 
     public func pause() {
         plays = false
+        stopped = false
         player.pause()
     }
 
@@ -105,6 +119,7 @@ public final class AVMediaDevice: MediaDevice {
         guard start == nil else { return start = seconds }
         if lost { return again(from: seconds, plays: plays) }
         seeks += 1
+        sought = Sought(from: player.currentTime().seconds, to: seconds)
         let item = player.currentItem
         player.seek(
             to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero
@@ -137,9 +152,22 @@ public final class AVMediaDevice: MediaDevice {
     }
 
     public var position: (seconds: Double, duration: Double?)? {
-        guard let item = player.currentItem, start == nil, seeks == 0 else { return nil }
-        let duration = item.duration.seconds
-        return (item.currentTime().seconds, duration.isFinite ? duration : nil)
+        guard let item = player.currentItem, start == nil else { return nil }
+        let (seconds, duration) = (item.currentTime().seconds, item.duration.seconds)
+        guard arrived(seconds) else { return nil }
+        return (seconds, duration.isFinite ? duration : nil)
+    }
+
+    /// `seconds` is no place from before a seek. `AVPlayer` may play from the
+    /// new place for many seconds before it says that the seek is done.
+    private func arrived(_ seconds: Double) -> Bool {
+        guard seeks > 0, let sought else { return true }
+        // At the highest rate there is.
+        let played = (ContinuousClock.now - sought.since) / Duration.seconds(1) * 2
+        func after(_ place: Double) -> Bool { seconds >= place - 0.1 && seconds <= place + played + 0.1 }
+        // Where both may be, it is the old one until the new one was seen.
+        if after(sought.to), !after(sought.from) { self.sought?.arrived = true }
+        return self.sought?.arrived ?? true
     }
 
     public func unload() {
@@ -152,6 +180,8 @@ public final class AVMediaDevice: MediaDevice {
         plays = false
         start = nil
         seeks = 0
+        sought = nil
+        stopped = false
     }
 
     public func stop() {
@@ -204,7 +234,14 @@ public final class AVMediaDevice: MediaDevice {
 
     private func moved(_ status: AVPlayer.TimeControlStatus, _ item: AVPlayerItem) {
         switch status {
-        case .playing: report(.moves(true))
+        case .playing:
+            // What it told a moment ago may be over.
+            if stopped, player.timeControlStatus == .playing {
+                stopped = false
+                plays = true
+                report(.resumed)
+            }
+            report(.moves(true))
         case .waitingToPlayAtSpecifiedRate:
             report(.moves(false))
             checkFailure()
@@ -231,6 +268,7 @@ public final class AVMediaDevice: MediaDevice {
     /// The system paused it.
     private func paused() {
         plays = false
+        stopped = true
         report(.paused)
     }
 
@@ -307,6 +345,8 @@ public final class AVMediaDevice: MediaDevice {
             switch type {
             case .began:
                 plays = false
+                // The system says when this ends.
+                stopped = false
                 report(.interrupted)
             case .ended:
                 let options = AVAudioSession.InterruptionOptions(

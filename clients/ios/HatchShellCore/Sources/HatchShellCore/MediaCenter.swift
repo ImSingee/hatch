@@ -73,6 +73,8 @@ public enum MediaReport: Equatable, Sendable {
     case measured
     /// The system paused it (the headphones were unplugged).
     case paused
+    /// It went on by itself with what the system had paused.
+    case resumed
     /// A call, or another app's sound, paused it.
     case interrupted
     case interruptionEnded(resumes: Bool)
@@ -91,7 +93,7 @@ public protocol MediaDevice: AnyObject {
     func pause()
     func seek(to seconds: Double)
     func setRate(_ rate: Double)
-    /// Nil while it has none, also during a seek.
+    /// Nil while it has none, also until a seek got to its place.
     var position: (seconds: Double, duration: Double?)? { get }
     /// Forgets the item; the next is about to be loaded.
     func unload()
@@ -419,6 +421,12 @@ public final class MediaCenter {
         case .measured: break
         case .paused:
             if self.queue!.playback.pause() != .none { self.queue!.systemPausedAt = now() }
+        case .resumed:
+            guard queue.playback.status == .paused else { break }
+            // It plays already.
+            _ = self.queue!.playback.resume()
+            self.queue!.systemPausedAt = nil
+            self.queue!.interrupted = false
         case .interrupted:
             let paused = self.queue!.playback.pause() != .none
             // The player may stop a moment before the system says why. A
