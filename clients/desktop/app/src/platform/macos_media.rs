@@ -166,8 +166,7 @@ struct Item {
     /// Where to begin, until the item is ready for it.
     start: Cell<Option<f64>>,
     seeks: Cell<u32>,
-    /// Where the last seek goes, and since when.
-    sought: Cell<Option<(f64, Instant)>>,
+    sought: Cell<Option<Sought>>,
     /// The system paused it, and may go on with it.
     stopped: Cell<bool>,
     /// The resource loader does not keep its delegate.
@@ -185,13 +184,27 @@ impl Item {
     /// `seconds` is no place from before a seek. `AVPlayer` may play from the
     /// new place for many seconds before it says that the seek is done.
     fn arrived(&self, seconds: f64) -> bool {
-        self.seeks.get() == 0
-            || self.sought.get().is_some_and(|(to, since)| {
-                // At the highest rate there is.
-                let played = since.elapsed().as_secs_f64() * 2.0;
-                (to - 0.1..=to + played + 0.1).contains(&seconds)
-            })
+        let Some(mut sought) = self.sought.get().filter(|_| self.seeks.get() > 0) else {
+            return true;
+        };
+        // At the highest rate there is.
+        let played = sought.since.elapsed().as_secs_f64() * 2.0;
+        let after = |place: f64| (place - 0.1..=place + played + 0.1).contains(&seconds);
+        // Where both may be, it is the old one until the new one was seen.
+        sought.arrived |= after(sought.to) && !after(sought.from);
+        self.sought.set(Some(sought));
+        sought.arrived
     }
+}
+
+/// The last seek.
+#[derive(Clone, Copy)]
+struct Sought {
+    from: f64,
+    to: f64,
+    since: Instant,
+    /// The player was seen at the new place.
+    arrived: bool,
 }
 
 impl Player {
@@ -591,7 +604,12 @@ impl Inner {
 
     fn seek(&self, item: &Item, seconds: f64) {
         item.seeks.set(item.seeks.get() + 1);
-        item.sought.set(Some((seconds, Instant::now())));
+        item.sought.set(Some(Sought {
+            from: self.seconds(),
+            to: seconds,
+            since: Instant::now(),
+            arrived: false,
+        }));
         let number = item.number;
         let done = self.later(move |inner: &Rc<Inner>, _: ()| {
             let Some(item) = inner.numbered(number) else {
