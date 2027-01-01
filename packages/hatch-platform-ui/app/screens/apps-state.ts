@@ -566,6 +566,10 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
       if (byUser && before?.kind === 'opening')
         closedOpening.add(before.attempt);
       const next = closeApp(untracked(sessions), app.id);
+      // First: `adopt` may run as soon as the session is gone, while the
+      // host still names it among those with a server.
+      if (hostApps && next.close)
+        closing.set(new Set([...untracked(closing), app.id]));
       sessions.set(next.state);
       if (!hostApps) return;
       const left = restarting.get(app.id);
@@ -580,7 +584,6 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
       }
       const sessionId = next.close;
       if (before?.kind === 'running') parked.set(app.id, before);
-      closing.set(new Set([...untracked(closing), app.id]));
       const done = track(hostApps, app.id, () =>
         closeSession(hostApps, sessionId, byUser),
       );

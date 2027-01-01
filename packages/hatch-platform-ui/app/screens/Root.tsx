@@ -738,6 +738,14 @@ function Signed(props: {
   });
   const appsOf = apps.get;
   cleanup(() => apps.made()?.state.dispose());
+  // An App the host runs by itself, for its server, is taken over as soon as
+  // the host names it, wherever the user is: what it was loaded from is what
+  // is live then, and a later version is told from it.
+  effect(() => {
+    const servers = ctx.host.servers?.running() ?? [];
+    if (servers.length > 0 || appsMade())
+      untracked(appsOf).state.adopt(servers);
+  });
   // `besideId` is set only once the Apps' state is made (`open` makes it
   // first; `close` belongs to it), so while it names an App, `apps.made()`
   // is that state; the computations below read `besideId` and see it.
@@ -879,6 +887,10 @@ function Signed(props: {
           (section() === 'apps' && appsRoot() && frontId() === id),
         // A window has it in its title bar.
         offers: () => !deskMode(),
+        serves: (sessionId) =>
+          ctx.host.servers
+            ?.running()
+            .some((server) => server.sessionId === sessionId) ?? false,
         reload: (app, route) => void made.actions.reload(app, route),
       }),
     );

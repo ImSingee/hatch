@@ -22,10 +22,20 @@ export function followUpdates(options: {
   shown: (appId: string) => boolean;
   /** Whether a toast offers a new version: not where a button does. */
   offers?: () => boolean;
+  /** Whether the session has a server on this device. It ends with the
+   * session, and an App may start one only while the user sees it: out of
+   * sight such an App keeps running until it shows. */
+  serves?: (sessionId: string) => boolean;
   /** Loads the App again at `route`; `asked`: the user pressed Reload. */
   reload: (app: AppSummary, route: string, asked: boolean) => void;
 }): void {
-  const { state, shown, offers = () => true, reload } = options;
+  const {
+    state,
+    shown,
+    offers = () => true,
+    serves = () => false,
+    reload,
+  } = options;
   /** What was said of a session, by its id: one that loaded again is
    * another session. */
   const told = new Map<
@@ -60,6 +70,11 @@ export function followUpdates(options: {
       const visible = shown(app.id);
       // An App out of sight says nothing until it shows.
       if (kind === 'version' && (!visible || !offers())) continue;
+      if (kind === 'data' && !visible && serves(sessionId)) {
+        // Left during the notice: it comes again when the App shows.
+        forget(sessionId);
+        continue;
+      }
       const update = `${kind} ${app.version}`;
       const before = told.get(sessionId);
       // One that is about to load again loads whatever is live then.

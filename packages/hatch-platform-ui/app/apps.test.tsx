@@ -256,6 +256,51 @@ test('offers a new version of an App that runs, and loads one whose data changed
   expect(app.shows('text:Seed swap was updated')).toBe(false);
 });
 
+test('loads an App that Hatch started for its server again only once it shows', async () => {
+  let view: Record<string, unknown> = {
+    currentVersion: 4,
+    dataSchemaHash: 'a',
+    frontend: { runtime: 'native' },
+  };
+  let lists = 0;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    clock: {},
+    host: host(['apps.open', 'apps.attach', 'apps.close', 'servers'], {
+      'hatch.host.apps.open': { sessionId: 's2', presentation: 'embedded' },
+      'hatch.host.apps.attach': { attached: true },
+      'hatch.host.apps.close': null,
+    }),
+    network: network(undefined, () => {
+      lists++;
+      return [{ ...APPS[0], view }, APPS[1]];
+    }),
+  });
+  await app.waitFor('label:Apps');
+  // Hatch started it at login; the user has not been to Apps yet.
+  await app.host.send('hatch.host.servers.changed', {
+    servers: [{ sessionId: 's1', appId: 'a1', reachable: true }],
+  });
+  await app.waitUntil(() => lists > 0);
+
+  // Its server would end with it, and could not start off screen.
+  view = { ...view, currentVersion: 5, dataSchemaHash: 'b' };
+  const before = lists;
+  await app.clock?.runFor(30_000);
+  await app.waitUntil(() => lists > before);
+  await app.clock?.runFor(30_000);
+  expect(calls(app, 'apps.close')).toEqual([]);
+
+  await app.press('label:Apps');
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Seed swap was updated');
+  await app.clock?.runFor(8_000);
+  await app.waitUntil(() => attached(app, 's2').length === 1);
+  expect(calls(app, 'apps.close')[0].data).toMatchObject({ sessionId: 's1' });
+});
+
 test('hears on a phone of the theme and of the Apps over one connection', async () => {
   let listed: readonly unknown[] = APPS;
   let sent = '';
