@@ -4,6 +4,7 @@
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
+import type { AppCapabilities } from '~/db/schema';
 
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn<() => Promise<unknown>>(),
@@ -113,15 +114,11 @@ describe('a preview link', () => {
       'test Apps only',
     );
     const { cookie } = await open();
-    const renamed = cookie.replace(
-      'hatch_preview_notes-t',
-      'hatch_preview_notes',
-    );
-    expect(await appViewer(request('/', renamed), 'notes')).toBeNull();
+    expect(await appViewer(request('/', cookie), 'notes')).toBeNull();
     expect(
       (
         await handleRpcRequest({
-          request: request('/api/app/notes/rpc/a.B/C', renamed, {
+          request: request('/api/app/notes/rpc/a.B/C', cookie, {
             method: 'POST',
           }),
         })
@@ -131,6 +128,25 @@ describe('a preview link', () => {
       first === 'A' ? '.B' : '.A',
     );
     expect(await appViewer(request('/', altered), 'notes-t')).toBeNull();
+  });
+
+  it('takes the place of the one this browser opened before', async () => {
+    await db.insert(schema.apps).values({
+      id: 'notes-u',
+      slug: 'notes-test-2',
+      name: 'Notes (test)',
+      status: 'deployed',
+      currentDeploymentId: 'd2',
+      testSourceAppId: 'notes',
+      testExpiresAt: new Date(Date.now() + 86_400_000),
+      capabilities: { frontend: true } as AppCapabilities,
+    });
+    const { cookie: first } = await open();
+    const link = await createPreviewLink('notes-u', { userId: 'u1' });
+    const again = await handlePreviewLink(new Request(`${HOST}${link.path}`));
+    const name = (header: string | null) => header?.split('=')[0];
+    expect(name(again.headers.get('set-cookie'))).toBe(name(first));
+    expect(await appViewer(request('/', first), 'notes-u')).toBeNull();
   });
 
   it('ends after two hours, and with the test App', async () => {

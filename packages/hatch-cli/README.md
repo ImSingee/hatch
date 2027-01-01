@@ -362,7 +362,8 @@ hatch app test delete notes-try --yes --json
   opens the test App's page in any browser for two hours, so an agent can look
   at the App and operate it. That browser reaches the page, the App's RPC
   methods and its Data Tables, and nothing else of the platform. Anyone with
-  the link can use it. `--platform` picks the look of a native frontend: `web`,
+  the link can use it. A browser keeps one preview at a time: a link of another
+  test App ends the one before. `--platform` picks the look of a native frontend: `web`,
   `ios`, `android`, `macos` or `windows`. Any other App, and a test App with no
   live page, is refused with `CONFLICT`.
 - **Ends by itself** with everything it has after `--expires-in` (`10m` to `7d`, 24
