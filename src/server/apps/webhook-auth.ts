@@ -4,9 +4,10 @@
  *
  * Accepts, in this order of precedence: explicit native credentials (API key
  * or bearer token), the per-App shared secret (`x-hatch-secret` header or
- * `?secret=`), or a same-origin browser session. Explicit credentials never
+ * `?secret=`), or a browser session on a same-origin request. Explicit credentials never
  * fall back to a cookie or the shared secret.
  */
+import { appIdOfReferrer } from '~server/apps/page-referrer';
 import {
   authenticateCredential,
   type CredentialContext,
@@ -16,6 +17,8 @@ import {
   isTrustedSessionOrigin,
   sessionOriginError,
 } from '~server/session-http-auth';
+
+const FETCH_METADATA = ['sec-fetch-site', 'sec-fetch-mode', 'sec-fetch-dest'];
 
 export type AppWebhookAuth =
   | { ok: false; response: Response }
@@ -34,8 +37,33 @@ export function credentialActor(context: CredentialContext): string | null {
   return status?.user?.id ?? null;
 }
 
+/**
+ * Whether a page of this App started the request as a download. WebKit sends
+ * a same-origin `<a download>` without `Origin` and without any `Sec-Fetch-*`
+ * header (measured on macOS 27.3), so only `Referer` says where it came from,
+ * and no page can set that to another origin's address. It has to be a page
+ * of the App the webhook belongs to. Once a redirect leaves the origin, WebKit
+ * sends `Sec-Fetch-Site: cross-site` again, and a browser that sends Fetch
+ * Metadata is judged by that alone.
+ */
+async function isDownloadFromOwnPage(
+  request: Request,
+  appId: string,
+): Promise<boolean> {
+  const { headers } = request;
+  if (request.method !== 'GET') return false;
+  for (const name of ['origin', ...FETCH_METADATA])
+    if (headers.has(name)) return false;
+  const { origin } = new URL(request.url);
+  return (
+    isTrustedSessionOrigin(origin) &&
+    (await appIdOfReferrer(headers, origin)) === appId
+  );
+}
+
 export async function authenticateAppWebhook(
   request: Request,
+  appId: string,
   webhookSecret: string | null | undefined,
 ): Promise<AppWebhookAuth> {
   const url = new URL(request.url);
@@ -80,7 +108,8 @@ export async function authenticateAppWebhook(
     !(
       headers.get('sec-fetch-site') === 'same-origin' &&
       isTrustedSessionOrigin(url.origin)
-    )
+    ) &&
+    !(await isDownloadFromOwnPage(request, appId))
   ) {
     return deny(403, 'Forbidden');
   }

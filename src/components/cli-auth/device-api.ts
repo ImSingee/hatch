@@ -75,8 +75,7 @@ async function call(path: string, init: RequestInit = {}) {
     // Fall through: a body that is not JSON is an unexpected response.
   }
   if (response.status === 429) {
-    // Better Auth's limit on reviews lasts as long as a grant (10 minutes),
-    // so report its actual remaining wait rather than guessing.
+    // Report the actual remaining wait rather than guessing.
     const seconds = Number(response.headers.get('x-retry-after'));
     throw new DeviceAuthError(
       'rate_limited',

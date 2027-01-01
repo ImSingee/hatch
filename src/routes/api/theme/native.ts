@@ -11,25 +11,8 @@
  */
 import { createFileRoute } from '@tanstack/react-router';
 import { auth } from '~auth/server';
-import { appIdForSlug } from '~server/apps/access';
+import { appIdOfReferrer } from '~server/apps/page-referrer';
 import { viewerNativeTheme } from '~server/apps/native/viewer-theme';
-
-/**
- * The App whose player page sent the request. Players deployed before Apps
- * had themes of their own ask without `app`; the browser still names the
- * page, `/app/<slug>/embed/`, in `Referer` (the page asks for that in its
- * `Referrer-Policy`). A native host sends no `Referer`.
- */
-async function playerPageApp(request: Request): Promise<string | null> {
-  const referrer = URL.parse(request.headers.get('referer') ?? '');
-  const slug = /^\/app\/([^/]+)\/embed\//.exec(referrer?.pathname ?? '')?.[1];
-  if (!slug) return null;
-  try {
-    return await appIdForSlug(decodeURIComponent(slug));
-  } catch {
-    return null;
-  }
-}
 
 export async function handle({
   request,
@@ -37,9 +20,12 @@ export async function handle({
   request: Request;
 }): Promise<Response> {
   const session = await auth.api.getSession({ headers: request.headers });
+  // Players deployed before Apps had themes of their own ask without `app`;
+  // the browser still names the page, `/app/<slug>/embed/`, in `Referer` (the
+  // page asks for that in its `Referrer-Policy`). A native host sends none.
   const appId =
     new URL(request.url).searchParams.get('app') ||
-    (await playerPageApp(request));
+    (await appIdOfReferrer(request.headers));
   return Response.json(
     await viewerNativeTheme(session?.user.id ?? null, appId),
     { headers: { 'cache-control': 'no-store' } },

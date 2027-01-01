@@ -21,7 +21,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_hatch_platform_v1_pin: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'ChtoYXRjaC9wbGF0Zm9ybS92MS9waW4ucHJvdG8SEWhhdGNoLnBsYXRmb3JtLnYxIoQBCglQaW5uZWRBcHASCgoCaWQYASABKAkSDgoGYXBwX2lkGAIgASgJEhAKCGFwcF9zbHVnGAMgASgJEg0KBWxhYmVsGAQgASgJEhcKCmVudHJ5X2hhc2gYBSABKAlIAIgBARISCgphcHBfc3RhdHVzGAYgASgJQg0KC19lbnRyeV9oYXNoIisKD1Bpbm5lZERhc2hib2FyZBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJIl4KD0xpc3RQaW5zUmVxdWVzdBIoCgZjdXJzb3IYASABKAlCE7pIEHIOMgxeWzAtOV17MSw5fSRIAIgBARIWCgVsaW1pdBgCIAEoDUIHukgEKgIYZEIJCgdfY3Vyc29yIrUBChBMaXN0UGluc1Jlc3BvbnNlEi4KCGFwcF9waW5zGAEgAygLMhwuaGF0Y2gucGxhdGZvcm0udjEuUGlubmVkQXBwEjYKCmRhc2hib2FyZHMYAyADKAsyIi5oYXRjaC5wbGF0Zm9ybS52MS5QaW5uZWREYXNoYm9hcmQSGAoLbmV4dF9jdXJzb3IYBCABKAlIAIgBAUIOCgxfbmV4dF9jdXJzb3JKBAgCEANSCXdvcmtmbG93cyKZAQoNUGluQXBwUmVxdWVzdBIXCgNhcHAYASABKAlCCrpIB3IFEAEYyAESHgoFbGFiZWwYAiABKAlCCrpIB3IFEAEY9ANIAIgBARIjCgplbnRyeV9oYXNoGAMgASgJQgq6SAdyBRABGIAQSAGIAQESEQoJaWZfYWJzZW50GAQgASgIQggKBl9sYWJlbEINCgtfZW50cnlfaGFzaCJMCg5QaW5BcHBSZXNwb25zZRIpCgNwaW4YASABKAsyHC5oYXRjaC5wbGF0Zm9ybS52MS5QaW5uZWRBcHASDwoHY3JlYXRlZBgCIAEoCCKJAQoTVXBkYXRlQXBwUGluUmVxdWVzdBIWCgJpZBgBIAEoCUIKukgHcgUQARjIARIeCgVsYWJlbBgCIAEoCUIKukgHcgUQARj0A0gAiAEBEiEKCmVudHJ5X2hhc2gYAyABKAlCCLpIBXIDGIAQSAGIAQFCCAoGX2xhYmVsQg0KC19lbnRyeV9oYXNoIkEKFFVwZGF0ZUFwcFBpblJlc3BvbnNlEikKA3BpbhgBIAEoCzIcLmhhdGNoLnBsYXRmb3JtLnYxLlBpbm5lZEFwcCJbCg9VbnBpbkFwcFJlcXVlc3QSHAoGcGluX2lkGAEgASgJQgq6SAdyBRABGMgBSAASGQoDYXBwGAIgASgJQgq6SAdyBRABGMgBSABCDwoGdGFyZ2V0EgW6SAIIASIrChBVbnBpbkFwcFJlc3BvbnNlEhcKD3JlbW92ZWRfcGluX2lkcxgBIAMoCSJAChVSZW9yZGVyQXBwUGluc1JlcXVlc3QSJwoHcGluX2lkcxgBIAMoCUIWukgTkgEQCAEQ6AcYASIHcgUQARjIASJIChZSZW9yZGVyQXBwUGluc1Jlc3BvbnNlEi4KCGFwcF9waW5zGAEgAygLMhwuaGF0Y2gucGxhdGZvcm0udjEuUGlubmVkQXBwIkkKGFJlb3JkZXJEYXNoYm9hcmRzUmVxdWVzdBItCg1kYXNoYm9hcmRfaWRzGAEgAygJQha6SBOSARAIARDoBxgBIgdyBRABGMgBIjIKGVJlb3JkZXJEYXNoYm9hcmRzUmVzcG9uc2USFQoNZGFzaGJvYXJkX2lkcxgBIAMoCSJNChlTZXREYXNoYm9hcmRQaW5uZWRSZXF1ZXN0EiAKDGRhc2hib2FyZF9pZBgBIAEoCUIKukgHcgUQARjIARIOCgZwaW5uZWQYAiABKAgiOAoaU2V0RGFzaGJvYXJkUGlubmVkUmVzcG9uc2USCgoCaWQYASABKAkSDgoGcGlubmVkGAIgASgIMrAFCgpQaW5TZXJ2aWNlElMKCExpc3RQaW5zEiIuaGF0Y2gucGxhdGZvcm0udjEuTGlzdFBpbnNSZXF1ZXN0GiMuaGF0Y2gucGxhdGZvcm0udjEuTGlzdFBpbnNSZXNwb25zZRJNCgZQaW5BcHASIC5oYXRjaC5wbGF0Zm9ybS52MS5QaW5BcHBSZXF1ZXN0GiEuaGF0Y2gucGxhdGZvcm0udjEuUGluQXBwUmVzcG9uc2USXwoMVXBkYXRlQXBwUGluEiYuaGF0Y2gucGxhdGZvcm0udjEuVXBkYXRlQXBwUGluUmVxdWVzdBonLmhhdGNoLnBsYXRmb3JtLnYxLlVwZGF0ZUFwcFBpblJlc3BvbnNlElMKCFVucGluQXBwEiIuaGF0Y2gucGxhdGZvcm0udjEuVW5waW5BcHBSZXF1ZXN0GiMuaGF0Y2gucGxhdGZvcm0udjEuVW5waW5BcHBSZXNwb25zZRJlCg5SZW9yZGVyQXBwUGlucxIoLmhhdGNoLnBsYXRmb3JtLnYxLlJlb3JkZXJBcHBQaW5zUmVxdWVzdBopLmhhdGNoLnBsYXRmb3JtLnYxLlJlb3JkZXJBcHBQaW5zUmVzcG9uc2USbgoRUmVvcmRlckRhc2hib2FyZHMSKy5oYXRjaC5wbGF0Zm9ybS52MS5SZW9yZGVyRGFzaGJvYXJkc1JlcXVlc3QaLC5oYXRjaC5wbGF0Zm9ybS52MS5SZW9yZGVyRGFzaGJvYXJkc1Jlc3BvbnNlEnEKElNldERhc2hib2FyZFBpbm5lZBIsLmhhdGNoLnBsYXRmb3JtLnYxLlNldERhc2hib2FyZFBpbm5lZFJlcXVlc3QaLS5oYXRjaC5wbGF0Zm9ybS52MS5TZXREYXNoYm9hcmRQaW5uZWRSZXNwb25zZWIGcHJvdG8z',
+    'ChtoYXRjaC9wbGF0Zm9ybS92MS9waW4ucHJvdG8SEWhhdGNoLnBsYXRmb3JtLnYxIoQBCglQaW5uZWRBcHASCgoCaWQYASABKAkSDgoGYXBwX2lkGAIgASgJEhAKCGFwcF9zbHVnGAMgASgJEg0KBWxhYmVsGAQgASgJEhcKCmVudHJ5X2hhc2gYBSABKAlIAIgBARISCgphcHBfc3RhdHVzGAYgASgJQg0KC19lbnRyeV9oYXNoIisKD1Bpbm5lZERhc2hib2FyZBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJIl4KD0xpc3RQaW5zUmVxdWVzdBIoCgZjdXJzb3IYASABKAlCE7pIEHIOMgxeWzAtOV17MSw5fSRIAIgBARIWCgVsaW1pdBgCIAEoDUIHukgEKgIYZEIJCgdfY3Vyc29yIrUBChBMaXN0UGluc1Jlc3BvbnNlEi4KCGFwcF9waW5zGAEgAygLMhwuaGF0Y2gucGxhdGZvcm0udjEuUGlubmVkQXBwEjYKCmRhc2hib2FyZHMYAyADKAsyIi5oYXRjaC5wbGF0Zm9ybS52MS5QaW5uZWREYXNoYm9hcmQSGAoLbmV4dF9jdXJzb3IYBCABKAlIAIgBAUIOCgxfbmV4dF9jdXJzb3JKBAgCEANSCXdvcmtmbG93cyKZAQoNUGluQXBwUmVxdWVzdBIXCgNhcHAYASABKAlCCrpIB3IFEAEYyAESHgoFbGFiZWwYAiABKAlCCrpIB3IFEAEY9ANIAIgBARIjCgplbnRyeV9oYXNoGAMgASgJQgq6SAdyBRABGIAQSAGIAQESEQoJaWZfYWJzZW50GAQgASgIQggKBl9sYWJlbEINCgtfZW50cnlfaGFzaCJMCg5QaW5BcHBSZXNwb25zZRIpCgNwaW4YASABKAsyHC5oYXRjaC5wbGF0Zm9ybS52MS5QaW5uZWRBcHASDwoHY3JlYXRlZBgCIAEoCCKJAQoTVXBkYXRlQXBwUGluUmVxdWVzdBIWCgJpZBgBIAEoCUIKukgHcgUQARjIARIeCgVsYWJlbBgCIAEoCUIKukgHcgUQARj0A0gAiAEBEiEKCmVudHJ5X2hhc2gYAyABKAlCCLpIBXIDGIAQSAGIAQFCCAoGX2xhYmVsQg0KC19lbnRyeV9oYXNoIkEKFFVwZGF0ZUFwcFBpblJlc3BvbnNlEikKA3BpbhgBIAEoCzIcLmhhdGNoLnBsYXRmb3JtLnYxLlBpbm5lZEFwcCJbCg9VbnBpbkFwcFJlcXVlc3QSHAoGcGluX2lkGAEgASgJQgq6SAdyBRABGMgBSAASGQoDYXBwGAIgASgJQgq6SAdyBRABGMgBSABCDwoGdGFyZ2V0EgW6SAIIASIrChBVbnBpbkFwcFJlc3BvbnNlEhcKD3JlbW92ZWRfcGluX2lkcxgBIAMoCSJAChVSZW9yZGVyQXBwUGluc1JlcXVlc3QSJwoHcGluX2lkcxgBIAMoCUIWukgTkgEQCAEQ6AcYASIHcgUQARjIASJIChZSZW9yZGVyQXBwUGluc1Jlc3BvbnNlEi4KCGFwcF9waW5zGAEgAygLMhwuaGF0Y2gucGxhdGZvcm0udjEuUGlubmVkQXBwIkkKGFJlb3JkZXJEYXNoYm9hcmRzUmVxdWVzdBItCg1kYXNoYm9hcmRfaWRzGAEgAygJQha6SBOSARAIARDoBxgBIgdyBRABGMgBIjIKGVJlb3JkZXJEYXNoYm9hcmRzUmVzcG9uc2USFQoNZGFzaGJvYXJkX2lkcxgBIAMoCSKJAQoUTW92ZURhc2hib2FyZFJlcXVlc3QSIAoMZGFzaGJvYXJkX2lkGAEgASgJQgq6SAdyBRABGMgBEh8KCWJlZm9yZV9pZBgCIAEoCUIKukgHcgUQARjIAUgAEh4KCGFmdGVyX2lkGAMgASgJQgq6SAdyBRABGMgBSABCDgoFcGxhY2USBbpIAggBIi4KFU1vdmVEYXNoYm9hcmRSZXNwb25zZRIVCg1kYXNoYm9hcmRfaWRzGAEgAygJIk0KGVNldERhc2hib2FyZFBpbm5lZFJlcXVlc3QSIAoMZGFzaGJvYXJkX2lkGAEgASgJQgq6SAdyBRABGMgBEg4KBnBpbm5lZBgCIAEoCCI4ChpTZXREYXNoYm9hcmRQaW5uZWRSZXNwb25zZRIKCgJpZBgBIAEoCRIOCgZwaW5uZWQYAiABKAgylAYKClBpblNlcnZpY2USUwoITGlzdFBpbnMSIi5oYXRjaC5wbGF0Zm9ybS52MS5MaXN0UGluc1JlcXVlc3QaIy5oYXRjaC5wbGF0Zm9ybS52MS5MaXN0UGluc1Jlc3BvbnNlEk0KBlBpbkFwcBIgLmhhdGNoLnBsYXRmb3JtLnYxLlBpbkFwcFJlcXVlc3QaIS5oYXRjaC5wbGF0Zm9ybS52MS5QaW5BcHBSZXNwb25zZRJfCgxVcGRhdGVBcHBQaW4SJi5oYXRjaC5wbGF0Zm9ybS52MS5VcGRhdGVBcHBQaW5SZXF1ZXN0GicuaGF0Y2gucGxhdGZvcm0udjEuVXBkYXRlQXBwUGluUmVzcG9uc2USUwoIVW5waW5BcHASIi5oYXRjaC5wbGF0Zm9ybS52MS5VbnBpbkFwcFJlcXVlc3QaIy5oYXRjaC5wbGF0Zm9ybS52MS5VbnBpbkFwcFJlc3BvbnNlEmUKDlJlb3JkZXJBcHBQaW5zEiguaGF0Y2gucGxhdGZvcm0udjEuUmVvcmRlckFwcFBpbnNSZXF1ZXN0GikuaGF0Y2gucGxhdGZvcm0udjEuUmVvcmRlckFwcFBpbnNSZXNwb25zZRJuChFSZW9yZGVyRGFzaGJvYXJkcxIrLmhhdGNoLnBsYXRmb3JtLnYxLlJlb3JkZXJEYXNoYm9hcmRzUmVxdWVzdBosLmhhdGNoLnBsYXRmb3JtLnYxLlJlb3JkZXJEYXNoYm9hcmRzUmVzcG9uc2USYgoNTW92ZURhc2hib2FyZBInLmhhdGNoLnBsYXRmb3JtLnYxLk1vdmVEYXNoYm9hcmRSZXF1ZXN0GiguaGF0Y2gucGxhdGZvcm0udjEuTW92ZURhc2hib2FyZFJlc3BvbnNlEnEKElNldERhc2hib2FyZFBpbm5lZBIsLmhhdGNoLnBsYXRmb3JtLnYxLlNldERhc2hib2FyZFBpbm5lZFJlcXVlc3QaLS5oYXRjaC5wbGF0Zm9ybS52MS5TZXREYXNoYm9hcmRQaW5uZWRSZXNwb25zZWIGcHJvdG8z',
     [file_buf_validate_validate],
   );
 
@@ -388,7 +388,8 @@ export type ReorderDashboardsRequest =
   Message<'hatch.platform.v1.ReorderDashboardsRequest'> & {
     /**
      * Dashboard ids in their new order, pinned or not. Dashboards that are not
-     * listed keep their relative order after the listed ones.
+     * listed keep their relative order after the listed ones. Replaces what
+     * another client changed in the order meanwhile; MoveDashboard keeps it.
      *
      * @generated from field: repeated string dashboard_ids = 1;
      */
@@ -425,6 +426,75 @@ export const ReorderDashboardsResponseSchema: GenMessage<ReorderDashboardsRespon
   messageDesc(file_hatch_platform_v1_pin, 13);
 
 /**
+ * Moves one dashboard beside another in the order the caller has by then.
+ * NOT_FOUND when either no longer exists; the order is then unchanged.
+ *
+ * @generated from message hatch.platform.v1.MoveDashboardRequest
+ */
+export type MoveDashboardRequest =
+  Message<'hatch.platform.v1.MoveDashboardRequest'> & {
+    /**
+     * @generated from field: string dashboard_id = 1;
+     */
+    dashboardId: string;
+
+    /**
+     * Another dashboard, pinned or not.
+     *
+     * @generated from oneof hatch.platform.v1.MoveDashboardRequest.place
+     */
+    place:
+      | {
+          /**
+           * Puts it just before this one.
+           *
+           * @generated from field: string before_id = 2;
+           */
+          value: string;
+          case: 'beforeId';
+        }
+      | {
+          /**
+           * Puts it just after this one.
+           *
+           * @generated from field: string after_id = 3;
+           */
+          value: string;
+          case: 'afterId';
+        }
+      | { case: undefined; value?: undefined };
+  };
+
+/**
+ * Describes the message hatch.platform.v1.MoveDashboardRequest.
+ * Use `create(MoveDashboardRequestSchema)` to create a new message.
+ */
+export const MoveDashboardRequestSchema: GenMessage<MoveDashboardRequest> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_pin, 14);
+
+/**
+ * @generated from message hatch.platform.v1.MoveDashboardResponse
+ */
+export type MoveDashboardResponse =
+  Message<'hatch.platform.v1.MoveDashboardResponse'> & {
+    /**
+     * Every dashboard id in its new order.
+     *
+     * @generated from field: repeated string dashboard_ids = 1;
+     */
+    dashboardIds: string[];
+  };
+
+/**
+ * Describes the message hatch.platform.v1.MoveDashboardResponse.
+ * Use `create(MoveDashboardResponseSchema)` to create a new message.
+ */
+export const MoveDashboardResponseSchema: GenMessage<MoveDashboardResponse> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_pin, 15);
+
+/**
  * @generated from message hatch.platform.v1.SetDashboardPinnedRequest
  */
 export type SetDashboardPinnedRequest =
@@ -446,7 +516,7 @@ export type SetDashboardPinnedRequest =
  */
 export const SetDashboardPinnedRequestSchema: GenMessage<SetDashboardPinnedRequest> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_pin, 14);
+  messageDesc(file_hatch_platform_v1_pin, 16);
 
 /**
  * @generated from message hatch.platform.v1.SetDashboardPinnedResponse
@@ -470,7 +540,7 @@ export type SetDashboardPinnedResponse =
  */
 export const SetDashboardPinnedResponseSchema: GenMessage<SetDashboardPinnedResponse> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_pin, 15);
+  messageDesc(file_hatch_platform_v1_pin, 17);
 
 /**
  * Pins are the shortcuts in the caller's platform navigation: App pins (an
@@ -529,6 +599,14 @@ export const PinService: GenService<{
     methodKind: 'unary';
     input: typeof ReorderDashboardsRequestSchema;
     output: typeof ReorderDashboardsResponseSchema;
+  };
+  /**
+   * @generated from rpc hatch.platform.v1.PinService.MoveDashboard
+   */
+  moveDashboard: {
+    methodKind: 'unary';
+    input: typeof MoveDashboardRequestSchema;
+    output: typeof MoveDashboardResponseSchema;
   };
   /**
    * @generated from rpc hatch.platform.v1.PinService.SetDashboardPinned

@@ -16,6 +16,7 @@ service PinService {
   rpc UnpinApp(UnpinAppRequest) returns (UnpinAppResponse);
   rpc ReorderAppPins(ReorderAppPinsRequest) returns (ReorderAppPinsResponse);
   rpc ReorderDashboards(ReorderDashboardsRequest) returns (ReorderDashboardsResponse);
+  rpc MoveDashboard(MoveDashboardRequest) returns (MoveDashboardResponse);
   rpc SetDashboardPinned(SetDashboardPinnedRequest) returns (SetDashboardPinnedResponse);
 }
 
@@ -148,7 +149,8 @@ message ReorderAppPinsResponse {
 
 message ReorderDashboardsRequest {
   // Dashboard ids in their new order, pinned or not. Dashboards that are not
-  // listed keep their relative order after the listed ones.
+  // listed keep their relative order after the listed ones. Replaces what
+  // another client changed in the order meanwhile; MoveDashboard keeps it.
   repeated string dashboard_ids = 1 [(buf.validate.field).repeated = {
     min_items: 1
     max_items: 1000
@@ -163,6 +165,34 @@ message ReorderDashboardsRequest {
 }
 
 message ReorderDashboardsResponse {
+  // Every dashboard id in its new order.
+  repeated string dashboard_ids = 1;
+}
+
+// Moves one dashboard beside another in the order the caller has by then.
+// NOT_FOUND when either no longer exists; the order is then unchanged.
+message MoveDashboardRequest {
+  string dashboard_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
+  // Another dashboard, pinned or not.
+  oneof place {
+    option (buf.validate.oneof).required = true;
+    // Puts it just before this one.
+    string before_id = 2 [(buf.validate.field).string = {
+      min_len: 1
+      max_len: 200
+    }];
+    // Puts it just after this one.
+    string after_id = 3 [(buf.validate.field).string = {
+      min_len: 1
+      max_len: 200
+    }];
+  }
+}
+
+message MoveDashboardResponse {
   // Every dashboard id in its new order.
   repeated string dashboard_ids = 1;
 }

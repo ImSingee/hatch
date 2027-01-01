@@ -11,7 +11,11 @@ import {
   IconTrash,
 } from '@tabler/icons-react';
 import { toast } from 'sonner';
-import { SortableList, sortByIds } from '~components/desk/sortable-list';
+import {
+  SortableList,
+  sortByIds,
+  type SortableMove,
+} from '~components/desk/sortable-list';
 import { DeskWindow } from '~components/desk/window';
 import {
   GroupCard,
@@ -27,8 +31,8 @@ import {
   createDashboard,
   type Dashboard,
   deleteDashboard,
+  moveDashboard,
   renameDashboard,
-  reorderDashboards,
   setDashboardPin,
 } from '~server/dashboards';
 import classes from './dashboards.module.css';
@@ -126,9 +130,13 @@ function DashboardsManagePage() {
   });
 
   const reorder = useMutation({
-    mutationFn: (orderedIds: string[]) =>
-      reorderDashboards({ data: orderedIds }),
-    onMutate: (orderedIds) => {
+    mutationKey: ['dashboard-order'],
+    // One after another: a move counts on the ones before it.
+    scope: { id: 'dashboard-order' },
+    // Only the move: the order may have changed elsewhere meanwhile.
+    mutationFn: ({ move }: { orderedIds: string[]; move: SortableMove }) =>
+      moveDashboard({ data: move }),
+    onMutate: ({ orderedIds }) => {
       queryClient.setQueryData<Dashboard[]>(
         dashboardsQueryOptions.queryKey,
         (old) => sortByIds(old, orderedIds),
@@ -139,7 +147,11 @@ function DashboardsManagePage() {
     onError: () => {
       toast.error(t('dashboards.reorderConflict'));
     },
-    onSettled: () => void invalidate(),
+    // An earlier move's refetch would take back a later one on show.
+    onSettled: () => {
+      if (queryClient.isMutating({ mutationKey: ['dashboard-order'] }) === 1)
+        void invalidate();
+    },
   });
 
   const list = dashboards ?? [];
@@ -174,7 +186,9 @@ function DashboardsManagePage() {
           <div className={classes.list}>
             <SortableList
               items={list}
-              onReorder={(ids) => reorder.mutate(ids)}
+              onReorder={(orderedIds, move) =>
+                reorder.mutate({ orderedIds, move })
+              }
               renderItem={(d) => (
                 <Item
                   wrap

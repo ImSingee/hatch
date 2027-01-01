@@ -31,7 +31,8 @@ export function createDesk(
   const { instance } = ctx;
   const boards = createEditedList<DashboardSummary>({
     read: () => instance.listDashboards(),
-    reorder: (ids) => instance.reorderDashboards(ids),
+    // Only the move: the order may have changed elsewhere meanwhile.
+    move: (id, side, other) => instance.moveDashboard(id, side, other),
   });
   const dashboards = boards.items;
   const change = boards.change;

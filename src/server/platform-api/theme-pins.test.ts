@@ -499,6 +499,8 @@ describe('theme and pin RPCs', () => {
       ['PinService/ReorderAppPins', { pinIds: [] }],
       ['PinService/ReorderAppPins', { pinIds: ['a', 'a'] }],
       ['PinService/ReorderDashboards', { dashboardIds: [] }],
+      ['PinService/MoveDashboard', { dashboardId: 'd1' }],
+      ['PinService/MoveDashboard', { beforeId: 'd1' }],
       ['PinService/ListPins', { limit: 101 }],
       ['PinService/ListPins', { cursor: 'next' }],
     ] as const)

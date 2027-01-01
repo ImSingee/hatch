@@ -32,8 +32,14 @@ const sameOrder = (a: readonly Entry[], b: readonly Entry[]) =>
 
 export function createEditedList<T extends Entry>(options: {
   read: () => Promise<T[]>;
-  /** Stores the whole order. */
-  reorder: (ids: string[]) => Promise<unknown>;
+  /** Stores a move: `id` went just before or after `other`, which makes
+   * `order`. */
+  move: (
+    id: string,
+    side: 'before' | 'after',
+    other: string,
+    order: string[],
+  ) => Promise<unknown>;
 }) {
   /** A change of the list, as it shows. */
   type Edit = (list: T[]) => T[];
@@ -155,7 +161,12 @@ export function createEditedList<T extends Entry>(options: {
         async (confirmed) => {
           const order = shown(confirmed);
           if (!sameOrder(order, confirmed))
-            await options.reorder(order.map((entry) => entry.id));
+            await options.move(
+              id,
+              side,
+              other,
+              order.map((entry) => entry.id),
+            );
         },
         { shown },
       );

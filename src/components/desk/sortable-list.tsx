@@ -14,6 +14,25 @@ export type SortableItemControls = {
   move: (delta: -1 | 1) => void;
 };
 
+/** The one move that led to a new order: `id` went beside `otherId`. */
+export type SortableMove = {
+  id: string;
+  side: 'before' | 'after';
+  otherId: string;
+};
+
+/** How `id` got from its place in `from` to the one in `to`; null if it did
+ * not move. */
+function moveOf(id: string, from: string[], to: string[]): SortableMove | null {
+  const at = to.indexOf(id);
+  const was = from.indexOf(id);
+  if (at === was) return null;
+  // Beside the one it went past last.
+  return at < was
+    ? { id, side: 'before', otherId: to[at + 1] }
+    : { id, side: 'after', otherId: to[at - 1] };
+}
+
 /**
  * Returns a new array ordered to match `orderedIds`. Useful for optimistically
  * updating a cached list to a freshly-dragged order. Items whose id is missing
@@ -35,7 +54,8 @@ export function sortByIds<T extends WithId>(
 /**
  * Minimal dependency-free vertical sortable list using native HTML5 drag and
  * drop. Reorders optimistically while dragging and persists the final order via
- * `onReorder` once the drag ends.
+ * `onReorder` once the drag ends. `onReorder` also gets the move itself, for a
+ * list that others may change at the same time.
  *
  * With `handle`, an item drags only from an element carrying
  * `DRAG_HANDLE_ATTRIBUTE` inside it, so the rest of the item (text fields,
@@ -49,7 +69,7 @@ export function SortableList<T extends WithId>({
   handle = false,
 }: {
   items: T[];
-  onReorder: (orderedIds: string[]) => void;
+  onReorder: (orderedIds: string[], move: SortableMove) => void;
   renderItem: (item: T, controls: SortableItemControls) => ReactNode;
   handle?: boolean;
 }) {
@@ -57,7 +77,7 @@ export function SortableList<T extends WithId>({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [armedId, setArmedId] = useState<string | null>(null);
   const dragOrderRef = useRef<string[] | null>(null);
-  const movedRef = useRef(false);
+  const dragFromRef = useRef<string[]>([]);
   const itemOrder = items.map((item) => item.id);
   // The order the last keyboard move submitted, shown until `items` changes
   // (the caller's update can land a tick later); a quick next key press
@@ -88,7 +108,6 @@ export function SortableList<T extends WithId>({
     next.splice(fromIndex, 1);
     next.splice(toIndex, 0, from);
     dragOrderRef.current = next;
-    movedRef.current = true;
     setDragOrder(next);
   };
 
@@ -100,7 +119,8 @@ export function SortableList<T extends WithId>({
     next.splice(index, 1);
     next.splice(target, 0, id);
     setSubmitted({ basedOn: itemsKey, order: next });
-    onReorder(next);
+    const moved = moveOf(id, settledOrder, next);
+    if (moved) onReorder(next, moved);
   };
 
   return (
@@ -129,7 +149,7 @@ export function SortableList<T extends WithId>({
             dragOrderRef.current = settledOrder;
             setDragOrder(settledOrder);
             setDraggingId(item.id);
-            movedRef.current = false;
+            dragFromRef.current = settledOrder;
             e.dataTransfer.effectAllowed = 'move';
             // Firefox requires data to be set for dragging to start.
             e.dataTransfer.setData('text/plain', item.id);
@@ -146,8 +166,9 @@ export function SortableList<T extends WithId>({
             setDragOrder(null);
             setDraggingId(null);
             setArmedId(null);
-            if (movedRef.current && finalOrder) onReorder(finalOrder);
-            movedRef.current = false;
+            const moved =
+              finalOrder && moveOf(item.id, dragFromRef.current, finalOrder);
+            if (moved) onReorder(finalOrder, moved);
           }}
         >
           {renderItem(item, {

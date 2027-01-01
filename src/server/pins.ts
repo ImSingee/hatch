@@ -342,6 +342,44 @@ export async function reorderDashboards(
   return ordered;
 }
 
+/**
+ * Put one dashboard just before or after another in the order the user has by
+ * now, so moves made at the same time on several devices all stay. Returns
+ * every dashboard id in the new order.
+ */
+export async function moveDashboard(
+  userId: string,
+  id: string,
+  side: 'before' | 'after',
+  otherId: string,
+): Promise<string[]> {
+  if (id === otherId)
+    throw new AppError('A dashboard cannot be moved beside itself.', 400);
+  const ordered = await db.transaction(async (tx) => {
+    await lockUserPins(tx, userId);
+    const current = await currentDashboardOrder(tx, userId);
+    const moved = current.find((entry) => entry.id === id);
+    const order = current.filter((entry) => entry.id !== id);
+    const at = order.findIndex((entry) => entry.id === otherId);
+    if (!moved || at < 0)
+      throw new AppError('Dashboard not found.', 404, {
+        code: 'shell.dashboardNotFound',
+      });
+    order.splice(side === 'before' ? at : at + 1, 0, moved);
+    const written = new Set(await writeDashboardOrder(tx, userId, order));
+    // One of them is being deleted: nothing moves.
+    if (!written.has(id) || !written.has(otherId))
+      throw new AppError('Dashboard not found.', 404, {
+        code: 'shell.dashboardNotFound',
+      });
+    // Read back: a dashboard the write skipped because someone is deleting it
+    // stays until that delete commits, at the place it had.
+    return (await readUserDashboards(tx, userId)).map((row) => row.id);
+  });
+  pinsChanged(userId);
+  return ordered;
+}
+
 /** Pin or unpin a dashboard for the user; it keeps its place in their order. */
 export async function setDashboardPinned(
   userId: string,

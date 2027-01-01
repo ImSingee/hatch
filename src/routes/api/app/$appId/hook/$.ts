@@ -94,6 +94,7 @@ export async function handle(
   // authenticated the call.
   const authenticated = await authenticateAppWebhook(
     request,
+    id,
     app.webhookSecret,
   );
   if (!authenticated.ok) return authenticated.response;

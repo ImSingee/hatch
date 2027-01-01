@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -83,6 +83,105 @@ describe.skipIf(!adminUrl)('Dashboard order on PostgreSQL', () => {
       { id: 'd3', pinned: false },
       { id: 'd1', pinned: true },
     ]);
+  });
+
+  it('keeps every move made at the same time', async () => {
+    const { db, schema } = platform;
+    const userId = 'mover';
+    await db
+      .insert(schema.user)
+      .values({ id: userId, name: userId, email: `${userId}@pins.test` });
+    const made = Array.from({ length: 12 }, (_, index) => `m${index}`);
+    await db.insert(schema.dashboards).values(
+      made.map((id, index) => ({
+        id,
+        name: id,
+        createdAt: new Date(2027, 0, index + 1),
+      })),
+    );
+    // Every odd one goes before the even one it follows.
+    await Promise.all(
+      made.flatMap((id, index) =>
+        index % 2
+          ? [pins.moveDashboard(userId, id, 'before', made[index - 1])]
+          : [],
+      ),
+    );
+    expect(
+      (await read.readDashboards(userId))
+        .map((dashboard) => dashboard.id)
+        .filter((id) => made.includes(id)),
+    ).toEqual(made.map((_, index) => made[index % 2 ? index - 1 : index + 1]));
+    await db
+      .delete(schema.dashboards)
+      .where(inArray(schema.dashboards.id, made));
+  });
+
+  it('moves nothing beside a dashboard that is being deleted', async () => {
+    const { db, schema } = platform;
+    const userId = 'beside-gone';
+    await db
+      .insert(schema.user)
+      .values({ id: userId, name: userId, email: `${userId}@pins.test` });
+    const made = ['g0', 'g1', 'g2', 'g3'];
+    await db.insert(schema.dashboards).values(
+      made.map((id, index) => ({
+        id,
+        name: id,
+        createdAt: new Date(2028, 0, index + 1),
+      })),
+    );
+    let outcome: unknown;
+    // The delete holds the row, uncommitted, while the move runs.
+    await db.transaction(async (tx) => {
+      await tx.delete(schema.dashboards).where(eq(schema.dashboards.id, 'g2'));
+      outcome = await pins.moveDashboard(userId, 'g0', 'after', 'g2').then(
+        () => 'moved',
+        (error: { status?: number }) => error.status,
+      );
+    });
+    expect(outcome).toBe(404);
+    expect(
+      (await read.readDashboards(userId))
+        .map((dashboard) => dashboard.id)
+        .filter((id) => made.includes(id)),
+    ).toEqual(['g0', 'g1', 'g3']);
+    await db
+      .delete(schema.dashboards)
+      .where(inArray(schema.dashboards.id, made));
+  });
+
+  it('reports the stored order when a delete of another dashboard is undone', async () => {
+    const { db, schema } = platform;
+    const userId = 'beside-undone';
+    await db
+      .insert(schema.user)
+      .values({ id: userId, name: userId, email: `${userId}@pins.test` });
+    const made = ['r0', 'r1', 'r2', 'r3'];
+    await db.insert(schema.dashboards).values(
+      made.map((id, index) => ({
+        id,
+        name: id,
+        createdAt: new Date(2028, 0, index + 1),
+      })),
+    );
+    let moved: string[] = [];
+    await expect(
+      db.transaction(async (tx) => {
+        await tx
+          .delete(schema.dashboards)
+          .where(eq(schema.dashboards.id, 'r1'));
+        moved = await pins.moveDashboard(userId, 'r3', 'before', 'r2');
+        throw new Error('undo the delete');
+      }),
+    ).rejects.toThrow('undo the delete');
+    expect(moved).toContain('r1');
+    expect(moved).toEqual(
+      (await read.readDashboards(userId)).map((dashboard) => dashboard.id),
+    );
+    await db
+      .delete(schema.dashboards)
+      .where(inArray(schema.dashboards.id, made));
   });
 
   // Only the order where the delete is still in flight is checked. A first
