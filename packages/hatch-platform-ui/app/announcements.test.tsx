@@ -376,9 +376,9 @@ test('draws every body the protocol allows, or its source, and never nothing', a
       shows: '[news]: https://news.example.test/',
     },
     'a rule alone': { body: '***', shows: '***' },
-    // The platform's reader throws on this one.
-    'a comment between two kinds of list': {
-      body: '- <!-- old\n1. Update now',
+    // The platform's reader fails on this one.
+    'a comment left open between two kinds of list': {
+      body: '- > <!-- old\n1. Update now',
       shows: '1. Update now',
     },
   };

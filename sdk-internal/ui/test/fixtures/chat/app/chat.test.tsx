@@ -22,7 +22,8 @@ test('Markdown as copied has the marks of its lists', () => {
       'let a = 1;\n\nb();',
     ].join('\n\n'),
   );
-  expect(markdownAsCopied('- <!--\n\n1. a')).toBe('- <!--\n\n1. a');
+  // NSH's reader fails on it and gives its words.
+  expect(markdownAsCopied('- > <!--\n1. a')).toBe('- > <!-- 1. a');
 });
 
 const log = (app: { texts(): string[] }) =>
@@ -45,7 +46,7 @@ for (const platform of ['macos', 'web'] as const) {
     expect(log(app)).toBe('log:');
     await app.wait(300);
     await app.submit('label:Message');
-    expect(log(app)).toBe('log:plain:Plan');
+    expect(log(app)).toBe('log:plain:Plan nihao');
   });
 }
 
@@ -504,19 +505,19 @@ for (const platform of ['ios', 'macos'] as const) {
 
 test('a reply or a question the Markdown reader cannot show keeps its words', async () => {
   const app = await open('./unreadable.tsx', { platform: 'ios' });
-  const source = '- <!-- old\n1. Update now';
-  // The reader fails on it: the reply, still streaming, and the question.
-  expect(app.texts().filter((text) => text === source)).toHaveLength(2);
+  const source = '- > <!-- old 1. Update now';
+  // The reader fails on it and gives its words: the reply, still streaming, and the question.
+  expect(app.texts().filter((text) => text.startsWith(source))).toHaveLength(2);
   await app.press('label:Show deep');
-  expect(app.texts().some((text) => text.endsWith('> deep'))).toBe(true);
-  // A text that turns out unreadable as it streams in shows its source soon.
+  expect(app.texts().some((text) => text.includes('> deep'))).toBe(true);
+  // A text that turns out unreadable as it streams in shows its words soon.
   await app.press('label:Show definition');
   await app.waitUntil(
-    () => app.texts().filter((text) => text === source).length === 1,
+    () => app.texts().filter((text) => text.startsWith(source)).length === 1,
   );
   await app.press('label:Show fails');
   await app.waitUntil(
-    () => app.texts().filter((text) => text === source).length === 2,
+    () => app.texts().filter((text) => text.startsWith(source)).length === 2,
   );
   // What is not finished may be blank for now: the start of a code block.
   await app.press('label:Show fence');

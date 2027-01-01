@@ -68,9 +68,13 @@ const fills = () => windowSize().width < 640;
 export function SearchPalette(props: SearchPaletteProps): JSX.Element {
   countOverlay(() => props.open);
   const open = computed(() => props.open);
-  /** Filling a narrow iPad window, it starts below its controls. */
-  const clear = () => {
-    const corner = fills() ? windowCorner() : null;
+  /** Filling a narrow iPad window, it starts below its controls. Its maximum
+   * is in points, and only where it does not fill the window: in NSH 0.12.0 a
+   * dialog with one loses its heights in percent (longbridge/nsh#9274, fixed
+   * after it). */
+  const box = () => {
+    if (!fills()) return { maxHeight: windowSize().height * 0.75 };
+    const corner = windowCorner();
     return corner ? { paddingTop: corner.bottom } : undefined;
   };
   return (
@@ -80,8 +84,8 @@ export function SearchPalette(props: SearchPaletteProps): JSX.Element {
       accessibilityLabel={props.label}
       onOpenChange={(event) => props.onOpenChange(event.open)}
       backdropClass={BACKDROP}
-      class={`mx-auto mb-auto mt-24 max-h-[75%] w-full max-w-xl overflow-hidden bg-card shadow-window max-sm:m-0 max-sm:h-full max-sm:max-h-none max-sm:max-w-none max-sm:rounded-none max-sm:pt-[env(safe-area-inset-top)] ${WINDOW}`}
-      style={clear()}
+      class={`mx-auto mb-auto mt-24 w-full max-w-xl overflow-hidden bg-card shadow-window max-sm:m-0 max-sm:h-full max-sm:max-w-none max-sm:rounded-none max-sm:pt-[env(safe-area-inset-top)] ${WINDOW}`}
+      style={box()}
     >
       <InOverlayContext.Provider value>
         {/* Made anew each time: it opens with an empty field. */}

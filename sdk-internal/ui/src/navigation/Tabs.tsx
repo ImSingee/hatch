@@ -85,9 +85,6 @@ export function Panels(props: {
     <Each of={props.items} key={(item) => item.id}>
       {(item) => {
         const shown = () => props.selected() === item().id;
-        // The content function, followed by identity: the App may pass new
-        // item objects with the same `content`, and rebuilding the panel for
-        // each would lose its input and scroll position.
         const content = computed(() => item().content);
         return (
           <If
@@ -108,7 +105,10 @@ export function Panels(props: {
                   }
                 }
               >
-                {content()?.()}
+                {/* Made once: the App may pass new items at any update (a
+                    badge's count), and a panel made again for each would
+                    lose its input and scroll position. */}
+                {untracked(() => content()?.())}
               </ShellScopeContext.Provider>
             </View>
           </If>

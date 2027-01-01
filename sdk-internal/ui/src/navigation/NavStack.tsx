@@ -235,7 +235,9 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
               }}
             >
               <StackOriginContext.Provider value={() => null}>
-                {props.children(route)}
+                {/* Made once: a page made again for what its function read
+                    would lose its input and scroll position. */}
+                {untracked(() => props.children(route))}
               </StackOriginContext.Provider>
             </PageNavContext.Provider>
           </ShellScopeContext.Provider>

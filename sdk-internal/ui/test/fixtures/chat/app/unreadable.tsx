@@ -11,7 +11,7 @@ import {
 /** Texts an Agent can write that NSH's Markdown reader fails on, nests past
  * drawing, or reads as nothing. */
 const TEXTS: Record<string, string> = {
-  fails: '- <!-- old\n1. Update now',
+  fails: '- > <!-- old\n1. Update now',
   comment: '<!-- only a note -->',
   definition: '[a]: https://example.com',
   deep: `${'>'.repeat(200)} deep`,
