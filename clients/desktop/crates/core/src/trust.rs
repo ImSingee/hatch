@@ -62,6 +62,8 @@ impl std::fmt::Display for Unverified {
 }
 
 const STATE_FILE: &str = "nsh-trust.json";
+/// NSH's second copy of it, read when the first is damaged or missing.
+const BACKUP_FILE: &str = "nsh-trust.json.bak";
 const ROOTS_FILE: &str = "roots.json";
 
 /// The instance's material as this run last applied it: what packages
@@ -199,8 +201,8 @@ impl InstanceTrust {
         )
     }
 
-    /// The saved store. One whose state cannot be read as a store (a
-    /// damaged file) starts again empty, which the phone hosts do not do:
+    /// The saved store. One whose state cannot be read as a store (the file
+    /// and NSH's second copy both damaged) starts again empty, which the phone hosts do not do:
     /// the instance's material is applied to it again, and the builds it
     /// had accepted are forgotten, so a rollback is refused again only from
     /// the next build accepted. A file that cannot be read at all fails.
@@ -215,6 +217,12 @@ impl InstanceTrust {
                     self.dir.display()
                 );
                 std::fs::remove_file(&state).map_err(|e| e.to_string())?;
+                match std::fs::remove_file(self.dir.join(BACKUP_FILE)) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                        return Err(e.to_string());
+                    }
+                    _ => {}
+                }
                 TrustStore::open(&self.dir).map_err(|e| e.to_string())
             }
         }
@@ -232,24 +240,30 @@ impl InstanceTrust {
         }
         let failed = |e: &dyn std::fmt::Display| Unverified::Failed(e.to_string());
         let copy = tempfile::tempdir().map_err(|e| failed(&e))?;
-        match std::fs::read(self.dir.join(STATE_FILE)) {
-            Ok(saved) => match serde_json::from_slice::<serde_json::Value>(&saved) {
+        // Both copies NSH keeps, so that it picks here the one it picks for
+        // the saved store.
+        for name in [STATE_FILE, BACKUP_FILE] {
+            let saved = match std::fs::read(self.dir.join(name)) {
+                Ok(saved) => saved,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                // What it holds is unknown: nothing verifies.
+                Err(e) => return Err(failed(&e)),
+            };
+            let saved = match serde_json::from_slice::<serde_json::Value>(&saved) {
                 Ok(mut state) => {
                     if !accepted_builds && let Some(object) = state.as_object_mut() {
                         object.insert("builds".into(), serde_json::json!({}));
                     }
-                    std::fs::write(copy.path().join(STATE_FILE), state.to_string())
-                        .map_err(|e| failed(&e))?;
+                    state.to_string().into_bytes()
                 }
-                // What it revokes is unknown: nothing verifies until the
-                // instance's material is applied again, which starts the
-                // store again (`open_saved`).
-                Err(e) => return Err(failed(&e)),
-            },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            // What it holds is unknown: nothing verifies.
-            Err(e) => return Err(failed(&e)),
+                // Damaged: NSH passes it over for the other copy.
+                Err(_) => saved,
+            };
+            std::fs::write(copy.path().join(name), saved).map_err(|e| failed(&e))?;
         }
+        // With both damaged, what the store revokes is unknown: nothing
+        // verifies until the instance's material is applied again, which
+        // starts the store again (`open_saved`).
         let mut store = TrustStore::open(copy.path()).map_err(|e| failed(&e))?;
         for root in roots {
             store.add_root(root);

@@ -101,7 +101,7 @@ pub enum Refusal {
     /// everything.
     UndeclaredCapabilities,
     /// It declares a capability the host's grant does not allow, at the
-    /// path, or one NSH 0.11.0 would not read whole.
+    /// path, or one NSH 0.12.0 would not read whole.
     ExceedsGrant(String),
 }
 
@@ -248,7 +248,7 @@ pub(crate) mod tests {
 
     pub const VERSION: &str = "0.1.0+hostapi.1.1.30741956de20";
 
-    /// A package laid out as NSH 0.11.0 writes one: `NSHP`, format 2, the
+    /// A package laid out as NSH 0.12.0 writes one: `NSHP`, format 2, the
     /// header's length, the header, the files, a signature.
     pub fn package(header: &str) -> Vec<u8> {
         let mut bytes = b"NSHP\x02\0\0\0".to_vec();
@@ -264,7 +264,7 @@ pub(crate) mod tests {
             "version": VERSION,
             "build": 3,
             "hostApi": { "major": 1, "minor": 1 },
-            "nshVersion": "0.11.0",
+            "nshVersion": "0.12.0",
             "sha256": "A".repeat(64),
             "size": "120",
             "keyId": "k",

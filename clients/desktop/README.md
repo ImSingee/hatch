@@ -1,6 +1,6 @@
 # Hatch desktop host
 
-The Hatch app for macOS and Windows on NSH 0.11.0. One window runs the
+The Hatch app for macOS and Windows on NSH 0.12.0. One window runs the
 platform UI (`packages/hatch-platform-ui`) and answers its host contract
 (`docs/platform-ui-host.md`). It replaced an earlier app built with Tauri,
 called "the Tauri app" below: copies of it may still be installed.
@@ -27,7 +27,7 @@ cd clients/desktop && cargo run -p hatch-desktop
 ```
 
 `pnpm desktop:platform-ui` uses `HATCH_DESKTOP_NSH_BIN`, else
-`~/.nsh-0.11.0/bin/nsh`, else `nsh` on the path, and writes
+`~/.nsh-0.12.0/bin/nsh`, else `nsh` on the path, and writes
 `clients/desktop/target/platform-ui` (or `HATCH_PLATFORM_UI_DIR` for the
 build to read another directory).
 
@@ -240,7 +240,7 @@ and capabilities within the built-in copy's grant), caches it per instance
 under `platform-ui/` with NSH's trust store under `trust/`, and runs it from
 the next start; until then, and whenever one fails, the built-in copy. A
 revocation of the package that runs restarts the engine on the built-in copy
-at once. NSH 0.11.0 reports an engine that failed to start only in its
+at once. NSH 0.12.0 reports an engine that failed to start only in its
 development build, so a package that does not call `hello` within 20 seconds
 counts as not started: its digest is refused and the built-in copy starts. A
 cached file damaged on disk is not a refusal: it is deleted and downloaded

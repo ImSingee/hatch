@@ -6,7 +6,7 @@ import { append, component, element, insert, prop, setup } from 'nsh:rt';
 import { host, mount, nativeComponent, signal } from 'nsh';
 import { Dialog } from 'nsh/base';
 
-target?.('0.11.0');
+target?.('0.12.0');
 setup(null, null, null, null, '{"id":"com.example.outer","name":"outer"}');
 
 const Surface = nativeComponent('HatchAppSurface', { props: ['viewId'] });

@@ -103,7 +103,7 @@ final class BackgroundTaskAnswersTests: XCTestCase {
         let native = runtime == "native"
         let frontend: [String: Any]? = runtime.map {
             [
-                "runtime": $0, "nshVersion": native ? "0.11.0" : NSNull(), "packageBuild": native ? 3 : NSNull(),
+                "runtime": $0, "nshVersion": native ? "0.12.0" : NSNull(), "packageBuild": native ? 3 : NSNull(),
                 "nativeGrants": native ? grants.map { ["capability": $0, "params": [:]] } : [],
             ]
         }

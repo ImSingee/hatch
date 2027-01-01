@@ -34,10 +34,7 @@ final class AccessibilityTreeTests: XCTestCase {
         XCTAssertEqual(tree.reached, Self.reached)
         XCTAssertEqual(tree.names, ["Period", "Soil", "Beds", "Harvest", "Notes", "Empty shed"])
         XCTAssertEqual(tree.namedScrollViews, [])
-        // The table keeps its cells in the tree. VoiceOver still passes them
-        // over: NSH lays them out in views without a size. When it no longer
-        // does, they move to `reached`.
-        XCTAssertEqual(Set(tree.passedOver), ["Crop", "Weight", "Tomato 12"])
+        XCTAssertEqual(tree.passedOver, [])
     }
 
     private static let reached = [
@@ -47,6 +44,7 @@ final class AccessibilityTreeTests: XCTestCase {
         "Beds", "North bed", "South bed",
         "plan.pdf", "Remove plan.pdf",
         "Page 1 of 3", "Page 2 of 3", "Page 3 of 3",
+        "Crop", "Weight", "Tomato 12",
         "West bed",
         "Frost tonight",
         "Nothing here yet",

@@ -10,7 +10,7 @@ user adds an instance, signs in to it and switches between instances
 (see "The instance picker").
 
 The desktop host for macOS and Windows is `clients/desktop` (Rust, NSH
-0.11.0; its README). It serves the picker, device sign-in and sign-out, the
+0.12.0; its README). It serves the picker, device sign-in and sign-out, the
 session check, `url.open`, `theme.changed`, `language.changed` and
 `instances.choose`, answers `@hatch/ui`'s own `hatch.theme.get` and
 `hatch.nav.*` on every engine (as iOS does), and runs the instance's
@@ -665,7 +665,7 @@ the UI shows those widgets itself. A widget reports `widgets.started` when it fi
 tells the host nothing when a module ran. Unlike the web player, where a
 widget shares its App's `Storage`, each placement keeps a `Storage` of its
 own, so what one placement saves does not show in another. No entry would be
-lost if they shared one: NSH 0.11.0 gives the engines of one process that name
+lost if they shared one: NSH 0.12.0 gives the engines of one process that name
 the same directory one set of entries (measured on both phones, by
 `SharedStorageTests` and `SharedStorageTest`, not on the desktop). The host is not
 told when a placement goes, so its `Storage` stays until the instance is
@@ -2798,7 +2798,7 @@ this order:
    `capabilities` before it makes them.
 5. **Capabilities.** The package's signed header is plain JSON with no key
    twice, and the capabilities it declares are within the host's built-in
-   grant as NSH 0.11.0 reads both ("The grant it runs under", "How check 5
+   grant as NSH 0.12.0 reads both ("The grant it runs under", "How check 5
    reads capabilities"). A package whose header is anything else, or that
    declares no capabilities, or more, is refused.
 
@@ -2853,11 +2853,12 @@ dropped root that failed to save still stops the package and keeps it from
 the next start. The refused digests are kept per build of the app (its
 version and a digest of its built-in copy), so a new build checks them
 afresh. The desktop host (`clients/desktop`) does the same, with one
-difference: a trust store whose state file is damaged checks nothing until
-the instance's material is applied again, which starts the store again
-empty. The builds it had accepted are forgotten, so a rollback is refused
+difference: a trust store whose state is damaged in both copies NSH keeps
+(`nsh-trust.json` and `nsh-trust.json.bak`; one good copy is enough) checks
+nothing until the instance's material is applied again, which starts the
+store again empty. The builds it had accepted are forgotten, so a rollback is refused
 again only from the next build accepted. The phone hosts do not start a
-damaged store again. NSH 0.11.0's views report an engine that failed to
+damaged store again. NSH 0.12.0's views report an engine that failed to
 start only in their development build, so the desktop host knows the
 instance's package did not start only by its missing `hello`: one that
 does not call `hello` with a contract major the host serves within 20
@@ -3058,7 +3059,7 @@ scalar), a byte order mark, invalid UTF-8, a lone surrogate, more than 127
 nested containers (`serde_json`'s limit, as NSH reads the header) or
 anything beyond plain JSON is refused, whatever NSH would make of it.
 
-It then compares the declaration with the grant leaf by leaf, as NSH 0.11.0
+It then compares the declaration with the grant leaf by leaf, as NSH 0.12.0
 reads each (`nsh-core` `access.rs`, `Capabilities::parse` and the
 `allows` checks). NSH runs an app with what both its declaration and its
 grant allow, and an empty or absent leaf means nothing in some places and
@@ -3079,7 +3080,7 @@ everything in others:
 | `windows.max`                                                                                                                                                                                                          | any number                                                                                            | the grant has none, or the declaration has one no larger                                                                                                  |
 
 Absent sections `network`, `process` and `fs` grant nothing. A declaration
-NSH 0.11.0 would not read whole is refused at that path: an unknown
+NSH 0.12.0 would not read whole is refused at that path: an unknown
 capability or key (`bluetooth`, `fs.exec`), a value of another type
 (`clipboard: "yes"`, `null`, `windows.max: 1.5`), no object at all, or a
 value NSH's parse refuses. Those are a window kind or level, web view
@@ -3101,7 +3102,7 @@ reads one string as a list of one.
 `packages/hatch-platform-ui/grant-vectors.json` holds the keys NSH reads
 and the vectors all four readers run (TypeScript, Swift, Kotlin and Rust).
 `packages/hatch-nshpkg`'s `tests/platform_ui_grant.rs` checks every
-capability vector against NSH 0.11.0 itself: a vector check 5 covers must
+capability vector against NSH 0.12.0 itself: a vector check 5 covers must
 allow nothing beyond its grant through NSH's own permission checks, one it
 refuses as wider must allow something, and the keys NSH names for an
 unknown one must equal the file's. It also reads every header vector with

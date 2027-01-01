@@ -1662,9 +1662,9 @@ fn native_with(hwnd: HWND) -> Option<Rc<NativeApp>> {
 
 /// NSH tells an App's window that its engine has something for it. The first
 /// time it is the App's first frame: an engine runs the App's code and lays
-/// it out before it says anything (`Driver::start` in nsh-engine 0.11.0), but
+/// it out before it says anything (`Driver::start` in nsh-engine 0.12.0), but
 /// for an error in that code. NSH has no public word for it: what it sends is
-/// its own (`WM_NSH_WAKE` in nsh-platform-windows 0.11.0), at the one release
+/// its own (`WM_NSH_WAKE` in nsh-platform-windows 0.12.0), at the one release
 /// this app is built with, and the tests see that an App shows.
 const WM_NSH_WAKE: u32 = WM_APP + 1;
 
