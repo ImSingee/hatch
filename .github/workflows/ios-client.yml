@@ -11,7 +11,7 @@ name: iOS Client
 
 on:
   push:
-    branches: [master]
+    branches: [master, claude/project-thread-2up14g]
   pull_request:
     branches: [master]
     paths:
