@@ -4,7 +4,7 @@ import { target } from 'nsh:rt';
 import { element, insert, prop, setup } from 'nsh:rt';
 import { mount } from 'nsh';
 
-target?.('0.11.0');
+target?.('0.12.0');
 setup(
   null,
   null,

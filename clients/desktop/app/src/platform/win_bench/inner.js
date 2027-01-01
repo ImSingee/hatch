@@ -4,7 +4,7 @@ import { target } from 'nsh:rt';
 import { bindProp, element, prop, setup } from 'nsh:rt';
 import { host, mount, signal } from 'nsh';
 
-target?.('0.11.0');
+target?.('0.12.0');
 setup(null, null, 'light', null, '{"id":"com.example.inner","name":"inner"}');
 
 mount(() => {

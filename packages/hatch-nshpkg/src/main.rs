@@ -32,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 
-/// The QuickJS bytecode format of the NSH 0.11.0 runtime (that release's
+/// The QuickJS bytecode format of the NSH 0.12.0 runtime (that release's
 /// `nsh_js::BYTECODE_VERSION`). Packages carry bytecode only for this
 /// version; the version of `nsh-package` pins it.
 const BYTECODE_VERSION: &str = "quickjs-ng-0.18.0+d7215b0/bc29/le";

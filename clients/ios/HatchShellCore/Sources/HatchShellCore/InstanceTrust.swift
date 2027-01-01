@@ -212,14 +212,17 @@ public final class InstanceTrust {
                 .appendingPathComponent("hatch-trust-probe-\(UUID().uuidString)", isDirectory: true)
             defer { try? FileManager.default.removeItem(at: copy) }
             try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true)
-            let state = stateDirectory.appendingPathComponent("nsh-trust.json")
-            if let saved = try? Data(contentsOf: state) {
+            // NSH reads its second copy when the first is damaged or missing.
+            for name in ["nsh-trust.json", "nsh-trust.json.bak"] {
+                guard let saved = try? Data(contentsOf: stateDirectory.appendingPathComponent(name)) else { continue }
                 var copied = saved
-                if !acceptedBuilds, var object = try JSONSerialization.jsonObject(with: saved) as? [String: Any] {
+                if !acceptedBuilds,
+                    var object = (try? JSONSerialization.jsonObject(with: saved)) as? [String: Any]
+                {
                     object["builds"] = [String: Any]()
                     copied = try JSONSerialization.data(withJSONObject: object)
                 }
-                try copied.write(to: copy.appendingPathComponent("nsh-trust.json"))
+                try copied.write(to: copy.appendingPathComponent(name))
             }
             let probe = try makeStore(copy)
             for root in roots { try probe.addRoot(root) }

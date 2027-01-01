@@ -803,11 +803,11 @@ class AppSessionsTest {
             assertEquals(expected, code, "$error")
             assertTrue(code in contract)
         }
-        // NSH's words (0.11.0).
+        // NSH's words (0.12.0).
         for (message in
             listOf(
                 "package `dev.hatch.app.x` build 2 is older than build 3",
-                "needs NSH 0.12.0 or newer; the host runs 0.11.0",
+                "needs NSH 0.13.0 or newer; the host runs 0.12.0",
                 "bytecode version 9, which this runtime does not support (a newer runtime does)",
                 "not a valid nsh package: format 3, this runtime reads 1 and 2",
                 "not a valid nsh package: flags 0x2, this runtime knows 0x1",

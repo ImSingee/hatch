@@ -6,7 +6,7 @@ import { append, component, element, insert, prop, setup } from 'nsh:rt';
 import { host, mount, nativeComponent, signal } from 'nsh';
 import { Popover } from 'nsh/base';
 
-target?.('0.11.0');
+target?.('0.12.0');
 setup(null, null, null, null, '{"id":"com.example.ui","name":"ui"}');
 
 const Surface = nativeComponent('HatchAppSurface', { props: ['viewId'] });

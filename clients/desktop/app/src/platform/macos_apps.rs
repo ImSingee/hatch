@@ -2042,7 +2042,7 @@ pub(super) mod tests {
         let code = r#"
 import { target, setup } from 'nsh:rt';
 import { host } from 'nsh';
-target?.('0.11.0');
+target?.('0.12.0');
 setup(null, null, null, null, '{"id":"com.example.water","name":"water"}');
 setTimeout(() => host.call('done', host.params.appAction), 50);
 "#;

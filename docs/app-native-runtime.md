@@ -89,7 +89,7 @@ use the same release and compiler as a deploy.
 ## Toolchain
 
 The platform runs one pinned NSH release, `NSH_VERSION` in
-`src/server/apps/native/nsh-toolchain.ts` (0.11.0). It finds `nsh` at
+`src/server/apps/native/nsh-toolchain.ts` (0.12.0). It finds `nsh` at
 `HATCH_NSH_BIN`, then on `PATH`, `~/.local/bin`, `~/.nsh/bin` and
 `/opt/nsh/bin`, and refuses any binary whose `nsh --version` differs; the
 error says how to install the pinned release. The Docker image installs the
@@ -438,7 +438,7 @@ anything is signed under it. That is a separate, deliberate migration with
 no command. A leaked root key means resetting every shell's trust.
 
 `hatch-nshpkg` (`packages/hatch-nshpkg`) is built on the `nsh-package` crate
-of the pinned release (`=0.11.0`) from the repository's source and
+of the pinned release (`=0.12.0`) from the repository's source and
 `Cargo.lock`, in the Dockerfile's `nshpkg` stage and in CI; locally,
 `pnpm nshpkg:build` puts it in `bin/` (or set `HATCH_NSHPKG_BIN`).
 

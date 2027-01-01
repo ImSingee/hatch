@@ -29,7 +29,7 @@ function drawn(block: Block): boolean {
 }
 
 /** `markdown` as plain text; `null` when it cannot be shown as Markdown:
- * NSH's reader fails on some texts (`- <!--`, then `1. a`) and on what nests
+ * NSH's reader fails on some texts (`- > <!--`, then `1. a`) and on what nests
  * too deep (from about 15 lists or 30 quotes in each other), and reads others
  * as nothing (a comment, a link's definition alone). While it streams in, a
  * text may start as nothing. */

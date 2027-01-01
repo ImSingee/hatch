@@ -235,7 +235,7 @@ const NEWER: ContentNode = {
 };
 
 /** Markdown that NSH's reader fails on. */
-const UNREADABLE = '- <!-- old\n1. Update now';
+const UNREADABLE = '- > <!-- old\n1. Update now';
 
 function App() {
   const params = host.available() ? host.params : {};

@@ -710,7 +710,7 @@ data class FakePackage(
                 build = build,
                 hostApiMajor = hostApi,
                 hostApiMinor = 5,
-                nshVersion = "0.11.0",
+                nshVersion = "0.12.0",
                 sha256 = digest,
                 size = bytes.size,
                 keyId = key,
@@ -728,7 +728,7 @@ class FakeHandle(val key: String) : AutoCloseable {
 }
 
 /**
- * NSH's trust store as far as the host relies on it (as NSH 0.11.0 behaves
+ * NSH's trust store as far as the host relies on it (as NSH 0.12.0 behaves
  * on Android): roots it is given (kept until it closes), a revocation list
  * (newer only) and the builds it accepted, kept in `nsh-trust.json`; opening
  * a package records its build. A refusal is a [PackageRefusedException]; a

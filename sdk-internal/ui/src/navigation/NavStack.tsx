@@ -88,7 +88,7 @@ const uikit = platform.os === 'ios' && platform.version !== '0.0';
  * set right after (an address the App opens at) among them, and every change
  * once UIKit has shown these.
  *
- * A change before that goes wrong in NSH (0.11.0). One that slides never
+ * A change before that goes wrong in NSH (0.12.0). One that slides never
  * ends, and NSH holds every later change back until it does: the stack stays
  * as it is, blank if its page was replaced. One made at once is over for NSH
  * before UIKit has shown it: a page pushed meanwhile waits in UIKit, and NSH
@@ -235,7 +235,9 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
               }}
             >
               <StackOriginContext.Provider value={() => null}>
-                {props.children(route)}
+                {/* Made once: a page made again for what its function read
+                    would lose its input and scroll position. */}
+                {untracked(() => props.children(route))}
               </StackOriginContext.Provider>
             </PageNavContext.Provider>
           </ShellScopeContext.Provider>

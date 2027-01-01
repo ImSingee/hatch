@@ -49,7 +49,7 @@ export const toastsOnPage = (): boolean => hosts().length === 0;
  * True inside a `Dialog`, `Sheet` or the alert dialog. NSH binds Escape to a
  * tooltip as well as to the overlay, so a focused icon button with a tooltip
  * could keep Escape from closing the overlay; controls inside overlays leave
- * their tooltip out. (On the web, NSH 0.11.0 closes the overlay all the same;
+ * their tooltip out. (On the web, NSH 0.12.0 closes the overlay all the same;
  * the desktop engines are not checked.)
  */
 export const InOverlayContext = context(false);

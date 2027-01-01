@@ -195,13 +195,15 @@ class InstanceTrust(
             scratch.mkdirs()
             val copy = Files.createTempDirectory(scratch.toPath(), "trust-probe-").toFile()
             try {
-                if (stateFile.exists()) {
-                    var saved = stateFile.readText()
+                // NSH reads its second copy when the first is damaged or missing.
+                for (state in listOf(stateFile, File(stateDirectory, "${stateFile.name}.bak"))) {
+                    if (!state.exists()) continue
+                    var saved = state.readText()
                     if (!acceptedBuilds) {
-                        val state = Json.parse(saved) as? Map<*, *>
-                        if (state != null) saved = Json.stringify(state + ("builds" to emptyMap<String, Any>()))
+                        val parsed = runCatching { Json.parse(saved) }.getOrNull() as? Map<*, *>
+                        if (parsed != null) saved = Json.stringify(parsed + ("builds" to emptyMap<String, Any>()))
                     }
-                    File(copy, "nsh-trust.json").writeText(saved)
+                    File(copy, state.name).writeText(saved)
                 }
                 val probe = makeStore(copy)
                 try {
