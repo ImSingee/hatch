@@ -15,7 +15,10 @@ import { peopleRequests } from '../core/people';
 import type { Person } from '../core/people';
 import { dateText } from './context';
 import type { Ctx } from './context';
+import { DeskModeContext } from './desk-mode';
+import { UsersCard } from './desk/StatusPages';
 import { createIcons } from './icons';
+import { OnDesk } from './OnDesk';
 import { createRead } from './read';
 import { ReadPage } from './ReadPage';
 import { createRowWork } from './work';
@@ -32,6 +35,7 @@ const personLine = (person: Person) =>
 export function Users(props: { ctx: Ctx }) {
   const requests = peopleRequests(props.ctx.instance);
   const read = createRead(props.ctx, requests.read);
+  const desk = DeskModeContext();
   const work = createRowWork();
   /** What the switch was put to, until the instance has it. */
   const opening = signal<boolean | null>(null);
@@ -52,6 +56,12 @@ export function Users(props: { ctx: Ctx }) {
         await requests.setOpen(open);
         const now = untracked(read.value);
         if (now) read.put({ ...now, open });
+        if (desk())
+          Toast.success(
+            open
+              ? t('web.settings.users.signupEnabled')
+              : t('web.settings.users.signupDisabled'),
+          );
       } finally {
         // One whose answer was lost may have opened it.
         await read.follow();
@@ -83,60 +93,77 @@ export function Users(props: { ctx: Ctx }) {
       failedTitle={t('users.loadFailed')}
     >
       {(value) => (
-        <>
-          <List>
-            <ListItem
-              title={t('users.signUp')}
-              description={t('users.signUpDescription')}
-              wrap
-              control={
-                <Switch
-                  label={t('users.signUp')}
-                  labelHidden
-                  checked={opening() ?? value().open}
-                  disabled={work.busy('')}
-                  onChange={(open) => void setOpen(open)}
-                />
+        <OnDesk
+          desk={() => (
+            <UsersCard
+              people={value}
+              picture={(person) =>
+                pictures.icons()[person.picture ?? ''] ?? null
               }
+              open={opening() ?? value().open}
+              busy={work.busy}
+              onOpen={(open) => void setOpen(open)}
+              onRemove={(person) => void remove(person)}
             />
-          </List>
-          <Section title={t('users.accounts')}>
-            <List
-              items={value().people}
-              getKey={(person) => person.id}
-              renderItem={(person) => (
+          )}
+          else={() => (
+            <>
+              <List>
                 <ListItem
-                  avatar={{
-                    name: person().name,
-                    src: pictures.icons()[person().picture ?? ''] ?? undefined,
-                  }}
-                  title={person().name}
-                  description={personLine(person())}
+                  title={t('users.signUp')}
+                  description={t('users.signUpDescription')}
                   wrap
-                  badge={
-                    person().id === value().ownId
-                      ? { label: t('users.you') }
-                      : undefined
-                  }
-                  disabled={work.busy(person().id)}
-                  actions={
-                    person().id === value().ownId
-                      ? []
-                      : [
-                          {
-                            icon: IconTrash,
-                            label: t('users.removeOne', {
-                              email: person().email,
-                            }),
-                            onPress: () => void remove(person()),
-                          },
-                        ]
+                  control={
+                    <Switch
+                      label={t('users.signUp')}
+                      labelHidden
+                      checked={opening() ?? value().open}
+                      disabled={work.busy('')}
+                      onChange={(open) => void setOpen(open)}
+                    />
                   }
                 />
-              )}
-            />
-          </Section>
-        </>
+              </List>
+              <Section title={t('users.accounts')}>
+                <List
+                  items={value().people}
+                  getKey={(person) => person.id}
+                  renderItem={(person) => (
+                    <ListItem
+                      avatar={{
+                        name: person().name,
+                        src:
+                          pictures.icons()[person().picture ?? ''] ?? undefined,
+                      }}
+                      title={person().name}
+                      description={personLine(person())}
+                      wrap
+                      badge={
+                        person().id === value().ownId
+                          ? { label: t('users.you') }
+                          : undefined
+                      }
+                      disabled={work.busy(person().id)}
+                      actions={
+                        person().id === value().ownId
+                          ? []
+                          : [
+                              {
+                                icon: IconTrash,
+                                label: t('users.removeOne', {
+                                  email: person().email,
+                                }),
+                                onPress: () => void remove(person()),
+                              },
+                            ]
+                      }
+                    />
+                  )}
+                />
+              </Section>
+            </>
+          )}
+        />
       )}
     </ReadPage>
   );

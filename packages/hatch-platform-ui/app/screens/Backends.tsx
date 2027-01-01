@@ -12,6 +12,8 @@ import {
   createBackendActions,
 } from './backend-parts';
 import type { Ctx } from './context';
+import { BackendsCard } from './desk/StatusPages';
+import { OnDesk } from './OnDesk';
 import { createRead } from './read';
 import { ReadPage } from './ReadPage';
 
@@ -49,37 +51,48 @@ export function Backends(props: { ctx: Ctx }) {
         failedTitle={t('backends.loadFailed')}
       >
         {(backends) => (
-          <If
-            when={backends().length > 0}
-            else={
-              <EmptyState
-                icon={IconServer}
-                title={t('backends.emptyTitle')}
-                description={t('backends.emptyDescription')}
+          <OnDesk
+            desk={() => (
+              <BackendsCard
+                ctx={ctx}
+                backends={() => byName(backends())}
+                actions={actions}
               />
-            }
-          >
-            <List
-              items={byName(backends())}
-              getKey={(backend) => backend.id}
-              renderItem={(backend) => (
-                <ListItem
-                  avatar={{
-                    name: backend().name,
-                    shape: 'tile',
-                    colorKey: backend().id,
-                  }}
-                  title={backend().name}
-                  description={backendLine(backend())}
-                  badge={backendBadge(backend())}
-                  menu={backendMenu(backend(), actions, () =>
-                    manage(backend()),
+            )}
+            else={() => (
+              <If
+                when={backends().length > 0}
+                else={
+                  <EmptyState
+                    icon={IconServer}
+                    title={t('backends.emptyTitle')}
+                    description={t('backends.emptyDescription')}
+                  />
+                }
+              >
+                <List
+                  items={byName(backends())}
+                  getKey={(backend) => backend.id}
+                  renderItem={(backend) => (
+                    <ListItem
+                      avatar={{
+                        name: backend().name,
+                        shape: 'tile',
+                        colorKey: backend().id,
+                      }}
+                      title={backend().name}
+                      description={backendLine(backend())}
+                      badge={backendBadge(backend())}
+                      menu={backendMenu(backend(), actions, () =>
+                        manage(backend()),
+                      )}
+                      onPress={() => open.set(backend().id)}
+                    />
                   )}
-                  onPress={() => open.set(backend().id)}
                 />
-              )}
-            />
-          </If>
+              </If>
+            )}
+          />
         )}
       </ReadPage>
       <BackendDialog

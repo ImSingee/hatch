@@ -168,6 +168,10 @@ export const lazyScreens = {
     () => t('executions.title'),
   ),
   Instances: lazy(() => import('./Instances').then((file) => file.Instances)),
+  ManageApp: lazy(
+    () => import('./desk/ManageApp').then((file) => file.ManageApp),
+    () => t('appDetails.title'),
+  ),
   Me: lazy(
     () => import('./Me').then((file) => file.Me),
     () => t('me.title'),

@@ -204,7 +204,7 @@ function Tables(props: {
     <Stack gap="xl" align="stretch">
       <Stack gap="md" align="stretch">
         <Select
-          label={t('dataTables.table')}
+          label={t('web.ops.dataTable.table')}
           options={props.tables().map(({ name, rows }) => ({
             value: name,
             label: name,
@@ -231,7 +231,7 @@ function Tables(props: {
               />
               <Row gap="sm" justify="between">
                 <Button
-                  label={t('dataTables.addRow')}
+                  label={t('web.ops.dataTable.addRow')}
                   icon={IconPlus}
                   onPress={() => open(null)}
                 />
@@ -263,8 +263,8 @@ function Tables(props: {
         size="lg"
         title={({ table, id }) =>
           id === null
-            ? t('dataTables.addTitle', { table })
-            : t('dataTables.editTitle', { table })
+            ? t('web.ops.dataTable.addRowTitle', { table })
+            : t('web.ops.dataTable.editRowTitle', { table })
         }
         description={({ id }) => id ?? t('dataTables.addHint')}
         onClose={() => opened.set(null)}
@@ -303,7 +303,7 @@ function Rows(props: {
       columns={columns()}
       rows={props.page.rows}
       visibleRows={15}
-      empty={t('dataTables.noRows')}
+      empty={t('web.ops.dataTable.noRows')}
       onRowPress={(row) => props.onRow(String(row.id))}
     />
   );
@@ -312,10 +312,12 @@ function Rows(props: {
 /** Reads the row whole, once: what the user writes is compared with what they
  * saw, and a row read again would take their text away. The table's fields
  * come with it: a deployment may have changed them since the page read them. */
-function RowEditor(props: {
+export function RowEditor(props: {
   requests: Requests;
   of: Opened;
   hold: Hold;
+  /** Deleting it is offered elsewhere. */
+  plain?: boolean;
   onWritten: (written: boolean) => void;
   onClose: () => void;
   onChanged: () => void;
@@ -395,7 +397,10 @@ const isTooLarge = (error: unknown) =>
 class RowGoneError extends Error {}
 
 /** Why the table did not take a change. */
-function failureText(error: unknown, what: 'insert' | 'patch' | 'delete') {
+export function rowFailureText(
+  error: unknown,
+  what: 'insert' | 'patch' | 'delete',
+) {
   if (error instanceof RowGoneError) return t('dataTables.rowGone');
   if (what === 'insert' && mayBeDone(error)) return t('dataTables.unsure');
   if (error instanceof UiError)
@@ -446,6 +451,8 @@ function RowForm(props: {
   row: DataRow | null;
   fields: DataField[];
   hold: Hold;
+  /** Deleting it is offered elsewhere. */
+  plain?: boolean;
   onWritten: (written: boolean) => void;
   onClose: () => void;
   onChanged: () => void;
@@ -465,7 +472,7 @@ function RowForm(props: {
       await change();
     } catch (error) {
       if (isCancelled(error)) throw error;
-      throw new Error(failureText(error, what));
+      throw new Error(rowFailureText(error, what));
     } finally {
       working.set(false);
       // Also after a failure: the row may be another one by now.
@@ -479,7 +486,7 @@ function RowForm(props: {
     if (!row || of.id === null)
       return work('insert', async () => {
         await requests.insert(of.table, parsed.row);
-        Toast.success(t('dataTables.added'));
+        Toast.success(t('web.ops.dataTable.rowAdded'));
       });
     const { id } = of;
     const change = rowChange(row, parsed.row, fields);
@@ -487,15 +494,15 @@ function RowForm(props: {
     return work('patch', async () => {
       if (!(await requests.patch(of.table, id, change)))
         throw new RowGoneError();
-      Toast.success(t('dataTables.saved'));
+      Toast.success(t('web.ops.dataTable.rowUpdated'));
     });
   };
   const remove = async (id: string) => {
     if (
       !(await AlertDialog.confirm({
-        title: t('dataTables.deleteTitle'),
+        title: t('web.ops.dataTable.deleteRowTitle'),
         description: t('dataTables.deleteDescription', { id, table: of.table }),
-        confirmLabel: t('dataTables.delete'),
+        confirmLabel: t('web.common.delete'),
         destructive: true,
       }))
     )
@@ -503,12 +510,12 @@ function RowForm(props: {
     try {
       await work('delete', async () => {
         await requests.removeRow(of.table, id);
-        Toast.success(t('dataTables.deleted'));
+        Toast.success(t('web.ops.dataTable.rowDeleted'));
       });
     } catch (error) {
       if (!isCancelled(error))
         Toast.error(
-          t('dataTables.deleteFailed'),
+          t('web.ops.dataTable.deleteFailed'),
           error instanceof Error ? error.message : undefined,
         );
     }
@@ -535,8 +542,8 @@ function RowForm(props: {
       <TextArea
         name="row"
         kind="code"
-        label={t('dataTables.row')}
-        description={t('dataTables.rowHint')}
+        label={t('web.ops.dataTable.rowValue')}
+        description={t('web.ops.dataTable.rowValueDescription')}
         rows={8}
         maxRows={20}
         // oxlint-disable-next-line jsx-a11y/no-autofocus -- a dialog's first field
@@ -551,10 +558,14 @@ function RowForm(props: {
       <Text size="sm" tone="muted">
         {kinds}
       </Text>
-      <Row gap="sm" justify={of.id === null ? 'end' : 'between'} wrap>
-        {of.id === null ? null : (
+      <Row
+        gap="sm"
+        justify={of.id === null || props.plain ? 'end' : 'between'}
+        wrap
+      >
+        {of.id === null || props.plain ? null : (
           <Button
-            label={t('dataTables.delete')}
+            label={t('web.common.delete')}
             kind="danger-tint"
             disabled={working()}
             onPress={() => void remove(of.id as string)}
@@ -562,14 +573,14 @@ function RowForm(props: {
         )}
         <Row gap="sm">
           <Button
-            label={t('dataTables.cancel')}
+            label={t('web.common.cancel')}
             disabled={working()}
             onPress={props.onClose}
           />
           <Button
             type="submit"
             kind="primary"
-            label={of.id === null ? t('dataTables.add') : t('dataTables.save')}
+            label={of.id === null ? t('web.common.add') : t('web.common.save')}
           />
         </Row>
       </Row>

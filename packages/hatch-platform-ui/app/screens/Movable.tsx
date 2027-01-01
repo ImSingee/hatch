@@ -7,7 +7,7 @@ import { View, cleanup, context, platform } from 'nsh';
 import type { JSX } from 'nsh';
 import { signal } from '@hatch/ui';
 
-type Side = 'before' | 'after';
+export type Side = 'before' | 'after';
 type Box = {
   origin: { x: number; y: number };
   size: { width: number; height: number };

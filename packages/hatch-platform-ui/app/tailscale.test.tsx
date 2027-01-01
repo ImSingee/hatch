@@ -79,8 +79,8 @@ async function openPage(
   await app.host.send('hatch.host.link.open', { path: '/settings/tailscale' });
   await app.waitFor(
     locale
-      ? 'text:/^重启后/'
-      : 'text:/^The connection comes back after a restart/',
+      ? 'text:/^Hatch 重启后/'
+      : 'text:/^Hatch restores this connection after a restart/',
   );
   return app;
 }
@@ -113,7 +113,7 @@ test('connects under a new name, and leads to the sign-in once it has a link', a
   expect(opened(app)).toEqual([loginUrl]);
   server.state.status = { ...ON, state: 'connected', origin: PRIVATE };
   await app.waitFor(`text:${PRIVATE}`);
-  expect(app.shows('text:Sign in to Tailscale')).toBe(false);
+  expect(app.shows('text:Finish signing in to Tailscale')).toBe(false);
   expect(app.shows('label:Reconnect')).toBe(false);
 });
 
@@ -217,7 +217,7 @@ test('says that the address in use is closed, though its answer never comes', as
   app.onDialog(() => 'Disconnect');
   await app.press('label:Disconnect');
   await app.waitFor('text:This address is closed');
-  expect(app.shows('text:Could not disconnect')).toBe(false);
+  expect(app.shows('text:Could not update the connection')).toBe(false);
   expect(app.shows('text:Connected')).toBe(false);
   expect(app.shows(`text:${PRIVATE}`)).toBe(false);
   // It was not closed after all: the page says what is so.

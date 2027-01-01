@@ -30,15 +30,10 @@ import type { Instance } from '../core/instance';
 import { oneAtATime } from '../core/promises';
 import type { HostApi } from '../host/api';
 import { errorText, isCancelled } from './context';
+import { LANGUAGE_NAMES } from './language-names';
 import type { LanguageState } from './language-state';
 import { RetryNote } from './RetryNote';
 import { createSignOut } from './sign-out';
-
-/** Each language by its own name, as every language picker shows it. */
-const LANGUAGE_NAMES: Record<Language, string> = {
-  en: 'English',
-  'zh-CN': '简体中文',
-};
 
 /** No language picked, among the picker's options. */
 const DEVICE = 'device';

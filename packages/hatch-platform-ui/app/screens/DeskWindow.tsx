@@ -4,7 +4,6 @@ import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Avatar,
-  Icon,
   IconButton,
   IconMaximize,
   IconMinimize,
@@ -12,12 +11,8 @@ import {
   IconX,
   If,
 } from '@hatch/ui';
-import type { IconTileIcon } from '@hatch/ui';
-
-/** What marks a window: its page's icon, or its App's picture. */
-export type WindowIcon =
-  | { kind: 'page'; icon: typeof IconX }
-  | { kind: 'app'; icon: IconTileIcon };
+import { ColorTile } from './desk/kit';
+import type { WindowIcon } from './desk/windows';
 
 /** The desk: three soft shapes on the theme's ground. */
 export function DeskGround() {
@@ -57,20 +52,23 @@ export function DeskGround() {
   );
 }
 
+export const WINDOW_BAR_HEIGHT = 48;
+
 /** A window's title bar: what it shows, its own tools, and the buttons that
  * minimise, maximise and close it. */
 export function WindowBar(props: {
   title: string;
   icon: WindowIcon;
+  /** After the title, such as a status. */
+  badge?: JSX.Element;
   tools?: JSX.Element;
   /** Only an App goes on running while its window is away. */
   onMinimise?: () => void;
-  minimiseLabel?: string;
   maximized?: boolean;
   /** Not for a window beside another: both are maximized together. */
   onMaximize?: () => void;
   onClose: () => void;
-  closeLabel?: string;
+  closeLabel: string;
 }) {
   const toggle = () => props.onMaximize?.();
   return (
@@ -95,13 +93,12 @@ export function WindowBar(props: {
             decorative
           />
         ) : (
-          <View class="size-6 items-center justify-center rounded-(--radius-xs) bg-surface-pressed">
-            <Icon icon={props.icon.icon} size="sm" />
-          </View>
+          <ColorTile icon={props.icon.icon} color={props.icon.color} />
         )}
         <Text class="min-w-0 shrink truncate text-body font-heading text-foreground">
           {props.title}
         </Text>
+        {props.badge}
       </View>
       {props.tools ? (
         <View class="flex-row items-center gap-1 pr-1.5">{props.tools}</View>
@@ -111,7 +108,11 @@ export function WindowBar(props: {
           icon={IconMinus}
           kind="default"
           size="sm"
-          label={props.minimiseLabel ?? t('windows.minimise')}
+          label={
+            props.onMinimise
+              ? t('web.window.minimise')
+              : t('web.window.minimiseUnavailable')
+          }
           disabled={!props.onMinimise}
           onPress={() => props.onMinimise?.()}
         />
@@ -121,7 +122,9 @@ export function WindowBar(props: {
             kind="default"
             size="sm"
             label={
-              props.maximized ? t('windows.restore') : t('windows.maximize')
+              props.maximized
+                ? t('web.window.restore')
+                : t('web.window.maximize')
             }
             onPress={toggle}
           />
@@ -130,7 +133,7 @@ export function WindowBar(props: {
           icon={IconX}
           kind="default"
           size="sm"
-          label={props.closeLabel ?? t('windows.close')}
+          label={props.closeLabel}
           onPress={props.onClose}
         />
       </View>

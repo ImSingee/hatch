@@ -378,7 +378,7 @@ test('has no secret to make where the App itself checks who calls', async () => 
 test('adds a key, but never over one that is there', async () => {
   const server = instance();
   const app = await openPart(server, 'Keys and values', 'text:greeting');
-  await app.press('label:Add a key');
+  await app.press('label:Add key');
   await app.waitFor('label:Key');
   await app.type('label:Key', 'token');
   await app.type('label:Value', 'other');
@@ -423,7 +423,7 @@ test('says why a key was not saved', async () => {
     body: { code: 'aborted', message: 'KV entry limit reached' },
   };
   const app = await openPart(server, 'Keys and values', 'text:greeting');
-  await app.press('label:Add a key');
+  await app.press('label:Add key');
   await app.type('label:Key', 'color');
   await app.type('label:Value', 'red');
   await app.press('label:Add');
@@ -487,11 +487,11 @@ test('takes a value whose saving was not answered for its own', async () => {
   expect(server.keyChanges()).toHaveLength(2);
   // The same for a new one.
   server.state.lost.push('QueryAppKv set');
-  await app.press('label:Add a key');
+  await app.press('label:Add key');
   await app.waitFor('label:Key');
   await app.type('label:Key', 'pin');
   await app.type('label:Value', '1234');
-  await app.press('label:Secret');
+  await app.press('label:/^Secret —/');
   await app.press('label:Add');
   await app.waitFor('text:/did not answer|went wrong/');
   await app.waitUntil(() => app.enabled('label:Add'));

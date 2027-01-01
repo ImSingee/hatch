@@ -14,8 +14,9 @@ import type {
   Kind,
   Match,
   Route,
-  SourceType,
 } from '../core/notification-settings';
+import { Choice } from './desk/Choice';
+import { DeskModeContext } from './desk-mode';
 import { errorText } from './context';
 import type { Ctx } from './context';
 import type { Read } from './read';
@@ -141,8 +142,24 @@ const typeGroup = (type: string): string => {
 
 /** Destinations to choose from, by type. The app made for one App takes part
  * in no group and no route. */
+/** What a sort of destination is called. */
+export function typeName(type: string): string {
+  switch (type) {
+    case 'device':
+      return t('web.notifications.destinationType.device');
+    case 'webhook':
+      return t('web.notifications.destinationType.webhook');
+    case 'app':
+      return t('web.notifications.destinationType.app');
+    default:
+      return type;
+  }
+}
+
 export const destinationOptions = (
   destinations: readonly Destination[],
+  /** With its type in the name, without headings. */
+  typed = false,
 ): SelectOption[] =>
   ['device', 'webhook', 'app', null].flatMap((type) =>
     destinations
@@ -157,9 +174,14 @@ export const destinationOptions = (
           value: one.id,
           label: app
             ? t('delivery.onlyAppOption', { name: one.name, app })
-            : one.name,
+            : typed
+              ? t('web.notifications.routes.targetOption', {
+                  name: one.name,
+                  type: typeName(one.type),
+                })
+              : one.name,
           disabled: Boolean(app),
-          group: typeGroup(one.type),
+          group: typed ? undefined : typeGroup(one.type),
         };
       }),
   );
@@ -198,7 +220,7 @@ export function matchName({ sources }: Delivery, match: Match): string {
     }
   };
   const named = kindsFrom(sources, match).find((one) => one.kind === kind);
-  return `${source()} · ${kind === null ? t('delivery.anyKind') : (named?.name ?? kind)}`;
+  return `${source()} · ${kind === null ? t('delivery.anyKind') : named ? kindLabel(named) : kind}`;
 }
 
 /** Chooses any of them. No id and no kind can be this. */
@@ -220,9 +242,10 @@ export function MatchFields(props: {
     );
     props.onChange(known ? next : { ...next, kind: null });
   };
+  const windows = DeskModeContext();
   return (
-    <Stack gap="lg" align="stretch">
-      <Select
+    <Stack gap={windows() ? 'md' : 'lg'} align="stretch">
+      <Choice
         label={props.label}
         options={[
           { value: 'any', label: t('delivery.anywhere') },
@@ -230,9 +253,7 @@ export function MatchFields(props: {
           { value: 'channel', label: t('delivery.aChannel') },
         ]}
         value={props.match.sourceType}
-        onChange={(value) =>
-          value && change({ sourceType: value as SourceType, sourceId: null })
-        }
+        onChange={(sourceType) => change({ sourceType, sourceId: null })}
       />
       {props.match.sourceType === 'any' ? null : (
         <Select

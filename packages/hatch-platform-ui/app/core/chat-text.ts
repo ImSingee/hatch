@@ -39,6 +39,8 @@ export function rowText(item: ChatItem, words: ChatWords): string {
         .join('\n');
     case 'app':
       return words.app(item.appId) ?? '';
+    case 'deployed':
+      return item.apps.map((app) => words.app(app) ?? app).join('\n');
     // While it runs its time counts on: what was read of it is soon wrong.
     case 'work':
       return item.phase === 'running' ? '' : words.work(item);

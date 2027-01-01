@@ -304,7 +304,7 @@ test('moves a dashboard while another is being deleted', async () => {
   await manage(app, 'Garden');
   state.late.DeleteDashboard = 800;
   await choose(app, 'Kitchen', 'Delete');
-  await app.waitFor('text:Delete “Kitchen”?');
+  await app.waitFor('text:Delete dashboard');
   await app.waitUntil(() => !app.shows('text:Move up'));
   await app.press('text:Delete');
   await app.waitUntil(() => sent(app, 'DeleteDashboard').length === 1);
@@ -348,7 +348,7 @@ test('renames, describes, pins and deletes, and the Desk follows at once', async
   await choose(app, 'Kitchen stores', 'Pin');
   await app.waitUntil(() => sent(app, 'SetDashboardPinned').length === 1);
   await choose(app, 'Garden', 'Delete');
-  await app.waitFor('text:Delete “Garden”?');
+  await app.waitFor('text:Delete dashboard');
   // The menu has closed: the dialog's Delete is the only one.
   await app.waitUntil(() => !app.shows('text:Move up'));
   await app.press('text:Delete');

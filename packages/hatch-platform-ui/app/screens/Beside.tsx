@@ -76,6 +76,8 @@ export type DeskFrame = {
   view: () => DeskView;
   /** How wide the window in front is while it is alone. */
   front: () => number;
+  /** How tall it is then, at most; `null`: as tall as the stage. */
+  height: () => number | null;
   /** Under everything: the desk's ground. */
   ground: () => JSX.Element;
   /** Above the windows, and below the title bar of the one in front. */
@@ -105,6 +107,7 @@ export function BesideLayout(props: {
   const shown = () => props.split() !== null;
   const view = () => (desk.on() ? desk.view() : null);
   /** Over a maximized window the bar waits above the edge, for a mouse. */
+  const fitted = () => (shown() || !desk.on() ? null : desk.height());
   const edge = () => view() === 'maximized' && platform.desktop;
   const framed = () => view() === 'window' || view() === 'maximized';
   const width = () =>
@@ -133,8 +136,12 @@ export function BesideLayout(props: {
         }}
       >
         <View
-          class={`${shown() || framed() ? '' : 'flex-1'} ${frame()}`}
-          style={shown() || framed() ? { width: width() } : undefined}
+          class={`${shown() || framed() ? '' : 'flex-1'} ${frame()} ${fitted() === null ? '' : 'max-h-full self-start'}`}
+          style={
+            shown() || framed()
+              ? { width: width(), height: fitted() ?? undefined }
+              : undefined
+          }
         >
           <If when={framed()}>{untracked(desk.titleBar)}</If>
           <PaneLayout

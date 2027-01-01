@@ -14,7 +14,8 @@ const FILE = HERE.slice(HERE.lastIndexOf('/') + 1);
 const FOLDER = HERE.slice(0, HERE.lastIndexOf('/'));
 
 /** What a chat with no messages says, once it is read. */
-const EMPTY = 'text:Describe the App you want, or what to change in one.';
+const EMPTY =
+  'text:Ask the Agent to create a tracker, a notes app, a dashboard — anything. It will scaffold, build, and deploy it for you.';
 
 /** One chat, `c1`; `session` answers its read. */
 async function chatOn(

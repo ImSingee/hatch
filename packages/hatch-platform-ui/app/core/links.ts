@@ -266,6 +266,25 @@ export function appPartPlace(fragment: string): AppPartPlace | null {
   }
 }
 
+/** The other sections of the window a desk shows an App's details in: no
+ * pages of their own elsewhere. */
+const MANAGE_SECTIONS = [
+  'overview',
+  'home-screen',
+  'theme',
+  'backend',
+  'database',
+  'storage',
+  'tasks',
+] as const;
+export type ManageSection = AppPart | (typeof MANAGE_SECTIONS)[number];
+
+/** The section of it a fragment names, if any. */
+export const manageSection = (fragment: string): ManageSection | null =>
+  appPartPlace(fragment)?.part ??
+  MANAGE_SECTIONS.find((one) => one === fragment) ??
+  null;
+
 /** A page about an App's tasks. */
 export type TasksPage =
   | { name: 'tasks' }
@@ -290,6 +309,17 @@ export function tasksPath(slug: string, page: TasksPage): string {
       return `${tasks}/runs/${encodeURIComponent(page.runId)}`;
   }
 }
+
+/** Where the page that manages an App is, for `Ctx.showsAt`: the same one
+ * whichever of its sections shows. */
+export const managePlace = (
+  app: string,
+  slug: string,
+  section?: ManageSection | null,
+): { path: string; of: string } => ({
+  path: managePath(slug) + (section ? `#${section}` : ''),
+  of: `details:${app}`,
+});
 
 /** Where the page is, for `Ctx.showsAt`: the same one while the App, known by
  * `app` here, is renamed and while the runs of another task are listed. */
@@ -330,7 +360,13 @@ export type LinkTarget =
    * of one App do. */
   | { kind: 'app'; slug: string; route: string; appId?: string }
   /** The App's details, or the page of one part of them. */
-  | { kind: 'appDetails'; slug: string; place?: AppPartPlace }
+  | {
+      kind: 'appDetails';
+      slug: string;
+      place?: AppPartPlace;
+      /** Another section of the page that has them all. */
+      section?: ManageSection;
+    }
   | { kind: 'appTasks'; slug: string; page: TasksPage }
   /** The runs of the tasks of all Apps. */
   | { kind: 'executions' }
@@ -410,10 +446,12 @@ export function linkTarget(path: string, origin: string): LinkTarget | null {
       }
       if (count === 3 && third === 'manage') {
         const place = appPartPlace(hash);
+        const section = place ? null : manageSection(hash);
         return {
           kind: 'appDetails',
           slug: second,
           ...(place ? { place } : {}),
+          ...(section ? { section } : {}),
         };
       }
       if (third === 'tasks') {

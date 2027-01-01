@@ -210,8 +210,8 @@ async function openTables(
   return app;
 }
 const write = async (app: App, row: Json) => {
-  await app.clear('label:Row');
-  await app.type('label:Row', JSON.stringify(row));
+  await app.clear('label:Row value');
+  await app.type('label:Row value', JSON.stringify(row));
 };
 
 test('edits the whole row, and sends only what is different', async () => {
@@ -220,8 +220,8 @@ test('edits the whole row, and sends only what is different', async () => {
   // The list has only the start of the note, and says so.
   expect(app.shows('text:/^sun sun .*…$/')).toBe(true);
   await app.press('text:Bed 1');
-  await app.waitFor('label:Row');
-  expect(app.value('label:Row')).toContain(LONG);
+  await app.waitFor('label:Row value');
+  expect(app.value('label:Row value')).toContain(LONG);
   await write(app, { title: 'Bed 1b' });
   await app.press('label:Save');
   await app.waitFor('text:Bed 1b');
@@ -246,8 +246,8 @@ test('edits the whole row, and sends only what is different', async () => {
 test('opens a row on a phone, its buttons in view under a long text', async () => {
   const app = await openTables(instance(), 'android');
   await app.press('text:Bed 1');
-  await app.waitFor('label:Row');
-  expect(app.value('label:Row')).toContain(LONG);
+  await app.waitFor('label:Row value');
+  expect(app.value('label:Row value')).toContain(LONG);
   const save = app.layout('label:Save');
   expect(save && save.y + save.height <= 844).toBe(true);
 });
@@ -256,7 +256,7 @@ test('takes no more text for a row that is being saved', async () => {
   const server = instance();
   const app = await openTables(server);
   await app.press('text:Bed 1');
-  await app.waitFor('label:Row');
+  await app.waitFor('label:Row value');
   await write(app, { title: 'Bed 1b' });
   let answer = () => {};
   server.state.held = new Promise((done) => {
@@ -264,38 +264,38 @@ test('takes no more text for a row that is being saved', async () => {
   });
   await app.press('label:Save');
   await app.waitUntil(() => server.sent('mutate').length === 1);
-  expect(app.enabled('label:Row')).toBe(false);
+  expect(app.enabled('label:Row value')).toBe(false);
   answer();
   await app.waitUntil(() => !app.shows('role:dialog'));
   // It can be written again after a failure.
   server.state.held = null;
   server.state.refuse = { status: 409, body: { code: 'aborted' } };
   await app.press('text:Bed 2');
-  await app.waitFor('label:Row');
+  await app.waitFor('label:Row value');
   await write(app, { title: 'Bed 1b' });
   await app.press('label:Save');
   await app.waitUntil(
-    () => app.enabled('label:Row') && app.shows('role:alert'),
+    () => app.enabled('label:Row value') && app.shows('role:alert'),
   );
 });
 
 test('sends nothing for what is no row or no change', async () => {
   const server = instance();
   const app = await openTables(server);
-  await app.press('label:Add a row');
-  await app.waitFor('label:Row');
-  await app.clear('label:Row');
-  await app.type('label:Row', '{"title": ');
+  await app.press('label:Add row');
+  await app.waitFor('label:Row value');
+  await app.clear('label:Row value');
+  await app.type('label:Row value', '{"title": ');
   await app.press('label:Add');
   await app.waitFor('text:This is not valid JSON.');
-  await app.clear('label:Row');
-  await app.type('label:Row', '[1]');
+  await app.clear('label:Row value');
+  await app.type('label:Row value', '[1]');
   await app.press('label:Add');
   await app.waitFor('text:/^A row is a JSON object/');
   await app.press('label:Cancel');
   await app.waitUntil(() => !app.shows('role:dialog'));
   await app.press('text:Bed 2');
-  await app.waitFor('label:Row');
+  await app.waitFor('label:Row value');
   await app.press('label:Save');
   await app.waitUntil(() => !app.shows('role:dialog'));
   expect(server.sent('mutate')).toEqual([]);
@@ -304,8 +304,8 @@ test('sends nothing for what is no row or no change', async () => {
 test('names the field that is wrong, before anything is sent', async () => {
   const server = instance();
   const app = await openTables(server);
-  await app.press('label:Add a row');
-  await app.waitFor('label:Row');
+  await app.press('label:Add row');
+  await app.waitFor('label:Row value');
   const wrong: [Json, string][] = [
     [{ note: 'x' }, '“title” needs a value.'],
     [{ title: null }, '“title” needs a value.'],
@@ -355,23 +355,23 @@ test('keeps what was written when the row went meanwhile', async () => {
   const server = instance();
   const app = await openTables(server);
   await app.press('text:Bed 2');
-  await app.waitFor('label:Row');
+  await app.waitFor('label:Row value');
   server.state.rows.splice(1, 1);
   await write(app, { title: 'Mine', note: null });
   await app.press('label:Save');
   await app.waitFor('text:This row is not there any more');
-  expect(app.value('label:Row')).toContain('Mine');
+  expect(app.value('label:Row value')).toContain('Mine');
 });
 
 test('deletes a row only once confirmed', async () => {
   const server = instance();
   const app = await openTables(server);
   await app.press('text:Bed 1');
-  await app.waitFor('label:Row');
-  await app.press('label:Delete the row');
-  await app.waitFor('text:Delete this row?');
+  await app.waitFor('label:Row value');
+  await app.press('label:Delete');
+  await app.waitFor('text:Delete row?');
   expect(server.sent('mutate')).toEqual([]);
-  await app.press('label:Delete the row >> nth=0');
+  await app.press('label:Delete >> nth=0');
   await app.waitUntil(() => !app.shows('text:Bed 1'));
   expect(server.state.rows.map((row) => row.id)).toEqual(['row2', 'row3']);
 });
@@ -422,13 +422,13 @@ test('Refresh reads the rows again, and the history once it is open', async () =
 test('says that a row may be there already when the answer was lost', async () => {
   const server = instance();
   const app = await openTables(server);
-  await app.press('label:Add a row');
-  await app.waitFor('label:Row');
+  await app.press('label:Add row');
+  await app.waitFor('label:Row value');
   await write(app, { title: 'Bed 9' });
   server.state.lose = true;
   await app.press('label:Add');
   await app.waitFor('text:/may be there already/');
-  expect(app.value('label:Row')).toContain('Bed 9');
+  expect(app.value('label:Row value')).toContain('Bed 9');
   expect(server.sent('mutate')).toHaveLength(1);
   // Nor is a proxy's 503 the instance's word that its tables are busy.
   server.state.lose = false;
@@ -436,7 +436,7 @@ test('says that a row may be there already when the answer was lost', async () =
   await write(app, { title: 'Bed 10' });
   await app.press('label:Add');
   await app.waitUntil(() => server.sent('mutate').length === 2);
-  await app.waitUntil(() => app.enabled('label:Row'));
+  await app.waitUntil(() => app.enabled('label:Row value'));
   expect(app.shows('text:/may be there already/')).toBe(true);
 });
 
@@ -450,7 +450,7 @@ test('takes the fields of a table as they are when a row opens', async () => {
   };
   server.state.rows[1].size = 4;
   await app.press('text:Bed 2');
-  await app.waitFor('label:Row');
+  await app.waitFor('label:Row value');
   await write(app, { title: 'Bed 2', note: null, size: 5 });
   await app.press('label:Save');
   await app.waitUntil(() => !app.shows('role:dialog'));
@@ -464,10 +464,10 @@ test('goes a page back when the last row of a later page is deleted', async () =
   const app = await openTables(server);
   await app.press('label:Next page');
   await app.press('text:Bed 3');
-  await app.waitFor('label:Row');
-  await app.press('label:Delete the row');
-  await app.waitFor('text:Delete this row?');
-  await app.press('label:Delete the row >> nth=0');
+  await app.waitFor('label:Row value');
+  await app.press('label:Delete');
+  await app.waitFor('text:Delete row?');
+  await app.press('label:Delete >> nth=0');
   await app.waitFor('text:Bed 1');
   expect(app.enabled('label:Previous page')).toBe(false);
 });
@@ -475,8 +475,8 @@ test('goes a page back when the last row of a later page is deleted', async () =
 test('says why the tables take no change now', async () => {
   const server = instance();
   const app = await openTables(server);
-  await app.press('label:Add a row');
-  await app.waitFor('label:Row');
+  await app.press('label:Add row');
+  await app.waitFor('label:Row value');
   await write(app, { title: 'x' });
   const add = async (status: number, code: string, text: string) => {
     server.state.refuse = { status, body: { code, message: '' } };
@@ -488,10 +488,10 @@ test('says why the tables take no change now', async () => {
   await add(409, 'aborted', '/names a row that does not exist/');
   await app.press('label:Cancel');
   await app.press('text:Bed 1');
-  await app.waitFor('label:Delete the row');
-  await app.press('label:Delete the row');
-  await app.waitFor('text:Delete this row?');
-  await app.press('label:Delete the row >> nth=0');
+  await app.waitFor('label:Delete');
+  await app.press('label:Delete');
+  await app.waitFor('text:Delete row?');
+  await app.press('label:Delete >> nth=0');
   await app.waitFor('text:Other rows still refer to this one.');
 });
 

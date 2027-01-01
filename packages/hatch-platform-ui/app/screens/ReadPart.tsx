@@ -1,8 +1,9 @@
 import type { JSX } from 'nsh';
-import { If, Section, Skeleton, Stack } from '@hatch/ui';
+import { If, Skeleton, Stack } from '@hatch/ui';
 import { errorText } from './context';
 import type { Read } from './read';
 import { RetryNote } from './RetryNote';
+import { SettingsSection } from './desk/settings';
 
 type ReadBodyProps<T> = {
   read: Read<T>;
@@ -25,7 +26,7 @@ export function ReadPart<T>(
   },
 ) {
   return (
-    <Section
+    <SettingsSection
       title={props.title}
       description={props.description}
       actions={props.actions}
@@ -33,7 +34,7 @@ export function ReadPart<T>(
       <ReadBody read={props.read} failedTitle={props.failedTitle}>
         {props.children}
       </ReadBody>
-    </Section>
+    </SettingsSection>
   );
 }
 

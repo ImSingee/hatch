@@ -1,21 +1,21 @@
 /** The notification settings' iOS push keys. */
-import { signal, untracked } from 'nsh';
+import { View, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
   Button,
   Checkbox,
+  Icon,
+  IconAlertCircle,
   IconFile,
   IconKey,
   IconPencil,
-  IconPlus,
   IconTrash,
   If,
   List,
   ListItem,
   Menu,
   Row,
-  Section,
   Stack,
   Text,
   TextField,
@@ -34,6 +34,12 @@ import type {
 } from '../core/notification-settings';
 import { pickText } from '../host/picker';
 import type { DeliverySection } from './delivery-parts';
+import { KeysTable } from './desk/delivery';
+import { FieldPair } from './desk/kit';
+import { Words } from './desk/parts';
+import { AddButton } from './desk/AddButton';
+import { SettingsSection } from './desk/settings';
+import { OnDesk } from './OnDesk';
 import { EditForm, EditWindow } from './EditWindow';
 import type { Edit } from './EditWindow';
 
@@ -69,8 +75,12 @@ function deleteText({ devices: all, devicesWithout: without }: ApnsKey) {
     : t('delivery.deleteKeySome.other', { count, total });
 }
 
+const overriddenText = ({ overridden }: DefaultApnsKey) =>
+  overridden.production || overridden.sandbox
+    ? t('delivery.overridden', { environments: environments(overridden) })
+    : null;
+
 function defaultLines(key: DefaultApnsKey): string {
-  const { overridden } = key;
   return [
     [
       key.builtIn
@@ -79,8 +89,7 @@ function defaultLines(key: DefaultApnsKey): string {
       environments(key),
       devices(key.devices),
     ].join(' · '),
-    (overridden.production || overridden.sandbox) &&
-      t('delivery.overridden', { environments: environments(overridden) }),
+    overriddenText(key),
     key.error && t('delivery.keyError', { error: key.error }),
   ]
     .filter((line) => line)
@@ -94,7 +103,7 @@ export function PushKeys(props: DeliverySection) {
     const sure = await AlertDialog.confirm({
       title: t('delivery.deleteKeyTitle', { topic: key.topic }),
       description: deleteText(key),
-      confirmLabel: t('delivery.deleteKey'),
+      confirmLabel: t('web.common.delete'),
       destructive: true,
     });
     if (sure)
@@ -102,7 +111,7 @@ export function PushKeys(props: DeliverySection) {
         key.id,
         t('delivery.deleteFailed'),
         () => control.requests.keys.remove(key.id),
-        t('delivery.deleted'),
+        t('web.notifications.apns.deleted'),
       );
   };
   const menu = (key: ApnsKey): MenuEntry[] => [
@@ -113,65 +122,92 @@ export function PushKeys(props: DeliverySection) {
     },
     {
       icon: IconTrash,
-      label: t('delivery.deleteKey'),
+      label: t('web.common.delete'),
       destructive: true,
       onSelect: () => void remove(key),
     },
   ];
   return (
-    <Section
+    <SettingsSection
       title={t('delivery.keys')}
       description={t('delivery.keysText')}
       actions={
-        <Button
-          size="sm"
-          icon={IconPlus}
+        <AddButton
           label={t('delivery.addKey')}
           onPress={() => editing.set({ of: null })}
         />
       }
     >
-      <List>
-        <ListItem
-          icon={IconKey}
-          title={value().defaultKey.topic ?? t('delivery.defaultKey')}
-          description={defaultLines(value().defaultKey)}
-          wrap
-          badge={
-            value().defaultKey.error
-              ? { label: t('delivery.problem'), tone: 'warning' }
-              : { label: t('delivery.defaultKey') }
-          }
-        />
-      </List>
-      <If when={value().keys.length > 0}>
-        <List
-          items={value().keys}
-          getKey={({ id }) => id}
-          renderItem={(key) => (
-            <ListItem
-              icon={IconKey}
-              title={key().topic}
-              description={[
-                t('delivery.keyLine', {
-                  team: key().teamId,
-                  key: key().keyId,
-                }),
-                [environments(key()), devices(key().devices)].join(' · '),
-              ].join('\n')}
-              wrap
-              disabled={control.work.busy(key().id)}
-              menu={menu(key())}
-              control={
-                <Menu
-                  label={t('delivery.menu', { name: key().topic })}
-                  items={menu(key())}
-                />
-              }
-            />
-          )}
-        />
-      </If>
+      <OnDesk
+        desk={() => (
+          <View class="gap-4 self-stretch">
+            <If when={value().defaultKey.error}>
+              {(error) => (
+                <View class="flex-row gap-3 self-stretch rounded-(--radius-md) bg-danger-tint px-4 py-3">
+                  <Icon icon={IconAlertCircle} size="lg" tone="danger" />
+                  <View class="min-w-0 flex-1">
+                    <Words>{t('delivery.keyError', { error: error() })}</Words>
+                  </View>
+                </View>
+              )}
+            </If>
+            <If when={!value().defaultKey.error || value().keys.length > 0}>
+              <KeysTable
+                defaultKey={value().defaultKey}
+                rows={value().keys}
+                environments={environments}
+                overridden={overriddenText(value().defaultKey)}
+                menu={menu}
+              />
+            </If>
+          </View>
+        )}
+        else={() => (
+          <>
+            <List>
+              <ListItem
+                icon={IconKey}
+                title={value().defaultKey.topic ?? t('delivery.defaultKey')}
+                description={defaultLines(value().defaultKey)}
+                wrap
+                badge={
+                  value().defaultKey.error
+                    ? { label: t('delivery.problem'), tone: 'warning' }
+                    : { label: t('delivery.defaultKey') }
+                }
+              />
+            </List>
+            <If when={value().keys.length > 0}>
+              <List
+                items={value().keys}
+                getKey={({ id }) => id}
+                renderItem={(key) => (
+                  <ListItem
+                    icon={IconKey}
+                    title={key().topic}
+                    description={[
+                      t('delivery.keyLine', {
+                        team: key().teamId,
+                        key: key().keyId,
+                      }),
+                      [environments(key()), devices(key().devices)].join(' · '),
+                    ].join('\n')}
+                    wrap
+                    disabled={control.work.busy(key().id)}
+                    menu={menu(key())}
+                    control={
+                      <Menu
+                        label={t('delivery.menu', { name: key().topic })}
+                        items={menu(key())}
+                      />
+                    }
+                  />
+                )}
+              />
+            </If>
+          </>
+        )}
+      />
       <EditWindow
         of={editing}
         unsaved={control.unsaved}
@@ -185,7 +221,7 @@ export function PushKeys(props: DeliverySection) {
           <KeyForm control={control} value={value} replacing={of} edit={edit} />
         )}
       </EditWindow>
-    </Section>
+    </SettingsSection>
   );
 }
 
@@ -261,8 +297,12 @@ function KeyForm(
         const save = () =>
           control.requests.keys.save(replacing?.id ?? null, untracked(draft));
         return replacing
-          ? control.save(save, t('delivery.saved'))
-          : control.add(save, t('delivery.addUnsure'), t('delivery.saved'));
+          ? control.save(save, t('web.notifications.apns.replaced'))
+          : control.add(
+              save,
+              t('delivery.addUnsure'),
+              t('web.notifications.apns.added'),
+            );
       }}
     >
       {replacing ? null : (
@@ -295,22 +335,26 @@ function KeyForm(
         </Row>
         <Problem text={said('file')} />
       </Stack>
-      <TextField
-        kind="code"
-        label={t('delivery.keyId')}
-        value={draft().keyId}
-        error={said('keyId')}
-        maxLength={10}
-        onChange={(keyId) => change({ keyId: keyId.toUpperCase() })}
-      />
-      <TextField
-        kind="code"
-        label={t('delivery.teamId')}
-        value={draft().teamId}
-        error={said('teamId')}
-        maxLength={10}
-        onChange={(teamId) => change({ teamId: teamId.toUpperCase() })}
-      />
+      <FieldPair>
+        <TextField
+          kind="code"
+          placeholder="ABC123DEFG"
+          label={t('delivery.keyId')}
+          value={draft().keyId}
+          error={said('keyId')}
+          maxLength={10}
+          onChange={(keyId) => change({ keyId: keyId.toUpperCase() })}
+        />
+        <TextField
+          kind="code"
+          placeholder="DEF123GHIJ"
+          label={t('delivery.teamId')}
+          value={draft().teamId}
+          error={said('teamId')}
+          maxLength={10}
+          onChange={(teamId) => change({ teamId: teamId.toUpperCase() })}
+        />
+      </FieldPair>
       <Stack gap="sm" align="stretch">
         <Text weight="strong">{t('delivery.environments')}</Text>
         <Text size="sm" tone="muted">

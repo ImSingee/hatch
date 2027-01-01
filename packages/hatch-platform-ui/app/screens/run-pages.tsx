@@ -27,8 +27,9 @@ const PAGE = 50;
 export function createRunPages<T extends TaskRun>(
   ctx: Ctx,
   read: (page: PageRequest, stop: AbortSignal) => Promise<PageAnswer<T>>,
+  size = PAGE,
 ): Paged<T> {
-  const runs = createPaged(read, PAGE);
+  const runs = createPaged(read, size);
   cleanup(runs.dispose);
   whileShown(ctx, runs.reload, () =>
     readAgainIn(runs.items().some(isActiveRun)),

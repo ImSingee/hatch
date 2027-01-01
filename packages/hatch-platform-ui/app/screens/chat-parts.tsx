@@ -19,6 +19,7 @@ import {
   IconRefresh,
   IconSend,
   IconSettings,
+  IconSparkles,
   IconButton,
   IconX,
   If,
@@ -42,6 +43,7 @@ import type {
   ThinkingLevel,
 } from '../core/types';
 import type { ChatState } from './chat-state';
+import { DeskModeContext } from './desk-mode';
 import { chatErrorText } from './context';
 import type { Ctx } from './context';
 import { levelOf, sameModel, searchModels } from './models-state';
@@ -61,6 +63,7 @@ const MAX_MESSAGE = 50_000;
  */
 export function EnvCard(props: { chat: ChatState; item: () => EnvItem }) {
   const { chat } = props;
+  const desk = DeskModeContext();
   const item = props.item;
   const typed = () => chat.envDrafts()[item().requestId];
   // Only what was chosen or typed here counts: a variable named like a
@@ -146,7 +149,11 @@ export function EnvCard(props: { chat: ChatState; item: () => EnvItem }) {
                 disabled={sending()}
               />
               <Switch
-                label={t('chat.env.keepPrivate', { key: variable().key })}
+                label={
+                  desk()
+                    ? t('web.agent.env.keepPrivate')
+                    : t('chat.env.keepPrivate', { key: variable().key })
+                }
                 description={
                   isPrivate(variable().key, variable().secret)
                     ? t('chat.env.privateDescription')
@@ -170,14 +177,23 @@ export function EnvCard(props: { chat: ChatState; item: () => EnvItem }) {
             : t('chat.env.summaryPrivate', counts())}
         </Text>
         <Row justify="end" wrap>
+          <If when={!desk()}>
+            <Button
+              label={t('chat.env.decline')}
+              kind="subtle"
+              disabled={sending()}
+              onPress={() => void decline()}
+            />
+          </If>
           <Button
-            label={t('chat.env.decline')}
-            kind="subtle"
-            disabled={sending()}
-            onPress={() => void decline()}
-          />
-          <Button
-            label={t('chat.env.save')}
+            label={
+              desk()
+                ? t('web.agent.env.submit', {
+                    variables: counts().variables,
+                    shared: shared(),
+                  })
+                : t('chat.env.save')
+            }
             kind="primary"
             loading={sending()}
             onPress={save}
@@ -595,6 +611,7 @@ export function ModelMenu(props: {
   chat: Pick<ChatState, 'model' | 'pick' | 'report'>;
 }) {
   const { ctx, chat } = props;
+  const desk = DeskModeContext();
   const search = signal('');
   void ctx.models.load().catch(() => undefined);
   const current = computed(() => {
@@ -620,6 +637,51 @@ export function ModelMenu(props: {
     );
     const { shown, known, level } = current();
     const entries: MenuEntry[] = [];
+    if (desk()) {
+      // By provider, each model with the levels it offers.
+      let provider: string | null = null;
+      for (const model of models) {
+        if (model.providerId !== provider) {
+          provider = model.providerId;
+          entries.push({ heading: model.providerName });
+        }
+        const inUse = sameModel(model, shown);
+        const pick = (thinkingLevel: ThinkingLevel | undefined) =>
+          chat.pick({
+            providerId: model.providerId,
+            modelId: model.modelId,
+            thinkingLevel,
+          });
+        entries.push(
+          model.thinkingLevels.length > 0
+            ? {
+                label: model.name,
+                checked: inUse,
+                items: [
+                  { heading: t('web.agent.model.thinking') },
+                  ...model.thinkingLevels.map((choice) => ({
+                    label: LEVEL_LABEL[choice](),
+                    note:
+                      choice === model.defaultThinkingLevel &&
+                      !(inUse && choice === level)
+                        ? t('web.agent.model.defaultLevel')
+                        : undefined,
+                    checked: inUse && choice === level,
+                    onSelect: () => pick(choice),
+                  })),
+                ],
+              }
+            : {
+                label: model.name,
+                checked: inUse,
+                onSelect: () => pick(model.defaultThinkingLevel ?? undefined),
+              },
+        );
+      }
+      if (models.length === 0)
+        entries.push({ heading: t('web.agent.model.noMatch') });
+      return entries;
+    }
     // A search is for a model: the level of the one in use steps aside.
     if (known && level && !search().trim())
       entries.push(
@@ -688,6 +750,7 @@ export function ModelMenu(props: {
     <If when={(ctx.models.catalog()?.models.length ?? 0) > 0}>
       <Menu
         trigger="button"
+        icon={desk() ? IconSparkles : undefined}
         label={label()}
         items={items()}
         search={{

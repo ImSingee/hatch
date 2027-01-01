@@ -4,6 +4,7 @@
  * page that asked for it. A browser asks before it goes with it.
  */
 import { cleanup, computed, effect, signal, untracked } from 'nsh';
+import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Button,
@@ -21,6 +22,7 @@ import {
 } from '@hatch/ui';
 import { mayBeDone } from '../core/errors';
 import type { Ctx } from './context';
+import { DeskModeContext } from './desk-mode';
 
 /** The texts are asked for as they show: the language may change. */
 export type Once = {
@@ -32,6 +34,8 @@ export type Once = {
   copyFailed: () => string;
   /** How to use it, under it. */
   more?: () => { label: string; text: string; code?: boolean }[];
+  /** The same as a desk shows it. */
+  desk?: { title: () => string; body: (ctx: Ctx) => JSX.Element };
 };
 
 /** The first one shows; the others wait for its Done. */
@@ -97,6 +101,8 @@ function copying(copy: Ctx['host']['copy'], text: () => string) {
 export function ShownOnce(props: { ctx: Ctx }) {
   const { copy } = props.ctx.host;
   const { copied, press } = copying(copy, () => shown()?.value ?? '');
+  const windows = DeskModeContext();
+  const desk = () => (windows() ? shown()?.desk : undefined);
   props.ctx.holdsUnsaved(() => asked() > 0 || shown() !== null);
   cleanup(() => waiting.set([]));
   return (
@@ -106,11 +112,11 @@ export function ShownOnce(props: { ctx: Ctx }) {
         if (!open) done();
       }}
       locked
-      title={shown()?.title() ?? ''}
-      description={shown()?.description()}
+      title={(desk() ?? shown())?.title() ?? ''}
+      description={desk() ? undefined : shown()?.description()}
       actions={
         <>
-          {copy ? (
+          {copy && !desk() ? (
             <Button
               icon={copied() ? IconCheck : IconCopy}
               label={(copied() ? shown()?.copied() : shown()?.copy()) ?? ''}
@@ -121,19 +127,26 @@ export function ShownOnce(props: { ctx: Ctx }) {
         </>
       }
     >
-      <Stack gap="md" align="stretch">
-        <Text mono selectable>
-          {shown()?.value ?? ''}
-        </Text>
-        <If when={copied() === false}>
-          <Text size="sm" tone="danger">
-            {shown()?.copyFailed() ?? ''}
-          </Text>
-        </If>
-        <Each of={shown()?.more?.() ?? []} key="index">
-          {(part) => <UsePart part={part} copy={copy} />}
-        </Each>
-      </Stack>
+      <If
+        when={desk()}
+        else={
+          <Stack gap="md" align="stretch">
+            <Text mono selectable>
+              {shown()?.value ?? ''}
+            </Text>
+            <If when={copied() === false}>
+              <Text size="sm" tone="danger">
+                {shown()?.copyFailed() ?? ''}
+              </Text>
+            </If>
+            <Each of={shown()?.more?.() ?? []} key="index">
+              {(part) => <UsePart part={part} copy={copy} />}
+            </Each>
+          </Stack>
+        }
+      >
+        {(look) => untracked(look).body(props.ctx)}
+      </If>
     </Dialog>
   );
 }

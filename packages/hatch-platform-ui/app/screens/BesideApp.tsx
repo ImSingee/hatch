@@ -2,7 +2,7 @@ import { View, computed, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import { DeskModeContext } from './desk-mode';
 import { WindowBar } from './DeskWindow';
-import type { WindowIcon } from './DeskWindow';
+import type { WindowIcon } from './desk/windows';
 import type { JSX } from 'nsh';
 import {
   If,
@@ -80,9 +80,8 @@ export function BesideApp(props: {
                   icon={props.icon(app())}
                   tools={untracked(() => props.tools(app()))}
                   onMinimise={props.hide}
-                  minimiseLabel={t('apps.hideBeside', { name: name() })}
                   onClose={close}
-                  closeLabel={t('apps.closeBeside', { name: name() })}
+                  closeLabel={t('web.window.closeNamed', { name: name() })}
                 />
               </If>
               <Detail

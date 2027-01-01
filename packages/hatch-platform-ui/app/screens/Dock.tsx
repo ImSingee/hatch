@@ -4,18 +4,20 @@
  * With a mouse it waits below the edge (`createReveal`); on touch it has a row
  * of its own.
  */
-import { Text, View, platform, untracked } from 'nsh';
+import { Scroll, Text, View, platform, untracked } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Avatar,
   Each,
-  IconInfoCircle,
+  IconSettings,
+  IconApps,
+  IconArrowLeft,
+  IconArrowRight,
   IconLayoutSidebar,
   IconPencil,
   IconPin,
-  IconPlus,
   IconSparkles,
   IconX,
   If,
@@ -39,12 +41,14 @@ export type RunningApp = { app: AppSummary; route: string };
 
 const TILE = 'size-10 rounded-(--radius-md)';
 const ITEM =
-  'w-13 items-center gap-1.25 rounded-(--radius-md) pt-1 focus-visible:outline-2 focus-visible:outline-ring';
+  'items-center gap-1.25 rounded-(--radius-md) pt-1 focus-visible:outline-2 focus-visible:outline-ring';
 
 /** One tile: what it opens, its name, and a mark while it runs. */
 function DockTile(props: {
   name: string;
   running?: boolean;
+  /** Its page shows. */
+  current?: boolean;
   named: boolean;
   onPress: () => void;
   children?: JSX.Element;
@@ -52,7 +56,7 @@ function DockTile(props: {
   return (
     <Tooltip label={props.name}>
       <BaseButton
-        class={ITEM}
+        class={`${ITEM} ${props.named ? 'w-16' : 'w-13'}`}
         accessibilityLabel={
           props.running ? t('dock.running', { name: props.name }) : props.name
         }
@@ -67,12 +71,19 @@ function DockTile(props: {
           </Text>
         </If>
         <View
-          class={`size-1 rounded-full ${props.running ? 'bg-primary' : ''}`}
+          class={`size-1 rounded-full ${props.running || props.current ? 'bg-primary' : ''}`}
         />
       </BaseButton>
     </Tooltip>
   );
 }
+
+/** A line over the entries of a menu that says what they are. */
+const heading = (label: string): MenuEntry => ({
+  label,
+  disabled: true,
+  onSelect: () => undefined,
+});
 
 const DOTS = ['bg-tile-1', 'bg-tile-3', 'bg-tile-5', 'bg-tile-7'];
 
@@ -90,6 +101,7 @@ export function Dock(props: {
   quit: (app: AppSummary) => void;
   manage: (slug: string) => void;
   allApps: () => void;
+  allAppsShown: () => boolean;
   newApp: () => void;
   reveal: Reveal;
 }) {
@@ -120,55 +132,61 @@ export function Dock(props: {
   const failed = (title: string) => (error: unknown) =>
     void Toast.error(title, errorText(error));
 
+  const pin = (appId: string) => {
+    pins
+      .pin(appId)
+      .then(
+        () => Toast.success(t('web.dock.pinned')),
+        failed(t('desk.pins.pinFailed')),
+      );
+  };
+  const moved = (work: Promise<void>) => {
+    work.catch(failed(t('desk.pins.moveFailed')));
+  };
+
   /** The Apps to pin, and below them those to pin once more. */
   const adding = (): MenuEntry[] => {
     const pinned = new Set(list().map((pin) => pin.appId));
     const apps = shownApps(pins.apps(), {}).filter(canOpen);
-    const entry = (app: AppSummary, pick: () => void) => ({
-      label: app.name,
-      onSelect: pick,
-    });
-    const fresh = apps
-      .filter((app) => !pinned.has(app.id))
-      .map((app) =>
-        entry(app, () => {
-          pins.pin(app.id).catch(failed(t('desk.pins.pinFailed')));
-        }),
-      );
-    const again = apps
-      .filter((app) => pinned.has(app.id))
-      .map((app) =>
-        entry(app, () => {
+    const fresh = apps.filter((app) => !pinned.has(app.id));
+    const again = apps.filter((app) => pinned.has(app.id));
+    if (apps.length === 0)
+      return [
+        heading(
+          pins.appsRead()
+            ? t('web.dock.noDeployedApps')
+            : t('web.common.loading'),
+        ),
+      ];
+    return [
+      ...(fresh.length > 0 ? [heading(t('web.dock.pinDeployed'))] : []),
+      ...fresh.map((app) => ({
+        label: app.name,
+        icon: IconApps,
+        onSelect: () => pin(app.id),
+      })),
+      ...(again.length > 0 ? [heading(t('web.dock.addShortcut'))] : []),
+      ...again.map((app) => ({
+        label: app.name,
+        icon: IconApps,
+        onSelect: () => {
           // One more pin is there to have a name and a page of its own.
           pins
             .pinAgain(app.id)
             .then(editor.edit, failed(t('desk.pins.pinFailed')));
-        }),
-      );
-    if (fresh.length + again.length === 0)
-      return [
-        {
-          label: pins.appsRead() ? t('dock.noApps') : t('common.loading'),
-          disabled: true,
-          onSelect: () => undefined,
         },
-      ];
-    return [
-      ...fresh,
-      ...(again.length > 0
-        ? [
-            ...(fresh.length > 0 ? ['separator' as const] : []),
-            { label: t('desk.pins.againTitle'), icon: IconPlus, items: again },
-          ]
-        : []),
+      })),
     ];
   };
   const always = (): MenuEntry[] => [
-    { label: t('dock.addApp'), icon: IconPin, items: adding() },
+    { label: t('web.dock.addAnApp'), icon: IconApps, items: adding() },
     {
-      label: t('dock.newWithAgent'),
+      label: t('web.dock.newWithAgent'),
       icon: IconSparkles,
-      onSelect: props.newApp,
+      onSelect: () => {
+        Toast.show({ title: t('web.dock.createHint'), tone: 'info' });
+        props.newApp();
+      },
     },
   ];
   /** What a tile's menu offers of its App where it runs, or could. */
@@ -179,7 +197,7 @@ export function Dock(props: {
       ...(beside
         ? [
             {
-              label: t('apps.openBeside'),
+              label: t('web.dock.openBeside'),
               icon: IconLayoutSidebar,
               onSelect: beside,
             },
@@ -188,7 +206,7 @@ export function Dock(props: {
       ...(now
         ? [
             {
-              label: t('dock.quit'),
+              label: t('web.dock.quit'),
               icon: IconX,
               onSelect: () => props.quit(now.app),
             },
@@ -196,23 +214,48 @@ export function Dock(props: {
         : []),
     ];
   };
+  /** A finger drags nothing here: its menu moves a pin. */
+  const moving = (pin: PinnedApp): MenuEntry[] => {
+    if (platform.desktop || list().length < 2) return [];
+    const at = list().findIndex((one) => one.id === pin.id);
+    return [
+      {
+        label: t('desk.pins.moveBack'),
+        icon: IconArrowLeft,
+        disabled: at <= 0,
+        onSelect: () => moved(pins.movePin(pin.id, -1)),
+      },
+      {
+        label: t('desk.pins.moveOn'),
+        icon: IconArrowRight,
+        disabled: at === list().length - 1,
+        onSelect: () => moved(pins.movePin(pin.id, 1)),
+      },
+    ];
+  };
   const menuOf = (pin: PinnedApp): MenuEntry[] => [
     ...session(pin.appId),
+    ...moving(pin),
     {
-      label: t('desk.pins.edit'),
+      label: t('web.common.edit'),
       icon: IconPencil,
       onSelect: () => editor.edit(pin),
     },
     {
-      label: t('desk.pins.unpin'),
+      label: t('web.dock.unpin'),
       icon: IconPin,
       onSelect: () => {
-        pins.unpin(pin.id).catch(failed(t('desk.pins.unpinFailed')));
+        pins
+          .unpin(pin.id)
+          .then(
+            () => Toast.success(t('web.dock.unpinned')),
+            failed(t('desk.pins.unpinFailed')),
+          );
       },
     },
     {
-      label: t('desk.pins.details'),
-      icon: IconInfoCircle,
+      label: t('web.common.manage'),
+      icon: IconSettings,
       onSelect: () => props.manage(pin.appSlug),
     },
     'separator',
@@ -243,139 +286,144 @@ export function Dock(props: {
       class="max-w-full flex-row items-start gap-1 rounded-(--radius-window) border border-hairline bg-surface-dock px-4 pb-1 pt-2.5 shadow-dock backdrop-blur-xl"
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- NSH has no list element; the role is its list.
       role="list"
-      accessibilityLabel={t('dock.label')}
+      accessibilityLabel={t('web.dock.label')}
     >
-      <Each of={list()} key={(pin) => pin.id}>
-        {(pin) => {
-          const app = () => pins.apps().find((one) => one.id === pin().appId);
-          return (
-            <Movable
-              kind="dock-pin"
-              along="across"
-              id={untracked(pin).id}
-              onPlace={(id, side) => {
-                pins
-                  .placePin(id, side, untracked(pin).id)
-                  .catch(failed(t('desk.pins.moveFailed')));
-              }}
-            >
-              <TriggerMenu
-                context
-                header={title(pin().label)}
-                items={menuOf(pin())}
-                onOpenChange={onMenu}
-                trigger={
-                  <View>
-                    <DockTile
-                      name={pin().label}
-                      running={open(pin())}
-                      named={props.named()}
-                      onPress={() => props.openApp(pinTarget(pin(), list()))}
-                    >
-                      {picture({
-                        name: app()?.name ?? pin().label,
-                        src: src(app()),
-                        colorKey: pin().appId,
-                      })}
-                    </DockTile>
-                  </View>
-                }
-              />
-            </Movable>
-          );
-        }}
-      </Each>
-      <If when={pins.pins() !== null && list().length === 0}>
+      {/* All Apps stays in reach at its end. */}
+      <Scroll
+        horizontal
+        scrollbar={false}
+        class="-mt-1 min-w-0 shrink grow-0"
+        contentClass="flex-row items-start gap-1 pt-1"
+      >
+        <Each of={list()} key={(pin) => pin.id}>
+          {(pin) => {
+            const app = () => pins.apps().find((one) => one.id === pin().appId);
+            return (
+              <Movable
+                kind="dock-pin"
+                along="across"
+                id={untracked(pin).id}
+                onPlace={(id, side) => {
+                  moved(pins.placePin(id, side, untracked(pin).id));
+                }}
+              >
+                <TriggerMenu
+                  context
+                  header={title(pin().label)}
+                  items={menuOf(pin())}
+                  onOpenChange={onMenu}
+                  trigger={
+                    <View>
+                      <DockTile
+                        name={pin().label}
+                        running={open(pin())}
+                        named={props.named()}
+                        onPress={() => props.openApp(pinTarget(pin(), list()))}
+                      >
+                        {picture({
+                          name: app()?.name ?? pin().label,
+                          src: src(app()),
+                          colorKey: pin().appId,
+                        })}
+                      </DockTile>
+                    </View>
+                  }
+                />
+              </Movable>
+            );
+          }}
+        </Each>
+        <If when={pins.pins() !== null && list().length === 0}>
+          <TriggerMenu
+            items={always()}
+            onOpenChange={onMenu}
+            trigger={
+              <View
+                class={`${TILE} mx-1.5 mt-1 items-center justify-center border border-dashed border-control-border hover:bg-surface-hover`}
+                accessibilityLabel={t('web.dock.addApp')}
+              >
+                <Text class="text-control text-muted-foreground">+</Text>
+              </View>
+            }
+          />
+        </If>
+        <If when={others().length > 0}>
+          <View class="mx-1 mt-1 h-10 w-px bg-hairline" />
+        </If>
+        <Each of={others()} key={({ app }) => app.id}>
+          {(one) => (
+            <TriggerMenu
+              context
+              header={title(one().app.name)}
+              onOpenChange={onMenu}
+              items={[
+                ...session(one().app.id),
+                {
+                  label: t('web.dock.pin'),
+                  icon: IconPin,
+                  onSelect: () => pin(untracked(one).app.id),
+                },
+                {
+                  label: t('web.common.manage'),
+                  icon: IconSettings,
+                  onSelect: () => props.manage(untracked(one).app.slug),
+                },
+                'separator',
+                ...always(),
+              ]}
+              trigger={
+                <View>
+                  <DockTile
+                    name={one().app.name}
+                    running
+                    named={props.named()}
+                    onPress={() => {
+                      const { app } = untracked(one);
+                      props.openApp({
+                        appId: app.id,
+                        slug: app.slug,
+                        route: '',
+                        resume: true,
+                      });
+                    }}
+                  >
+                    {picture({
+                      name: one().app.name,
+                      src: src(one().app),
+                      colorKey: one().app.id,
+                    })}
+                  </DockTile>
+                </View>
+              }
+            />
+          )}
+        </Each>
+      </Scroll>
+      <If when={list().length > 0}>
         <TriggerMenu
+          context
           items={always()}
           onOpenChange={onMenu}
           trigger={
-            <View
-              class={`${TILE} mx-1.5 mt-1 items-center justify-center border border-dashed border-control-border hover:bg-surface-hover`}
-              accessibilityLabel={t('dock.addApp')}
-            >
-              <Text class="text-control text-muted-foreground">+</Text>
+            <View>
+              <DockTile
+                name={t('web.nav.allApps')}
+                named={props.named()}
+                current={props.allAppsShown()}
+                onPress={props.allApps}
+              >
+                <View
+                  class={`${TILE} flex-row flex-wrap content-center items-center justify-center gap-1 px-2 bg-card shadow-card`}
+                >
+                  <Each of={DOTS}>
+                    {(dot) => <View class={`size-2.5 rounded-full ${dot()}`} />}
+                  </Each>
+                </View>
+              </DockTile>
             </View>
           }
         />
       </If>
-      <If when={others().length > 0}>
-        <View class="mx-1 mt-1 h-10 w-px bg-hairline" />
-      </If>
-      <Each of={others()} key={({ app }) => app.id}>
-        {(one) => (
-          <TriggerMenu
-            context
-            header={title(one().app.name)}
-            onOpenChange={onMenu}
-            items={[
-              ...session(one().app.id),
-              {
-                label: t('dock.pin'),
-                icon: IconPin,
-                onSelect: () => {
-                  pins
-                    .pin(untracked(one).app.id)
-                    .catch(failed(t('desk.pins.pinFailed')));
-                },
-              },
-              {
-                label: t('desk.pins.details'),
-                icon: IconInfoCircle,
-                onSelect: () => props.manage(untracked(one).app.slug),
-              },
-              'separator',
-              ...always(),
-            ]}
-            trigger={
-              <View>
-                <DockTile
-                  name={one().app.name}
-                  running
-                  named={props.named()}
-                  onPress={() => {
-                    const { app } = untracked(one);
-                    props.openApp({
-                      appId: app.id,
-                      slug: app.slug,
-                      route: '',
-                      resume: true,
-                    });
-                  }}
-                >
-                  {picture({
-                    name: one().app.name,
-                    src: src(one().app),
-                    colorKey: one().app.id,
-                  })}
-                </DockTile>
-              </View>
-            }
-          />
-        )}
-      </Each>
-      <TriggerMenu
-        context
-        items={always()}
-        onOpenChange={onMenu}
-        trigger={
-          <View>
-            <DockTile
-              name={t('windows.allApps')}
-              named={props.named()}
-              onPress={props.allApps}
-            >
-              <View
-                class={`${TILE} flex-row flex-wrap content-center items-center justify-center gap-1 px-2 bg-card shadow-card`}
-              >
-                <Each of={DOTS}>
-                  {(dot) => <View class={`size-2.5 rounded-full ${dot()}`} />}
-                </Each>
-              </View>
-            </DockTile>
-          </View>
-        }
-      />
     </View>
   );
 

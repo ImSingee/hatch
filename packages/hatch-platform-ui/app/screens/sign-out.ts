@@ -10,23 +10,25 @@ import { errorText } from './context';
  * its `session.changed` before it says it could not sign out. */
 const SIGNED_OUT_WAIT_MS = 30_000;
 
-/** `description`: what the user is asked before it, under "Sign out?". Call
- * it while the screen is made. */
+/** `description`: what the user is asked before it, under "Sign out?"; `null`
+ * does not ask, as the React UI. Call it while the screen is made. */
 export function createSignOut(
   signOut: NonNullable<HostApi['signOut']>,
-  description: () => string,
+  description: (() => string) | null,
 ): { ask: () => Promise<void>; busy: () => boolean } {
   const controller = new AbortController();
   cleanup(() => controller.abort());
   const signingOut = signal(false);
   const ask = async () => {
     if (signingOut()) return;
-    const sure = await AlertDialog.confirm({
-      title: t('me.signOutTitle'),
-      description: description(),
-      confirmLabel: t('me.signOut'),
-      destructive: true,
-    });
+    const sure =
+      !description ||
+      (await AlertDialog.confirm({
+        title: t('me.signOutTitle'),
+        description: description(),
+        confirmLabel: t('me.signOut'),
+        destructive: true,
+      }));
     // Another user signed in while it asked: this screen is gone, and the
     // host's sign-out would end their session.
     if (!sure || controller.signal.aborted) return;

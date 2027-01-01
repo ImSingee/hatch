@@ -1,17 +1,21 @@
 /** What Hatch opens on, and how long an App left keeps running. */
-import { cleanup, computed, effect, signal, untracked } from 'nsh';
+import { View, cleanup, computed, effect, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
+  Button,
   Card,
   If,
   Menu,
   NumberField,
+  Row,
   Select,
   Stack,
   Text,
   TextField,
+  Toast,
 } from '@hatch/ui';
 import type { SelectOption } from '@hatch/ui';
+import type { MessageMode } from '../core/account';
 import {
   BACKGROUND_MINUTES,
   HOMEPAGE_PAGES,
@@ -23,7 +27,11 @@ import type {
   HomepageSettings,
   HomepageTarget,
 } from '../core/own-account';
+import { errorText } from './context';
 import type { Ctx } from './context';
+import { DeskModeContext } from './desk-mode';
+import { Segments } from './desk/kit';
+import { OnDesk } from './OnDesk';
 import { ReadPart } from './ReadPart';
 import { createRead } from './read';
 import { SaveLine } from './SaveLine';
@@ -208,6 +216,7 @@ export function Homepage(props: { ctx: Ctx }) {
             <SaveLine
               setting={setting}
               label={t('account.homepage.save')}
+              done={t('web.homepage.saved')}
               invalid={gone()}
             />
           </Stack>
@@ -221,6 +230,7 @@ const { min, max } = BACKGROUND_MINUTES;
 
 export function BackgroundApps(props: { ctx: Ctx }) {
   const { instance } = props.ctx;
+  const desk = DeskModeContext();
   const read = createRead(props.ctx, (stop) =>
     instance.backgroundMinutes(stop),
   );
@@ -237,33 +247,133 @@ export function BackgroundApps(props: { ctx: Ctx }) {
       value === null || !Number.isInteger(value) || value < min || value > max
     );
   };
+  const save = async () => {
+    await minutes.save();
+    const error = untracked(minutes.failed);
+    if (error) Toast.error(t('account.background.failed'), errorText(error));
+    else Toast.success(t('web.settings.backgroundApps.saved'));
+  };
   return (
     <ReadPart
-      title={t('account.background.title')}
-      description={t('account.background.description')}
+      title={
+        desk()
+          ? t('web.settings.backgroundApps.title')
+          : t('account.background.title')
+      }
+      description={
+        desk()
+          ? t('web.settings.backgroundApps.description')
+          : t('account.background.description')
+      }
       read={read}
       failedTitle={t('account.background.loadFailed')}
     >
       {() => (
-        <Stack gap="lg" align="stretch">
-          <NumberField
-            label={t('account.background.label')}
-            unit={t('account.background.unit')}
-            value={minutes.value()}
-            onChange={minutes.edit}
-            error={
-              invalid()
-                ? t('account.background.range', { min, max })
-                : undefined
-            }
-          />
-          <SaveLine
-            setting={minutes}
-            label={t('account.background.save')}
-            invalid={invalid()}
-          />
-        </Stack>
+        <OnDesk
+          desk={() => (
+            <Row gap="sm" align="start">
+              <View style={{ width: 176 }}>
+                <NumberField
+                  label={t('web.settings.backgroundApps.title')}
+                  labelHidden
+                  unit={t('account.background.unit')}
+                  value={minutes.value()}
+                  onChange={minutes.edit}
+                  error={
+                    minutes.value() !== null && invalid()
+                      ? t('account.background.range', { min, max })
+                      : undefined
+                  }
+                />
+              </View>
+              <Button
+                label={t('web.common.save')}
+                loading={minutes.saving()}
+                disabled={!minutes.changed() || invalid()}
+                onPress={() => void save()}
+              />
+            </Row>
+          )}
+          else={() => (
+            <Stack gap="lg" align="stretch">
+              <NumberField
+                label={t('account.background.label')}
+                unit={t('account.background.unit')}
+                value={minutes.value()}
+                onChange={minutes.edit}
+                error={
+                  invalid()
+                    ? t('account.background.range', { min, max })
+                    : undefined
+                }
+              />
+              <SaveLine
+                setting={minutes}
+                label={t('account.background.save')}
+                invalid={invalid()}
+              />
+            </Stack>
+          )}
+        />
       )}
+    </ReadPart>
+  );
+}
+
+/** How a message sent while the Agent works is delivered. */
+export function AgentMessages(props: { ctx: Ctx }) {
+  const { instance } = props.ctx;
+  const read = createRead(props.ctx, (stop) => instance.messageMode(stop));
+  const saving = signal<MessageMode | null>(null);
+  const pick = async (mode: MessageMode) => {
+    if (untracked(saving) || mode === untracked(read.value)) return;
+    saving.set(mode);
+    try {
+      read.put(await instance.setMessageMode(mode));
+      Toast.success(t('web.settings.agentPreferences.saved'));
+    } catch (error) {
+      Toast.error(
+        t('web.settings.agentPreferences.saveFailed'),
+        errorText(error),
+      );
+    } finally {
+      saving.set(null);
+    }
+  };
+  return (
+    <ReadPart
+      title={t('web.settings.agentPreferences.title')}
+      description={t('web.settings.agentPreferences.description')}
+      read={read}
+      failedTitle={t('web.settings.agentPreferences.loadFailed')}
+    >
+      {(value) => {
+        const mode = () => saving() ?? value();
+        return (
+          <Stack gap="md" align="stretch">
+            <Segments
+              label={t('web.settings.agentPreferences.title')}
+              value={mode()}
+              onChange={(next) => void pick(next)}
+              items={[
+                {
+                  id: 'steer',
+                  label: t('web.settings.agentPreferences.steer'),
+                },
+                {
+                  id: 'queue',
+                  label: t('web.settings.agentPreferences.queue'),
+                },
+              ]}
+            />
+            <Text>
+              {mode() === 'queue'
+                ? t('web.settings.agentPreferences.queueDescription')
+                : t('web.settings.agentPreferences.steerDescription')}
+            </Text>
+          </Stack>
+        );
+      }}
     </ReadPart>
   );
 }

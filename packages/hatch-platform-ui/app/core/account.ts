@@ -66,6 +66,12 @@ export type AppThemeChange =
   | { accent: string | null }
   | 'reset';
 
+/** One change of the user's theme; the accent `''` is none. */
+export type ThemeChange =
+  | { theme: string }
+  | { accent: string }
+  | { dockLabels: boolean };
+
 /** The user's theme and accent, and the accents they may pick. */
 export type ThemeSettings = {
   theme: ThemeChoice | null;

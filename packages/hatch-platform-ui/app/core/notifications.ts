@@ -204,6 +204,8 @@ export type NotificationVersion = {
   url: string | null;
   reply: ReplyForm | null;
   replyRound: number;
+  /** What the sender attached then, as `NotificationDetail.data`. */
+  data: string | null;
   activityAt: string;
   replacedAt: string;
 };
@@ -615,6 +617,7 @@ export function readVersionsPage(value: unknown): NotificationVersionsPage {
           url: string(entry.url),
           reply: replyFromJson(entry.reply),
           replyRound: count(entry.replyRound) || 1,
+          data: indented(entry.dataJson),
           activityAt: string(entry.activityAt) ?? '',
           replacedAt: string(entry.replacedAt) ?? '',
         },

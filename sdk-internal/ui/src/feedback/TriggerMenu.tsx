@@ -19,6 +19,8 @@ export function TriggerMenu(props: {
   trigger: JSX.Element;
   items: readonly MenuEntry[];
   context?: boolean;
+  /** Where its trigger ends, not where it starts. */
+  end?: boolean;
   /** What the menu says above its entries. */
   header?: JSX.Element;
   onOpenChange?: (open: boolean) => void;
@@ -43,6 +45,7 @@ export function TriggerMenu(props: {
   ) : (
     <BaseMenu
       {...look}
+      align={props.end ? 'end' : 'start'}
       popupStyle={menuSides()}
       trigger={props.trigger}
       header={props.header}

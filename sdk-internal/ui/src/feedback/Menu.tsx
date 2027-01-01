@@ -22,11 +22,12 @@ import { TooltipBubble } from './Tooltip';
 import {
   BackContent,
   EntryContent,
+  EntryHeading,
   kindOf,
   spoken,
   spokenBack,
 } from './menu-entry';
-import type { ActionOf, MenuEntry, SubmenuOf } from './menu-entry';
+import type { ActionOf, HeadingOf, MenuEntry, SubmenuOf } from './menu-entry';
 
 export type { MenuEntry } from './menu-entry';
 export type { MenuSearch } from './SearchedEntries';
@@ -107,6 +108,7 @@ export function Menu(props: MenuProps): JSX.Element {
     <BaseMenu
       // A button trigger gives way in a crowded row: its label is cut short.
       class={asButton() ? 'min-w-0 shrink' : undefined}
+      align={asButton() ? 'start' : 'end'}
       offset={4}
       popupClass={`${POPUP} min-w-48`}
       popupStyle={menuSides()}
@@ -184,6 +186,8 @@ export function MenuEntries(props: {
           <>
             {kind() === 'separator' ? (
               <MenuSeparator class="mx-1 my-1 h-px bg-hairline" />
+            ) : kind() === 'heading' ? (
+              <EntryHeading text={(entry() as HeadingOf).heading} />
             ) : kind() === 'menu' ? (
               <SubmenuEntry entry={entry() as SubmenuOf} />
             ) : (

@@ -20,7 +20,7 @@ export function catalogProviderName(presets: Presets, ref: string): string {
 const API_TYPE_NAME: Record<ApiType, string> = {
   'anthropic-messages': 'Anthropic Messages',
   'openai-responses': 'OpenAI Responses',
-  'openai-completions': 'OpenAI Chat Completions',
+  'openai-completions': 'OpenAI Completions',
 };
 
 export const apiTypeName = (apiType: ApiType): string => API_TYPE_NAME[apiType];

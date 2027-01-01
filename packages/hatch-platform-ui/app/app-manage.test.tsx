@@ -391,10 +391,10 @@ test('deletes the App once that is confirmed, and leaves its page', async () => 
   await app.press('label:Delete App');
   await app.waitUntil(() => app.dialogs().length === 1);
   expect(server.asked('DeleteApp')).toEqual([]);
-  app.onDialog(() => 'Delete App');
+  app.onDialog(() => 'Delete app');
   await openMenu(app);
   await app.press('label:Delete App');
-  await app.waitFor('text:Garden deleted');
+  await app.waitFor('text:Deleted Garden');
   expect(server.asked('DeleteApp')).toEqual([{ id: 'a1' }]);
   // The list behind it lets go of it too.
   await app.waitUntil(() => !app.shows('text:At a glance'));
@@ -405,10 +405,10 @@ test('takes an App for deleted that is gone although the answer was lost', async
   const server = instance();
   server.state.lost.add('DeleteApp');
   const app = await openManage(server);
-  app.onDialog(() => 'Delete App');
+  app.onDialog(() => 'Delete app');
   await openMenu(app);
   await app.press('label:Delete App');
-  await app.waitFor('text:Garden deleted');
+  await app.waitFor('text:Deleted Garden');
   await app.waitUntil(() => !app.shows('text:At a glance'));
 });
 
@@ -416,7 +416,7 @@ test('says that a deletion without an answer may still be under way', async () =
   const server = instance();
   server.state.fails.set('DeleteApp', timedOut);
   const app = await openManage(server);
-  app.onDialog(() => 'Delete App');
+  app.onDialog(() => 'Delete app');
   await openMenu(app);
   await app.press('label:Delete App');
   await app.waitFor('text:/may still be under way/');
@@ -436,7 +436,7 @@ test('says what may be left when the instance fails after it archived, restored 
   await openMenu(app);
   await app.press('label:Restore from the archive');
   await app.waitFor('text:/Archive it and restore it again/');
-  app.onDialog(() => 'Delete App');
+  app.onDialog(() => 'Delete app');
   await openMenu(app);
   await app.press('label:Delete App');
   await app.waitFor('text:/may not have removed all of its files/');
@@ -447,7 +447,7 @@ test('says that the instance could not delete an App that is still there', async
   const server = instance();
   server.state.fails.set('DeleteApp', failure(500, 'internal'));
   const app = await openManage(server);
-  app.onDialog(() => 'Delete App');
+  app.onDialog(() => 'Delete app');
   await openMenu(app);
   await app.press('label:Delete App');
   await app.waitFor('text:Could not delete the App');
@@ -458,13 +458,13 @@ test('leaves the page the user went to when a deletion ends', async () => {
   const server = instance();
   server.state.slow.set('DeleteApp', 600);
   const app = await openManage(server);
-  app.onDialog(() => 'Delete App');
+  app.onDialog(() => 'Delete app');
   await openMenu(app);
   await app.press('label:Delete App');
   await app.waitUntil(() => server.asked('DeleteApp').length === 1);
   await app.host.send('hatch.host.link.open', { path: '/app/shed/manage' });
   await app.waitFor('text:/^.app.shed$/');
-  await app.waitFor('text:Garden deleted');
+  await app.waitFor('text:Deleted Garden');
   await app.wait(300);
   expect(app.shows('text:/^.app.shed$/')).toBe(true);
 });
@@ -514,7 +514,7 @@ test('keeps the page when the App could not be deleted', async () => {
   const server = instance();
   server.state.fails.set('DeleteApp', failure(409, 'failed_precondition'));
   const app = await openManage(server);
-  app.onDialog(() => 'Delete App');
+  app.onDialog(() => 'Delete app');
   await openMenu(app);
   await app.press('label:Delete App');
   await app.waitFor('text:Could not delete the App');

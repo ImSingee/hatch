@@ -19,11 +19,12 @@ import { SEARCH_FIELD } from '../input/Field';
 import {
   BackContent,
   EntryContent,
+  EntryHeading,
   kindOf,
   spoken,
   spokenBack,
 } from './menu-entry';
-import type { MenuEntry } from './menu-entry';
+import type { HeadingOf, MenuEntry } from './menu-entry';
 
 /** The search field of a `Menu` with many entries. */
 export type MenuSearch = {
@@ -35,7 +36,7 @@ export type MenuSearch = {
   onChange: (value: string) => void;
 };
 
-type Choice = Exclude<MenuEntry, 'separator'>;
+type Choice = Exclude<MenuEntry, HeadingOf | 'separator'>;
 
 /** The way back from the entries of an entry. */
 const BACK = { back: true } as const;
@@ -92,7 +93,9 @@ export function SearchedEntries(props: {
       ...(parent() ? [] : footer()),
     ].filter(
       (entry): entry is Choice | typeof BACK =>
-        typeof entry === 'object' && !('disabled' in entry && entry.disabled),
+        typeof entry === 'object' &&
+        !('heading' in entry) &&
+        !('disabled' in entry && entry.disabled),
     ),
   );
   /** The place of the entry Return takes: none until the arrows or the
@@ -213,12 +216,14 @@ export function SearchedEntries(props: {
   const rows = (entries: () => readonly MenuEntry[]) => (
     <Each of={entries()} key="index">
       {(entry) => {
-        const line = computed(() => kindOf(entry()) === 'separator');
+        const kind = computed(() => kindOf(entry()));
         const choice = () => entry() as Choice;
         return (
           <>
-            {line() ? (
+            {kind() === 'separator' ? (
               <View class="mx-1 my-1 h-px bg-hairline" />
+            ) : kind() === 'heading' ? (
+              <EntryHeading text={(entry() as HeadingOf).heading} />
             ) : (
               row(
                 choice,
@@ -287,7 +292,7 @@ const disabledOf = (entry: object) =>
   'disabled' in entry ? (entry.disabled as boolean | undefined) : undefined;
 
 const nameOf = (entry: MenuEntry) =>
-  typeof entry === 'object' ? entry.label : null;
+  typeof entry === 'object' && 'label' in entry ? entry.label : null;
 
 function EntryRow(props: {
   label: string;

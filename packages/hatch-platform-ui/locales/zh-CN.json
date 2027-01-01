@@ -86,13 +86,7 @@
       "moveOn": "后移",
       "moveFailed": "无法移动这个固定项",
       "edit": "编辑固定项",
-      "editTitle": "编辑固定项",
-      "nameLabel": "名称",
-      "pageLabel": "页面",
-      "pageDescription": "这个固定项打开 App 的哪个页面。留空则打开首页。",
-      "save": "保存",
       "editFailed": "无法保存这个固定项",
-      "gone": "这个固定项已在别处移除。",
       "againTitle": "再固定一次",
       "againDescription": "一个 App 可以有多个固定项，每个都有自己的名称和页面。"
     },
@@ -126,6 +120,11 @@
       "page": "第 %{index} 个小组件，共 %{total} 个：来自 %{app} 的 %{name}",
       "all": "全部小组件",
       "one": "每次一个"
+    },
+    "span": {
+      "hours": "%{count}小时",
+      "minutes": "%{count}分钟",
+      "seconds": "%{count}秒"
     }
   },
   "dashboards": {
@@ -137,16 +136,16 @@
     "nameLabel": "名称",
     "rename": "重命名",
     "renameTitle": "重命名仪表盘",
-    "describe": "编辑说明",
-    "descriptionLabel": "说明",
+    "describe": "编辑描述",
+    "descriptionLabel": "描述",
     "descriptionPlaceholder": "这个仪表盘的用途",
     "pin": "固定",
     "pinned": "已固定",
     "moveUp": "上移",
     "moveDown": "下移",
     "delete": "删除",
-    "deleteTitle": "删除“%{name}”？",
-    "deleteConfirm": "此实例的所有用户都会失去它的小组件布局。App 和它们的小组件会保留。",
+    "deleteTitle": "删除仪表盘",
+    "deleteConfirm": "删除“%{name}”及其所有小组件？此操作无法撤销。",
     "options": "“%{name}”的选项",
     "note": "桌面打开时显示第一个固定的仪表盘。固定和顺序只对你生效；名称、说明和小组件由此实例的所有用户共用。",
     "createFailed": "无法创建仪表盘",
@@ -206,40 +205,40 @@
   },
   "agent": {
     "title": "Agent",
-    "newChat": "新对话",
-    "untitled": "未命名对话",
-    "emptyTitle": "还没有对话",
-    "emptyDescription": "开始一个对话，让 Agent 创建或修改 App。",
-    "search": "搜索对话",
-    "noMatchTitle": "没有这个名字的对话",
+    "newChat": "新聊天",
+    "untitled": "新聊天",
+    "emptyTitle": "还没有聊天",
+    "emptyDescription": "开始一个聊天，让 Agent 创建或修改 App。",
+    "search": "搜索聊天",
+    "noMatchTitle": "没有这个名字的聊天",
     "noMatchDescription": "换个更短或不同的名字试试。",
-    "searchIncomplete": "没能搜索更早的对话",
+    "searchIncomplete": "没能搜索更早的聊天",
     "working": "运行中",
     "needsInput": "等待你回答",
     "failed": "失败",
     "unread": "未读",
     "rename": "重命名",
     "delete": "删除",
-    "renameTitle": "重命名对话",
+    "renameTitle": "重命名聊天",
     "titleLabel": "标题",
     "save": "保存",
     "cancel": "取消",
     "deleteTitle": "删除“%{title}”？",
-    "deleteDescription": "对话的消息、文件和工作区都会被删除，且无法恢复。",
-    "deleted": "对话已删除",
-    "loadFailed": "无法加载对话",
-    "renameFailed": "无法重命名对话",
-    "deleteFailed": "无法删除对话",
-    "deleteUnsupported": "这个实例还不能删除对话，请先更新实例再试。",
-    "createFailed": "无法新建对话"
+    "deleteDescription": "聊天的消息、文件和工作区都会被删除，且无法恢复。",
+    "deleted": "聊天已删除",
+    "loadFailed": "无法加载聊天",
+    "renameFailed": "无法重命名聊天",
+    "deleteFailed": "无法删除聊天",
+    "deleteUnsupported": "这个实例还不能删除聊天，请先更新实例再试。",
+    "createFailed": "无法新建聊天"
   },
   "newChat": {
     "title": "你想构建什么？",
-    "lead": "用日常语言描述一个 App。Agent 会编写代码、配置数据库并完成部署。",
+    "lead": "用日常语言描述一个 App。Agent 会编写代码、配置数据库并完成部署，之后它就会出现在你的 Dock 和桌面上。",
     "placeholder": "描述你想构建的 App…",
     "noModelsTitle": "连接 AI 服务商后即可开始",
     "noModelsDescription": "请在设置中添加服务商并启用模型，然后回来开始构建。",
-    "openSettings": "打开设置",
+    "openSettings": "前往设置",
     "ideas": {
       "title": "试试这些",
       "habits": "每日习惯打卡",
@@ -250,12 +249,12 @@
   },
   "chat": {
     "error": {
-      "notFound": "此对话已不存在。",
-      "conflict": "对话在此期间有变化，请查看后再试。"
+      "notFound": "此聊天已不存在。",
+      "conflict": "聊天在此期间有变化，请查看后再试。"
     },
-    "label": "对话",
+    "label": "聊天",
     "message": "消息",
-    "placeholder": "向 Agent 提问",
+    "placeholder": "给 Agent 发消息…",
     "send": "发送",
     "sendWhileBusy": {
       "unknown": "在 Agent 工作时发送",
@@ -280,13 +279,13 @@
     "photosFull": "这条消息放不下了：照片合计太大",
     "photoUnusable": "无法发送这张照片",
     "folder": "不能添加文件夹",
-    "unreadable": "无法读取这个文件",
+    "unreadable": "无法读取该文件。",
     "remote": "请先把这个网络位置的文件复制到电脑上",
     "dropFiles": "松开以添加文件",
-    "askTitle": "Agent 有个问题",
+    "askTitle": "Agent 需要你的输入",
     "askSubmit": "发送回答",
-    "askOther": "其他",
-    "askOtherAnswer": "你的回答",
+    "askOther": "其他…",
+    "askOtherAnswer": "输入你的回答（Shift+Enter 换行）",
     "thinking": "思考",
     "stepRunning": "进行中",
     "stepFailed": "失败",
@@ -325,17 +324,17 @@
       "hidden": "… 中间 %{count} 个字符未显示 …",
       "summary": "摘要"
     },
-    "emptyTitle": "向 Agent 提问",
-    "emptyDescription": "描述你想要的 App，或想对某个 App 做的修改。",
-    "loadFailed": "无法加载此对话",
-    "compacting": "正在总结较早的消息",
-    "compacted": "较早的消息已总结",
-    "compactFailed": "较早的消息未能总结",
-    "failed": "运行失败。",
+    "emptyTitle": "描述你想构建的 App",
+    "emptyDescription": "让 Agent 创建一个记录工具、笔记 App、仪表盘，什么都可以。它会为你搭建、构建并部署。",
+    "loadFailed": "无法加载此聊天",
+    "compacting": "正在压缩上下文",
+    "compacted": "上下文已压缩",
+    "compactFailed": "上下文压缩失败",
+    "failed": "Agent 运行失败。",
     "failedWith": "运行失败：%{detail}",
-    "cutShort": "回复达到模型的输出上限，被截断了。",
-    "reconnecting": "正在重新连接…",
-    "placeholderRunning": "Agent 工作时也可以发消息",
+    "cutShort": "模型达到了输出上限，上面的回答可能不完整。",
+    "reconnecting": "正在重新连接 Agent…",
+    "placeholderRunning": "给 Agent 发消息…",
     "model": "模型",
     "modelChoice": "%{provider} · %{model}",
     "modelWithLevel": "%{model} · %{level}",
@@ -361,10 +360,10 @@
       "noMatches": "没有匹配的 App"
     },
     "pending": {
-      "paused": "上一条回复已停止，这些消息已暂停，恢复后才会发送。",
+      "paused": "上一条回复已停止，发送已暂停。这些消息会等你恢复后再发送。",
       "resume": "恢复",
       "queue": "排队",
-      "steer": "插话",
+      "steer": "引导",
       "toSteer": "改为插入当前回复",
       "toQueue": "改为在当前回复后发送",
       "attachmentsOnly": "仅附件",
@@ -383,10 +382,10 @@
     },
     "env": {
       "title": "Agent 需要环境变量",
-      "note": "所有值都会保存在这个对话的工作区。开启“保密”后，这个表单不会把值发给 AI，但 Agent 的命令仍然可以使用。只有不敏感的配置才应关闭保密：明文值会发给 AI 并保留在对话记录中。",
-      "keepPrivate": "保密 %{key}",
-      "privateDescription": "保存供 Agent 命令使用，不发给 AI。",
-      "sharedDescription": "明文值会发给 AI，并保留在对话记录中。",
+      "note": "每个值都会保存在这个聊天的工作区中。开启“保持私密”后，此表单不会把值发送给 AI，但 Agent 的命令仍可使用它。只有非敏感配置才应关闭：明文值会发送给 AI 并保留在聊天记录中。",
+      "keepPrivate": "将 %{key} 保持私密",
+      "privateDescription": "保存给 Agent 的命令使用，此表单不会把它发送给 AI。",
+      "sharedDescription": "此明文值会发送给 AI 并保留在聊天记录中。",
       "variableCount": {
         "one": "1 个变量",
         "other": "%{count} 个变量"
@@ -395,10 +394,10 @@
         "one": "1 个值",
         "other": "%{count} 个值"
       },
-      "summaryPrivate": "将保密保存%{variables}，不会有值发给 AI。",
-      "summaryShared": "将保存%{variables}，其中%{values}会发给 AI 并保留在对话记录中。",
+      "summaryPrivate": "%{variables}将私密保存，不会向 AI 分享任何值。",
+      "summaryShared": "将保存 %{variables}，其中 %{values}会以明文分享给 AI 并保留在聊天记录中。",
       "save": "保存这些值",
-      "notSaved": "环境变量未保存",
+      "notSaved": "环境变量未保存，你填写的值仍保留在这里。",
       "gone": "Agent 已不再等待这些值。",
       "decline": "拒绝",
       "declineTitle": "拒绝并停止回复？",
@@ -408,17 +407,17 @@
     "retry": {
       "retry": "重试",
       "now": "立即重试",
-      "stop": "停止自动重试",
-      "in": "%{remaining} 后自动重试 · 第 %{attempt} / %{max} 次",
-      "due": "正在重试 · 第 %{attempt} / %{max} 次",
-      "waitingForRunner": "Agent Runner 重新连接后自动重试 · 第 %{attempt} / %{max} 次",
+      "stop": "停止重试",
+      "in": "%{remaining} 后自动重试 · 第 %{attempt} 次，共 %{max} 次",
+      "due": "正在重试 · 第 %{attempt} 次，共 %{max} 次",
+      "waitingForRunner": "Agent Runner 重新连接后自动重试 · 第 %{attempt} 次，共 %{max} 次",
       "exhausted": {
         "one": "自动重试 1 次后已停止。",
-        "other": "自动重试 %{count} 次后已停止。"
+        "other": "已自动重试 %{count} 次，不再重试。"
       },
       "stopped": "已停止自动重试。",
       "failed": "无法重试",
-      "stopFailed": "无法停止自动重试"
+      "stopFailed": "无法停止自动重试。"
     },
     "tool": {
       "list_files": "列出文件",
@@ -443,7 +442,7 @@
       "request_env": "请求环境变量"
     },
     "problemDismiss": "关闭这条提示",
-    "workedOnHere": "这个对话做过的 App",
+    "workedOnHere": "这个聊天做过的 App",
     "work": {
       "running": "处理中",
       "completed": "已完成",
@@ -464,9 +463,9 @@
     },
     "compactTokens": "约 %{before} token",
     "compactTokensRange": "约 %{before} → 约 %{after} token",
-    "expandMessage": "显示全部",
-    "collapseMessage": "收起",
-    "endedBeforeTools": "Agent 还要使用更多工具，但回复已提前结束。",
+    "expandMessage": "展开消息",
+    "collapseMessage": "收起消息",
+    "endedBeforeTools": "模型还要运行更多工具，但回复已提前结束。",
     "endedEarly": "模型在完成回复前停止了。"
   },
   "error": {
@@ -858,7 +857,6 @@
   "search": {
     "button": "搜索 %{shortcut}",
     "label": "搜索 App 和页面",
-    "goTo": "前往",
     "settings": "设置",
     "apps": "App",
     "meDetail": "你的账户和设置",
@@ -1023,13 +1021,9 @@
     "more": "更多操作",
     "pin": "固定",
     "unpin": "取消固定",
-    "pinDone": "App 已固定",
-    "unpinDone": "已取消固定 App",
     "pinFailed": "无法更改固定状态",
     "archive": "归档",
     "restore": "从归档中恢复",
-    "archiveDone": "App 已归档",
-    "restoreDone": "App 已恢复",
     "archiveFailed": "无法归档这个 App",
     "archivePartlyTitle": "App 可能没有完全归档",
     "archivePartly": "实例没有做完就出错了。请恢复它，然后再归档一次。",
@@ -1037,13 +1031,10 @@
     "restorePartlyTitle": "App 可能没有完全恢复",
     "restorePartly": "实例没有做完就出错了。请归档它，然后再恢复一次。",
     "delete": "删除 App",
-    "deleted": "已删除 %{name}",
     "deleteFailed": "无法删除这个 App",
     "deletePartly": "实例在最后出错了，它的文件可能没有全部删除。",
     "unsettledTitle": "没有收到回应",
     "unsettled": "更改可能仍在进行，请稍后再查看。",
-    "deleteTitle": "要删除 %{name} 吗？",
-    "deleteDescription": "这会删除这个 App，以及它的数据库、存储的文件、所有部署和各个仪表盘上的小组件，无法撤销。",
     "editWithAgent": "用 Agent 编辑",
     "on": "已启用",
     "off": "未启用",
@@ -1164,22 +1155,15 @@
     "none": "还没有数据表",
     "noneDescription": "这个 App 已部署的版本没有声明数据表。",
     "rowsFailed": "无法加载数据行",
-    "table": "表",
     "rows": "约 %{rows} 行",
-    "noRows": "还没有数据行",
-    "addRow": "添加一行",
     "previous": "上一页",
     "next": "下一页",
-    "addTitle": "向 %{table} 添加一行",
     "addHint": "这一行的 id 由 Hatch 生成。",
-    "editTitle": "编辑 %{table} 中的一行",
     "rowFailed": "无法加载这一行",
     "rowTooLong": "这一行太长，无法在这里打开",
     "rowTooLongDescription": "它超过了 256 KB。可以用命令行查看截短的值（hatch app data-table query --max-value-chars），或用 SQL 修改（hatch app data-table sql）。",
     "rowGone": "这一行已经不在了",
     "close": "关闭",
-    "row": "行",
-    "rowHint": "使用 JSON 格式。去掉可选字段即可清空它。id、createdAt 和 updatedAt 由 Hatch 维护。",
     "field": "%{name}：%{kind}",
     "optionalField": "%{name}：%{kind}，可选",
     "notJson": "这不是有效的 JSON。",
@@ -1195,16 +1179,7 @@
     "unsure": "没有收到回应。这一行可能已经添加，再次添加之前请先查看最后一页。",
     "refused": "数据表不接受这一行，请检查其中的值。",
     "tooLong": "这一行太长，整行最多 256 KB。",
-    "cancel": "取消",
-    "add": "添加",
-    "save": "保存",
-    "added": "已添加一行",
-    "saved": "已保存这一行",
-    "delete": "删除这一行",
-    "deleteTitle": "要删除这一行吗？",
     "deleteDescription": "这会从 %{table} 中永久删除 %{id}。",
-    "deleted": "已删除一行",
-    "deleteFailed": "无法删除这一行",
     "history": "结构变更",
     "historyDescription": "每次部署对数据表所做的变更，以 SQL 显示。",
     "showHistory": "显示变更",
@@ -1297,16 +1272,9 @@
     "empty": "空",
     "secretBadge": "机密",
     "more": "显示更多",
-    "add": "添加键",
-    "addTitle": "添加键",
     "addHint": "App 通过名称读取它。",
-    "addAction": "添加",
     "editTitle": "修改值",
-    "key": "键",
-    "value": "值",
-    "newValue": "新值",
     "newValueHint": "当前值已隐藏。输入的内容会替换它。",
-    "secret": "机密",
     "secretHint": "加密保存，在这里隐藏，只能替换。",
     "needsKey": "请输入键。",
     "keyLong": "键最多 512 个字符。",
@@ -1314,14 +1282,8 @@
     "valueLong": "值最多 64 KB。",
     "needsValue": "请输入新值。",
     "taken": "这个键已经存在。请打开它来修改值。",
-    "save": "保存",
-    "saved": "已保存",
-    "added": "已添加",
-    "cancel": "取消",
     "delete": "删除键",
-    "deleteTitle": "删除这个键？",
     "deleteDescription": "这会删除 %{key} 和它的值，无法撤销。",
-    "deleted": "已删除",
     "deleteFailed": "无法删除这个键",
     "readFailed": "无法读取这个值",
     "gone": "这个键已被删除",
@@ -1520,7 +1482,7 @@
   },
   "backends": {
     "title": "后端",
-    "description": "每个已部署 App 的后端。实例重启后，各项时间会重新计算。",
+    "description": "当前平台进程中每个已部署 App 后端的实时运行状态。平台重启后，启动、停止和重启时间会重置。",
     "loadFailed": "无法加载后端",
     "emptyTitle": "没有 App 后端",
     "emptyDescription": "目前没有已部署的 App 带有后端。部署带后端的 App 后，会显示在这里。",
@@ -1563,7 +1525,7 @@
   },
   "builder": {
     "title": "构建器",
-    "description": "负责构建部署的构建器，以及所有 App 中尚未完成的部署。",
+    "description": "负责构建部署的专用构建器，以及所有 App 中尚未完成的部署。打开时每隔几秒自动刷新。",
     "loadFailed": "无法加载构建器",
     "builders": "构建器",
     "online": "在线",
@@ -1582,7 +1544,7 @@
     "local": "本地构建",
     "cancel": "取消 %{name} 的部署",
     "canceled": "部署已取消",
-    "cancelFailed": "无法取消部署，它可能已在发布。",
+    "cancelFailed": "无法取消这次部署，它可能已在发布。",
     "status": {
       "queued": "排队中",
       "awaitingArtifact": "等待本地构建",
@@ -1593,8 +1555,8 @@
   },
   "runner": {
     "title": "Agent Runner",
-    "description": "承载 Agent 工作的 Runner。没有 Runner，对话无法运行。",
-    "loadFailed": "无法加载 Agent Runner",
+    "description": "显示 Agent Runner 服务是否在线、已连接哪些 Runner，以及它们正在承载的 Agent 运行。页面打开时每 5 秒刷新一次。",
+    "loadFailed": "无法加载 Agent Runner 状态",
     "connected": "已连接",
     "offline": "离线",
     "attention": "需要处理",
@@ -1629,13 +1591,13 @@
   },
   "about": {
     "title": "关于",
-    "description": "构建此实例所用的源码。",
+    "description": "构建此平台所用的源码版本。",
     "loadFailed": "无法加载实例的版本信息",
     "commit": "提交",
     "commitTime": "提交时间",
     "copy": "复制提交号",
-    "copied": "已复制提交号",
-    "copyFailed": "无法复制。请选中提交号后自行复制。"
+    "copied": "提交 SHA 已复制",
+    "copyFailed": "无法复制提交 SHA"
   },
   "save": {
     "saved": "已保存"
@@ -1644,7 +1606,7 @@
     "title": "账户",
     "description": "管理你的个人资料以及登录此空间的方式。",
     "profile": "个人资料",
-    "loadFailed": "无法加载你的个人资料",
+    "loadFailed": "无法加载个人资料",
     "email": "邮箱",
     "picture": {
       "upload": "上传图片",
@@ -1661,7 +1623,7 @@
     },
     "homepage": {
       "title": "主页",
-      "description": "打开 Hatch 时显示的页面，在你的所有设备上通用。",
+      "description": "选择你的账户打开 Hatch 时显示的页面。主页设置在你的所有设备上通用。",
       "loadFailed": "无法加载主页设置",
       "failed": "无法保存主页",
       "label": "打开 Hatch 时显示",
@@ -1669,7 +1631,7 @@
       "unavailable": "不可用",
       "gone": "之前选择的主页（不可用）",
       "goneTitle": "你保存的主页不可用",
-      "goneDescription": "在它恢复可用或你选择其他主页之前，Hatch 会打开默认仪表盘。",
+      "goneDescription": "在此页面恢复可用或你选择其他主页之前，Hatch 会打开默认仪表盘。",
       "entry": "App 入口页",
       "entryDescription": "留空则打开 App 首页。",
       "routes": "App 提供的页面",
@@ -1694,7 +1656,7 @@
     },
     "password": {
       "title": "密码",
-      "description": "更改你用于登录的密码。",
+      "description": "更新你用于登录的密码。",
       "change": "修改密码",
       "signsOut": "其他设备将退出登录，你在这里会保持登录状态。",
       "current": "当前密码",
@@ -1721,7 +1683,7 @@
       "delete": "删除通行密钥",
       "deleteOne": "删除 %{name}",
       "deleteTitle": "删除 %{name}？",
-      "deleteDescription": "它将无法再用于登录。你仍可以使用密码或其他通行密钥登录。",
+      "deleteDescription": "此通行密钥将无法再用于登录。你仍可以使用密码或其他通行密钥登录。",
       "deleteFailed": "无法删除通行密钥"
     },
     "keys": {
@@ -1746,12 +1708,12 @@
       "dayRequired": "请选择过期日期",
       "dayInvalid": "请选择从明天起、%{days} 天以内的日期",
       "unsure": "实例没有确认是否创建成功。请先关闭并查看你的 Key，再重试；如果有 Key 没有拿到完整的值，请把它吊销。",
-      "made": "你的新 API Key",
+      "made": "复制你的 API Key",
       "onlyOnce": "这个 Key 只显示这一次。请现在把它复制到安全的地方；如果丢失，请吊销后重新创建。",
       "header": "放在 x-api-key 请求头中发送。",
       "copy": "复制 Key",
       "copied": "已复制",
-      "copyFailed": "无法复制这个 Key，请选中后自行复制。",
+      "copyFailed": "无法复制这个 Key，请选中后手动复制。",
       "done": "我已保存",
       "lastUsed": "上次使用：%{when}",
       "neverUsed": "从未使用",
@@ -1768,7 +1730,7 @@
     },
     "sessions": {
       "title": "活跃会话",
-      "description": "当前登录你账户的所有会话。每次浏览器、应用或 CLI 登录都会单独列出，因此同一台设备可能出现多次。如有不认识的会话，请将其退出登录。",
+      "description": "当前登录你账户的所有会话。每次浏览器或 CLI 登录都会单独列出，因此同一台设备可能出现多次。如有不认识的会话，请将其退出登录。",
       "loadFailed": "无法加载活跃会话",
       "device": "%{os} 上的 %{browser}",
       "unknownDevice": "未知设备",
@@ -1779,7 +1741,7 @@
       "signOutOne": "退出 %{device} 的登录，最近活跃于 %{when}",
       "signOutTitle": "退出 %{device} 的登录？",
       "signOutDescription": "最近活跃于 %{when} 的会话将立即结束，需要重新登录。同一设备上的其他会话不受影响。",
-      "signOutFailed": "无法退出此会话"
+      "signOutFailed": "无法让该设备退出登录，请重试。"
     }
   },
   "executions": {
@@ -1920,20 +1882,20 @@
     "readFailed": "无法读取你的主题",
     "saveFailed": "无法更改主题",
     "accent": "强调色",
-    "accentDescription": "按钮和高亮的颜色，适用于所有主题。",
+    "accentDescription": "用于按钮、链接和选中状态，在你登录的每个地方生效。",
     "accentIndigo": "靛蓝",
     "accentTeal": "青绿",
     "accentClay": "陶土",
     "accentViolet": "紫罗兰",
     "themeColour": "主题自带",
     "theme": "主题",
-    "themeDescription": "Hatch 和你的 App 的颜色、圆角与字体，在每台设备上生效。你的选择只对你生效；主题是共享的，所有人都可以使用、编辑和删除自定义主题。",
+    "themeDescription": "Hatch 和你打开的每个 App 的颜色、圆角与字体，适用于网页端、各个客户端和每台设备。选择主题只对你生效；主题本身是共享的，所有人都可以使用、编辑和删除自定义主题。单个 App 可以在它的管理页面使用自己的主题。深色主题和其他主题一样。",
     "themesFailed": "无法读取主题列表",
     "light": "浅色",
     "dark": "深色",
     "custom": "自定义",
     "invalid": "需要修正",
-    "accentOverrides": "强调色替换了“%{name}”自己的主色。选择“主题自带”即可显示它。",
+    "accentOverrides": "强调色替换了自定义主题“%{name}”自己的主色。选择“主题颜色”即可显示它。",
     "deleteFailed": "无法删除“%{name}”",
     "usedByApps": "你已为 %{apps} 选用这个主题。请先在那里换成其他主题。",
     "new": "新建主题",
@@ -2013,15 +1975,15 @@
   },
   "providers": {
     "title": "AI 服务商",
-    "description": "此实例连接的模型服务商，以及它们的对话和图像模型。实例上的所有人共用。",
+    "description": "连接模型服务商，并添加其对话和图像模型。",
     "add": "添加服务商",
     "addNamed": "添加 %{name}",
-    "addCustom": "添加自定义服务商",
+    "addCustom": "添加自定义 Provider",
     "loadFailed": "无法加载服务商",
-    "emptyTitle": "还没有服务商",
-    "emptyDescription": "选择 Anthropic、OpenAI 或 OpenRouter 等服务商，或连接任意兼容的接口，Agent 就能开始构建 App。",
+    "emptyTitle": "暂无服务商",
+    "emptyDescription": "选择 Anthropic、OpenAI 或 OpenRouter 等 Provider，或连接任意兼容的接口，Agent 就能开始构建应用。",
     "off": "已关闭",
-    "noApiKey": "缺少 API Key",
+    "noApiKey": "缺少 API key",
     "testing": "正在测试…",
     "use": "使用 %{name}",
     "menu": "%{name} 的操作",
@@ -2030,8 +1992,6 @@
     "moveUp": "上移",
     "moveDown": "下移",
     "remove": "移除服务商",
-    "removeTitle": "移除 %{name}？",
-    "removeDescription": "它的模型会一同移除。使用这些模型的对话会切换到其他模型。",
     "removeConfirm": "移除",
     "changeFailed": "无法更改 %{name}",
     "removeFailed": "无法移除 %{name}",
@@ -2041,15 +2001,14 @@
     "updated": "服务商已更新",
     "removed": "服务商已移除",
     "testOk": "%{name} 在 %{seconds} 秒内响应",
-    "testRefused": "%{name} 未通过测试",
-    "noDetails": "没有给出详细信息。",
+    "noDetails": "无详细信息",
     "refused": "它返回了状态码 %{status}。",
     "refusedDetails": "它返回了状态码 %{status}：%{details}",
     "cancel": "取消",
     "save": "保存",
     "back": "返回",
     "gallery": {
-      "search": "搜索服务商",
+      "search": "搜索 Provider",
       "custom": "自定义",
       "customDescription": "任意兼容的接口",
       "loadFailed": "无法加载已知的服务商",
@@ -2060,43 +2019,42 @@
       "namePlaceholder": "我的服务商",
       "apiType": "API 类型",
       "baseUrl": "基础 URL",
-      "hintAnthropic": "例如 https://api.anthropic.com，Hatch 会加上 /v1/messages。",
-      "hintResponses": "例如 https://api.openai.com/v1，Hatch 会加上 /responses。",
-      "hintCompletions": "例如 https://api.openai.com/v1，Hatch 会加上 /chat/completions。",
+      "hintAnthropic": "例如 https://api.anthropic.com，SDK 会自动追加 /v1/messages",
+      "hintResponses": "例如 https://api.openai.com/v1，SDK 会自动追加 /responses",
+      "hintCompletions": "例如 https://api.openai.com/v1，SDK 会自动追加 /chat/completions",
       "baseUrlInvalid": "请输入以 http:// 或 https:// 开头的地址，最多 %{max} 个字符。",
       "apiKey": "API Key",
       "apiKeyStored": "保存在本服务器上，之后不会再显示。",
-      "getApiKey": "获取 API Key",
+      "getApiKey": "获取 API key",
       "getApiKeyFailed": "无法打开页面",
       "apiKeyKeep": "留空则保留当前密钥",
-      "apiKeyMissing": "这个服务商还没有密钥，请填写。",
-      "apiKeyAgain": "更改基础 URL 或 API 类型时，需要重新填写密钥。",
+      "apiKeyMissing": "请填写 API key",
+      "apiKeyAgain": "修改 Base URL 或 API 类型时需要重新填写 key",
       "apiKeySpaces": "密钥中不能有空格或换行。",
       "catalog": "模型信息来源",
-      "catalogDescription": "此接口提供或代理的是目录中的哪个服务商。上下文大小和思考强度取自该服务商。",
+      "catalogDescription": "此接口提供或代理的目录 Provider，用它的模型补全上下文大小和思考强度。",
       "catalogNone": "无",
       "models": "模型",
       "modelsHint": "搜索目录，或输入任意模型 ID 后按回车。",
       "modelsFull": "新服务商最多先添加 %{max} 个模型，其余的可在创建后添加。",
-      "advancedShow": "显示高级设置",
-      "advancedHide": "收起高级设置"
+      "advancedShow": "高级"
     },
     "search": {
       "label": "搜索模型",
       "placeholder": "搜索模型或输入模型 ID",
       "catalogPlaceholder": "搜索目录",
-      "count": "目录中共 %{total} 个模型，显示 %{shown} 个",
+      "count": "目录模型 %{shown} / %{total}",
       "more": "共有 %{total} 个匹配，显示前 %{shown} 个。多输入几个字可以缩小范围。",
       "searching": "正在搜索…",
       "failed": "无法搜索目录",
-      "fetch": "从服务商获取",
+      "fetch": "从 Provider 拉取",
       "fetched": {
-        "one": "服务商列出了 1 个模型。",
-        "other": "服务商列出了 %{count} 个模型。"
+        "one": "Provider 列出了 1 个模型。",
+        "other": "Provider 列出了 %{count} 个模型。"
       },
-      "fetchFailed": "无法获取服务商的模型列表",
+      "fetchFailed": "无法获取 Provider 的模型列表。",
       "addCustom": "将“%{id}”添加为自定义模型",
-      "empty": "没有找到模型。输入模型 ID 即可添加为自定义模型。",
+      "empty": "输入模型 ID 即可添加为自定义模型",
       "catalogEmpty": "目录中没有这样的模型。"
     },
     "model": {
@@ -2106,10 +2064,9 @@
       "addFailed": "无法添加 %{name}",
       "edit": "编辑模型",
       "removeOne": "移除模型",
-      "removeDescription": "使用它的对话会切换到其他模型。",
       "updated": "模型已更新",
       "removed": "模型已移除",
-      "empty": "还没有模型，添加后才能使用这个服务商。",
+      "empty": "还没有模型——添加一个才能使用该 Provider。",
       "image": "图像",
       "chat": "对话",
       "custom": "自定义",
@@ -2120,9 +2077,9 @@
       "imageIdInvalid": "只能使用字母、数字和 . _ : / -，最多 128 个字符，并以字母或数字开头。",
       "suggestions": "建议",
       "name": "显示名称",
-      "nameDescription": "可选。不填写时，显示目录中的名称或模型 ID。",
+      "nameDescription": "可选——默认使用目录中的名称，其次是模型 ID",
       "bestFor": "适用场景",
-      "bestForDescription": "可选，帮助 Agent 在多个图像模型之间选择。",
+      "bestForDescription": "可选，帮助 Agent 在多个图像模型之间选择",
       "bestForPlaceholder": "快速、低成本的草稿",
       "catalog": "目录：%{name}",
       "noCatalog": "没有目录信息",
@@ -2144,21 +2101,21 @@
       "on": "开启",
       "off": "关闭",
       "reasoning": "推理",
-      "reasoningDescription": "推理模型可在模型选择器中选择思考强度。",
+      "reasoningDescription": "推理模型可在模型选择器中选择思考强度",
       "webSearch": "内置联网搜索",
-      "webSearchDescription": "使用服务商自己的联网搜索代替 Tavily。",
-      "webSearchResponses": "使用服务商自己的联网搜索代替 Tavily。思考强度为“极低”时仍使用 Tavily。",
+      "webSearchDescription": "使用模型供应商的联网搜索代替 Tavily。",
+      "webSearchResponses": "使用模型供应商的联网搜索。思考强度为「极低」时，仍使用 Tavily 搜索。",
       "reset": "恢复为目录值"
     },
     "defaults": {
       "title": "App 默认模型",
-      "description": "App 使用 AI 时采用的模型。在 App 页面单独选择了模型的除外。",
+      "description": "每个 App 的 AI 角色都使用对应类型的默认模型，除非在该 App 页面为角色单独选择了模型。未设置默认模型时，使用下方列表中的第一个模型。",
       "loadFailed": "无法加载默认模型",
       "chat": "对话模型",
-      "image": "图像模型",
+      "image": "图片模型",
       "first": "未设置 · 第一个模型（%{model}）",
-      "none": "没有模型",
-      "unavailable": "该模型已关闭。改选其他模型之前，使用默认模型的 App 都会调用失败。",
+      "none": "未配置模型",
+      "unavailable": "该模型已停用；改选其他模型之前，使用默认模型的 App 调用都会失败。",
       "failed": "无法保存默认模型"
     },
     "catalog": {
@@ -2170,7 +2127,7 @@
         "one": "1 个模型，来自 aidy-models",
         "other": "%{count} 个模型，来自 aidy-models"
       },
-      "checked": "%{when}检查",
+      "checked": "%{time}检查",
       "autoOn": "自动更新",
       "autoOff": "自动更新已关闭",
       "lastError": "上次检查失败：%{error}",
@@ -2180,7 +2137,7 @@
       "checkFailed": "无法更新模型目录",
       "settings": "目录设置",
       "auto": "自动更新",
-      "autoDescription": "每隔几小时检查一次新目录。实例无法访问互联网时可关闭。",
+      "autoDescription": "每隔几小时检查一次 aidy-models。离线或受管控的部署可关闭。",
       "source": "数据源 URL",
       "sourceDescription": "aidy-models 的 models.json 的 https 镜像地址。留空则使用 GitHub。",
       "sourceInvalid": "请输入以 https:// 开头的地址，最多 %{max} 个字符。",
@@ -2304,8 +2261,6 @@
   "delivery": {
     "loadFailed": "无法读取设置",
     "save": "保存",
-    "saved": "已保存",
-    "deleted": "已删除",
     "name": "名称",
     "descriptionLabel": "描述",
     "use": "启用 %{name}",
@@ -2323,32 +2278,30 @@
     "kind": "类型",
     "destination": "目的地",
     "destinations": "目的地",
-    "destinationsText": "通知可以发送到的地方。在 Hatch App 中开启推送后，设备会自动加入；接受通知的 App 也会显示在这里。",
-    "noDestinations": "还没有目的地。添加一个 Webhook、在 Hatch App 中开启推送，或部署一个接受通知的 App。",
+    "destinationsText": "设备会通过 Hatch iOS App 自行注册。manifest 声明接受通知的 App 会显示在这里。",
+    "noDestinations": "还没有目的地。添加一个 Webhook、在 iOS App 中登录，或部署一个接受通知的 App。",
     "unknownUser": "未知用户",
     "developmentBuild": "开发版本",
-    "edits": "编辑和撤回",
     "receivesEdits": "接收编辑和撤回",
     "acceptsAnswers": "接受回答",
-    "notAccepting": "这个 App 不再接受通知。",
-    "onlyApp": "专为 %{app} 制作：只接收它的通知，无需也不能加入路由或分组。",
+    "notAccepting": "App 不再接受通知",
+    "onlyApp": "专为 %{app} 制作的应用。无需路由即可收到该 App 的通知，也只接收它的通知，因此不能加入分组或路由。",
     "onlyAppOption": "%{name}（仅 %{app}）",
     "noKey": "没有 %{topic} 的推送密钥。请在“iOS 推送密钥”中添加。",
     "noSandboxKey": "%{topic} 的推送密钥不包含开发构建（沙盒）。",
     "noProductionKey": "%{topic} 的推送密钥不包含生产环境。",
     "keyMisconfigured": "默认推送密钥的设置有误。",
     "test": "发送测试",
-    "testSent": "测试通知已发送，结果会显示在投递记录中。",
+    "testSent": "测试通知已发送，请在历史中查看结果",
     "testFailed": "无法发送测试通知",
     "rename": "重命名设备",
     "renameText": "App 重新注册时会保留这个名称。",
     "renamed": "设备已重命名",
     "remove": "移除",
     "removeTitle": "移除 %{name}？",
-    "removeDevice": "它的路由会被删除，它也会从分组中移除；在它的 Hatch App 中重新开启推送也不会恢复这些。在此之前它不再收到推送。",
-    "removeWebhook": "它的路由会被删除，它也会从分组中移除。投递记录会保留。",
+    "removeDevice": "在重新开启推送通知之前，该设备将不再收到推送。",
+    "removeWebhook": "指向此 Webhook 的路由和分组成员关系将被移除。投递历史会保留。",
     "removeFailed": "无法移除",
-    "removed": "已移除",
     "addWebhook": "添加 Webhook",
     "editWebhook": "编辑 Webhook",
     "webhookPlaceholder": "家庭自动化",
@@ -2357,7 +2310,7 @@
     "urlInvalid": "请输入以 http:// 或 https:// 开头的完整地址。",
     "urlCharacters": "这个地址过长，或含有地址中不能出现的字符，例如 | 或单独的 %。",
     "sendEdits": "同时发送编辑和撤回",
-    "sendEditsText": "Hatch 还会发送 hatch.notification.updated 和 hatch.notification.recalled。如果接收方把每个请求都当作新通知，请保持关闭。",
+    "sendEditsText": "当来源编辑或撤回此 Webhook 收到过的通知时，Hatch 会 POST hatch.notification.updated 或 hatch.notification.recalled。如果接收方把每个请求都当作新通知，请保持关闭。",
     "secretTitle": "%{name} 的签名密钥",
     "copySecret": "复制密钥",
     "secretCopied": "已复制密钥",
@@ -2365,16 +2318,16 @@
     "secretRotated": "它只在此刻显示。之前的密钥已失效，请在下次投递前更新接收方。",
     "signingTitle": "如何验证请求",
     "signing": "Hatch 用 POST 发送 JSON。请求头 x-hatch-signature 是用此密钥对“x-hatch-timestamp 请求头、一个点号和请求体”计算的 HMAC-SHA256。",
-    "rotateSecret": "更换密钥",
-    "rotateSecretTitle": "更换 %{name} 的密钥？",
-    "rotateSecretText": "当前密钥会立即失效，之后的投递会使用新密钥签名。",
+    "rotateSecret": "轮换密钥",
+    "rotateSecretTitle": "轮换 %{name} 的密钥？",
+    "rotateSecretText": "当前密钥将立即失效。之后的投递会使用新密钥签名。",
     "rotateSecretFailed": "无法更换密钥",
     "secretUnsure": "没有收到回应。如果已经更换，发往 %{name} 的投递会使用一个没人见过的密钥签名：请再次更换，以查看新的密钥。",
     "webhookUnsure": "没有收到回应，Webhook 可能已经添加。请先在目的地中查找，再决定是否重试；可以在那里更换密钥来查看新的密钥。",
     "channelUnsure": "没有收到回应，渠道可能已经创建。请先在渠道中查找，再决定是否重试；可以在那里更换令牌来查看新的令牌。",
     "addUnsure": "没有收到回应，可能已经添加。请先查看列表，再决定是否重试。",
     "groups": "分组",
-    "groupsText": "将多个目的地组合在一起，让一条路由就能送达。",
+    "groupsText": "将多个目的地组合在一起，让一条路由就能送达所有目的地。",
     "noGroups": "还没有分组。",
     "newGroup": "新建分组",
     "editGroup": "编辑分组",
@@ -2382,20 +2335,20 @@
     "deleteGroup": "删除分组",
     "deleteGroupText": "投递到此分组的路由也会被删除。目的地本身会保留。",
     "groupPlaceholder": "我的手机",
-    "noMembers": "没有目的地",
+    "noMembers": "空",
     "addsDevices": "自动添加新设备",
     "addDevices": "自动添加新设备",
-    "addDevicesText": "之后开启推送的设备会加入此分组。现有设备不会被添加，你也可以移除任何设备。",
+    "addDevicesText": "之后开启通知的设备会加入此分组。现有设备不会被添加，你也可以移除任何设备。",
     "removedGroup": "已移除的分组",
     "removedDestination": "已移除的目的地",
     "routes": "路由",
-    "routesText": "哪些通知发到哪里。匹配多条路由的通知，每个目的地只会收到一次。",
-    "noRoutes": "还没有路由，因此通知只会被记录，不会被发送；专为某个 App 制作的应用仍会收到该 App 的通知。",
+    "routesText": "决定哪些通知投递到哪里。匹配多条路由的通知对每个目的地只投递一次。",
+    "noRoutes": "还没有路由，因此通知只会被记录，不会被投递。",
     "newRoute": "新建路由",
     "createRoute": "创建路由",
     "deleteRoute": "删除路由",
     "deleteRouteTitle": "删除这条路由？",
-    "deleteRouteText": "匹配的通知将不再发送到 %{target}。",
+    "deleteRouteText": "匹配的通知将不再投递到 %{target}。",
     "when": "当通知来自",
     "anywhere": "任意来源",
     "anApp": "App",
@@ -2407,51 +2360,48 @@
     "removedChannel": "已移除的渠道",
     "anyKind": "任意类型",
     "anyKindOption": "任意类型",
-    "deliverTo": "发送到",
+    "deliverTo": "投递到",
     "chooseTarget": "选择分组或目的地",
     "noTargets": "请先添加目的地",
-    "routeNameText": "可选，显示在列表中。",
+    "routeNameText": "可选，显示在路由列表中。",
     "responseRoutes": "回复路由",
-    "responseRoutesText": "通知提出问题时，回答发送到哪里。每个问题只接受一个回答，所有匹配的路由都会收到它。",
-    "noResponseRoutes": "还没有回复路由，因此回答只会被记录，不会被发送。",
+    "responseRoutesText": "通知提出问题时，回答发送到哪里：Webhook、应用或 Agent。每个问题只接受一个回答，所有匹配的路由都会收到它。",
+    "noResponseRoutes": "还没有回复路由，因此回答只会记录在这里，不会发送到任何地方。",
     "newResponseRoute": "新建回复路由",
     "createResponseRoute": "创建回复路由",
     "deleteResponseRouteTitle": "删除这条回复路由？",
-    "deleteResponseRouteText": "匹配通知的回答将不再发送到这里：%{target}。",
     "whenAnswered": "当有人回答来自以下来源的通知时",
     "sendAnswerTo": "将回答发送到",
-    "toDestination": "Webhook 或 App",
+    "toDestination": "Webhook 或应用",
     "toAgent": "Agent",
     "answerTargetText": "Webhook，或 manifest 中设置了 notifications.destination.responses 的 App。",
     "chooseDestination": "选择目的地",
     "noAnswerTargets": "请先添加 Webhook",
     "instructions": "希望 Agent 怎么处理？",
-    "instructionsText": "每条通知都有自己的对话，Agent 会在其中根据回答开始处理。留空则只转交回答。",
-    "instructionsPlaceholder": "例如：回答是“修复它”时，修复 PR 分支上失败的检查。",
-    "agentOneChat": "Agent，固定对话",
-    "agentChats": "Agent，每条通知一个对话",
+    "instructionsText": "每次回答都会让 Agent 在这条通知自己的会话里开始处理；之后对它的新问题也在同一个会话继续。留空则只转交回答。",
+    "instructionsPlaceholder": "例如：回答是「修复它」时，修复 PR 分支上失败的检查。",
+    "agentOneChat": "Agent，固定会话",
+    "agentChats": "Agent，每条通知一个会话",
     "takesNoAnswers": "不再接受回答",
     "channels": "渠道",
-    "channelsText": "让其他服务像 App 一样向 Hatch 发送通知。",
+    "channelsText": "让外部服务像 App 一样向 Hatch 推送通知。",
     "noChannels": "还没有渠道。",
     "newChannel": "新建渠道",
     "editChannel": "编辑渠道",
     "createChannel": "创建渠道",
     "deleteChannel": "删除渠道",
-    "deleteChannelText": "其他服务将无法再通过它发送，它的路由也会被删除。过去的通知会保留。",
+    "deleteChannelText": "发送方将无法再推送到此渠道，其路由也会被删除。过去的通知仍保留在历史中。",
     "channelPlaceholder": "家庭服务器",
     "kinds": "类型",
-    "kindsText": "通过此渠道发送的每条通知都要写明其中一个 ID。路由可以按类型匹配。",
+    "kindsText": "调用方必须发送其中一个类型 ID。路由可以按类型匹配。",
     "kindId": "类型 ID",
     "kindName": "类型名称",
     "kindPlaceholder": "部署失败",
     "addKind": "添加类型",
     "removeKind": "移除类型",
-    "kindIdInvalid": "请使用小写字母、数字、“.”、“_”或“-”，并以字母或数字开头。",
-    "kindTwice": "这个 ID 重复了。",
-    "howToPush": "如何发送",
-    "pushTo": "通过 %{name} 发送",
-    "pushUrl": "地址",
+    "howToPush": "如何推送",
+    "pushTo": "推送到此渠道",
+    "pushUrl": "推送 URL",
     "example": "示例",
     "exampleTitle": "来自外部的问候",
     "tokenPlaceholder": "<渠道令牌>",
@@ -2462,18 +2412,18 @@
     "tokenCopied": "已复制令牌",
     "tokenOnce": "它只在此刻显示。拿到它的人都能通过此渠道发送通知。",
     "tokenRotated": "它只在此刻显示。之前的令牌已失效，请更新所有发送通知的服务。",
-    "rotateToken": "更换令牌",
-    "rotateTokenTitle": "更换 %{name} 的令牌？",
-    "rotateTokenText": "当前令牌会立即失效。",
+    "rotateToken": "轮换令牌",
+    "rotateTokenTitle": "轮换 %{name} 的令牌？",
+    "rotateTokenText": "当前令牌将立即失效。",
     "rotateTokenFailed": "无法更换令牌",
     "tokenUnsure": "没有收到回应。如果已经更换，%{name} 的旧令牌就不能再用了：请再次更换，以查看新的令牌。",
     "keys": "iOS 推送密钥",
-    "keysText": "用来签名推送的 APNs 密钥。使用自己 Bundle ID 的 iOS App（例如某个 App 的独立版本）需要其 Apple 团队的密钥。通知内容端到端加密，Apple 只能看到占位内容。",
+    "keysText": "此实例用来签名推送的 APNs 密钥。使用自己 bundle ID 的 iOS App（例如某个 App 的独立版本）需要其 Apple 团队的密钥。通知内容端到端加密，Apple 只能看到占位内容。",
     "defaultKey": "默认",
     "builtInKey": "Hatch 内置",
-    "serverKey": "通过 HATCH_APNS_* 设置，团队 %{team}",
+    "serverKey": "通过 HATCH_APNS_* 设置 · 团队 %{team}",
     "keyLine": "团队 %{team} · 密钥 %{key}",
-    "bothEnvironments": "生产和沙盒",
+    "bothEnvironments": "生产、沙盒",
     "production": "生产",
     "sandbox": "沙盒",
     "noEnvironment": "没有密钥",
@@ -2485,7 +2435,6 @@
     "keyError": "iOS 推送配置有误：%{error}",
     "addKey": "添加密钥",
     "replaceKey": "替换密钥",
-    "deleteKey": "删除密钥",
     "replaceKeyOf": "替换 %{topic} 的密钥",
     "deleteKeyTitle": "删除 %{topic} 的密钥？",
     "deleteKeyUnused": "没有设备使用此密钥。此操作无法撤销。",
@@ -2494,12 +2443,12 @@
       "other": "有 %{count} 台设备使用此密钥，删除后会改用默认密钥。此操作无法撤销。"
     },
     "deleteKeyAll": {
-      "one": "有 1 台设备使用此密钥。在其 App 重新有密钥之前，它收不到推送。此操作无法撤销。",
-      "other": "有 %{count} 台设备使用此密钥。在其 App 重新有密钥之前，它们收不到推送。此操作无法撤销。"
+      "one": "有 1 台设备使用此密钥。设备会保持注册，但在其 App 重新有密钥之前收不到推送。此操作无法撤销。",
+      "other": "有 %{count} 台设备使用此密钥。设备会保持注册，但在其 App 重新有密钥之前收不到推送。此操作无法撤销。"
     },
     "deleteKeySome": {
-      "one": "使用此密钥的 %{total} 台设备中，有 1 台在 App 重新有密钥之前收不到推送，其余设备会改用默认密钥。此操作无法撤销。",
-      "other": "使用此密钥的 %{total} 台设备中，有 %{count} 台在 App 重新有密钥之前收不到推送，其余设备会改用默认密钥。此操作无法撤销。"
+      "one": "使用此密钥的 %{total} 台设备中，有 1 台会保持注册，但在 App 重新配置密钥前收不到推送；其余设备会改用默认密钥。此操作无法撤销。",
+      "other": "使用此密钥的 %{total} 台设备中，有 %{count} 台会保持注册，但在 App 重新配置密钥前收不到推送；其余设备会改用默认密钥。此操作无法撤销。"
     },
     "topic": "Bundle ID",
     "topicText": "App 本身的 ID，不是通知扩展的 ID。",
@@ -2507,7 +2456,7 @@
     "keyTaken": "这个 App 在此环境中已有密钥，请替换现有密钥。",
     "keyFile": "密钥文件（.p8）",
     "keyFileText": "在 Apple 开发者账号的 Certificates, Identifiers & Profiles → Keys 中创建。加密保存，之后不再显示。",
-    "chooseKeyFile": "选择文件",
+    "chooseKeyFile": "选择 .p8 文件",
     "keyFileMissing": "请选择从 Apple 下载的 .p8 文件。",
     "keyId": "密钥 ID",
     "teamId": "团队 ID",
@@ -2528,10 +2477,10 @@
   },
   "users": {
     "title": "用户",
-    "description": "谁在此实例上有账户，以及其他人能否注册。",
+    "description": "控制是否开放注册，并管理谁可以访问。",
     "loadFailed": "无法加载用户",
     "signUp": "允许注册",
-    "signUpDescription": "允许任何能访问此实例的人创建账户。每个账户都有完整权限，因此除非正在邀请他人，否则请保持关闭。",
+    "signUpDescription": "允许任何能访问此空间的人创建账户。每个账户都拥有完整权限，因此除非你在邀请他人，否则请保持关闭。",
     "signUpFailed": "无法更改注册设置",
     "accounts": "账户",
     "you": "你",
@@ -2539,32 +2488,32 @@
     "joined": "%{date} 加入",
     "removeOne": "删除 %{email}",
     "removeTitle": "删除 %{name}？",
-    "removeDescription": "该账户会被永久删除，并在所有地方退出登录，它的 API 密钥也会失效。App、仪表盘和实例上的其他内容是共享的，会保留下来。",
+    "removeDescription": "这会永久删除该账户，并在所有地方退出登录。App、仪表盘和其他平台数据是共享的，会保持不变。",
     "remove": "删除用户",
     "removed": "用户已删除",
     "removeFailed": "无法删除用户"
   },
   "tailscale": {
     "title": "Tailscale",
-    "description": "供 tailnet 中的设备使用的私有地址。谁能访问由你的 tailnet 规则决定，访客仍需登录 Hatch。",
-    "loadFailed": "无法加载连接状态",
+    "description": "从 tailnet 中的设备私密访问 Hatch。访问遵循你的 tailnet 规则，访客仍需登录 Hatch。",
+    "loadFailed": "无法获取连接状态",
     "device": "此实例",
     "connect": "连接 Tailscale",
     "reconnect": "重新连接",
     "disconnect": "断开连接",
     "cancel": "取消",
-    "connectFailed": "无法连接",
-    "disconnectFailed": "无法断开连接",
+    "connectFailed": "无法更新连接",
+    "disconnectFailed": "无法更新连接",
     "openFailed": "无法打开页面",
     "inUseTitle": "要断开此地址吗？",
-    "inUseDescription": "你正在使用 Tailscale 地址，断开后它将无法访问。请用 Hatch 的原始地址打开后再重新连接。",
+    "inUseDescription": "你正在使用 Tailscale 地址访问。断开连接会关闭当前连接，请通过 Hatch 的原始地址打开后再重新连接。",
     "closedTitle": "此地址已关闭",
     "closedDescription": "请用 Hatch 的原始地址打开后继续使用，或重新连接。",
     "missingTitle": "未安装 Tailscale",
     "missingDescription": "请使用包含 Tailscale 的 Hatch Docker 镜像。从源码安装时，需要先运行一次 %{command}。",
     "name": "设备名称",
-    "nameDescription": "用于在 Tailscale 和私有地址中标识此实例。",
-    "nameInvalid": "只能使用小写字母、数字和连字符，且首尾必须是字母或数字。",
+    "nameDescription": "用于在 Tailscale 和私有地址中标识此设备。",
+    "nameInvalid": "只能使用小写字母、数字和连字符，且必须以字母或数字开头和结尾。",
     "keyDescription": "仅用于添加此设备一次，Hatch 不会保存它。",
     "keyInvalid": "请按 Tailscale 显示的内容原样输入密钥，不要包含空格。",
     "createKey": "创建认证密钥",
@@ -2575,7 +2524,7 @@
     "copyFailed": "无法复制地址",
     "openAddress": "用此地址打开 Hatch",
     "nextTry": "下次自动尝试：%{when}",
-    "footer": "重启后会恢复此连接。断开连接会关闭私有地址，并保留设备身份供下次使用。Hatch 的原始地址不受影响。",
+    "footer": "Hatch 重启后会恢复此连接。断开连接会关闭私有访问，并保留设备身份供下次使用。你原来的 Hatch 地址仍可正常使用。",
     "state": {
       "disconnected": "未连接",
       "starting": "正在连接",
@@ -2593,7 +2542,7 @@
       "keyDescription": "来自 Tailscale 管理控制台的密钥，无需有人登录。"
     },
     "login": {
-      "title": "登录 Tailscale",
+      "title": "完成 Tailscale 登录",
       "description": "请在 Tailscale 的页面上登录以添加此设备。完成后此页面会自动继续。",
       "preparing": "Tailscale 正在准备链接。",
       "open": "前往 Tailscale 登录"
@@ -2604,8 +2553,8 @@
       "open": "打开 Tailscale 设备列表"
     },
     "preparing": {
-      "title": "正在准备安全地址",
-      "description": "设备已连接。Hatch 正在获取 HTTPS 证书，首次可能需要几分钟。你可以离开此页面。"
+      "title": "正在准备你的安全地址",
+      "description": "你的设备已连接到 Tailscale。Hatch 正在获取 HTTPS 证书，首次可能需要几分钟。你可以离开此页面，私有地址就绪后会显示在这里。"
     },
     "dns": {
       "open": "打开 Tailscale DNS 设置",
@@ -2639,25 +2588,1821 @@
       "httpsCertificatesDisabled": "请在 Tailscale DNS 设置中启用 HTTPS 证书。Hatch 检测到更改后会自动继续。"
     }
   },
-  "windows": {
-    "home": "Hatch，回到桌面",
-    "allApps": "全部 App",
-    "settings": "设置",
-    "overview": "概览",
-    "minimise": "最小化",
-    "maximize": "最大化",
-    "restore": "还原",
-    "close": "关闭窗口",
-    "account": "账户：%{name}",
-    "unread": "通知，%{count} 条未读"
-  },
   "dock": {
-    "label": "Dock",
-    "running": "%{name}，运行中",
-    "addApp": "固定 App",
-    "newWithAgent": "用 Agent 新建 App",
-    "noApps": "没有可固定的 App",
-    "quit": "退出",
-    "pin": "固定到 Dock"
+    "running": "%{name}，运行中"
+  },
+  "web": {
+    "account": {
+      "avatar": {
+        "label": "头像",
+        "removed": "头像已移除",
+        "updated": "头像已更新"
+      },
+      "passkeys": {
+        "cancelRename": "取消重命名 %{name}",
+        "createdOn": "添加于 %{date}",
+        "deleteName": "删除 %{name}",
+        "deleted": "通行密钥已删除",
+        "empty": "还没有通行密钥",
+        "emptyBody": "添加一个后，无需输入密码即可登录。",
+        "nameFor": "%{name} 的名称",
+        "nameRequired": "请输入名称",
+        "renameFailed": "无法重命名通行密钥。",
+        "renameName": "重命名 %{name}",
+        "renamed": "通行密钥已重命名",
+        "saveNameFor": "保存 %{name} 的名称"
+      },
+      "profile": {
+        "description": "选择你的账户显示的头像和名称。",
+        "saved": "昵称已更新"
+      },
+      "sessions": {
+        "signOut": "退出登录",
+        "signedOut": "设备已退出登录"
+      }
+    },
+    "agent": {
+      "chat": {
+        "fallbackTitle": "聊天",
+        "untitled": "聊天"
+      },
+      "composer": {
+        "removeFile": "移除 %{name}"
+      },
+      "endedEarly": {
+        "length": "模型达到了输出上限，上面的回答可能不完整。",
+        "stopped": "模型在完成回复前停止了。",
+        "title": "回复提前结束",
+        "toolUse": "模型还要运行更多工具，但回复已提前结束。"
+      },
+      "env": {
+        "keepPrivate": "保持私密",
+        "submit": "保存 %{variables}，向 AI 分享 %{shared} 个"
+      },
+      "error": {
+        "platform": {
+          "failed": "Agent 运行失败。",
+          "interrupted": "Agent 运行已中断。",
+          "leaseExpired": "Agent 运行已中断：Agent Runner 断开连接的时间超过了租约期限。",
+          "noLongerActive": "Agent 运行已不再活跃（其 Runner 已离线）。",
+          "runnerGone": "Agent 运行已中断：Agent Runner 已离线。",
+          "runnerRestarted": "Agent 运行已中断：Agent Runner 已重启。"
+        },
+        "title": "Agent 未能完成这条回复",
+        "unknown": "模型服务商返回了未知错误。"
+      },
+      "header": {
+        "apps": {
+          "one": "App",
+          "other": "App"
+        },
+        "openApp": "打开 %{name}"
+      },
+      "layout": {
+        "openChats": "打开聊天列表"
+      },
+      "model": {
+        "defaultLevel": "默认",
+        "noMatch": "没有匹配的模型",
+        "thinking": "思考强度"
+      },
+      "newChat": {
+        "examples": "试试这些",
+        "lead": "用日常语言描述一个 App。Agent 会编写代码、配置数据库并完成部署，之后它就会出现在你的 Dock 和桌面上。",
+        "noProvider": {
+          "action": "前往设置",
+          "body": "请在设置中添加服务商并启用模型，然后回来开始构建。",
+          "title": "连接 AI 服务商后即可开始"
+        },
+        "placeholder": "描述你想构建的 App…",
+        "title": "你想构建什么？"
+      },
+      "pending": {
+        "attachments": {
+          "one": "%{count} 个附件",
+          "other": "%{count} 个附件"
+        },
+        "attachmentsOnly": "仅附件",
+        "cancelFailed": "无法取消这条消息。",
+        "cancelLabel": "取消消息",
+        "discard": "放弃更改",
+        "editLabel": "编辑消息",
+        "label": "待发送消息",
+        "mode": {
+          "queue": "排队",
+          "queueHint": "当前回复结束后作为单独的消息发送。",
+          "queueSwitchHint": "当前回复结束后作为单独的消息发送。点击改为引导当前回复。",
+          "queueSwitchLabel": "排队。切换为引导",
+          "steer": "引导",
+          "steerHint": "当前正在执行的步骤结束后立即加入当前回复。",
+          "steerSwitchHint": "当前正在执行的步骤结束后立即加入当前回复。点击改为排队作为下一条消息。",
+          "steerSwitchLabel": "引导。切换为排队"
+        },
+        "paused": "上一条回复已停止，发送已暂停。这些消息会等你恢复后再发送。",
+        "removeImage": "移除图片",
+        "resume": "恢复",
+        "resumeFailed": "无法恢复发送这些消息。",
+        "saveFailed": "无法保存这条消息。",
+        "sendNowFailed": "无法立即发送这条消息。",
+        "sendNowHint": "停止当前回复并立即发送",
+        "sending": "发送中…",
+        "switchFailed": "无法切换这条消息的发送方式。"
+      },
+      "sessions": {
+        "deleteConfirm": "删除“%{title}”？",
+        "deleteTitle": "删除聊天",
+        "empty": "还没有聊天。",
+        "new": "新聊天",
+        "noMatch": "没有与“%{query}”匹配的聊天。",
+        "options": "聊天选项",
+        "renamed": "聊天已重命名",
+        "search": "搜索聊天"
+      }
+    },
+    "agentRunner": {
+      "lease": {
+        "expired": "已过期",
+        "expiredHint": "Runner 已停止为此运行续租，平台很快会中断它。",
+        "live": "有效",
+        "missing": "缺失",
+        "missingHint": "此活动运行没有租约记录，这种情况本不应发生。"
+      },
+      "refreshFailed": "刷新失败，当前显示的是最后已知状态。",
+      "runStatus": {
+        "blocked": "已阻塞",
+        "running": "运行中"
+      },
+      "runners": {
+        "connectedSince": "连接时间",
+        "empty": "没有已连接的 Agent Runner。启动 agent-runner 服务后，它会在几秒内在这里注册；在有 Runner 上线之前，Agent 聊天无法运行。",
+        "id": "Runner ID",
+        "lastSeen": "最后活动",
+        "protocol": "协议",
+        "timing": "心跳间隔 %{heartbeat} · 租约 TTL %{ttl}",
+        "title": "Runner"
+      },
+      "runs": {
+        "chat": "聊天",
+        "dispatching": "正在分派…",
+        "empty": "当前没有正在运行或等待中的 Agent 运行。",
+        "lease": "租约",
+        "runner": "Runner",
+        "runnerOffline": "离线",
+        "runnerOfflineHint": "承载此运行的 Runner 当前未连接。",
+        "started": "开始时间"
+      },
+      "state": {
+        "attention": "需要处理",
+        "connected": "已连接",
+        "offline": "离线"
+      },
+      "stats": {
+        "activeRuns": "活动运行",
+        "blockedRuns": "阻塞的运行",
+        "connectedRunners": "已连接的 Runner",
+        "staleLeases": "失效租约"
+      },
+      "updated": "%{when}更新"
+    },
+    "api": {
+      "copyFile": "复制 %{path}",
+      "deprecated": "已废弃",
+      "hideFile": "收起 %{path}",
+      "hideMethod": "收起 %{name} 详情",
+      "idempotent": "幂等",
+      "incomplete": "这个部署构建于平台记录方法和字段说明之前。重新部署后即可看到；下方的 proto 源码仍保留注释。",
+      "methods": {
+        "one": "%{count} 个方法",
+        "other": "%{count} 个方法"
+      },
+      "noFields": "没有字段。",
+      "noMethods": "没有定义方法。",
+      "noServices": "proto 里没有声明 RPC 服务。",
+      "noSideEffects": "无副作用",
+      "notDeployed": "部署这个 App 后即可看到它声明的 API。",
+      "oneof": "属于 oneof %{name}",
+      "optional": "可选",
+      "protoCopied": "已复制 proto",
+      "protoSource": "Proto 源码",
+      "request": "请求 · %{type}",
+      "response": "响应 · %{type}",
+      "safeToRetry": "超时后可以安全重试",
+      "servicesIntro": "这个 App 对外提供的 Connect RPC 服务，在部署时从它的 proto 中读取。",
+      "showFile": "展开 %{path}",
+      "showMethod": "展开 %{name} 详情",
+      "stream": "流式",
+      "title": "API"
+    },
+    "apiKeys": {
+      "copied": "已复制 API Key",
+      "copiedButton": "已复制",
+      "copyKey": "复制 Key",
+      "created": "创建于 %{date}",
+      "empty": "还没有 API Key",
+      "emptyBody": "创建一个，就能使用 Hatch CLI 或自动化部署。",
+      "expires": "%{date} 过期。",
+      "expiresEndOf": "将在 %{date} 结束时过期。",
+      "expiresOn": "将于 %{date} 过期。",
+      "headerHint": "放在 <code>x-api-key</code> 请求头中发送。",
+      "keyFor": "%{name} 的 API Key",
+      "lastUsed": "上次使用 %{when}",
+      "namePlaceholder": "笔记本上的 CLI",
+      "neverExpires": "永不过期。",
+      "neverUsed": "从未使用",
+      "newTitle": "新建 API Key",
+      "onlyOnce": "这是唯一一次显示这个 Key",
+      "onlyOnceBody": "请现在把它复制到安全的地方。关闭此对话框后就无法再查看；如果丢失，请吊销后重新创建。",
+      "revokeConfirm": "吊销 Key",
+      "revokeImpact": "所有使用 <code>%{key}</code> 的地方（比如 Hatch CLI 或脚本）会立即失去访问权限。",
+      "revokeName": "吊销 %{name}",
+      "revokePermanent": "这个 Key 会被永久删除，无法恢复。",
+      "revoked": "API Key 已吊销"
+    },
+    "appDetail": {
+      "backendOnly": {
+        "body": "这个 App 没有前端——它运行的是后端（定时任务或 Webhook）。打开管理页查看它的功能。",
+        "title": "仅后端 App"
+      },
+      "notDeployed": {
+        "body": "部署这个 App 后即可在这里使用。你可以在管理页构建并部署它。",
+        "title": "尚未部署"
+      }
+    },
+    "appDocs": {
+      "commandCopied": "已复制命令",
+      "copyCommand": "复制命令",
+      "loadFailed": "无法加载此文档。",
+      "note": "随当前部署发布，供调用此 App 的服务阅读，可用 hatch CLI 读取。",
+      "published": {
+        "one": "已发布 %{count} 篇",
+        "other": "已发布 %{count} 篇"
+      },
+      "selector": "已发布的文档",
+      "title": "文档"
+    },
+    "appIcon": {
+      "hint": "PNG、JPEG 或 WebP，最大 4 MB，会裁剪为正方形。也可以让 Agent 为这个 App 设计图标。",
+      "removed": "图标已移除",
+      "updated": "图标已更新",
+      "upload": "上传图片"
+    },
+    "appManage": {
+      "appId": "App ID",
+      "archive": "归档",
+      "archived": "App 已归档",
+      "continueWithAgent": "在 <agent>Agent</agent> 中继续编辑这个 App。",
+      "deleteApp": "删除 App",
+      "deleteConfirm": {
+        "body": "这会永久删除这个 App、它的数据库、持久化存储文件、所有部署以及仪表盘小组件。此操作无法撤销。",
+        "title": "要删除 %{name} 吗？"
+      },
+      "deleted": "已删除 %{name}",
+      "download": "下载",
+      "downloadRepo": "完整仓库 (.tar.gz)",
+      "downloadSource": "最新源码 (.zip)",
+      "editSlug": "编辑 slug",
+      "editWithAgent": "用 Agent 编辑",
+      "icon": "图标",
+      "moreActions": "更多操作",
+      "openApp": "打开 App",
+      "openBlocked": "请先解决这个 App 部署的兼容性问题再打开",
+      "runTasks": "运行任务",
+      "saveSlug": "保存 slug",
+      "searchSections": "搜索分区",
+      "section": {
+        "ai": "AI",
+        "api": "API",
+        "appAccess": "其他 App",
+        "backend": "后端",
+        "dataTables": "数据表",
+        "database": "数据库",
+        "deployments": "部署",
+        "docs": "文档",
+        "homeScreen": "主屏幕",
+        "kv": "键值存储",
+        "native": "原生能力",
+        "notifications": "通知",
+        "overview": "概览",
+        "schedules": "定时任务",
+        "storage": "存储",
+        "tasks": "任务",
+        "theme": "主题",
+        "webhook": "Webhook"
+      },
+      "sections": "管理分区",
+      "slug": "URL slug",
+      "slugChanged": "URL slug 已改为“%{slug}”",
+      "unarchive": "从归档中恢复",
+      "unarchived": "App 已恢复",
+      "updated": "更新时间",
+      "windowTitle": "%{name} · 管理"
+    },
+    "appShortcut": {
+      "address": "地址",
+      "addressHint": "在手机的 Safari 或 Chrome 中打开这个地址，页面会说明如何添加图标。知道地址的人能看到 App 的名称和图片，但不登录就打不开 App。",
+      "disable": "关闭",
+      "disableBody": "已添加到主屏幕的图标会永久失效。再次开启时会使用新地址。",
+      "disableTitle": "关闭主屏幕页面？",
+      "enabled": "主屏幕页面",
+      "intro": "在手机主屏幕上放一个图标，点按后在 Hatch 中打开这个 App。每次打开时，手机都必须能访问这个 Hatch。",
+      "open": "打开页面",
+      "picture": "图片",
+      "pictureHint": "PNG、JPEG 或 WebP，最大 4 MB，会裁剪为正方形。不设置时使用 App 自己的图标。已添加的图标可能仍显示旧图片。",
+      "pictureRemoved": "图片已移除",
+      "pictureUpdated": "图片已更新",
+      "rotate": "更换地址",
+      "rotateBody": "已添加到主屏幕的图标会永久失效，需要用新地址重新添加。",
+      "rotateTitle": "更换地址？",
+      "rotated": "地址已更换"
+    },
+    "appStatus": {
+      "archived": "已归档",
+      "building": "构建中",
+      "draft": "草稿",
+      "failed": "失败"
+    },
+    "appTheme": {
+      "accent": {
+        "description": "用于这个 App 的按钮、链接和选中状态，叠加在上面的主题之上。",
+        "follow": "与 Hatch 相同",
+        "notDrawn": "%{accent}在“%{theme}”上过淡，无法看清，因此 App 显示该主题自己的颜色。"
+      },
+      "reset": "恢复为与 Hatch 相同",
+      "theme": {
+        "description": "这个 App 及其窗口和小组件在你这里的外观。其他人保留各自的选择。",
+        "follow": "与 Hatch 相同",
+        "invalid": "“%{name}”需要在“设置 → 外观”中修正。在此之前，这个 App 的外观与 Hatch 相同。",
+        "title": "这个 App 的主题"
+      }
+    },
+    "appearance": {
+      "accent": {
+        "clay": "陶土",
+        "indigo": "靛蓝",
+        "teal": "青绿",
+        "theme": "主题颜色",
+        "title": "强调色",
+        "violet": "紫罗兰"
+      },
+      "description": "Hatch 为你呈现的外观，包括网页端和各个客户端。其他人保留各自的选择。",
+      "dockLabels": {
+        "description": "在你的程序坞中，于每个 App 的图标下显示名称。无论是否开启，指向图标时都会显示完整名称。",
+        "title": "在程序坞中显示名称"
+      },
+      "language": {
+        "description": "你的账户在每个登录的浏览器中使用的 Hatch 界面语言。其他人保留各自的选择。",
+        "notSaved": "尚未保存到你的账户。在你选择之前，Hatch 跟随此浏览器的语言。",
+        "saveFailed": "无法保存语言设置，已切换回原来的语言。",
+        "title": "语言"
+      },
+      "themes": {
+        "custom": "自定义",
+        "dark": "深色",
+        "invalid": "需要修正",
+        "light": "浅色"
+      }
+    },
+    "backends": {
+      "action": {
+        "forceStopBackend": "强制停止后端",
+        "forceStopNamed": "强制停止 %{name}",
+        "restartBackend": "重启后端",
+        "restartNamed": "重启 %{name}",
+        "startBackend": "启动后端",
+        "startNamed": "启动 %{name}",
+        "stopBackend": "停止后端",
+        "stopNamed": "停止 %{name}"
+      },
+      "autoRestarted": {
+        "one": "自平台启动以来已自动重启 %{count} 次",
+        "other": "自平台启动以来已自动重启 %{count} 次"
+      },
+      "column": {
+        "app": "App",
+        "lastExit": "上次退出",
+        "lastStopped": "上次停止",
+        "mode": "模式",
+        "pidPort": "PID / 端口",
+        "started": "启动时间"
+      },
+      "draining": {
+        "one": "%{count} 个正在退出",
+        "other": "%{count} 个正在退出"
+      },
+      "drainingHint": {
+        "one": "%{count} 个旧实例正在处理进行中的请求，完成后会自动退出",
+        "other": "%{count} 个旧实例正在处理进行中的请求，完成后会自动退出"
+      },
+      "empty": {
+        "backToApps": "返回 App 列表",
+        "body": "目前没有已部署的 App 声明后端。部署具备后端能力的 App 后，它会显示在这里。",
+        "title": "没有 App 后端"
+      },
+      "lastExitCode": "退出码 %{code}",
+      "manageNamed": "管理 %{name}",
+      "mode": {
+        "longRunning": "常驻运行",
+        "serverless": "按需运行"
+      },
+      "status": {
+        "restarting": "正在重启",
+        "running": "运行中",
+        "starting": "正在启动",
+        "stopped": "已停止"
+      }
+    },
+    "common": {
+      "add": "添加",
+      "cancel": "取消",
+      "copied": "已复制",
+      "copy": "复制",
+      "delete": "删除",
+      "disabled": "已停用",
+      "done": "完成",
+      "edit": "编辑",
+      "enabled": "已启用",
+      "loading": "加载中…",
+      "manage": "管理",
+      "name": "名称",
+      "open": "打开",
+      "refresh": "刷新",
+      "remove": "移除",
+      "rename": "重命名",
+      "retry": "重试",
+      "save": "保存",
+      "showMore": "显示更多",
+      "signOut": "退出登录",
+      "status": "状态",
+      "tryAgain": "重试",
+      "unknown": "未知"
+    },
+    "compatibility": {
+      "appUpdate": {
+        "body": "此 App 使用兼容性 v%{version}，低于支持的最低版本 v%{minimum}。它的运行时已停用。请使用 <agent>Agent</agent> 更新并重新部署。",
+        "title": "需要更新 App"
+      },
+      "available": {
+        "body": "此 App 使用兼容性 v%{version}，最新版本为 v%{latest}。它可以继续运行，但请使用 <agent>Agent</agent> 为当前平台重新部署。",
+        "title": "有可用的兼容性更新"
+      },
+      "platformUpdate": {
+        "body": "此 App 使用兼容性 v%{version}，高于本平台支持的最新版本 v%{latest}。它的运行时已停用。请先更新平台再运行它。",
+        "title": "需要更新平台"
+      }
+    },
+    "dashboard": {
+      "addPanel": {
+        "addWidget": "添加 %{name}",
+        "added": "已添加",
+        "addedCount": "已添加 %{added}/%{total}",
+        "askAgent": "让 Agent 做一个小组件 ›",
+        "autoRefresh": "自动刷新",
+        "available": "可添加的小组件",
+        "close": "关闭面板并结束编辑",
+        "from": "来自 %{app}",
+        "noMatches": "没有匹配的小组件",
+        "noWidgetApps": "这些 App 还没有小组件",
+        "noneBody": "让 Agent 给你常用的 App 加一个。",
+        "noneTitle": "还没有 App 提供小组件",
+        "otherApps": "其他 App",
+        "refreshHintOff": "自动刷新已关闭。对此仪表盘上的所有小组件生效，并会立即保存。",
+        "refreshHintOn": "每%{interval}刷新一次。对此仪表盘上的所有小组件生效，并会立即保存。",
+        "search": "搜索小组件",
+        "title": "添加小组件"
+      },
+      "agentPrompt": {
+        "addWidget": "给这个 App 添加一个仪表盘小组件："
+      },
+      "allApps": "全部 App（%{appCount}）",
+      "delete": {
+        "deskBody": "删除“%{name}”？它的小组件布局会被移除，App 及其小组件会保留。",
+        "title": "删除仪表盘"
+      },
+      "description": {
+        "title": "编辑描述"
+      },
+      "deskError": "桌面没有加载出来",
+      "draft": {
+        "conflict": "仪表盘已在另一个标签页中更改。请取消本次编辑并重新打开，再继续修改。",
+        "notSaved": "仪表盘的更改未保存。你的草稿仍保留在这里。",
+        "unknown": "仍在确认保存状态。离开此页面前请再检查一次。"
+      },
+      "editor": {
+        "checkStatus": "检查状态",
+        "checking": "正在检查保存状态",
+        "eyebrow": "编辑中",
+        "hint": {
+          "one": "拖动把手可移动小组件，也可以切换尺寸，或用角上的按钮移除。此桌面上有 %{count} 个小组件。",
+          "other": "拖动把手可移动小组件，也可以切换尺寸，或用角上的按钮移除。此桌面上有 %{count} 个小组件。"
+        },
+        "label": "仪表盘编辑器",
+        "title": "编辑桌面布局"
+      },
+      "empty": {
+        "addWidget": "添加小组件",
+        "askAgent": "问问 Agent",
+        "browseApps": "浏览 App",
+        "buildFirst": "构建你的第一个 App",
+        "cleanBody": "从你的 App 中添加小组件，围绕每天要查看的内容打造这个仪表盘。",
+        "cleanTitle": "桌面还空着",
+        "editingBody": "从“添加小组件”中选一个放到这里。",
+        "editingTitle": "此桌面上还没有小组件",
+        "noWidgetsBody": "你的 App 都还没有提供小组件。让 Agent 给你常用的 App 加一个。",
+        "noWidgetsTitle": "还没有可添加的小组件",
+        "tryStarting": "可以从这些开始",
+        "welcomeBody": "用日常语言描述一个 App，Agent 就会构建并部署它。之后你的 App 会出现在 Dock 中，它们的小组件则放在这个桌面上。",
+        "welcomeTitle": "欢迎使用 Hatch"
+      },
+      "fallbackName": "仪表盘",
+      "greeting": {
+        "afternoon": "下午好",
+        "afternoonName": "下午好，%{name}",
+        "evening": "晚上好",
+        "eveningName": "晚上好，%{name}",
+        "morning": "早上好",
+        "morningName": "早上好，%{name}"
+      },
+      "idea": {
+        "budget": "简单的预算追踪器",
+        "habit": "每日习惯追踪器",
+        "reading": "阅读清单"
+      },
+      "loadingDesk": "正在加载桌面",
+      "manage": "管理仪表盘",
+      "menu": {
+        "options": "仪表盘选项",
+        "refreshAll": "刷新所有小组件"
+      },
+      "new": "新建仪表盘",
+      "preview": {
+        "desktop": "桌面端",
+        "label": "布局预览",
+        "mobile": "手机",
+        "tablet": "平板"
+      },
+      "refresh": {
+        "every": "每%{interval}刷新一次",
+        "off": "自动刷新已关闭",
+        "offOption": "关闭"
+      },
+      "rename": {
+        "title": "重命名仪表盘"
+      },
+      "switcher": {
+        "heading": "仪表盘",
+        "label": "%{name}，切换仪表盘"
+      },
+      "toast": {
+        "created": "仪表盘已创建",
+        "deleted": "仪表盘已删除",
+        "renamed": "仪表盘已重命名",
+        "saved": "仪表盘的更改已保存"
+      },
+      "toolbar": {
+        "editWidgets": "编辑小组件",
+        "newApp": "新建 App"
+      },
+      "widget": {
+        "drag": "拖动",
+        "errorBody": "请重试；如果一直失败，请重新部署 %{app}。",
+        "errorTitle": "这个小组件没有加载出来",
+        "move": "移动 %{name}",
+        "open": "打开 %{app}",
+        "refresh": "刷新小组件",
+        "refreshing": "正在刷新",
+        "remove": "移除小组件",
+        "size": "%{name} 的尺寸"
+      }
+    },
+    "dashboards": {
+      "defaultName": "新仪表盘",
+      "description": "创建、整理并固定你最常用的仪表盘。",
+      "notPinned": "未固定",
+      "pin": "固定",
+      "pinned": "已固定",
+      "reorderConflict": "你移动仪表盘时，仪表盘列表发生了变化。现在显示的是最新顺序，请重试。",
+      "title": "仪表盘"
+    },
+    "deployment": {
+      "deployedApp": "已部署的 App",
+      "deployedApps": "已部署的 App",
+      "deployedAppsCount": "已部署的 App · %{count}",
+      "manageApp": "管理 App",
+      "manageName": "管理 %{name}",
+      "moreActions": "%{name} 的更多操作",
+      "noLongerAvailable": "已不存在",
+      "unavailable": "不可用"
+    },
+    "deployments": {
+      "agentRestore": {
+        "belowMinimum": "只有 Agent 能恢复低于最低支持兼容性版本的部署",
+        "newerPlatform": "只有 Agent 能恢复比当前平台更新的部署；在平台更新前，它的运行时会保持停用",
+        "promptNewerPlatform": "将 App %{appId} 恢复到 v%{version}。它的兼容性版本比当前平台更新，因此在平台更新之前请保持其运行时停用。",
+        "promptUpdate": "将 App %{appId} 恢复到 v%{version}，然后更新并重新部署，使其兼容最新的平台。"
+      },
+      "artifact": "构建产物",
+      "artifactPruned": "构建产物已清理",
+      "buildLog": {
+        "empty": "构建日志为空。",
+        "loadFailed": "构建日志加载失败。",
+        "title": "构建日志"
+      },
+      "commitCopied": "已复制提交 SHA",
+      "compatibilityBadge": "兼容性 v%{version}",
+      "copyCommit": "复制提交 SHA",
+      "downloadArtifact": "下载构建产物 (.tar.gz)",
+      "empty": "还没有部署。部署这个 App 即可创建第一个版本。",
+      "errorLog": "错误日志",
+      "live": "线上",
+      "redeploy": "重新部署",
+      "redeployBuilderOffline": "当前没有在线的构建器，无法构建这个提交。请启动构建器，或在 CLI 中用 hatch app deploy --local 部署",
+      "redeployMessage": "重新部署 v%{version}",
+      "redeployQueued": "已开始重新部署 v%{version}",
+      "redeployTooltip": "在构建器上重新构建这个提交，并作为新版本发布",
+      "request": {
+        "build": {
+          "builder": "构建器",
+          "local": "本地构建"
+        },
+        "cancel": "取消",
+        "cancelFailed": "无法取消这次部署，它可能已在发布。",
+        "canceled": "部署已取消",
+        "log": "日志",
+        "logEmpty": "暂无输出。",
+        "status": {
+          "awaitingArtifact": "等待本地构建",
+          "building": "构建中",
+          "canceled": "已取消",
+          "failed": "失败",
+          "queued": "排队中",
+          "ready": "已发布",
+          "releasing": "发布中",
+          "superseded": "已被取代",
+          "verifying": "校验中"
+        },
+        "title": "部署动态"
+      },
+      "restore": "恢复",
+      "restored": "已恢复 v%{version}",
+      "restoredSchemaMismatch": "已恢复 v%{version}。托管数据表的结构没有回滚，可能与这个版本的代码不兼容。",
+      "rollbackBlocked": {
+        "dataTable": "数据表数据库已被永久删除。请把这个部署标签的文件恢复到当前 master 上并提交，然后作为新版本部署，以创建新的数据表数据库。",
+        "database": "App 数据库已被永久删除。请把这个部署标签的文件恢复到当前 master 上并提交，然后作为新版本部署，以创建新的数据库。",
+        "databases": "App 数据库和数据表数据库都已被永久删除。请把这个部署标签的文件恢复到当前 master 上并提交，然后作为新版本部署，以创建新的数据库。"
+      },
+      "schemaConfirm": {
+        "body": "这会恢复 App 的代码，但托管数据表的迁移只能向前。当前的数据表结构和数据保持不变，所以这个旧版本的代码可能不兼容。",
+        "confirm": "恢复代码",
+        "title": "要恢复数据表结构不同的代码吗？"
+      },
+      "status": {
+        "building": "构建中",
+        "failed": "失败"
+      },
+      "title": "部署",
+      "useAgent": "使用 Agent",
+      "versions": {
+        "one": "%{count} 个版本",
+        "other": "%{count} 个版本"
+      }
+    },
+    "desktop": {
+      "primary": "主导航",
+      "runnerOffline": "Runner 离线"
+    },
+    "dock": {
+      "addAnApp": "添加 App",
+      "addApp": "添加 App",
+      "addShortcut": "再添加一个快捷方式",
+      "createHint": "告诉 Agent 你想构建什么 App",
+      "editPin": "编辑固定项",
+      "entryPoint": "入口页面",
+      "entryPointDescription": "在指定页面打开 App。留空则打开 App 首页。",
+      "label": "Dock",
+      "newWithAgent": "用 Agent 新建",
+      "noDeployedApps": "还没有已部署的 App",
+      "openBeside": "在旁边打开",
+      "pin": "固定到 Dock",
+      "pinDeployed": "固定一个已部署的 App",
+      "pinGone": "这个固定项已在别处从 Dock 移除，没有可编辑的内容了。",
+      "pinName": "名称",
+      "pinUpdated": "固定项已更新",
+      "pinned": "已固定到 Dock",
+      "quit": "退出",
+      "unpin": "取消固定",
+      "unpinned": "已取消固定"
+    },
+    "executions": {
+      "apps": "App",
+      "column": {
+        "duration": "耗时",
+        "source": "来源",
+        "started": "开始时间",
+        "status": "状态",
+        "steps": "步骤",
+        "trigger": "触发方式"
+      },
+      "emptyBody": "手动、按计划或通过 Webhook 运行 App 任务后，每次运行都会显示在这里。",
+      "emptyTitle": "还没有执行记录",
+      "lead": {
+        "one": "所有 App 任务的运行记录 · %{count} 次执行",
+        "other": "所有 App 任务的运行记录 · %{count} 次执行"
+      }
+    },
+    "homepage": {
+      "saved": "主页已更新"
+    },
+    "library": {
+      "buildFirst": "构建你的第一个 App",
+      "cardMeta": "App · 更新于 %{when}",
+      "clearSearch": "清除搜索",
+      "continueWithAgent": "继续用 Agent 修改",
+      "count": {
+        "one": "%{count} 个 App",
+        "other": "%{count} 个 App"
+      },
+      "emptyBody": "打开 Agent，描述你想要的东西——追踪器、CRM、仪表盘都行——它会在这里搭建、构建并部署。",
+      "emptyTitle": "还没有 App",
+      "groupBy": "分组方式",
+      "groupByName": "A–Z",
+      "groupByRecent": "最近",
+      "inDock": "在 Dock 中",
+      "newApp": "新建 App",
+      "noDescription": "还没有描述。",
+      "noMatchBody": "没有 App 匹配“%{query}”。",
+      "noMatchTitle": "没有匹配项",
+      "pinToDock": "固定到 Dock",
+      "pinned": "已固定",
+      "recent": {
+        "earlier": "更早",
+        "thisMonth": "本月",
+        "thisWeek": "本周",
+        "today": "今天"
+      },
+      "removeFromDock": "从 Dock 移除",
+      "removedFromDock": "已从 Dock 移除",
+      "search": "搜索 App"
+    },
+    "nav": {
+      "accountMenu": "账户菜单",
+      "agent": "Agent",
+      "allApps": "全部 App",
+      "brandHome": "Hatch，返回桌面",
+      "dashboards": "仪表盘",
+      "executions": "执行记录",
+      "notifications": "通知",
+      "notificationsUnread": {
+        "one": "通知，%{count} 条未读",
+        "other": "通知，%{count} 条未读"
+      },
+      "openNavigation": "打开导航",
+      "runnerOfflineLink": "Runner 离线。打开 Agent Runner 状态",
+      "settings": "设置"
+    },
+    "network": {
+      "blocked": "不允许访问外部地址",
+      "coverage": "涵盖通过 Deno 进行的 HTTP、HTTPS、TCP、UDP、DNS 和网络监听。",
+      "coverageWithPlatformChannels": "涵盖通过 Deno 进行的 HTTP、HTTPS、TCP、UDP、DNS 和网络监听。平台监听器以及已启用的 Database、Data Tables 和 KV 通道仍然可用。",
+      "restricted": "仅限已声明的地址",
+      "unrestricted": "不受限制",
+      "unrestrictedLegacy": "不受限制（未声明）"
+    },
+    "notifications": {
+      "actionsFor": "%{name} 的操作",
+      "apns": {
+        "added": "已添加推送密钥",
+        "column": {
+          "app": "App",
+          "devices": "设备",
+          "environments": "环境"
+        },
+        "deleted": "已删除推送密钥",
+        "replaced": "已替换推送密钥",
+        "title": "iOS 推送密钥"
+      },
+      "badge": {
+        "answered": "已回答",
+        "awaiting": "等待回答",
+        "edited": "已编辑",
+        "recalled": "已撤回"
+      },
+      "channels": {
+        "bodyFields": "请求体字段：<code>kind</code> 和 <code>title</code> 必填；<code>body</code>、<code>url</code>、<code>data</code>（JSON 对象）、<code>dedupeKey</code> 和 <code>occurredAt</code> 可选。令牌也可以通过 <code>?secret=</code> 传递。",
+        "column": {
+          "channel": "渠道"
+        },
+        "created": "渠道已创建",
+        "deleted": "渠道已删除",
+        "newToken": "新的渠道令牌",
+        "title": "渠道",
+        "tokenRotated": "之前的令牌已失效。请更新所有发送方。",
+        "updated": "渠道已更新"
+      },
+      "delete": {
+        "body": "这条通知及其投递记录将从历史中移除，对工作区中的所有人生效。此操作无法撤销。",
+        "delivered": "不会发送任何内容：手机、Webhook 和 App 会保留已收到的副本，尚未进行的投递将被取消。",
+        "title": "删除这条通知？",
+        "undelivered": "不会发送任何内容，尚未进行的投递将被取消。"
+      },
+      "deleteName": "删除 %{name}",
+      "delivery": {
+        "canceled": "未发送",
+        "failed": "失败",
+        "inProgress": "发送中",
+        "pending": "等待中",
+        "succeeded": "已送达"
+      },
+      "destinationType": {
+        "agent": "Agent 对话",
+        "app": "App",
+        "device": "设备",
+        "webhook": "Webhook"
+      },
+      "destinations": {
+        "column": {
+          "destination": "目的地"
+        },
+        "removed": "目的地已移除",
+        "title": "目的地",
+        "webhookWithEdits": "%{url} · 编辑和撤回"
+      },
+      "detail": {
+        "answerDeliveries": "回答投递",
+        "answerInCard": "在上方的卡片里直接回答。",
+        "attempts": "尝试次数",
+        "cardMarkup": "卡片标记",
+        "copySource": "复制%{label}",
+        "data": "数据",
+        "dedupeKey": "去重键",
+        "deletedElsewhere": "这条通知已被删除",
+        "deliveries": "投递",
+        "destinationRemoved": "%{type} · 已移除",
+        "id": "ID",
+        "kindFromSource": "%{kind} · 来自 %{source}",
+        "link": "链接",
+        "markdownSource": "Markdown 源文",
+        "noResponseRoute": "没有匹配的回复路由，因此回答只记录在这里。请在“设置 → 通知”中添加回复路由。",
+        "noRoute": "没有路由匹配这条通知，因此它只被记录而未被投递。请在“设置 → 通知”中添加路由。",
+        "occurred": "发生时间",
+        "opensOnTap": "点按时打开",
+        "opensOnTapHint": "点按手机上的通知时会打开此链接，而不是打开通知。",
+        "outcome": "结果",
+        "priority": "优先级",
+        "pushText": "推送文字",
+        "pushTextDefault": "没有摘要，推送显示标题和正文。",
+        "recalledAt": "%{time} · 已从手机上移除，内容保留在这里",
+        "received": "接收时间",
+        "reply": "回复",
+        "retried": "投递已重新排队",
+        "retryFailed": "无法重试投递，请再试一次。",
+        "source": "来源",
+        "sourceUser": "用户",
+        "summary": "%{succeeded} 条已送达 · %{pending} 条进行中 · %{failed} 条失败",
+        "summaryWithCanceled": "%{succeeded} 条已送达 · %{pending} 条进行中 · %{failed} 条失败 · %{canceled} 条未发送",
+        "testSource": "%{name}（测试）"
+      },
+      "editName": "编辑 %{name}",
+      "format": {
+        "card": "卡片",
+        "markdown": "Markdown"
+      },
+      "groups": {
+        "chooseDestinations": "选择目的地",
+        "column": {
+          "group": "分组"
+        },
+        "created": "分组已创建",
+        "deleted": "分组已删除",
+        "emptyMembers": "空",
+        "removedMember": "已移除",
+        "title": "分组",
+        "updated": "分组已更新"
+      },
+      "history": {
+        "empty": {
+          "body": "App 和渠道推送的通知会显示在这里，并列出每条通知的投递位置。",
+          "filteredBody": "试试清除筛选条件。",
+          "filteredTitle": "没有匹配的通知",
+          "setUp": "设置投递",
+          "title": "还没有通知"
+        },
+        "filter": {
+          "allKinds": "全部类型",
+          "allSources": "全部来源",
+          "anyReplyState": "任意回答状态",
+          "anyStatus": "任意状态",
+          "kind": "按类型筛选",
+          "replyState": "按回答状态筛选",
+          "source": "按来源筛选",
+          "status": "按投递状态筛选"
+        },
+        "list": "通知",
+        "loadMore": "加载更多",
+        "source": {
+          "apps": "App",
+          "channels": "渠道",
+          "platform": "测试通知",
+          "user": "由成员发送"
+        }
+      },
+      "kind": {
+        "text": "类型"
+      },
+      "kinds": {
+        "error": {
+          "duplicate": "类型“%{kind}”重复列出。",
+          "emptyId": "“（空）”不是有效的类型 ID。请使用小写字母、数字、\".\"、\"_\" 或 \"-\"。",
+          "invalidId": "“%{kind}”不是有效的类型 ID。请使用小写字母、数字、\".\"、\"_\" 或 \"-\"。",
+          "noName": "请为类型“%{kind}”填写显示名称。"
+        },
+        "title": "类型"
+      },
+      "outcome": {
+        "appResult": "App 结果",
+        "changes": "变更",
+        "changesFailed": "最新的编辑或撤回发送失败",
+        "changesNotSent": "未发送到这里（该目的地不接收编辑或撤回）",
+        "changesReceived": "已收到最新的编辑或撤回",
+        "changesSending": "正在发送最新的编辑或撤回",
+        "error": "错误",
+        "http": "HTTP",
+        "lineLabel": "%{label}：",
+        "nextAttempt": "下次尝试：%{when}",
+        "recalledBeforeDelivery": "在送达前",
+        "result": "结果"
+      },
+      "priority": {
+        "high": {
+          "description": "优先级 1：在手机上作为时效性通知，专注模式和勿扰模式下也会显示。",
+          "full": "高 (1) · 在手机上作为时效性通知",
+          "text": "高"
+        },
+        "low": {
+          "description": "优先级 -1：静默送达手机，没有声音和横幅。",
+          "full": "低 (-1) · 在手机上静默送达",
+          "text": "低"
+        },
+        "lowest": {
+          "description": "优先级 -2：保留在历史中并发送给 Webhook 和 App，从不推送到手机。",
+          "full": "最低 (-2) · 仅记录在历史中，不推送到手机",
+          "text": "最低"
+        },
+        "normal": {
+          "full": "普通 (0)"
+        }
+      },
+      "reply": {
+        "answeredBy": {
+          "cli": "<name/> 通过 CLI 回答 · <time/>",
+          "desktop": "<name/> 在桌面 App 中回答 · <time/>",
+          "mobile": "<name/> 在手机 App 中回答 · <time/>",
+          "push": "<name/> 通过手机通知回答 · <time/>",
+          "web": "<name/> 在网页上回答 · <time/>"
+        },
+        "confirmAnswer": "回答“%{answer}”？每个问题只接受一个回答，且提交后无法更改。",
+        "confirmTitle": "发送这个回答？",
+        "noAnswer": "未回答",
+        "oneAnswer": "只接受一个回答，且提交后无法更改。",
+        "recalled": "在有人回答前已撤回，因此不再接受回答。",
+        "send": "发送回答",
+        "sent": "回答已发送"
+      },
+      "responseRoutes": {
+        "column": {
+          "answersTo": "回答来自",
+          "sendTo": "发送到"
+        },
+        "created": "回复路由已创建",
+        "delete": "删除回复路由",
+        "deleteBody": "匹配通知的回答将不再发送到 %{name}。",
+        "deleteBodyAgent": "匹配的通知的回答将不再发送给 Agent。",
+        "deleteBodyRemoved": "匹配通知的回答将不再发送到此目的地。",
+        "deleted": "回复路由已删除",
+        "enable": "启用回复路由",
+        "nameDescription": "可选，显示在列表中。"
+      },
+      "routes": {
+        "column": {
+          "match": "匹配"
+        },
+        "created": "路由已创建",
+        "deleted": "路由已删除",
+        "enable": "启用路由",
+        "targetOption": "%{name}（%{type}）"
+      },
+      "settings": {
+        "description": "来自 App 和渠道的通知投递到哪里。此空间中的所有人共享这些设置。"
+      },
+      "status": {
+        "delivered": "已送达",
+        "failed": "失败",
+        "partial": "部分失败",
+        "pending": "投递中",
+        "unrouted": "未路由"
+      },
+      "timeline": {
+        "answeredBy": "%{name} %{via}回复了「%{answer}」",
+        "answeredYou": "你%{via}回复了「%{answer}」",
+        "deliveryLog": "投递记录",
+        "emptyBody": "应用、渠道和 Agent 发来的通知会显示在这里，网页和手机同步。",
+        "emptyTitle": "还没有通知",
+        "label": "通知时间线",
+        "loadingOlder": "正在加载更早的通知…",
+        "moved": "%{source} 有了新进展，已移到下方",
+        "movedMany": {
+          "other": "%{count} 条通知有了新进展，已移到下方"
+        },
+        "quiet": {
+          "one": "%{count} 条低优先级通知",
+          "other": "%{count} 条低优先级通知"
+        },
+        "recalled": "%{source} 撤回了「%{title}」",
+        "setUp": "设置投递",
+        "start": "更早的通知都在这里了。",
+        "timeline": "时间线",
+        "today": "今天",
+        "unreadDivider": {
+          "one": "以下是 %{count} 条未读",
+          "other": "以下是 %{count} 条未读"
+        },
+        "unreadJump": {
+          "one": "%{count} 条未读 · 跳到上次看到的位置",
+          "other": "%{count} 条未读 · 跳到上次看到的位置"
+        },
+        "via": {
+          "cli": "通过 CLI ",
+          "desktop": "在桌面 App 上",
+          "mobile": "在手机 App 上",
+          "push": "在手机通知里",
+          "web": "在网页上"
+        },
+        "yesterday": "昨天"
+      },
+      "value": {
+        "channelToken": {
+          "copy": "复制渠道令牌",
+          "notice": "请立即复制。Hatch 只保存验证或签名请求所需的信息，不会再次显示这个渠道令牌。",
+          "text": "渠道令牌"
+        },
+        "example": {
+          "copy": "复制示例",
+          "text": "示例"
+        },
+        "pushUrl": {
+          "copy": "复制推送 URL",
+          "text": "推送 URL"
+        },
+        "signingSecret": {
+          "copy": "复制签名密钥",
+          "notice": "请立即复制。Hatch 只保存验证或签名请求所需的信息，不会再次显示这个签名密钥。",
+          "text": "签名密钥"
+        }
+      },
+      "versions": {
+        "beforeRecall": "撤回前",
+        "changes": "相比上一版：%{fields}",
+        "close": "关闭历史版本",
+        "count": {
+          "one": "共 %{count} 版",
+          "other": "共 %{count} 版"
+        },
+        "current": "当前",
+        "field": {
+          "body": "正文",
+          "content": "内容",
+          "data": "数据",
+          "format": "展示方式",
+          "link": "链接",
+          "question": "新的问题",
+          "questionRemoved": "移除了问题",
+          "status": "状态",
+          "summary": "摘要",
+          "title": "标题"
+        },
+        "loadFailed": "无法加载历史版本。",
+        "more": "显示更早的版本",
+        "noAnswer": "没有人回答",
+        "notAnswered": "还没有人回答",
+        "openEdited": {
+          "one": "已修改 %{count} 次 · 查看历史",
+          "other": "已修改 %{count} 次 · 查看历史"
+        },
+        "openRecalled": "查看原通知",
+        "options": "选项：%{options}",
+        "original": "原始",
+        "question": "问题：%{label}",
+        "range": "%{from} 至 %{to}",
+        "recalledNote": "%{source} 在 %{time} 撤回了这条通知。手机上已移除，这里保留撤回前的每个版本。",
+        "sectionTitle": "版本历史",
+        "since": "%{time} 起",
+        "textAnswer": "文字回答",
+        "title": "历史版本",
+        "untilRecall": "%{from} 起，%{to} 撤回",
+        "version": "第 %{number} 版"
+      },
+      "webhook": {
+        "added": "Webhook 已添加",
+        "newSecret": "新的签名密钥",
+        "secretRotated": "之前的密钥已失效。请在下次投递前更新接收方。",
+        "signing": "Hatch 会向此 URL POST 一个 JSON 信封，并用此密钥签名：请将 <header>x-hatch-signature</header> 作为对 <signed/> 的 HMAC-SHA256 进行验证。",
+        "updated": "Webhook 已更新"
+      },
+      "window": {
+        "allNotifications": "全部通知",
+        "deliverySettings": "投递设置",
+        "pickBody": "查看通知内容、投递位置以及回答。",
+        "pickTitle": "选择一条通知"
+      }
+    },
+    "ops": {
+      "ai": {
+        "column": {
+          "calls": "调用",
+          "model": "模型",
+          "role": "角色",
+          "tokens": "Token"
+        },
+        "defaultModel": "App 默认模型 · %{model}",
+        "defaultUnavailable": "App 默认模型已停用；在设置中更换或在这里为角色选择模型之前，这个角色的调用都会失败。",
+        "description": "App 后端通过平台的 AI 模型调用这些角色。可以为角色单独选择模型，也可以沿用 App 默认模型（在<link>设置 → AI 服务商</link>中设置）。",
+        "firstModel": "第一个模型 · %{model}",
+        "images": {
+          "one": "%{count} 张图片",
+          "other": "%{count} 张图片"
+        },
+        "kind": {
+          "chat": "对话",
+          "image": "图片"
+        },
+        "missingReasoning": "这个角色需要推理模型，但所选模型不支持推理。",
+        "modelFor": "%{role} 使用的模型",
+        "modelSaved": "已保存 %{role} 的模型",
+        "noCalls": "本月还没有 AI 调用。",
+        "noModel": "未配置模型",
+        "recentCalls": "最近的调用",
+        "roles": {
+          "one": "%{count} 个角色",
+          "other": "%{count} 个角色"
+        },
+        "status": {
+          "aborted": "已取消",
+          "error": "失败",
+          "ok": "成功"
+        },
+        "thisMonth": "本月",
+        "title": "AI",
+        "tokens": "输入 %{input} · 输出 %{output}",
+        "unavailable": "所选模型已停用；改选其他模型之前，这个角色的调用都会失败。"
+      },
+      "appAccess": {
+        "alias": "别名 %{alias}",
+        "body": "App 后端之间只能经由平台互相访问，且只能访问调用方 manifest 的 appAccess 中列出的内容。划掉的项目在提供它的 App 当前部署中不存在。",
+        "incoming": "被这些 App 访问",
+        "itemMissing": "目标 App 当前部署中没有此项",
+        "kind": {
+          "dataRead": "读取表",
+          "dataWrite": "写入表",
+          "rpc": "RPC",
+          "tasks": "任务",
+          "webhook": "Webhook"
+        },
+        "outgoing": "此 App 访问",
+        "status": {
+          "archived": "已归档",
+          "missing": "找不到该 App",
+          "undeployed": "未部署"
+        },
+        "title": "其他 App"
+      },
+      "backend": {
+        "extraPermissions": "额外权限",
+        "lastExit": "上次退出",
+        "lastStopped": "上次停止",
+        "longRunningNote": "由平台保持运行，退出后会自动重启。",
+        "mode": {
+          "longRunning": "常驻运行",
+          "serverless": "按需启动"
+        },
+        "network": "网络",
+        "notDeployed": "未部署 · %{mode}",
+        "pidPort": "PID / 端口",
+        "serverlessNote": "按需启动，空闲一段时间后停止；下一个请求会启动新的实例。",
+        "started": "启动时间",
+        "title": "后端"
+      },
+      "cron": {
+        "column": {
+          "job": "任务",
+          "when": "时间"
+        },
+        "empty": "manifest 中没有声明定时任务。",
+        "history": "触发记录",
+        "historyEmpty": "还没有运行记录。定时触发和手动运行都会显示在这里。",
+        "next": "下次 %{when}",
+        "result": {
+          "fail": "失败",
+          "ok": "成功"
+        },
+        "runNow": "立即运行",
+        "target": {
+          "path": "路径",
+          "rpc": "RPC"
+        },
+        "title": "定时任务",
+        "toast": {
+          "ran": "已运行“%{name}”（%{status}）",
+          "returned": "“%{name}”返回了 %{status}"
+        },
+        "trigger": {
+          "manual": "手动",
+          "scheduled": "定时"
+        }
+      },
+      "dataTable": {
+        "addRow": "添加行",
+        "addRowTitle": "向 %{table} 添加行",
+        "deleteFailed": "删除行失败。",
+        "deleteRowBody": "要从 <table>%{table}</table> 中永久删除 <id>%{id}</id> 吗？",
+        "deleteRowLabel": "删除 %{id}",
+        "deleteRowTitle": "要删除这一行吗？",
+        "destructive": "破坏性",
+        "editRowLabel": "编辑 %{id}",
+        "editRowTitle": "编辑 %{table} 中的行",
+        "migrations": {
+          "one": "%{count} 次迁移",
+          "other": "%{count} 次迁移"
+        },
+        "nextPage": "下一页",
+        "noRows": "还没有数据行。",
+        "noSchema": "尚未部署数据表结构。",
+        "previousPage": "上一页",
+        "rowAdded": "已添加行",
+        "rowDeleted": "已删除行",
+        "rowUpdated": "已更新行",
+        "rowValue": "行数据",
+        "rowValueDescription": "系统字段由平台管理。删除可选字段即可清空它们。",
+        "schemaUnchanged": "-- 结构未变更",
+        "table": "表",
+        "title": "数据表"
+      },
+      "database": {
+        "dedicated": "这个 App 专用的 Postgres 数据库。",
+        "delete": "删除数据库",
+        "deleteLabel": "删除数据库 %{name}",
+        "deleteTitle": "要删除数据库吗？",
+        "disabledNote": "数据库能力已停用。保留的数据库不会注入到 App 后端。",
+        "notProvisionedStatus": "未创建",
+        "provisionedOnDeploy": "部署时会创建一个专用的 Postgres 数据库。",
+        "title": "数据库"
+      },
+      "deleteForm": {
+        "dataAgain": "如需再次使用数据表，请部署一个启用了该能力的新版本。平台会创建一个空数据库并应用其结构。",
+        "dataBody": "这会永久删除 <app>%{app}</app> 的所有托管数据表数据，包括每个托管表、每一行和每条迁移记录。此操作无法撤销。",
+        "databaseAgain": "如需再次使用数据库，请部署一个启用了数据库能力的版本。",
+        "databaseBody": "这会永久删除 <app>%{app}</app> 的数据库及其中存储的所有数据。此操作无法撤销。",
+        "deleteData": "删除数据表数据",
+        "fillName": "填入 App 名称 %{app}",
+        "inputLabel": "输入 %{app} 以确认",
+        "typeToConfirm": "<before>输入</before><name>%{app}</name><after>以确认</after>"
+      },
+      "empty": "这个 App 没有需要管理的数据库、数据表、持久化存储、后端、定时任务、Webhook、KV 或通知。",
+      "kv": {
+        "addKey": "添加键",
+        "addTitle": "添加 KV 条目",
+        "added": "已添加键",
+        "deleteBody": "要永久删除 <name>%{key}</name> 吗？此操作无法撤销。",
+        "deleteLabel": "删除 %{key}",
+        "deleteTitle": "要删除这个键吗？",
+        "deleted": "已删除键",
+        "description": "每个 App 独立的小型数据（令牌、配置）。你的后端通过签名的 KV API 读写它们。新写入或覆盖的机密值会加密存储，并在这里隐藏（只能覆盖）。",
+        "editLabel": "编辑 %{key}",
+        "editTitle": "编辑“%{key}”",
+        "empty": "还没有键。",
+        "key": "键",
+        "newValue": "新值",
+        "secretBadge": "机密",
+        "secretLabel": "机密——加密存储，并在这里隐藏该值（只能覆盖）",
+        "title": "键值存储",
+        "updated": "已更新键",
+        "updatedColumn": "更新时间",
+        "value": "值"
+      },
+      "native": {
+        "capability": {
+          "actions": "快捷操作",
+          "alarm": "闹钟",
+          "backgroundTask": "后台任务",
+          "deviceHttp": "设备入站 HTTP",
+          "fullscreen": "全屏",
+          "health": "健康数据",
+          "liveActivity": "实时活动",
+          "media": "音频和视频",
+          "menuBar": "菜单栏项目",
+          "widget": "主屏幕小组件"
+        },
+        "description": "App 声明的设备功能。只有在这里授权后，能力才会在手机和桌面应用里生效。改动在 App 下次启动时生效：App 未运行时打开它，或重新加载它。只有 App 的网络服务器不必等到那时：在线的 Mac 立即跟随，服务器正在运行的手机或平板在一分钟内跟随。撤销后服务器停止，之前在该设备上给出的链接永久失效。离线的 Mac 会在恢复连接后跟随，服务器未运行的手机或平板会在下次打开 Hatch 时跟随，休眠中的 Android 设备会在唤醒后跟随，除非在那之前又重新授权。敏感能力还会在每台设备上征求用户同意。",
+        "grant": "授权",
+        "grantAll": "全部授权",
+        "grantLabel": "授权%{capability}",
+        "granted": "已授权%{capability}",
+        "grantedBy": "%{who} %{when}授权",
+        "grantedByAgent": "Agent",
+        "grantedByDeletedUser": "已删除的用户",
+        "lapsedGrant": "当前部署没有声明任何已授权的取值：",
+        "loadFailed": "无法加载原生能力：%{message}",
+        "partialGrant": "只授权了 App 声明的一部分：",
+        "revoke": "撤销",
+        "revokeLabel": "撤销%{capability}",
+        "revoked": "已撤销%{capability}",
+        "sensitive": "敏感",
+        "state": {
+          "granted": "已授权",
+          "lapsed": "未生效",
+          "undeclared": "未声明",
+          "ungranted": "未授权"
+        },
+        "summary": {
+          "one": "已授权 %{granted} 项，共 %{count} 项",
+          "other": "已授权 %{granted} 项，共 %{count} 项"
+        },
+        "title": "原生能力"
+      },
+      "notifications": {
+        "kinds": {
+          "one": "%{count} 种类型",
+          "other": "%{count} 种类型"
+        },
+        "kindsAccepting": {
+          "one": "%{count} 种类型 · 接收通知",
+          "other": "%{count} 种类型 · 接收通知"
+        },
+        "route": "在<link>设置 → 通知</link>中选择这些通知的发送位置。",
+        "routeDestination": "这个 App 可以被选为通知目的地；路由到它的通知会发送到其后端的 /__notification。在<link>设置 → 通知</link>中选择这些通知的发送位置。",
+        "title": "通知"
+      },
+      "retained": {
+        "body": "该能力已停用。托管数据库仍会保留，但 App、Agent 和实时访问均不可用。",
+        "deleteLabel": "删除数据表数据库 %{name}",
+        "deleteTitle": "要删除保留的数据表数据吗？",
+        "latestSchema": "最新结构：<hash>%{hash}</hash>"
+      },
+      "storage": {
+        "body": "一个通过 STORAGE_DIR 访问的后端私有目录。文件在重启、部署和回滚后仍会保留，并会随 App 一起删除。停用存储会保留文件，但会撤销访问权限。",
+        "enabled": "已启用",
+        "title": "持久化存储"
+      },
+      "tasks": {
+        "meta": "%{running} 个运行中 · %{queued} 个排队中 · 最多同时运行 %{concurrency} 个",
+        "open": "打开任务",
+        "trigger": {
+          "manual": "手动",
+          "webhook": "Webhook"
+        }
+      },
+      "title": "运维",
+      "toast": {
+        "dataTableDeleted": "数据表数据已删除",
+        "databaseDeleted": "数据库已删除"
+      },
+      "webhook": {
+        "copied": "已复制 Webhook URL",
+        "copyLabel": "复制 Webhook URL",
+        "noPlatformAuth": "无平台认证",
+        "passthroughNote": "未认证直通：平台会把请求原样转发到你后端的 <code>/__webhook</code>。你的后端必须自行验证调用方。",
+        "platformAuth": "平台认证",
+        "platformNote": "外部服务可以向这里发送 POST 请求。平台会校验并移除密钥，然后把经过 HMAC 签名的请求转发到你后端的 <code>/__webhook</code>。",
+        "title": "入站 Webhook"
+      }
+    },
+    "page": {
+      "rail": {
+        "noMatch": "没有与“%{query}”匹配的项。"
+      }
+    },
+    "palette": {
+      "goTo": "前往",
+      "nothingFound": "没有匹配项。试试 App 或页面名称。",
+      "search": "搜索 App 和页面"
+    },
+    "permissions": {
+      "hostAccess": "主机访问",
+      "hostAccessBody": "这些权限会以平台的操作系统用户身份授予主机访问。App 进程共用这个用户，能访问平台凭据和其他 App 的数据。",
+      "noneDeclared": "未声明",
+      "notDeployed": "未部署"
+    },
+    "providers": {
+      "card": {
+        "disableNamed": "停用 %{name}",
+        "enableNamed": "启用 %{name}",
+        "menu": "服务商菜单"
+      },
+      "catalog": {
+        "saved": "目录设置已保存",
+        "title": "模型目录 · %{time}更新"
+      },
+      "model": {
+        "add": "添加模型",
+        "customTooltip": "部分参数与目录不同",
+        "disableNamed": "停用 %{name}",
+        "editNamed": "编辑 %{name}",
+        "enableNamed": "启用 %{name}",
+        "notInCatalogTooltip": "不在模型目录中，使用你设置的参数或 Hatch 的默认值",
+        "removeBody": "移除 <b>%{name}</b>？使用它的对话会切换到其他模型。",
+        "removeNamed": "移除 %{name}",
+        "useDefault": "默认值"
+      },
+      "removeProviderBody": "移除 <b>%{name}</b> 及其所有模型？使用它的对话会切换到其他模型。",
+      "reorderNamed": "调整 %{name} 的顺序：拖动，或使用上下方向键",
+      "test": {
+        "failed": "%{name} 测试失败：%{error}"
+      }
+    },
+    "quickChat": {
+      "allSessions": "全部会话 ›",
+      "connectProvider": "先连接一个 AI 服务商",
+      "goToSettings": "前往设置",
+      "newChat": "新聊天",
+      "noSessions": "还没有会话。",
+      "openWindow": "在窗口中打开 Agent",
+      "placeholder": "描述你想要的 App…",
+      "promptBody": "用一句话描述，Agent 就会把它做成一个 App，无需离开桌面。",
+      "promptTitle": "你想做点什么？",
+      "recent": "最近的会话",
+      "title": "Agent 快速聊天"
+    },
+    "runStatus": {
+      "canceled": "已取消",
+      "done": "已完成",
+      "failed": "失败",
+      "queued": "排队中",
+      "running": "运行中",
+      "succeeded": "成功"
+    },
+    "runTrigger": {
+      "app": "App",
+      "cron": "定时",
+      "manual": "手动",
+      "webhook": "Webhook"
+    },
+    "runs": {
+      "form": {
+        "fieldInvalidJson": "字段“%{field}”必须是有效的 JSON。",
+        "fieldRequired": "字段“%{field}”为必填项。",
+        "inputInvalidJson": "输入必须是有效的 JSON。",
+        "rawDescription": "此输入结构为自定义格式，请直接提供 JSON。",
+        "rawLabel": "输入（JSON）",
+        "runNow": "立即运行"
+      },
+      "inspector": {
+        "duration": "耗时",
+        "error": "错误",
+        "input": "输入",
+        "log": "日志",
+        "output": "输出",
+        "started": "开始时间",
+        "status": "状态",
+        "steps": "步骤",
+        "summary": "概要",
+        "trigger": "触发方式",
+        "version": "版本"
+      },
+      "platformError": {
+        "canceled": "已取消",
+        "interrupted": "平台已重启，任务运行被中断。",
+        "platformRestarted": "平台已重启",
+        "runFailed": "运行失败",
+        "timedOut": {
+          "one": "运行超时（已超过 %{count} 分钟）",
+          "other": "运行超时（已超过 %{count} 分钟）"
+        }
+      },
+      "steps": {
+        "attempt": "第 %{attempt} 次尝试",
+        "empty": "本次运行没有记录步骤。",
+        "waiting": "正在等待第一个步骤…"
+      },
+      "triggers": {
+        "copied": "已复制 Webhook URL",
+        "copyWithSecret": "复制带密钥的 URL",
+        "meta": "已开启 %{on}/3",
+        "next": "下次 %{when}",
+        "notScheduled": "未排期",
+        "scheduled": "定时任务",
+        "title": "触发方式",
+        "webhook": "入站 Webhook"
+      }
+    },
+    "settings": {
+      "about": {
+        "commit": "提交",
+        "commitTime": "提交时间",
+        "copyCommit": "复制提交 SHA",
+        "copyCommitName": "复制提交 SHA %{commit}",
+        "keywords": "版本 修订 构建 version revision build",
+        "label": "关于",
+        "outdatedTitle": "此页面已过期",
+        "reload": "重新加载"
+      },
+      "account": {
+        "keywords": "个人资料 密码 通行密钥 API 密钥 会话 主页 profile password passkeys api keys sessions homepage",
+        "label": "账户"
+      },
+      "accountFallback": "账户",
+      "agentPreferences": {
+        "description": "选择在 Agent 尚未回复完时发送消息会如何处理。等待中的消息仍可编辑、取消或立即发送。",
+        "loadFailed": "无法加载 Agent 偏好设置",
+        "queue": "排队作为下一条消息",
+        "queueDescription": "你的消息会等到当前回复结束后，作为一条独立消息发送。多条等待中的消息会逐条发送。",
+        "saveFailed": "无法更新偏好设置。",
+        "saved": "Agent 偏好已更新",
+        "steer": "引导当前回复",
+        "steerDescription": "Agent 完成正在执行的步骤后，你的消息会立即加入当前回复。多条等待中的消息会一起送达。",
+        "title": "Agent 工作时发送的消息"
+      },
+      "agentRunner": {
+        "keywords": "运行器 运行 runners runs",
+        "label": "Agent Runner"
+      },
+      "appAi": {
+        "saved": "已保存 App 默认模型"
+      },
+      "appearance": {
+        "keywords": "强调色 颜色 主题 深色 浅色 语言 accent colour color theme themes dark light language",
+        "label": "外观"
+      },
+      "backends": {
+        "keywords": "应用后端 运行时 app backend runtime",
+        "label": "后端"
+      },
+      "backgroundApps": {
+        "description": "最小化的 App 会在后台继续运行这么久，之后被关闭。再次打开时会重新加载，回到你离开时的页面。",
+        "saved": "已保存",
+        "title": "最小化的 App"
+      },
+      "builder": {
+        "builders": {
+          "column": {
+            "id": "构建器",
+            "lastSeen": "最近联系",
+            "running": "正在构建"
+          },
+          "online": {
+            "one": "%{count} 个在线",
+            "other": "%{count} 个在线"
+          },
+          "slots": "%{running} / %{concurrency} 个",
+          "statusOffline": "离线",
+          "statusOnline": "在线",
+          "title": "构建器"
+        },
+        "keywords": "构建器 构建 队列 部署 builder queue",
+        "label": "构建器",
+        "notConfigured": {
+          "body": "部署需要在运行 CLI 的机器上构建：用 hatch app deploy --local 部署。如果想在平台上构建，请设置 HATCH_BUILDER_TOKEN 并启动构建器。",
+          "title": "此平台没有配置专用构建器"
+        },
+        "offline": "当前没有在线的构建器。在有构建器连上之前，需要构建器构建的部署都会被拒绝；这段时间请用 hatch app deploy --local 部署。",
+        "queue": {
+          "cancelNamed": "取消 %{name} 的部署",
+          "column": {
+            "app": "应用",
+            "deployment": "部署",
+            "position": "位置",
+            "requested": "发起时间"
+          },
+          "count": {
+            "one": "%{count} 个未完成",
+            "other": "%{count} 个未完成"
+          },
+          "empty": "没有排队或进行中的部署。",
+          "note": "所有 App 中尚未完成的部署，按发起时间从早到晚排列。构建器按先后顺序领取排队中的部署，同一个 App 同时只构建一个。",
+          "onBuilder": "正在 %{id} 上构建",
+          "title": "部署队列",
+          "truncated": {
+            "one": "只显示最早的 %{count} 个。其余的请运行 hatch app deployments queue 查看。",
+            "other": "只显示最早的 %{count} 个。其余的请运行 hatch app deployments queue 查看。"
+          }
+        }
+      },
+      "group": {
+        "personal": "个人",
+        "space": "空间",
+        "status": "状态"
+      },
+      "notifications": {
+        "keywords": "目的地 分组 路由 渠道 destinations groups routes channels webhook",
+        "label": "通知"
+      },
+      "providers": {
+        "keywords": "模型 图像模型 密钥 models image model keys providers",
+        "label": "AI 服务商"
+      },
+      "search": "搜索设置",
+      "sections": "设置分区",
+      "tailscale": {
+        "keywords": "私有网络 tailnet private network",
+        "label": "Tailscale"
+      },
+      "title": "设置",
+      "titleWithSection": "设置 · %{section}",
+      "users": {
+        "allowSignup": "允许注册",
+        "allowSignupDescription": "允许任何能访问此空间的人创建账户。每个账户都拥有完整权限，因此除非你在邀请他人，否则请保持关闭。",
+        "cannotDeleteSelf": "无法删除你当前登录的账户",
+        "columnJoined": "加入时间",
+        "columnUser": "用户",
+        "deleteName": "删除 %{email}",
+        "keywords": "注册 成员 sign-up members users",
+        "label": "用户",
+        "signupDisabled": "已关闭注册",
+        "signupEnabled": "已开放注册",
+        "verified": "已验证",
+        "you": "你"
+      }
+    },
+    "shell": {
+      "widgets": "小组件"
+    },
+    "tailscale": {
+      "address": {
+        "copy": "复制地址",
+        "hint": "可在任何已登录你 tailnet 的设备上打开。",
+        "open": "打开 Hatch",
+        "title": "私有地址"
+      },
+      "approval": {
+        "body": "你的 tailnet 要求管理员批准新设备。请在 Tailscale 管理控制台中批准 <name>%{hostname}</name>，此页面会自动更新。",
+        "openDevices": "打开 Tailscale 设备列表",
+        "title": "批准此设备"
+      },
+      "authKey": {
+        "description": "仅用于添加此设备一次，Hatch 不会保存它。<link>创建认证密钥</link>",
+        "invalid": "请按 Tailscale 显示的内容原样输入密钥，不要包含空格。"
+      },
+      "cancelConnection": "取消连接",
+      "connect": "连接 Tailscale",
+      "device": "设备 <name>%{hostname}</name>",
+      "deviceName": {
+        "description": "用于在 Tailscale 和私有地址中标识此设备。",
+        "invalid": "只能使用小写字母、数字和连字符，且必须以字母或数字开头和结尾。",
+        "label": "设备名称"
+      },
+      "disconnect": "断开连接",
+      "disconnectConfirm": {
+        "keep": "保持连接"
+      },
+      "dns": {
+        "httpsCertificates": "HTTPS 证书",
+        "notEnabled": "未启用",
+        "openSettings": "打开 Tailscale DNS 设置",
+        "tableLabel": "Tailscale DNS 设置"
+      },
+      "footer": "Hatch 重启后会恢复此连接。断开连接会关闭私有访问，并保留设备身份供下次使用。你原来的 Hatch 地址仍可正常使用。",
+      "https": {
+        "delayedBadge": "HTTPS 延迟",
+        "delayedTitle": "HTTPS 准备时间比预期长",
+        "listenerErrorTitle": "安全地址无法启动",
+        "rateLimitedBadge": "等待重试",
+        "rateLimitedTitle": "证书请求暂时受限"
+      },
+      "login": {
+        "body": "请在 Tailscale 窗口中完成授权。如果窗口没有打开或已被关闭，请在这里继续。完成后此页面会自动更新。",
+        "continue": "继续授权",
+        "preparing": "正在准备授权…",
+        "title": "完成 Tailscale 登录"
+      },
+      "method": {
+        "authKey": "认证密钥",
+        "authKeyDescription": "粘贴 Tailscale 管理控制台中的密钥，不会打开登录窗口。",
+        "interactive": "交互式登录",
+        "interactiveDescription": "在新窗口中使用你的 Tailscale 账户登录。",
+        "label": "登录方式"
+      },
+      "notInstalled": {
+        "body": "请使用包含 Tailscale 的 Hatch Docker 镜像。如果是源码安装，请先用 <code>%{command}</code> 构建连接助手，然后刷新此页面。",
+        "title": "未安装 Tailscale"
+      },
+      "popup": {
+        "heading": "正在连接 Tailscale…",
+        "message": "请保持此窗口打开。如需授权，授权页面会显示在这里；如果此设备已获授权，此窗口会自动关闭。",
+        "title": "连接 Tailscale · Hatch"
+      },
+      "preparing": {
+        "body": "你的设备已连接到 Tailscale。Hatch 正在获取 HTTPS 证书，首次可能需要几分钟。你可以离开此页面，私有地址就绪后会显示在这里。",
+        "title": "正在准备你的安全地址"
+      },
+      "problem": {
+        "connectionFailed": "无法连接到 Tailscale",
+        "httpsNotReady": "HTTPS 尚未就绪",
+        "needsAttention": "连接需要处理"
+      },
+      "reconnect": "重新连接",
+      "retry": {
+        "dateTime": "%{date} %{time}",
+        "next": "下次自动尝试：<time>%{when}</time>"
+      },
+      "startingBody": "正在连接你的 tailnet。使用交互式登录时，如果 Tailscale 要求登录，授权窗口会自动继续。",
+      "state": {
+        "error": "需要处理"
+      }
+    },
+    "taskRun": {
+      "backToRuns": "‹ %{app} 的全部运行",
+      "closeLabel": "%{app} 的任务运行",
+      "queue": {
+        "ahead": {
+          "one": "前面还有 %{count} 个运行",
+          "other": "前面还有 %{count} 个运行"
+        },
+        "next": "下一个开始"
+      },
+      "row": {
+        "queue": "排队",
+        "schedule": "定时计划",
+        "task": "任务"
+      },
+      "title": "%{app} · 运行",
+      "toast": {
+        "alreadyFinished": "该运行已经结束",
+        "canceled": "已取消运行"
+      }
+    },
+    "tasks": {
+      "activity": "%{running} 个运行中 · %{queued} 个排队中",
+      "concurrency": {
+        "one": "最多同时运行 %{count} 个，每个运行都在独立的后端实例中。",
+        "other": "最多同时运行 %{count} 个，每个运行都在独立的后端实例中。"
+      },
+      "detail": {
+        "calloutBody": "任务是 App 后端的一个方法。告诉 Agent 要改什么，它会更新并重新部署这个 App。",
+        "calloutTitle": "想让它换种方式工作？",
+        "cronEmpty": "没有声明定时计划。请在 manifest 的 <code>tasks.definitions[].cron</code> 中添加。",
+        "editWithAgent": "用 Agent 编辑 ›",
+        "formNote": "表单根据该方法的请求消息生成。每次运行都会记录在“运行记录”中。",
+        "inputRejected": "输入被拒绝，详情请查看该运行。",
+        "manualNote": "可在此页面或通过 CLI 按需运行；运行排队前会按请求消息校验输入。",
+        "noInput": "这个任务不需要输入。",
+        "notDeclared": "当前部署没有声明任务“%{task}”。",
+        "queued": "运行已排队",
+        "runFailed": "无法启动运行。",
+        "webhookNote": "向这里 POST JSON 请求体（或使用带查询参数的 GET）；平台会校验密钥，并以其作为输入排队一次运行。",
+        "webhookOff": "Webhook 运行已关闭。请在任务上设置 <code>webhook: true</code> 并重新部署。"
+      },
+      "empty": "没有可运行的任务。",
+      "lastRun": "上次运行：%{when}",
+      "neverRun": "从未运行",
+      "notice": {
+        "archived": "此 App 已归档。在“管理”中恢复后即可再次运行它的任务。",
+        "noTasks": "当前部署没有声明任何任务。请让 Agent 添加一个任务（带运行记录的后端 RPC 方法）并重新部署。",
+        "notDeployed": "此 App 尚未部署。请通过 Agent 部署后再运行它的任务。"
+      },
+      "run": "运行",
+      "runs": {
+        "allTasks": "全部任务",
+        "emptyAll": "还没有任务运行记录。运行任务后即可在这里查看记录。",
+        "emptyTask": "这个任务还没有运行过。运行后即可在这里查看记录。",
+        "filterLabel": "按任务筛选",
+        "lead": "这个 App 所有任务的运行记录",
+        "loadFailed": "无法加载运行记录。",
+        "recent": "最近运行",
+        "title": "运行记录",
+        "viewAll": "全部运行 ›"
+      },
+      "schedules": {
+        "other": "%{count} 个定时计划"
+      },
+      "section": {
+        "tasks": "任务"
+      },
+      "window": {
+        "closeLabel": "%{app} · 管理",
+        "editWithAgent": "用 Agent 编辑",
+        "meta": "App · 任务 · %{slug}",
+        "tab": {
+          "run": "运行"
+        },
+        "tabsLabel": "任务页面",
+        "title": "%{app} · 任务"
+      }
+    },
+    "today": {
+      "empty": "今天还没有运行",
+      "executionsLink": "执行记录 ›",
+      "loadFailed": "无法加载今天的运行记录",
+      "runs": {
+        "one": "%{count} 次运行",
+        "other": "%{count} 次运行"
+      },
+      "title": "今天"
+    },
+    "window": {
+      "closeBackTo": "关闭窗口，返回%{target}",
+      "closeNamed": "关闭%{name}",
+      "desk": "桌面",
+      "maximize": "最大化窗口",
+      "minimise": "最小化窗口",
+      "minimiseUnavailable": "暂不支持最小化",
+      "restore": "还原窗口"
+    }
   }
 }

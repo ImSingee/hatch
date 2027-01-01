@@ -17,6 +17,7 @@ import {
   Stack,
   Text,
   TextField,
+  Toast,
   signal,
 } from '@hatch/ui';
 import { isCancelled } from '../core/errors';
@@ -27,6 +28,9 @@ import type {
   ProviderRequests,
 } from '../core/providers';
 import { errorText } from './context';
+import { DeskModeContext } from './desk-mode';
+import { ModelSearchField } from './desk/ModelSearchField';
+import { OnDesk } from './OnDesk';
 import { providerErrorText, tokensText } from './provider-parts';
 
 /** What the catalog is asked for at once. */
@@ -53,7 +57,12 @@ export const choiceLine = (choice: ModelChoice): string =>
     .filter((part) => part)
     .join(' · ');
 
-export function ModelSearch(props: {
+const fetchedText = (count: number) =>
+  count === 1
+    ? t('providers.search.fetched.one')
+    : t('providers.search.fetched.other', { count });
+
+export type ModelSearchProps = {
   requests: ProviderRequests;
   /** Only this provider's part of the catalog; `null`: all of it. */
   scope: string | null;
@@ -75,14 +84,17 @@ export function ModelSearch(props: {
   disabled?: boolean;
   description?: string;
   onPick: (choice: ModelChoice) => void;
-}) {
+};
+
+function createSearch(props: ModelSearchProps) {
   const query = signal('');
   const found = signal<{ models: ModelChoice[]; total: number } | null>(null);
   const failed = signal<unknown>(null);
   const searching = signal(false);
   const again = signal(0);
   const typed = () => query().trim();
-  const asleep = () => props.quiet === true && typed() === '';
+  const windows = DeskModeContext();
+  const asleep = () => props.quiet === true && !windows() && typed() === '';
   effect(() => {
     again();
     const text = typed();
@@ -130,9 +142,17 @@ export function ModelSearch(props: {
     fetching.set(true);
     fetchFailed.set(null);
     try {
-      fetched.set(await props.requests.remoteModels(provider, left.signal));
+      const list = await props.requests.remoteModels(provider, left.signal);
+      fetched.set(list);
+      if (untracked(windows)) Toast.success(fetchedText(list.length));
     } catch (error) {
-      if (!isCancelled(error)) fetchFailed.set(error);
+      if (isCancelled(error)) return;
+      fetchFailed.set(error);
+      if (untracked(windows))
+        Toast.error(
+          t('providers.search.fetchFailed'),
+          providerErrorText(error),
+        );
     } finally {
       fetching.set(false);
     }
@@ -194,6 +214,67 @@ export function ModelSearch(props: {
       : t('providers.search.searching');
   };
 
+  return {
+    asleep,
+    again: () => again.set(untracked(again) + 1),
+    choices,
+    countLine,
+    custom,
+    failed,
+    fetchFailed,
+    fetched,
+    fetching,
+    fetchList,
+    matches,
+    pick,
+    pickCustom: () => {
+      const id = untracked(custom);
+      if (id) pick(customModel(id));
+    },
+    query,
+    searching,
+    submit,
+  };
+}
+
+/** What a search finds, and how it is asked. */
+export type Search = ReturnType<typeof createSearch>;
+
+export function ModelSearch(props: ModelSearchProps) {
+  const search = createSearch(props);
+  return (
+    <OnDesk
+      desk={() => <ModelSearchField search={search} of={props} />}
+      else={() => <ModelSearchList search={search} of={props} />}
+    />
+  );
+}
+
+/** The field, and everything it finds on the page under it. */
+function ModelSearchList({
+  of: props,
+  search,
+}: {
+  search: Search;
+  of: ModelSearchProps;
+}) {
+  const {
+    asleep,
+    again,
+    choices,
+    countLine,
+    custom,
+    failed,
+    fetchFailed,
+    fetched,
+    fetching,
+    fetchList,
+    matches,
+    pick,
+    query,
+    searching,
+    submit,
+  } = search;
   return (
     <Stack gap="sm" align="stretch">
       <TextField
@@ -236,9 +317,7 @@ export function ModelSearch(props: {
       <If when={fetched()}>
         {(models) => (
           <Text size="sm" tone="muted">
-            {models().length === 1
-              ? t('providers.search.fetched.one')
-              : t('providers.search.fetched.other', { count: models().length })}
+            {fetchedText(models().length)}
           </Text>
         )}
       </If>
@@ -255,11 +334,7 @@ export function ModelSearch(props: {
             <Text size="sm" tone="danger">
               {`${t('providers.search.failed')}. ${errorText(error())}`}
             </Text>
-            <Button
-              size="sm"
-              label={t('app.retry')}
-              onPress={() => again.set(untracked(again) + 1)}
-            />
+            <Button size="sm" label={t('app.retry')} onPress={again} />
           </Row>
         )}
       </If>

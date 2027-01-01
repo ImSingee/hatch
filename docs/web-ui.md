@@ -99,12 +99,16 @@ view: they draw the platform UI themselves.
 
 ## The desk
 
-In a browser window 720 points or wider, the NSH UI is arranged as React's
+In a browser window wider than 560 points, the NSH UI is React's page for
+page: the same arrangement, words and functions, in NSH's own look
 (`app/screens/desk-mode.ts`). A narrower one, and every native app, has the
-tabs or the sidebar of `AppShell`.
+tabs or the sidebar of `AppShell`. A page that looks different in the two asks
+`DeskModeContext`, or picks with `OnDesk`; what only the desk shows is in
+`app/screens/desk/`. Its words are React's, under `web.` and React's own key.
 
 - **Menu bar**: the Desk, the Agent and all Apps; the Runner's warning,
-  search, notifications and the account (`MenuBar.tsx`).
+  search, notifications and the account (`MenuBar.tsx`). Up to 768 points the
+  sections fold into one menu.
 - **Dock**: the pinned Apps, the running ones that are not pinned, and all
   Apps. With a mouse it waits below the bottom edge; on touch it has a row of
   its own (`Dock.tsx`). Its names follow React's setting for them.

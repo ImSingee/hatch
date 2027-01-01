@@ -7,8 +7,8 @@ import { expect, open, test } from 'nsh/test';
 import type { App, StubRequest, StubResponse } from 'nsh/test';
 
 const ORIGIN = 'https://hatch.example.test';
-const WIDE = 1700;
-const NARROW = 1500;
+const WIDE = 2000;
+const NARROW = 1800;
 
 type Chat = { id: string; title: string; updatedAt: string; activity: string };
 const chat = (id: string, title: string, activity = 'idle'): Chat => ({
@@ -151,10 +151,10 @@ test('starts a chat from the Desk, which goes on in the Agent', async () => {
   const { app, runs, lists } = await desk();
   await app.waitFor('text:Harvest');
   expect(lists).toEqual([{ limit: 3 }]);
-  expect(app.shows('label:/Seed swap.*Needs your answer/')).toBe(true);
+  expect(app.shows('text:Seed swap')).toBe(true);
   await app.type('label:Message', 'A log of my harvest');
   await app.press('label:Send');
-  await app.waitFor('text:Ask the Agent');
+  await app.waitFor('text:Describe an app to build');
   expect(runs).toHaveLength(1);
   expect(runs[0]).toMatchObject({
     sessionId: 'n1',
@@ -177,7 +177,7 @@ test('leaves the user where they went while the chat was started', async () => {
   await app.type('label:Message', 'A log of my harvest');
   await app.press('label:Send');
   await app.waitUntil(() => runs.length === 1);
-  await app.press('text:All Apps');
+  await app.press('text:All apps >> nth=0');
   await app.waitUntil(() => written(app).at(-1) === 'push /apps');
   answer({
     body: { runId: 'r1', startedAt: '2026-12-07T09:01:00.000Z', userTurn: 1 },
@@ -193,9 +193,9 @@ test('says why a chat did not start, and sends to another once the user took it'
   await app.waitFor('text:Could not start a chat');
   expect(app.value('label:Message')).toBe('A log of my harvest');
   // The chat is there, with nothing in it: the user goes on in the Agent.
-  await app.waitFor('text:Untitled chat');
-  await app.press('text:Untitled chat');
-  await app.waitFor('text:Ask the Agent');
+  await app.waitFor('text:New chat');
+  await app.press('text:New chat');
+  await app.waitFor('text:Describe an app to build');
   await app.press('text:Desk');
   await app.press('label:Send');
   await app.waitUntil(() => runs.length === 3);
@@ -223,7 +223,7 @@ test('keeps what is written while the window is too narrow, and asks nothing', a
   expect(asks(app)).toBe(false);
 
   const small = await desk({ width: NARROW });
-  await small.app.waitFor('label:Garden >> nth=0');
+  await small.app.waitFor('label:Garden, switch dashboard');
   await small.app.clock?.runFor(60_000);
   expect(small.lists).toEqual([]);
 });
@@ -232,7 +232,7 @@ test('leads to the providers without a model, and follows one added', async () =
   const { app, state } = await desk({ models: [] });
   await app.waitFor('text:Connect an AI provider to start');
   expect(app.shows('label:Message')).toBe(false);
-  await app.press('label:Open Settings');
+  await app.press('label:Go to Settings');
   await app.waitFor('text:Add provider');
   await app.press('text:Desk');
   state.models = [{ modelId: 'm1' }];

@@ -1544,8 +1544,7 @@ test('a page that leads to the settings or to an App closes, and Back passes it 
   for (const [index, there] of [
     {
       path: '/settings/users',
-      shows:
-        'text:Who has an account on this instance, and whether others can make one.',
+      shows: 'text:Control whether sign-up is open and manage who has access.',
       under: 'Avery Example',
     },
     {
@@ -1707,14 +1706,14 @@ test('goes back from the page that covers a screen, not from the screen', async 
 
   await app.press('label:Me');
   await app.press('text:Appearance');
-  await app.waitFor('text:Accent');
+  await app.waitFor('text:Accent colour');
   await app.host.send('hatch.host.link.open', { path: '/passkeys/add' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
   // Nor does it hide the sidebar the page covers.
   await app.host.send('hatch.host.command', { command: 'toggleSidebar' });
   await back();
   await closed(2);
-  await app.waitFor('text:Accent');
+  await app.waitFor('text:Accent colour');
   expect(app.shows('label:Hide sidebar')).toBe(true);
   // An App on screen, over the list.
   await app.press('label:Apps');

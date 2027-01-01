@@ -124,6 +124,8 @@ export function WebWidget(props: {
   /** Each new value asks the widget to refresh. */
   refreshTick: () => number;
   onState: (state: { refreshable: boolean; refreshing: boolean }) => void;
+  /** Whether it is still on its way. */
+  onLoading?: (loading: boolean) => void;
 }) {
   const { ctx, widget } = props;
   const origin = ctx.instance.origin;
@@ -181,6 +183,10 @@ export function WebWidget(props: {
       sendUnits();
   });
 
+  effect(() =>
+    props.onLoading?.(phase() !== 'failed' && status() === 'loading'),
+  );
+
   // A page that says nothing in time failed.
   effect(() => {
     const now = phase();
@@ -208,6 +214,7 @@ export function WebWidget(props: {
       return (
         <WidgetProblem
           title={t('desk.widget.webFailed')}
+          app={widget.appName}
           // A fresh sign-in too: the session may be what failed.
           onRetry={start}
         />

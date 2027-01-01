@@ -1,6 +1,6 @@
 import { effect, untracked } from 'nsh';
 import type { JSX } from 'nsh';
-import { Dialog, Each, signal } from '@hatch/ui';
+import { Button, Dialog, Each, signal } from '@hatch/ui';
 
 /** The form a `FormDialog` shows says when a press beside the window would
  * lose something. */
@@ -15,6 +15,8 @@ export function FormDialog<T extends object>(props: {
   title: (of: T) => string;
   description?: (of: T) => string;
   size?: 'sm' | 'md' | 'lg';
+  /** Of a window that only shows something: a button that leaves it. */
+  doneLabel?: string;
   onClose: () => void;
   children: (of: T, hold: Hold) => JSX.Element;
 }) {
@@ -42,6 +44,15 @@ export function FormDialog<T extends object>(props: {
       size={props.size}
       title={said(props.title) ?? ''}
       description={said(props.description)}
+      actions={
+        props.doneLabel ? (
+          <Button
+            kind="primary"
+            label={props.doneLabel}
+            onPress={props.onClose}
+          />
+        ) : undefined
+      }
     >
       <Each of={shown() ? [shown() as T] : []}>
         {(of) => untracked(() => props.children(of(), held.set))}

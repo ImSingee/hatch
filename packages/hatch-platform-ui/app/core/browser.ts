@@ -35,12 +35,38 @@ export type Page = {
   /** Set by the page host (`clients/web/src/app-steps.ts`). */
   hatchAppSteps?: string[];
   /** `null` when the browser does not let it. */
-  open: (url: string, target: '_blank') => unknown;
+  open: (url: string, target: '_blank', features?: string) => unknown;
   addEventListener: (type: string, listener: PageListener) => void;
   removeEventListener: (type: string, listener: PageListener) => void;
 };
 
 type PageListener = (event: { preventDefault: () => void }) => void;
+
+export type SignInWindow = {
+  /** Shows the sign-in; `false` when the window is gone. */
+  go: (url: string) => boolean;
+  close: () => void;
+};
+
+/** What is used of a window this page opened. */
+type Opened = {
+  closed: boolean;
+  opener: unknown;
+  close: () => void;
+  location: { replace: (url: string) => void };
+  document: {
+    title: string;
+    createElement: (tag: string) => {
+      textContent: string;
+      name?: string;
+      content?: string;
+      style: { cssText: string };
+      append: (...nodes: unknown[]) => void;
+    };
+    head: { append: (node: unknown) => void };
+    body: { replaceChildren: (node: unknown) => void };
+  };
+};
 
 export type Browser = {
   /** Shows this page's address in the React UI instead, and remembers the
@@ -65,6 +91,13 @@ export type Browser = {
   /** Opens `url` in a tab of its own, so what is typed here stays. Only a
    * press may; whether the browser did. */
   openTab: (url: string) => boolean;
+  /** Opens a small window for a sign-in whose address is not known yet, and
+   * says so in it. Only a press may; `null` when the browser did not. */
+  signInWindow: (words: {
+    title: string;
+    heading: string;
+    message: string;
+  }) => SignInWindow | null;
   /** Loads the page again. */
   reload: () => void;
   /** Whether the instance no longer has a file this page may still load: it
@@ -130,6 +163,45 @@ export function browserOf(page: Page): Browser {
       return () => page.removeEventListener('beforeunload', ask);
     },
     openTab: (url) => page.open(url, '_blank') !== null,
+    signInWindow({ title, heading, message }) {
+      const opened = page.open(
+        'about:blank',
+        '_blank',
+        'popup,width=520,height=680',
+      ) as Opened | null;
+      if (!opened) return null;
+      // The page of the sign-in must not reach this one.
+      opened.opener = null;
+      const { document } = opened;
+      document.title = title;
+      const referrer = document.createElement('meta');
+      referrer.name = 'referrer';
+      referrer.content = 'no-referrer';
+      document.head.append(referrer);
+      const main = document.createElement('main');
+      main.style.cssText =
+        'max-width:28rem;margin:18vh auto;padding:2rem;font:16px/1.6 system-ui,sans-serif';
+      const head = document.createElement('h1');
+      head.textContent = heading;
+      head.style.cssText = 'font-size:1.5rem;font-weight:800;line-height:1.3';
+      const text = document.createElement('p');
+      text.textContent = message;
+      main.append(head, text);
+      document.body.replaceChildren(main);
+      return {
+        go(url) {
+          if (opened.closed) return false;
+          try {
+            opened.location.replace(url);
+            return true;
+          } catch {
+            opened.close();
+            return false;
+          }
+        },
+        close: () => opened.close(),
+      };
+    },
     reload: () => page.location.reload(),
     async copy(text) {
       const { clipboard } = page.navigator;

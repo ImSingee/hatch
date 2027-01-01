@@ -93,7 +93,7 @@ export function AppKeys(props: { ctx: Ctx; appId: string }) {
             </If>
             <Row gap="sm" wrap>
               <Button
-                label={t('appKeys.add')}
+                label={t('web.ops.kv.addKey')}
                 icon={IconPlus}
                 onPress={() => open(null)}
               />
@@ -106,7 +106,7 @@ export function AppKeys(props: { ctx: Ctx; appId: string }) {
         of={opened()}
         size="lg"
         title={({ key }) =>
-          key === null ? t('appKeys.addTitle') : t('appKeys.editTitle')
+          key === null ? t('web.ops.kv.addTitle') : t('appKeys.editTitle')
         }
         description={({ key }) => key ?? t('appKeys.addHint')}
         onClose={() => opened.set(null)}
@@ -144,7 +144,7 @@ function problemText(problem: KeyProblem): string {
 
 /** Reads the key again when it is opened: the App may have changed it since
  * the list was read. */
-function KeyEditor(props: KeyFormProps & { of: Opened }) {
+export function KeyEditor(props: KeyFormProps & { of: Opened }) {
   const { of, requests } = props;
   const state = signal<{ entry: KeyValue | null } | { error: unknown } | null>(
     of.key === null ? { entry: null } : null,
@@ -168,7 +168,7 @@ function KeyEditor(props: KeyFormProps & { of: Opened }) {
             return (
               <EmptyState
                 title={t('appKeys.readFailed')}
-                description={failureText(current.error)}
+                description={keyFailureText(current.error)}
                 action={{
                   label: t('app.retry'),
                   onPress: () => void load(of.key ?? ''),
@@ -196,7 +196,7 @@ function KeyEditor(props: KeyFormProps & { of: Opened }) {
 }
 
 /** Why the instance did not take a change. */
-function failureText(error: unknown): string {
+export function keyFailureText(error: unknown): string {
   if (error instanceof UiError)
     switch (error.code) {
       case 'conflict':
@@ -208,6 +208,8 @@ function failureText(error: unknown): string {
 }
 
 type KeyFormProps = {
+  /** Deleting it is offered elsewhere. */
+  plain?: boolean;
   requests: Requests;
   hold: Hold;
   /** Something is written that is not saved. */
@@ -283,19 +285,19 @@ function KeyForm(props: KeyFormProps & { entry: KeyValue | null }) {
       }
     } catch (error) {
       if (isCancelled(error) || !(error instanceof UiError)) throw error;
-      throw new Error(failureText(error));
+      throw new Error(keyFailureText(error));
     } finally {
       busy.set(null);
       // Also after a failure: the App may have changed it meanwhile.
       props.onChanged();
     }
-    Toast.success(entry ? t('appKeys.saved') : t('appKeys.added'));
+    Toast.success(entry ? t('web.ops.kv.updated') : t('web.ops.kv.added'));
     close();
   };
   const remove = async (name: string) => {
     if (
       !(await AlertDialog.confirm({
-        title: t('appKeys.deleteTitle'),
+        title: t('web.ops.kv.deleteTitle'),
         description: t('appKeys.deleteDescription', { key: name }),
         confirmLabel: t('appKeys.delete'),
         destructive: true,
@@ -306,11 +308,11 @@ function KeyForm(props: KeyFormProps & { entry: KeyValue | null }) {
     busy.set('delete');
     try {
       await requests.removeKey(name);
-      Toast.success(t('appKeys.deleted'));
+      Toast.success(t('web.ops.kv.deleted'));
       close();
     } catch (error) {
       if (!isCancelled(error))
-        Toast.error(t('appKeys.deleteFailed'), failureText(error));
+        Toast.error(t('appKeys.deleteFailed'), keyFailureText(error));
     } finally {
       busy.set(null);
       props.onChanged();
@@ -346,7 +348,7 @@ function KeyForm(props: KeyFormProps & { entry: KeyValue | null }) {
       {entry ? null : (
         <TextField
           name="key"
-          label={t('appKeys.key')}
+          label={t('web.ops.kv.key')}
           // oxlint-disable-next-line jsx-a11y/no-autofocus -- a dialog's first field
           autoFocus
           value={key()}
@@ -356,7 +358,7 @@ function KeyForm(props: KeyFormProps & { entry: KeyValue | null }) {
       <TextArea
         name="value"
         kind="code"
-        label={hidden ? t('appKeys.newValue') : t('appKeys.value')}
+        label={hidden ? t('web.ops.kv.newValue') : t('web.ops.kv.value')}
         description={hidden ? t('appKeys.newValueHint') : undefined}
         rows={3}
         maxRows={12}
@@ -364,13 +366,13 @@ function KeyForm(props: KeyFormProps & { entry: KeyValue | null }) {
         onChange={(now) => edit(() => value.set(now))}
       />
       <Switch
-        label={t('appKeys.secret')}
+        label={t('web.ops.kv.secretLabel')}
         description={t('appKeys.secretHint')}
         checked={secret()}
         onChange={(on) => edit(() => secret.set(on))}
       />
-      <Row gap="sm" justify={entry ? 'between' : 'end'} wrap>
-        {entry ? (
+      <Row gap="sm" justify={entry && !props.plain ? 'between' : 'end'} wrap>
+        {entry && !props.plain ? (
           <Button
             label={t('appKeys.delete')}
             kind="danger-tint"
@@ -380,14 +382,14 @@ function KeyForm(props: KeyFormProps & { entry: KeyValue | null }) {
         ) : null}
         <Row gap="sm">
           <Button
-            label={t('appKeys.cancel')}
+            label={t('web.common.cancel')}
             disabled={busy() !== null}
             onPress={close}
           />
           <Button
             type="submit"
             kind="primary"
-            label={entry ? t('appKeys.save') : t('appKeys.addAction')}
+            label={entry ? t('web.common.save') : t('web.common.add')}
           />
         </Row>
       </Row>

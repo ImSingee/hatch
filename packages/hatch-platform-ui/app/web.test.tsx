@@ -100,7 +100,7 @@ test('starts with what the address names, and makes no other section', async () 
   // Its widgets would start Apps nobody looks at.
   expect(asked().filter((url) => url.includes('Dashboard'))).toEqual([]);
   await app.press('text:Desk');
-  await app.waitFor('text:Could not load your dashboards');
+  await app.waitFor('text:The desk didn’t load');
   expect(asked().some((url) => url.includes('Dashboard'))).toBe(true);
   // The browser's cookie says who asks.
   for (const { headers } of app.requests())
@@ -128,7 +128,7 @@ test('writes the address of an App that did not open, as of one that did', async
     undefined,
     {},
     undefined,
-    700,
+    540,
   );
   await app.waitFor('text:Could not open Seed swap');
   // It names the App already, and where in it.
@@ -176,16 +176,16 @@ const managed = {
   },
 };
 
-test("says the address of a part of an App before the part's file is there", async () => {
+test("follows the section of an App's page in its address", async () => {
   const app = await page(
     '/app/seed-swap/manage',
     undefined,
     managed,
     './dev/late-files-page.tsx',
   );
-  await app.press('text:Keys and values');
-  await app.wait(200);
-  // Into the entry the step made, and no other: one Back undoes it.
+  await app.press('text:Key-value store >> nth=0');
+  await app.waitUntil(() => written(app).length === 1);
+  // No other step: one Back leaves the page.
   expect(written(app)).toEqual(['replace /app/seed-swap/manage#kv']);
 });
 
@@ -251,7 +251,7 @@ test('adds one entry for an App opened from another page before the Apps are rea
 });
 
 test('shows the list on Back from an App the browser led to', async () => {
-  const app = await page('/agent', undefined, {}, undefined, 700);
+  const app = await page('/agent', undefined, {}, undefined, 540);
   // The Apps are there already: they take what is asked at once.
   await app.press('label:Apps');
   await app.waitFor('text:/^Seed swap$/');
@@ -275,7 +275,7 @@ test('follows the user on from a section that has not come', async () => {
   await app.wait(200);
   await app.press('label:Notifications');
   await app.waitUntil(() => written(app).length === 1);
-  await inDock(app, 'label:Swaps', 'text:App details');
+  await inDock(app, 'label:Swaps', 'text:Manage');
   await app.wait(200);
   await app.press('text:Agent');
   await app.waitUntil(() => written(app).length === 2);

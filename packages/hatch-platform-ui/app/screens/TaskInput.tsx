@@ -15,6 +15,7 @@ import {
   Row,
   Select,
   Stack,
+  Switch,
   Text,
   TextArea,
   TextField,
@@ -37,7 +38,11 @@ import type {
 type Props = {
   schema: () => JsonSchema | null;
   busy: () => boolean;
+  /** It cannot run now. */
+  disabled?: () => boolean;
   onRun: (input: Record<string, unknown>) => void;
+  /** In a window on a desk: in the words of the React UI. */
+  desk?: boolean;
 };
 
 function problemText(problem: RunFormError): string {
@@ -86,6 +91,13 @@ function Fields(props: Props) {
   const wrong = () => {
     const now = problem();
     const field = fields?.find(({ key }) => key === now?.field);
+    if (props.desk) {
+      if (!now) return null;
+      if (!field) return t('web.runs.form.inputInvalidJson');
+      return now.kind === 'required'
+        ? t('web.runs.form.fieldRequired', { field: field.label })
+        : t('web.runs.form.fieldInvalidJson', { field: field.key });
+    }
     return now && field && fields!.length > 1
       ? t('tasks.form.wrong', { field: field.label, why: problemText(now) })
       : null;
@@ -98,7 +110,14 @@ function Fields(props: Props) {
     const text = () => textOf(values()[key]);
     switch (kind) {
       case 'boolean':
-        return (
+        return props.desk ? (
+          <Switch
+            label={label}
+            description={schema.description}
+            checked={values()[key] === true}
+            onChange={(checked) => change(key, checked)}
+          />
+        ) : (
           <Checkbox
             label={label}
             description={schema.description}
@@ -131,10 +150,13 @@ function Fields(props: Props) {
         return (
           <TextArea
             {...common}
-            description={[schema.description, t('tasks.form.asJson')]
+            description={[
+              schema.description,
+              props.desk ? null : t('tasks.form.asJson'),
+            ]
               .filter((part) => part)
               .join(' · ')}
-            error={errorOf(key)}
+            error={props.desk ? undefined : errorOf(key)}
             kind="code"
             value={text()}
             onChange={(value) => change(key, value)}
@@ -164,12 +186,16 @@ function Fields(props: Props) {
     <Stack gap="lg" align="stretch">
       {fields === null ? (
         <TextArea
-          label={t('tasks.form.raw')}
-          description={t('tasks.form.rawDescription')}
+          label={props.desk ? t('web.runs.form.rawLabel') : t('tasks.form.raw')}
+          description={
+            props.desk
+              ? t('web.runs.form.rawDescription')
+              : t('tasks.form.rawDescription')
+          }
           rows={5}
           kind="code"
           placeholder="{}"
-          error={errorOf()}
+          error={props.desk ? undefined : errorOf()}
           value={written()}
           onChange={(value) => {
             written.set(value);
@@ -178,7 +204,7 @@ function Fields(props: Props) {
         />
       ) : fields.length === 0 ? (
         <Text size="sm" tone="muted">
-          {t('tasks.form.none')}
+          {props.desk ? t('web.tasks.detail.noInput') : t('tasks.form.none')}
         </Text>
       ) : (
         fields.map(control)
@@ -195,8 +221,9 @@ function Fields(props: Props) {
         <Button
           kind="primary"
           icon={IconPlayerPlay}
-          label={t('tasks.runNow')}
+          label={props.desk ? t('web.runs.form.runNow') : t('tasks.runNow')}
           loading={props.busy()}
+          disabled={props.disabled?.()}
           onPress={run}
         />
       </Row>

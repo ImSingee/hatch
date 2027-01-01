@@ -6,12 +6,16 @@
 import { cleanup, context, signal, untracked } from 'nsh';
 
 /** Narrower, `AppShell`'s tabs take the place of the menu bar and the Dock. */
-export const DESK_MIN = 720;
+export const DESK_MIN = 561;
+
+/** Up to here the sections fold into a menu, and the bar says which one is
+ * open in their place. */
+export const FOLDED_TO = 768;
 
 /** Whether the sections are in windows on a desk now. */
 export const DeskModeContext = context<() => boolean>(() => false);
 
-/** The widest a window gets that is not maximized. */
+/** The widest a window gets that is not maximized, unless its page says. */
 const WINDOW_MAX = 1320;
 /** Above and below a window. */
 export const STAGE_PAD_Y = 20;
@@ -25,9 +29,13 @@ export const stagePad = (width: number, view: DeskView): number =>
   view === 'window' ? Math.round(Math.min(40, Math.max(12, width * 0.02))) : 0;
 
 /** How wide the window in front is without another beside it. */
-export const windowWidth = (width: number, view: DeskView): number => {
+export const windowWidth = (
+  width: number,
+  view: DeskView,
+  max = WINDOW_MAX,
+): number => {
   const room = width - 2 * stagePad(width, view);
-  return view === 'window' ? Math.min(WINDOW_MAX, room) : room;
+  return view === 'window' ? Math.min(max, room) : room;
 };
 
 const SHOW_AFTER_MS = 80;

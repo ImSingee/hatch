@@ -89,28 +89,28 @@ const dock = async (ui: App, selector: string) => {
 
 test('has a menu bar and a Dock where the window is wide, else the tabs', async () => {
   const ui = await page('/agent');
-  await ui.waitFor('text:All Apps');
-  expect(ui.shows('label:Close window')).toBe(true);
+  await ui.waitFor('text:All apps');
+  expect(ui.shows('label:/^Close window/')).toBe(true);
   // The Dock waits below the edge.
   expect(ui.shows('label:Beds')).toBe(false);
   await dock(ui, 'label:Beds');
-  await ui.setViewport(600, 860);
-  await ui.waitUntil(() => !ui.shows('label:Close window'));
+  await ui.setViewport(540, 860);
+  await ui.waitUntil(() => !ui.shows('label:/^Close window/'));
   expect(ui.shows('label:Me')).toBe(true);
   await ui.setViewport(1400, 860);
-  await ui.waitFor('label:Close window');
+  await ui.waitFor('label:/^Close window/');
 });
 
 test('opens the desk, all Apps and the settings from the menu bar', async () => {
   const ui = await page('/agent');
-  await ui.press('text:All Apps');
+  await ui.press('text:All apps');
   await ui.waitFor('label:Shed');
-  await ui.press('label:Account: Avery Example');
+  await ui.press('label:Account menu');
   await ui.press('text:Settings');
   await ui.waitFor('text:Appearance');
   // The desk itself is no window.
   await ui.press('text:Desk');
-  await ui.waitUntil(() => !ui.shows('label:Close window'));
+  await ui.waitUntil(() => !ui.shows('label:/^Close window/'));
 });
 
 test('minimizes a running App, and ends it on closing its window', async () => {
@@ -118,20 +118,20 @@ test('minimizes a running App, and ends it on closing its window', async () => {
   await dock(ui, 'label:Beds');
   await ui.press('label:Beds');
   await ui.waitUntil(() => calls(ui, 'open').length === 1);
-  await ui.press('label:Minimize');
-  await ui.waitUntil(() => !ui.shows('label:Close window'));
+  await ui.press('label:Minimise window');
+  await ui.waitUntil(() => !ui.shows('label:/^Close window/'));
   // It goes on, and comes back as it was.
   await dock(ui, 'label:Beds, running');
   await ui.press('label:Beds, running');
-  await ui.waitFor('label:Minimize');
+  await ui.waitFor('label:Minimise window');
   expect(calls(ui, 'open')).toHaveLength(1);
   expect(calls(ui, 'close')).toHaveLength(0);
   await ui.keyboard.press('escape');
-  await ui.waitUntil(() => !ui.shows('label:Close window'));
+  await ui.waitUntil(() => !ui.shows('label:/^Close window/'));
   expect(calls(ui, 'close')).toHaveLength(0);
   await dock(ui, 'label:Beds, running');
   await ui.press('label:Beds, running');
-  await ui.press('label:Close window');
+  await ui.press('label:/^Close window/');
   await ui.waitUntil(() => calls(ui, 'close').length === 1);
   await dock(ui, 'label:Beds');
 });
@@ -155,13 +155,13 @@ test('puts an App of the Dock beside the window in front', async () => {
 
 test('fills the window with the one in front, and keeps the menu bar at hand', async () => {
   const ui = await page('/agent');
-  await ui.press('label:Maximize');
-  await ui.waitFor('label:Restore');
-  await ui.waitUntil(() => !ui.shows('text:All Apps'));
+  await ui.press('label:Maximize window');
+  await ui.waitFor('label:Restore window');
+  await ui.waitUntil(() => !ui.shows('text:All apps'));
   await ui.hover('menu-edge');
-  await ui.waitFor('text:All Apps');
-  await ui.hover('text:No chats yet');
-  await ui.waitUntil(() => !ui.shows('text:All Apps'));
-  await ui.press('label:Restore');
-  await ui.waitFor('label:Maximize');
+  await ui.waitFor('text:All apps');
+  await ui.hover('text:No chats yet.');
+  await ui.waitUntil(() => !ui.shows('text:All apps'));
+  await ui.press('label:Restore window');
+  await ui.waitFor('label:Maximize window');
 });

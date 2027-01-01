@@ -1,6 +1,6 @@
 /** Adds a provider, from the ones the catalog knows or any endpoint that is
  * compatible with them, and edits one. */
-import { untracked } from 'nsh';
+import { View, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Button,
@@ -48,6 +48,11 @@ import { errorText } from './context';
 import type { Ctx } from './context';
 import { FormDialog } from './FormDialog';
 import type { Hold } from './FormDialog';
+import { DeskModeContext } from './desk-mode';
+import { FieldPair } from './desk/kit';
+import { TextLink, Words } from './desk/parts';
+import { PickedModels, PresetTiles } from './desk/provider-parts';
+import { OnDesk } from './OnDesk';
 import { ModelSearch, choiceLine } from './model-search';
 import { apiTypeName, baseUrlHint } from './provider-parts';
 import type { Presets } from './provider-parts';
@@ -90,10 +95,12 @@ function Connection(props: {
   fields: ProviderFields;
   /** It is the first part of its dialog. */
   first?: boolean;
+  /** The name and the type may be side by side. */
+  paired?: boolean;
   onChange: (part: Partial<ProviderFields>) => void;
 }) {
-  return (
-    <Stack gap="lg" align="stretch">
+  const naming = () => (
+    <>
       <TextField
         // oxlint-disable-next-line jsx-a11y/no-autofocus -- a dialog's first field
         autoFocus={props.first}
@@ -116,6 +123,15 @@ function Connection(props: {
           value && props.onChange({ apiType: value as ApiType })
         }
       />
+    </>
+  );
+  return (
+    <Stack gap="lg" align="stretch">
+      {untracked(() => props.paired) ? (
+        <FieldPair>{naming()}</FieldPair>
+      ) : (
+        naming()
+      )}
       <TextField
         name="baseUrl"
         kind="url"
@@ -219,6 +235,7 @@ function Gallery(props: {
   onPick: (preset: ProviderPreset | null) => void;
 }) {
   const { presets } = props;
+  const windows = DeskModeContext();
   const query = signal('');
   const shown = () => {
     const term = query().trim().toLowerCase();
@@ -240,14 +257,16 @@ function Gallery(props: {
         value={query()}
         onChange={query.set}
       />
-      <List>
-        <ListItem
-          icon={IconPlus}
-          title={t('providers.gallery.custom')}
-          description={t('providers.gallery.customDescription')}
-          onPress={() => props.onPick(null)}
-        />
-      </List>
+      <If when={!windows()}>
+        <List>
+          <ListItem
+            icon={IconPlus}
+            title={t('providers.gallery.custom')}
+            description={t('providers.gallery.customDescription')}
+            onPress={() => props.onPick(null)}
+          />
+        </List>
+      </If>
       <If when={failed()}>
         <RetryNote
           title={t('providers.gallery.loadFailed')}
@@ -263,20 +282,31 @@ function Gallery(props: {
           </If>
         }
       >
-        <List
-          items={shown()}
-          getKey={(one) => one.id}
-          empty={t('providers.gallery.empty')}
-          renderItem={(one) => (
-            <ListItem
-              avatar={{
-                name: one().name,
-                shape: 'tile',
-                colorKey: one().id,
-              }}
-              title={one().name}
-              description={hostOf(one().baseUrl)}
-              onPress={() => props.onPick(one())}
+        <OnDesk
+          desk={() => (
+            <PresetTiles
+              presets={shown()}
+              hostOf={hostOf}
+              onPick={props.onPick}
+            />
+          )}
+          else={() => (
+            <List
+              items={shown()}
+              getKey={(one) => one.id}
+              empty={t('providers.gallery.empty')}
+              renderItem={(one) => (
+                <ListItem
+                  avatar={{
+                    name: one().name,
+                    shape: 'tile',
+                    colorKey: one().id,
+                  }}
+                  title={one().name}
+                  description={hostOf(one().baseUrl)}
+                  onPress={() => props.onPick(one())}
+                />
+              )}
             />
           )}
         />
@@ -297,6 +327,7 @@ function NewProvider(props: {
   onSaved: () => void;
 }) {
   const { preset, requests } = props;
+  const windows = DeskModeContext();
   const fields = signal<ProviderFields>({
     name: preset?.name ?? '',
     apiType: preset?.apiType ?? 'openai-completions',
@@ -358,8 +389,16 @@ function NewProvider(props: {
     }
     props.onDone();
   };
+  const openKeyPage = () =>
+    void props.ctx
+      .openUrl(preset?.apiKeyUrl ?? '')
+      .catch((error) =>
+        Toast.error(t('providers.form.getApiKeyFailed'), errorText(error)),
+      );
+  const dropModel = (modelId: string) =>
+    setModels(untracked(models).filter((one) => one.modelId !== modelId));
   const connection = (first: boolean) => (
-    <Connection fields={fields()} first={first} onChange={change} />
+    <Connection fields={fields()} first={first} paired onChange={change} />
   );
   return (
     <Form
@@ -370,37 +409,51 @@ function NewProvider(props: {
       onSubmit={save}
     >
       {preset ? null : connection(true)}
+      <If when={windows()}>
+        <View class="-mb-4">
+          <Words strong>{t('providers.form.apiKey')}</Words>
+          <View class="flex-row flex-wrap items-center gap-1">
+            {preset?.apiKeyUrl ? (
+              <>
+                <TextLink
+                  size="xs"
+                  label={t('providers.form.getApiKey')}
+                  onPress={openKeyPage}
+                />
+                <Words size="xs" tone="muted">
+                  ·
+                </Words>
+              </>
+            ) : null}
+            <Words size="xs" tone="muted">
+              {t('providers.form.apiKeyStored')}
+            </Words>
+          </View>
+        </View>
+      </If>
       <TextField
         // oxlint-disable-next-line jsx-a11y/no-autofocus -- a dialog's first field
         autoFocus={preset !== null}
         name="apiKey"
         kind="secret"
         label={t('providers.form.apiKey')}
-        description={t('providers.form.apiKeyStored')}
+        labelHidden={windows()}
+        description={windows() ? undefined : t('providers.form.apiKeyStored')}
         placeholder="sk-…"
         maxLength={MAX_API_KEY}
         value={fields().apiKey}
         onChange={(apiKey) => change({ apiKey })}
       />
-      {preset?.apiKeyUrl ? (
+      <If when={!windows() && preset?.apiKeyUrl}>
         <Row>
           <Button
             size="sm"
             icon={IconExternalLink}
             label={t('providers.form.getApiKey')}
-            onPress={() =>
-              void props.ctx
-                .openUrl(preset.apiKeyUrl as string)
-                .catch((error) =>
-                  Toast.error(
-                    t('providers.form.getApiKeyFailed'),
-                    errorText(error),
-                  ),
-                )
-            }
+            onPress={openKeyPage}
           />
         </Row>
-      ) : null}
+      </If>
       {preset ? null : (
         <CatalogLink
           presets={props.presets}
@@ -410,7 +463,7 @@ function NewProvider(props: {
       )}
       <Stack gap="sm" align="stretch">
         <Text weight="strong">{t('providers.form.models')}</Text>
-        <If when={models().length > 0}>
+        <If when={models().length > 0 && !windows()}>
           <List
             items={models()}
             getKey={(model) => model.modelId}
@@ -429,12 +482,7 @@ function NewProvider(props: {
                   {
                     icon: IconX,
                     label: t('providers.removeNamed', { name: model().name }),
-                    onPress: () =>
-                      setModels(
-                        untracked(models).filter(
-                          (one) => one.modelId !== untracked(model).modelId,
-                        ),
-                      ),
+                    onPress: () => dropModel(untracked(model).modelId),
                   },
                 ]}
               />
@@ -460,6 +508,16 @@ function NewProvider(props: {
             onPick={(model) => setModels([...untracked(models), model])}
           />
         </If>
+        <If when={windows()}>
+          <Words size="xs" tone="muted">
+            {t('providers.form.modelsHint')}
+          </Words>
+          <PickedModels
+            models={models()}
+            disabled={saving()}
+            onRemove={dropModel}
+          />
+        </If>
       </Stack>
       {preset ? (
         <Stack gap="lg" align="stretch">
@@ -468,11 +526,7 @@ function NewProvider(props: {
               kind="subtle"
               size="sm"
               icon={advanced() ? IconChevronDown : IconChevronRight}
-              label={
-                advanced()
-                  ? t('providers.form.advancedHide')
-                  : t('providers.form.advancedShow')
-              }
+              label={t('providers.form.advancedShow')}
               onPress={() => advanced.set(!untracked(advanced))}
             />
           </Row>
@@ -485,12 +539,19 @@ function NewProvider(props: {
           disabled={saving()}
           onPress={props.onBack}
         />
+        <If when={!windows()}>
+          <Button
+            label={t('providers.cancel')}
+            disabled={saving()}
+            onPress={props.onCancel}
+          />
+        </If>
         <Button
-          label={t('providers.cancel')}
-          disabled={saving()}
-          onPress={props.onCancel}
+          type="submit"
+          kind="primary"
+          icon={windows() ? IconPlus : undefined}
+          label={t('providers.add')}
         />
-        <Button type="submit" kind="primary" label={t('providers.add')} />
       </Row>
     </Form>
   );
@@ -579,7 +640,6 @@ function ProviderForm(props: {
         name="apiKey"
         kind="secret"
         label={t('providers.form.apiKey')}
-        description={t('providers.form.apiKeyStored')}
         placeholder={
           provider.hasApiKey ? t('providers.form.apiKeyKeep') : 'sk-…'
         }

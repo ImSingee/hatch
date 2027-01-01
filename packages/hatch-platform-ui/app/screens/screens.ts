@@ -21,6 +21,7 @@ import type { Chat } from './Chat';
 import type { Desk } from './Desk';
 import type { ChooseInstance, Instances } from './Instances';
 import type { Executions } from './Executions';
+import type { ManageApp } from './desk/ManageApp';
 import type { Me } from './Me';
 import type { NewChat } from './NewChat';
 import type { Notifications } from './Notifications';
@@ -57,6 +58,7 @@ export type Screens = SettingsScreens & {
   Desk: typeof Desk;
   Executions: typeof Executions;
   Instances: typeof Instances;
+  ManageApp: typeof ManageApp;
   Me: typeof Me;
   NewChat: typeof NewChat;
   Notifications: typeof Notifications;

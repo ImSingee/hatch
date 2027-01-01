@@ -31,7 +31,9 @@ import {
   signal,
 } from '@hatch/ui';
 import type { AppShortcuts, LibraryLabels } from '@hatch/ui';
+import { Button as BaseButton } from 'nsh/base';
 import {
+  Text,
   View,
   cleanup,
   computed,
@@ -67,7 +69,12 @@ import { pinTarget } from '../core/desk';
 import type { DeskChange } from '../core/desk';
 import { Instance } from '../core/instance';
 import { linkTarget, managePath, tasksPath } from '../core/links';
-import type { AppPartPlace, SettingsPage, TasksPage } from '../core/links';
+import type {
+  AppPartPlace,
+  ManageSection,
+  SettingsPage,
+  TasksPage,
+} from '../core/links';
 import { pagePlace, screenPath, staysHere } from '../core/pages';
 import type { HostApi } from '../host/api';
 import { browser } from '../host/browser';
@@ -86,13 +93,15 @@ import { BesideLayout, besideSplit, deskSplit, surfaceFold } from './Beside';
 import { createAccount } from './account-state';
 import {
   DESK_MIN,
+  FOLDED_TO,
   DeskModeContext,
   createReveal,
   windowWidth,
 } from './desk-mode';
 import type { DeskView } from './desk-mode';
-import { DeskGround, WindowBar } from './DeskWindow';
-import type { WindowIcon } from './DeskWindow';
+import { DeskGround, WINDOW_BAR_HEIGHT, WindowBar } from './DeskWindow';
+import { WindowsContext, createWindows } from './desk/windows';
+import type { WindowFace, WindowIcon } from './desk/windows';
 import { Dock } from './Dock';
 import { MENU_BAR_HEIGHT, MenuBar } from './MenuBar';
 import { followThemes } from './theme-state';
@@ -183,7 +192,28 @@ const RUNNER_READ_MS = 30_000;
 /** By the sections, while the Agent cannot run. */
 function RunnerWarning(props: { onPress: () => void }) {
   const pane = currentPane();
-  return pane.width() < 640 ? (
+  const windows = DeskModeContext();
+  const folded = computed(() => pane.width() <= FOLDED_TO);
+  return windows() && folded() ? (
+    <BaseButton
+      class="size-9 items-center justify-center rounded-(--radius-sm) hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-ring"
+      accessibilityLabel={t('web.nav.runnerOfflineLink')}
+      onPress={props.onPress}
+    >
+      <View class="size-1.75 rounded-full bg-danger" />
+    </BaseButton>
+  ) : windows() ? (
+    <BaseButton
+      class="mr-1 h-7.5 flex-row items-center gap-1.75 rounded-full bg-danger-tint px-2.5 hover:bg-danger-tint-hover focus-visible:outline-2 focus-visible:outline-ring"
+      accessibilityLabel={t('web.nav.runnerOfflineLink')}
+      onPress={props.onPress}
+    >
+      <View class="size-1.75 rounded-full bg-danger" />
+      <Text class="text-caption font-strong text-danger-tint-foreground">
+        {t('web.desktop.runnerOffline')}
+      </Text>
+    </BaseButton>
+  ) : pane.width() < 640 ? (
     <IconButton
       icon={IconAlertTriangle}
       label={t('runner.offlineLink')}
@@ -460,6 +490,8 @@ function Signed(props: {
     appId: string | null;
     /** The page of a part of them, over them. */
     place?: AppPartPlace;
+    /** Another section of them, where one page has them all. */
+    section?: ManageSection;
     /** A page about its tasks, not its details. */
     tasks?: TasksPage;
     /** The runs of all Apps. */
@@ -502,7 +534,15 @@ function Signed(props: {
         openApp({ appId: null, slug: target.slug, route: target.route, home });
         return;
       case 'appDetails':
-        openPages({ appId: target.slug, place: target.place, at }, starts);
+        openPages(
+          {
+            appId: target.slug,
+            place: target.place,
+            section: target.section,
+            at,
+          },
+          starts,
+        );
         return;
       case 'appTasks':
         openPages({ appId: target.slug, tasks: target.page, at }, starts);
@@ -831,7 +871,9 @@ function Signed(props: {
   /** Closes the window in front: back to the desk. An App ends. */
   const closeFront = () => {
     const app = untracked(frontApp);
-    goHome();
+    const closeTo = untracked(front).closeTo;
+    if (closeTo) openLink(closeTo.path);
+    else goHome();
     if (!app) return;
     frontId.set(null);
     void appsOf().actions.close(app);
@@ -875,37 +917,22 @@ function Signed(props: {
       </>
     );
   };
-  const front = (): { title: string; icon: WindowIcon } => {
+  const windows = createWindows();
+  const front = (): WindowFace => {
     const app = frontApp();
-    if (app) return { title: app.name, icon: iconOf(app) };
-    switch (section()) {
-      case 'desk':
-        return {
-          title: t('dashboards.title'),
-          icon: { kind: 'page', icon: IconDashboard },
-        };
-      case 'agent':
-        return {
-          title: t('agent.title'),
-          icon: { kind: 'page', icon: IconMessages },
-        };
-      case 'apps':
-        return {
-          title: appsRoot() ? t('windows.allApps') : t('apps.title'),
+    return app
+      ? { title: app.name, icon: iconOf(app) }
+      : (windows.face() ?? {
+          // Until the page has loaded.
+          title: t('app.name'),
           icon: { kind: 'page', icon: IconApps },
-        };
-      case 'notifications':
-        return {
-          title: t('notifications.title'),
-          icon: { kind: 'page', icon: IconBell },
-        };
-      default:
-        return {
-          title: t('windows.settings'),
-          icon: { kind: 'page', icon: IconSettings },
-        };
-    }
+        });
   };
+  /** How tall a window that fits its content is; `null`: it fills the stage. */
+  const fitted = () =>
+    front().fits && deskView() === 'window'
+      ? windows.content() + WINDOW_BAR_HEIGHT
+      : null;
   // Escape leaves the window in front, as its button does; an App goes on
   // running. What is open over the window, or edited in it, has the key first.
   effect(() => {
@@ -914,7 +941,9 @@ function Signed(props: {
       keymap.bind(
         'escape',
         () => {
-          if (!overlayShown()) goHome();
+          if (overlayShown()) return;
+          if (untracked(frontApp)) goHome();
+          else closeFront();
         },
         { when: 'notEditing' },
       ),
@@ -966,13 +995,14 @@ function Signed(props: {
         },
         {
           id: 'apps',
-          label: t('windows.allApps'),
-          current: section() === 'apps' && frontApp() === null,
+          label: t('web.nav.allApps'),
+          current: section() === 'apps' && appsRoot() && frontApp() === null,
           open: () => openLink(SECTION_PATHS.apps),
         },
       ]}
       unread={unread}
       openNotifications={() => section.set('notifications')}
+      inNotifications={section() === 'notifications'}
       openDashboards={() => openLink('/dashboards')}
       openSettings={() => section.set('me')}
       onMenu={barReveal.hold}
@@ -991,7 +1021,8 @@ function Signed(props: {
   const desk = {
     on: deskMode,
     view: deskView,
-    front: () => windowWidth(props.width(), deskView()),
+    front: () => windowWidth(props.width(), deskView(), front().maxWidth),
+    height: fitted,
     ground: () => <DeskGround />,
     menuBar: () => (
       <Each of={[deskView() === 'maximized' && platform.desktop]}>
@@ -1031,15 +1062,28 @@ function Signed(props: {
       <WindowBar
         title={front().title}
         icon={front().icon}
-        tools={
-          <Each of={frontApp() ? [frontApp() as AppSummary] : []} key="index">
-            {(app) => appTools(app())}
+        badge={
+          <Each of={front().badge ? [front().badge] : []}>
+            {(badge) => untracked(() => badge()?.())}
           </Each>
+        }
+        tools={
+          <>
+            <Each of={frontApp() ? [frontApp() as AppSummary] : []} key="index">
+              {(app) => appTools(app())}
+            </Each>
+            <Each of={front().tools ? [front().tools] : []}>
+              {(tools) => untracked(() => tools()?.())}
+            </Each>
+          </>
         }
         onMinimise={frontApp() ? goHome : undefined}
         maximized={maximized()}
         onMaximize={toggleMaximized}
         onClose={closeFront}
+        closeLabel={t('web.window.closeBackTo', {
+          target: front().closeTo?.label ?? t('web.window.desk'),
+        })}
       />
     ),
     dock: () => (
@@ -1059,6 +1103,9 @@ function Signed(props: {
         }}
         manage={(slug) => openLink(managePath(slug))}
         allApps={() => openLink(SECTION_PATHS.apps)}
+        allAppsShown={() =>
+          section() === 'apps' && appsRoot() && frontApp() === null
+        }
         newApp={() => newChat({})}
         reveal={dockReveal}
       />
@@ -1068,188 +1115,192 @@ function Signed(props: {
   // an App beside them where the window has room.
   return (
     <DeskModeContext.Provider value={deskMode}>
-      <SectionsListedContext.Provider value={deskMode}>
-        <BesideLayout
-          desk={desk}
-          width={props.width}
-          fold={props.fold}
-          split={split}
-          column={() => (
-            <BesideApp
-              app={besideApp}
-              actions={appsOf().actions}
-              themes={ctx.appThemes}
-              hide={beside.clear}
-              icon={iconOf}
-              tools={appTools}
-            />
-          )}
-        >
-          <BelowAnnouncements
-            announcements={props.announcements}
-            Texts={props.screens.AnnouncementTexts}
-            openUrl={props.openUrl}
-            languages={props.languages}
-            appShown={() => section() === 'apps' && appShown()}
-            beside={() => split() !== null}
+      <WindowsContext.Provider value={windows}>
+        <SectionsListedContext.Provider value={deskMode}>
+          <BesideLayout
+            desk={desk}
+            width={props.width}
+            fold={props.fold}
+            split={split}
+            column={() => (
+              <BesideApp
+                app={besideApp}
+                actions={appsOf().actions}
+                themes={ctx.appThemes}
+                hide={beside.clear}
+                icon={iconOf}
+                tools={appTools}
+              />
+            )}
           >
-            <OverPage
-              open={() => pages.page() !== null}
-              onBack={pages.leave}
-              page={() => <WebPage apps={host.apps} state={pages} />}
+            <BelowAnnouncements
+              announcements={props.announcements}
+              Texts={props.screens.AnnouncementTexts}
+              openUrl={props.openUrl}
+              languages={props.languages}
+              appShown={() => section() === 'apps' && appShown()}
+              beside={() => split() !== null}
             >
-              <SearchContext.Provider value={search}>
-                <If when={startup?.waiting() ?? false}>
-                  <Opening />
-                </If>
-                <If when={!startup?.waiting()}>
-                  <AppShell
-                    title={t('app.name')}
-                    value={section()}
-                    defaultValue={first()}
-                    onChange={(id) => section.set(id)}
-                    actions={
-                      <>
-                        <SearchButton search={search} />
-                        <If when={runnerOffline()}>
-                          <RunnerWarning onPress={openRunner} />
-                        </If>
-                      </>
-                    }
-                    shortcuts={shortcuts()}
-                    sections={[
-                      {
-                        id: 'desk',
-                        label: t('desk.title'),
-                        icon: IconDashboard,
-                        content: () => (
-                          <GroundContext.Provider value={deskMode}>
-                            <Desk
-                              onHome={(home) => deskHome.set(home)}
+              <OverPage
+                open={() => pages.page() !== null}
+                onBack={pages.leave}
+                page={() => <WebPage apps={host.apps} state={pages} />}
+              >
+                <SearchContext.Provider value={search}>
+                  <If when={startup?.waiting() ?? false}>
+                    <Opening />
+                  </If>
+                  <If when={!startup?.waiting()}>
+                    <AppShell
+                      title={t('app.name')}
+                      value={section()}
+                      defaultValue={first()}
+                      onChange={(id) => section.set(id)}
+                      actions={
+                        <>
+                          <SearchButton search={search} />
+                          <If when={runnerOffline()}>
+                            <RunnerWarning onPress={openRunner} />
+                          </If>
+                        </>
+                      }
+                      shortcuts={shortcuts()}
+                      sections={[
+                        {
+                          id: 'desk',
+                          label: t('desk.title'),
+                          icon: IconDashboard,
+                          content: () => (
+                            <GroundContext.Provider value={deskMode}>
+                              <Desk
+                                onHome={(home) => deskHome.set(home)}
+                                ctx={ctx}
+                                AppMarkdown={props.screens.AppMarkdown}
+                                AppPart={props.screens.AppPart}
+                                ManageApp={props.screens.ManageApp}
+                                pins={pins}
+                                openApp={openApp}
+                                askAgent={(prompt) => newChat({ prompt })}
+                                QuickChat={props.screens.QuickChat}
+                                openChat={(id) =>
+                                  openLink(
+                                    id === null
+                                      ? SECTION_PATHS.agent
+                                      : `/agent/${encodeURIComponent(id)}`,
+                                  )
+                                }
+                                takenChat={chatTaken}
+                                browseApps={() => openLink(SECTION_PATHS.apps)}
+                                openTasks={(app, page = { name: 'tasks' }) =>
+                                  openLink(tasksPath(app, page))
+                                }
+                                openExecutions={() => openLink('/executions')}
+                                opening={dashboardOpening}
+                                onOpening={() => dashboardOpening.set(null)}
+                                onChanged={onDeskChanged}
+                              />
+                            </GroundContext.Provider>
+                          ),
+                        },
+                        {
+                          id: 'agent',
+                          label: t('agent.title'),
+                          icon: IconMessages,
+                          content: () => (
+                            <Agent
+                              ctx={ctx}
+                              Chat={props.screens.Chat}
+                              NewChat={props.screens.NewChat}
+                              openApp={openApp}
+                              runnerOffline={runnerOffline}
+                              openRunner={openRunner}
+                              opening={chatOpening}
+                              onOpening={() => chatOpening.set(null)}
+                              onTaken={(id) => chatTaken.set(id)}
+                            />
+                          ),
+                        },
+                        {
+                          id: 'apps',
+                          label: t('apps.title'),
+                          icon: IconApps,
+                          content: () => (
+                            <Apps
                               ctx={ctx}
                               AppMarkdown={props.screens.AppMarkdown}
                               AppPart={props.screens.AppPart}
-                              pins={pins}
-                              openApp={openApp}
-                              askAgent={(prompt) => newChat({ prompt })}
-                              QuickChat={props.screens.QuickChat}
-                              openChat={(id) =>
-                                openLink(
-                                  id === null
-                                    ? SECTION_PATHS.agent
-                                    : `/agent/${encodeURIComponent(id)}`,
-                                )
-                              }
-                              takenChat={chatTaken}
-                              browseApps={() => openLink(SECTION_PATHS.apps)}
-                              openTasks={(app, page = { name: 'tasks' }) =>
-                                openLink(tasksPath(app, page))
-                              }
-                              openExecutions={() => openLink('/executions')}
-                              opening={dashboardOpening}
-                              onOpening={() => dashboardOpening.set(null)}
+                              ManageApp={props.screens.ManageApp}
+                              apps={appsOf}
+                              beside={beside}
+                              selected={frontId}
+                              onRoot={(root) => appsRoot.set(root)}
+                              Tasks={props.screens.Tasks}
+                              Executions={props.screens.Executions}
+                              onAppShown={(shown) => appShown.set(shown)}
+                              origin={appOrigin}
+                              pagesOrigin={pagesOrigin}
+                              onPicked={() => {
+                                appFrom.set(null);
+                                pagesFrom.set(null);
+                              }}
+                              request={request}
+                              onRequest={() => requested.set(false)}
+                              details={appDetails}
+                              onDetails={() => appDetails.set(null)}
+                              askAgent={(appId) => newChat({ appId })}
                               onChanged={onDeskChanged}
                             />
-                          </GroundContext.Provider>
-                        ),
-                      },
-                      {
-                        id: 'agent',
-                        label: t('agent.title'),
-                        icon: IconMessages,
-                        content: () => (
-                          <Agent
-                            ctx={ctx}
-                            Chat={props.screens.Chat}
-                            NewChat={props.screens.NewChat}
-                            openApp={openApp}
-                            runnerOffline={runnerOffline}
-                            openRunner={openRunner}
-                            opening={chatOpening}
-                            onOpening={() => chatOpening.set(null)}
-                            onTaken={(id) => chatTaken.set(id)}
-                          />
-                        ),
-                      },
-                      {
-                        id: 'apps',
-                        label: t('apps.title'),
-                        icon: IconApps,
-                        content: () => (
-                          <Apps
-                            ctx={ctx}
-                            AppMarkdown={props.screens.AppMarkdown}
-                            AppPart={props.screens.AppPart}
-                            apps={appsOf}
-                            beside={beside}
-                            selected={frontId}
-                            onRoot={(root) => appsRoot.set(root)}
-                            Tasks={props.screens.Tasks}
-                            Executions={props.screens.Executions}
-                            onAppShown={(shown) => appShown.set(shown)}
-                            origin={appOrigin}
-                            pagesOrigin={pagesOrigin}
-                            onPicked={() => {
-                              appFrom.set(null);
-                              pagesFrom.set(null);
-                            }}
-                            request={request}
-                            onRequest={() => requested.set(false)}
-                            details={appDetails}
-                            onDetails={() => appDetails.set(null)}
-                            askAgent={(appId) => newChat({ appId })}
-                            onChanged={onDeskChanged}
-                          />
-                        ),
-                      },
-                      {
-                        id: 'notifications',
-                        label: t('notifications.title'),
-                        icon: IconBell,
-                        // The count every device shares; more than 99 shows as 99+.
-                        badge:
-                          unread() > 99
-                            ? '99+'
-                            : unread() > 0
-                              ? String(unread())
-                              : undefined,
-                        content: () => (
-                          <Notifications
-                            ctx={ctx}
-                            Settings={props.screens.DeliverySettings}
-                            state={notifications}
-                            openApp={openApp}
-                            opening={pushOpened}
-                            onOpening={() => pushOpened.set(null)}
-                          />
-                        ),
-                      },
-                      {
-                        id: 'me',
-                        label: t('me.title'),
-                        icon: IconUser,
-                        content: () => (
-                          <Me
-                            ctx={ctx}
-                            account={account.get()}
-                            language={language}
-                            screens={props.screens}
-                            opening={settingsOpening}
-                            onOpening={() => settingsOpening.set(null)}
-                            openLink={openLink}
-                          />
-                        ),
-                      },
-                    ]}
-                  />
-                </If>
-              </SearchContext.Provider>
-            </OverPage>
-          </BelowAnnouncements>
-          <ShownOnce ctx={ctx} />
-          <Search ctx={ctx} search={search} goTo={goTo} openApp={openFound} />
-        </BesideLayout>
-      </SectionsListedContext.Provider>
+                          ),
+                        },
+                        {
+                          id: 'notifications',
+                          label: t('notifications.title'),
+                          icon: IconBell,
+                          // The count every device shares; more than 99 shows as 99+.
+                          badge:
+                            unread() > 99
+                              ? '99+'
+                              : unread() > 0
+                                ? String(unread())
+                                : undefined,
+                          content: () => (
+                            <Notifications
+                              ctx={ctx}
+                              Settings={props.screens.DeliverySettings}
+                              state={notifications}
+                              openApp={openApp}
+                              opening={pushOpened}
+                              onOpening={() => pushOpened.set(null)}
+                            />
+                          ),
+                        },
+                        {
+                          id: 'me',
+                          label: t('me.title'),
+                          icon: IconUser,
+                          content: () => (
+                            <Me
+                              ctx={ctx}
+                              account={account.get()}
+                              language={language}
+                              screens={props.screens}
+                              opening={settingsOpening}
+                              onOpening={() => settingsOpening.set(null)}
+                              openLink={openLink}
+                            />
+                          ),
+                        },
+                      ]}
+                    />
+                  </If>
+                </SearchContext.Provider>
+              </OverPage>
+            </BelowAnnouncements>
+            <ShownOnce ctx={ctx} />
+            <Search ctx={ctx} search={search} goTo={goTo} openApp={openFound} />
+          </BesideLayout>
+        </SectionsListedContext.Provider>
+      </WindowsContext.Provider>
     </DeskModeContext.Provider>
   );
 }

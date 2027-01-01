@@ -35,25 +35,44 @@ export type MenuEntry =
       items: readonly MenuEntry[];
       icon?: IconData;
       disabled?: boolean;
+      /** A check mark: one of the entries it opens is on. */
+      checked?: boolean;
       note?: string;
     }
+  /** What the entries under it are of: not an entry itself. */
+  | { heading: string }
   | 'separator';
 
 /** An entry with entries of its own. */
 export type SubmenuOf = Extract<MenuEntry, { items: readonly MenuEntry[] }>;
 
 /** An entry that does something. */
-export type ActionOf = Exclude<MenuEntry, SubmenuOf | 'separator'>;
+export type ActionOf = Exclude<MenuEntry, SubmenuOf | HeadingOf | 'separator'>;
+
+/** What stands over entries. */
+export type HeadingOf = { heading: string };
 
 /** Which of these an entry is. */
-export function kindOf(entry: MenuEntry): 'separator' | 'menu' | 'action' {
+export function kindOf(
+  entry: MenuEntry,
+): 'separator' | 'heading' | 'menu' | 'action' {
   if (entry === 'separator') return entry;
+  if ('heading' in entry) return 'heading';
   return 'items' in entry ? 'menu' : 'action';
 }
 
 /** An entry's name for screen readers: its label, and its note. */
 export const spoken = (entry: { label: string; note?: string }) =>
   entry.note ? `${entry.label}, ${entry.note}` : entry.label;
+
+/** The words over the entries that belong together. */
+export function EntryHeading(props: { text: string }): JSX.Element {
+  return (
+    <Text class="truncate px-2.5 pb-1 pt-2 text-caption font-label text-muted-foreground">
+      {props.text}
+    </Text>
+  );
+}
 
 function Note(props: { text?: string }): JSX.Element {
   return props.text ? (
@@ -98,7 +117,7 @@ export function EntryContent(props: {
           color={red() ? 'danger-strong' : 'foreground'}
         />
       ) : null}
-      {action()?.checked ? (
+      {props.entry.checked ? (
         <Glyph icon={IconCheck} size="md" color="primary-strong" />
       ) : null}
       {opens() ? (

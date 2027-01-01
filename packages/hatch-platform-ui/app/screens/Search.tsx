@@ -4,6 +4,7 @@
  */
 import {
   Button,
+  Icon,
   IconActivity,
   IconApps,
   IconBell,
@@ -17,10 +18,12 @@ import {
   IconPalette,
   IconRobot,
   IconSearch,
+  IconSettings,
   IconSparkles,
   IconUser,
   IconUsers,
   IconButton,
+  If,
 } from '@hatch/ui';
 import {
   SearchPalette,
@@ -37,9 +40,11 @@ import {
   locale,
   platform,
   signal,
+  Text,
   untracked,
 } from 'nsh';
 import type { JSX } from 'nsh';
+import { Button as BaseButton } from 'nsh/base';
 import { t } from 'nsh/i18n';
 import { shownApps } from '../core/apps';
 import type { AppSummary } from '../core/apps';
@@ -48,6 +53,7 @@ import type { SettingsPage } from '../core/links';
 import { browser } from '../host/browser';
 import { SEARCH_CHORD } from '../host/contract';
 import type { Ctx } from './context';
+import { DeskModeContext, FOLDED_TO } from './desk-mode';
 
 export type SearchControl = {
   open: () => boolean;
@@ -74,9 +80,23 @@ export function createSearch(ctx: Ctx): SearchControl {
  * window the sections need the room of its label. */
 export function SearchButton(props: { search: SearchControl }) {
   const pane = currentPane();
+  const windows = DeskModeContext();
   return (
     <>
-      {pane.width() < 640 ? (
+      {windows() ? (
+        <BaseButton
+          class="h-7.5 flex-row items-center gap-1.5 rounded-(--radius-sm) px-2.5 hover:bg-surface-hover pointer-coarse:h-9 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+          accessibilityLabel={t('web.palette.search')}
+          onPress={props.search.toggle}
+        >
+          <Icon icon={IconSearch} tone="muted" />
+          <If when={pane.width() > FOLDED_TO}>
+            <Text class="rounded-(--radius-xs) border border-hairline px-1.25 text-eyebrow text-neutral-strong">
+              {keymap.label(SEARCH_CHORD)}
+            </Text>
+          </If>
+        </BaseButton>
+      ) : pane.width() < 640 ? (
         <IconButton
           icon={IconSearch}
           label={t('search.label')}
@@ -156,13 +176,18 @@ export function Search(props: {
   const apps = computed(() =>
     shownApps(mentionApps.apps() ?? [], { locale: locale() }),
   );
+  const windows = DeskModeContext();
   // The id of a place is its path on the instance.
   const places = (): SearchGroup => ({
-    label: t('search.goTo'),
+    label: t('web.palette.goTo'),
     options: [
       { id: '/dashboard', label: t('desk.title'), icon: IconLayoutGrid },
       { id: '/agent', label: t('agent.title'), icon: IconMessages },
-      { id: '/apps', label: t('apps.title'), icon: IconApps },
+      {
+        id: '/apps',
+        label: windows() ? t('web.nav.allApps') : t('apps.title'),
+        icon: IconApps,
+      },
       { id: '/executions', label: t('executions.title'), icon: IconActivity },
       { id: '/dashboards', label: t('dashboards.title'), icon: IconDashboard },
       {
@@ -172,9 +197,13 @@ export function Search(props: {
       },
       {
         id: '/settings',
-        label: t('me.title'),
-        detail: t('search.meDetail'),
-        icon: IconUser,
+        ...(windows()
+          ? { label: t('web.nav.settings'), icon: IconSettings }
+          : {
+              label: t('me.title'),
+              detail: t('search.meDetail'),
+              icon: IconUser,
+            }),
       },
     ],
   });
@@ -190,15 +219,20 @@ export function Search(props: {
         src: (app.iconPath && mentionApps.icons()[app.iconPath]) || null,
       })),
     },
-    {
-      label: t('search.settings'),
-      options: SETTINGS_PAGES.map((page) => ({
-        id: `/settings/${page}`,
-        label: SETTINGS[page].title(),
-        keywords: [SETTINGS[page].name?.() ?? ''],
-        icon: SETTINGS[page].icon,
-      })),
-    },
+    // On a desk the settings have a search of their own.
+    ...(windows()
+      ? []
+      : [
+          {
+            label: t('search.settings'),
+            options: SETTINGS_PAGES.map((page) => ({
+              id: `/settings/${page}`,
+              label: SETTINGS[page].title(),
+              keywords: [SETTINGS[page].name?.() ?? ''],
+              icon: SETTINGS[page].icon,
+            })),
+          },
+        ]),
   ]);
   const note = () => {
     switch (mentionApps.state()) {
@@ -214,10 +248,10 @@ export function Search(props: {
     <SearchPalette
       open={props.search.open()}
       onOpenChange={props.search.close}
-      label={t('search.label')}
+      label={windows() ? t('web.palette.search') : t('search.label')}
       groups={groups()}
       note={note()}
-      empty={t('search.empty')}
+      empty={windows() ? t('web.palette.nothingFound') : t('search.empty')}
       onPick={({ id }) => {
         const app = untracked(apps).find((one) => one.id === id);
         if (app) props.openApp(app);

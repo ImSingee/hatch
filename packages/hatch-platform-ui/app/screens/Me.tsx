@@ -46,6 +46,7 @@ import type { HostConsents } from '../host/api';
 import { browser } from '../host/browser';
 import type { AccountState } from './account-state';
 import type { Ctx } from './context';
+import { DeskModeContext } from './desk-mode';
 import { titleSearch } from './Search';
 import { errorText, isCancelled } from './context';
 import type { LanguageState } from './language-state';
@@ -83,12 +84,19 @@ export function Me(props: {
   const nav = createNavStack<Route>([{ name: 'me' }]);
   const theme = createThemeState(props.ctx);
   const { account } = props;
+  const windows = DeskModeContext();
+  effect(() => {
+    if (windows() && nav.routes().length === 1)
+      untracked(() => nav.push({ name: 'settings', page: 'account' }));
+  });
   effect(() => {
     const request = props.opening();
     if (!request) return;
     untracked(() => {
       nav.popToRoot();
-      if (request.page) nav.push({ name: 'settings', page: request.page });
+      // A desk has no overview: its pages are beside each other.
+      const page = request.page ?? (windows() ? 'account' : null);
+      if (page) nav.push({ name: 'settings', page });
       props.onOpening();
     });
   });
@@ -123,7 +131,9 @@ export function Me(props: {
           />
         );
       case 'appearance':
-        return <Appearance ctx={props.ctx} theme={theme} />;
+        return (
+          <Appearance ctx={props.ctx} theme={theme} language={props.language} />
+        );
       case 'backends':
         return <Backends ctx={props.ctx} />;
       case 'builder':
@@ -172,16 +182,14 @@ export function Me(props: {
   // Only a browser has windows wide enough, and a native stack keeps its place.
   return browser ? (
     <SettingsPanes
+      ctx={props.ctx}
       account={account}
       page={() => {
         const top = nav.routes().at(-1);
         return top?.name === 'settings' ? top.page : null;
       }}
       show={(page) =>
-        nav.setRoutes([
-          { name: 'me' },
-          ...(page === null ? [] : [{ name: 'settings' as const, page }]),
-        ])
+        nav.setRoutes([{ name: 'me' }, { name: 'settings', page }])
       }
     >
       {stack}

@@ -301,7 +301,7 @@ test('asks for the key again before it goes to another address', async () => {
   await fill(app, 'Base URL', 'https://other.example/v1/');
   await app.press('label:Save');
   await app.waitFor(
-    'text:Enter the key again to change the base URL or the API type.',
+    'text:Enter the key again to change the base URL or API type',
   );
   expect(server.asked('UpdateProvider')).toEqual([]);
   await app.type('label:API key', 'sk-two');
@@ -520,7 +520,7 @@ test('takes up what a check of the catalog brought, also when it found nothing n
 test('chooses the default model of Apps, which waits for the instance', async () => {
   const server = instance();
   const app = await openProviders(server);
-  await app.waitFor('text:/first model \\(GPT A · Router\\)/');
+  await app.waitFor('text:/first model \\(GPT A\\)/');
   await app.press('label:Chat model');
   await app.press('text:GPT C · Router');
   await app.waitUntil(() => server.asked('SetAppAiDefaults').length === 1);

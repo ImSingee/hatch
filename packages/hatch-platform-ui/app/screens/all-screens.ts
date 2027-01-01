@@ -15,6 +15,7 @@ import { Chat } from './Chat';
 import { Desk } from './Desk';
 import { Executions } from './Executions';
 import { ChooseInstance, Instances } from './Instances';
+import { ManageApp } from './desk/ManageApp';
 import { Me } from './Me';
 import { NewChat } from './NewChat';
 import { Notifications } from './Notifications';
@@ -45,6 +46,7 @@ export const allScreens: Screens = {
   Desk,
   Executions,
   Instances,
+  ManageApp,
   Me,
   NewChat,
   Notifications,

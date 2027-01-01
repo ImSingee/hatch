@@ -914,6 +914,7 @@ describe('instance answers', () => {
       title: 'Trip planner',
       appIds: [],
       providerId: null,
+      runnerId: null,
       modelId: null,
       thinkingLevel: null,
       updatedAt: '2026-12-07T05:57:44.940Z',

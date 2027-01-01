@@ -137,6 +137,8 @@ export type ComposerProps = {
   /** Typing `@` offers these to mention. */
   mentions?: ComposerMentions;
   disabled?: boolean;
+  /** The widest it gets, in points. */
+  maxWidth?: number;
   /** The field takes the focus as it appears, for a page the user opened to
    * write in. Not on touch, where the keyboard would cover the page. */
   autoFocus?: boolean;
@@ -414,7 +416,10 @@ export function Composer(props: ComposerProps): JSX.Element {
   }
   return (
     <View class="self-stretch px-4 pb-3 pt-1">
-      <View class="w-full max-w-3xl self-center">
+      <View
+        class="w-full max-w-3xl self-center"
+        style={{ maxWidth: props.maxWidth }}
+      >
         <SurfaceContext.Provider value="card">
           <View
             class={FRAME}

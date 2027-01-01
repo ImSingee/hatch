@@ -306,7 +306,7 @@ test('says that no Runner is connected, until one is', async () => {
   await app.waitFor('label:Runner offline');
   await app.press('label:Runner offline');
   await app.waitFor(
-    'text:The Runners that carry what the Agent does. Without one, chats do not run.',
+    'text:Whether the Agent Runner service is online, which runners are connected, and the agent runs they are carrying. Refreshes every 5 seconds while open.',
   );
   // A read that fails says nothing about the Runner.
   state.runner = null;
@@ -324,6 +324,6 @@ test('says so above the chats on a phone', async () => {
   await app.waitFor('text:The Agent Runner is offline');
   await app.press('label:Open status');
   await app.waitFor(
-    'text:The Runners that carry what the Agent does. Without one, chats do not run.',
+    'text:Whether the Agent Runner service is online, which runners are connected, and the agent runs they are carrying. Refreshes every 5 seconds while open.',
   );
 });

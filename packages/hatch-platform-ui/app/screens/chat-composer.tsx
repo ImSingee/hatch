@@ -23,6 +23,7 @@ import { FileDropArea } from './chat-files';
 import { ModelMenu, appMentions } from './chat-parts';
 import type { ChatState } from './chat-state';
 import type { Ctx } from './context';
+import { DeskModeContext } from './desk-mode';
 import { waits } from './uploads-state';
 import type { Upload } from './uploads-state';
 
@@ -129,16 +130,17 @@ export function ChatComposer(props: {
       )
       .catch((error) => chat.report(null, error));
   };
+  const desk = DeskModeContext();
   const mentions = appMentions(props.ctx);
   effect(() => {
-    if (!props.running || !platform.desktop) return;
+    if (!props.running || !(platform.desktop || desk())) return;
     const reading = new AbortController();
     cleanup(() => reading.abort());
     // `ctx.messageMode` hears the answer. The hint does without it.
     props.ctx.instance.messageMode(reading.signal).catch(() => undefined);
   });
   const hint = () => {
-    if (!props.running || !platform.desktop) return undefined;
+    if (!props.running || !(platform.desktop || desk())) return undefined;
     const now = props.ctx.messageMode();
     return now
       ? SEND_HINT[now](keymap.label('mod+enter'))
@@ -156,6 +158,7 @@ export function ChatComposer(props: {
 
   return (
     <Composer
+      maxWidth={desk() ? 860 : undefined}
       label={t('chat.message')}
       placeholder={props.placeholder}
       value={chat.text()}

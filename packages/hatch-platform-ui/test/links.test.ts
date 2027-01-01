@@ -205,8 +205,11 @@ describe('a page a hatch: link opens (link.open)', () => {
         '/app/seeds/manage#schedules/daily',
         { kind: 'appDetails', slug: 'seeds', place: { part: 'schedules' } },
       ],
-      // An anchor of the web's page that has no page of its own here.
-      ['/app/seeds/manage#overview', { kind: 'appDetails', slug: 'seeds' }],
+      // A section that has no page of its own outside the desk.
+      [
+        '/app/seeds/manage#overview',
+        { kind: 'appDetails', slug: 'seeds', section: 'overview' },
+      ],
       ['/agent', { kind: 'agent' }],
       [
         '/agent?prompt=Water+the%20beds&appId=a1&x=1',

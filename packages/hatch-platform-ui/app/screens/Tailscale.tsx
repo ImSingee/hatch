@@ -41,6 +41,9 @@ import type { TailscaleProblem, TailscaleStatus } from '../core/tailscale';
 import { UiError } from '../core/errors';
 import { errorText, exactTime, isCancelled } from './context';
 import type { Ctx } from './context';
+import { DeskModeContext } from './desk-mode';
+import { TailscaleCard } from './desk/TailscaleCard';
+import { OnDesk } from './OnDesk';
 import { createRead } from './read';
 import { ReadPage } from './ReadPage';
 
@@ -157,6 +160,7 @@ const settled = (status: TailscaleStatus) =>
 
 export function Tailscale(props: { ctx: Ctx }) {
   const { ctx } = props;
+  const windows = DeskModeContext();
   const requests = tailscaleRequests(ctx.instance);
   const read = createRead(ctx, requests.read, { every: () => READ_AGAIN_MS });
   const busy = signal(false);
@@ -174,13 +178,15 @@ export function Tailscale(props: { ctx: Ctx }) {
     failedTitle: string,
     work: () => Promise<TailscaleStatus>,
   ) => {
-    if (untracked(busy)) return;
+    if (untracked(busy)) return false;
     busy.set(true);
     try {
       read.put(await work());
+      return true;
     } catch (error) {
       if (!isCancelled(error)) Toast.error(failedTitle, errorText(error));
       void read.follow();
+      return false;
     } finally {
       busy.set(false);
     }
@@ -188,7 +194,7 @@ export function Tailscale(props: { ctx: Ctx }) {
   const connect = (hostname: string, authKey: string | null) => {
     // Used once: it leaves the page with the request.
     key.set('');
-    void change(t('tailscale.connectFailed'), () =>
+    return change(t('tailscale.connectFailed'), () =>
       requests.connect({ hostname, ...(authKey ? { authKey } : {}) }),
     );
   };
@@ -200,6 +206,9 @@ export function Tailscale(props: { ctx: Ctx }) {
         title: t('tailscale.inUseTitle'),
         description: t('tailscale.inUseDescription'),
         confirmLabel: t('tailscale.disconnect'),
+        cancelLabel: windows()
+          ? t('web.tailscale.disconnectConfirm.keep')
+          : undefined,
         destructive: true,
       }))
     )
@@ -238,9 +247,15 @@ export function Tailscale(props: { ctx: Ctx }) {
     />
   );
   const copy = (address: string) =>
-    void ctx.host.copy?.(address).then(
-      () => Toast.success(t('tailscale.copied')),
-      () => Toast.error(t('tailscale.copyFailed')),
+    (ctx.host.copy?.(address) ?? Promise.reject(new Error())).then(
+      () => {
+        Toast.success(t('tailscale.copied'));
+        return true;
+      },
+      () => {
+        Toast.error(t('tailscale.copyFailed'));
+        return false;
+      },
     );
 
   /** What connecting the device takes. */
@@ -258,7 +273,7 @@ export function Tailscale(props: { ctx: Ctx }) {
       (!withKey() || isAuthKey(typedKey()));
     const submit = () => {
       if (untracked(ready) && untracked(step))
-        connect(
+        void connect(
           untracked(name),
           untracked(withKey) ? untracked(typedKey) : null,
         );
@@ -352,119 +367,141 @@ export function Tailscale(props: { ctx: Ctx }) {
       failedTitle={t('tailscale.loadFailed')}
     >
       {(status) => (
-        <>
-          <List>
-            <ListItem
-              icon={IconCloud}
-              title={
-                status().enabled ? status().hostname : t('tailscale.device')
-              }
-              badge={stateBadge(status())}
-            />
-          </List>
-
-          <If when={!isGone()} else={<Closed />}>
-            <If when={!status().available}>
-              <Note
-                title={t('tailscale.missingTitle')}
-                description={t('tailscale.missingDescription', {
-                  command: 'pnpm tailscale:build',
-                })}
+        <OnDesk
+          desk={() => (
+            <If when={!isGone()} else={<Closed />}>
+              <TailscaleCard
+                status={status}
+                badge={() => stateBadge(status())}
+                problem={() => problemLine(status())}
+                busy={busy}
+                connect={connect}
+                disconnect={() => void disconnect(untracked(status))}
+                openPage={openPage}
+                copy={ctx.host.copy ? copy : null}
               />
             </If>
-            <If when={status().state === 'needs-login' && method() !== 'key'}>
-              <Note
-                title={t('tailscale.login.title')}
-                description={
-                  status().loginUrl
-                    ? t('tailscale.login.description')
-                    : t('tailscale.login.preparing')
-                }
-              >
-                <If when={status().loginUrl}>
-                  {(url) => (
-                    <Button
-                      kind="primary"
-                      label={t('tailscale.login.open')}
-                      icon={IconExternalLink}
-                      onPress={() => openPage(url())}
-                    />
+          )}
+          else={() => (
+            <>
+              <List>
+                <ListItem
+                  icon={IconCloud}
+                  title={
+                    status().enabled ? status().hostname : t('tailscale.device')
+                  }
+                  badge={stateBadge(status())}
+                />
+              </List>
+
+              <If when={!isGone()} else={<Closed />}>
+                <If when={!status().available}>
+                  <Note
+                    title={t('tailscale.missingTitle')}
+                    description={t('tailscale.missingDescription', {
+                      command: 'pnpm tailscale:build',
+                    })}
+                  />
+                </If>
+                <If
+                  when={status().state === 'needs-login' && method() !== 'key'}
+                >
+                  <Note
+                    title={t('tailscale.login.title')}
+                    description={
+                      status().loginUrl
+                        ? t('tailscale.login.description')
+                        : t('tailscale.login.preparing')
+                    }
+                  >
+                    <If when={status().loginUrl}>
+                      {(url) => (
+                        <Button
+                          kind="primary"
+                          label={t('tailscale.login.open')}
+                          icon={IconExternalLink}
+                          onPress={() => openPage(url())}
+                        />
+                      )}
+                    </If>
+                  </Note>
+                </If>
+                <If when={status().state === 'needs-approval'}>
+                  <Note
+                    title={t('tailscale.approval.title')}
+                    description={t('tailscale.approval.description', {
+                      name: status().hostname,
+                    })}
+                  >
+                    {link(t('tailscale.approval.open'), DEVICES_PAGE)}
+                  </Note>
+                </If>
+                <If when={status().state === 'preparing-https'}>
+                  <Note
+                    title={t('tailscale.preparing.title')}
+                    description={t('tailscale.preparing.description')}
+                  />
+                </If>
+                <If when={status().enabled && !settled(status())}>
+                  {stop(t('tailscale.cancel'), status)}
+                </If>
+                <If when={status().state === 'error' && status().available}>
+                  <Problem status={status} link={link} />
+                </If>
+                <If
+                  when={status().state === 'connected' ? status().origin : null}
+                >
+                  {(origin) => (
+                    <Section
+                      title={t('tailscale.address')}
+                      description={t('tailscale.addressHint')}
+                    >
+                      <Stack gap="md" align="stretch">
+                        <Card padding="md">
+                          <Text mono selectable>
+                            {origin()}
+                          </Text>
+                        </Card>
+                        <Row gap="sm" wrap>
+                          {ctx.host.copy ? (
+                            <Button
+                              label={t('tailscale.copy')}
+                              icon={IconCopy}
+                              onPress={() => void copy(origin())}
+                            />
+                          ) : null}
+                          <If when={origin() !== ctx.instance.origin}>
+                            <Button
+                              label={t('tailscale.openAddress')}
+                              icon={IconExternalLink}
+                              onPress={() => openPage(origin())}
+                            />
+                          </If>
+                        </Row>
+                      </Stack>
+                    </Section>
                   )}
                 </If>
-              </Note>
-            </If>
-            <If when={status().state === 'needs-approval'}>
-              <Note
-                title={t('tailscale.approval.title')}
-                description={t('tailscale.approval.description', {
-                  name: status().hostname,
-                })}
-              >
-                {link(t('tailscale.approval.open'), DEVICES_PAGE)}
-              </Note>
-            </If>
-            <If when={status().state === 'preparing-https'}>
-              <Note
-                title={t('tailscale.preparing.title')}
-                description={t('tailscale.preparing.description')}
-              />
-            </If>
-            <If when={status().enabled && !settled(status())}>
-              {stop(t('tailscale.cancel'), status)}
-            </If>
-            <If when={status().state === 'error' && status().available}>
-              <Problem status={status} link={link} />
-            </If>
-            <If when={status().state === 'connected' ? status().origin : null}>
-              {(origin) => (
-                <Section
-                  title={t('tailscale.address')}
-                  description={t('tailscale.addressHint')}
-                >
-                  <Stack gap="md" align="stretch">
-                    <Card padding="md">
-                      <Text mono selectable>
-                        {origin()}
-                      </Text>
-                    </Card>
-                    <Row gap="sm" wrap>
-                      {ctx.host.copy ? (
-                        <Button
-                          label={t('tailscale.copy')}
-                          icon={IconCopy}
-                          onPress={() => copy(origin())}
-                        />
-                      ) : null}
-                      <If when={origin() !== ctx.instance.origin}>
-                        <Button
-                          label={t('tailscale.openAddress')}
-                          icon={IconExternalLink}
-                          onPress={() => openPage(origin())}
-                        />
-                      </If>
-                    </Row>
-                  </Stack>
-                </Section>
-              )}
-            </If>
 
-            <If
-              when={
-                canSignIn(status()) || connectStep(status(), false) !== null
-              }
-            >
-              {connection(status)}
-            </If>
-            <Stack gap="sm">
-              <Text size="sm" tone="muted">
-                {t('tailscale.footer')}
-              </Text>
-              <If when={settled(status())}>
-                {stop(t('tailscale.disconnect'), status)}
+                <If
+                  when={
+                    canSignIn(status()) || connectStep(status(), false) !== null
+                  }
+                >
+                  {connection(status)}
+                </If>
+                <Stack gap="sm">
+                  <Text size="sm" tone="muted">
+                    {t('tailscale.footer')}
+                  </Text>
+                  <If when={settled(status())}>
+                    {stop(t('tailscale.disconnect'), status)}
+                  </If>
+                </Stack>
               </If>
-            </Stack>
-          </If>
-        </>
+            </>
+          )}
+        />
       )}
     </ReadPage>
   );

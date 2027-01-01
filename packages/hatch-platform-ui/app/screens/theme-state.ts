@@ -2,7 +2,7 @@
  * read for both, so a save shows on the other, one made just before going back
  * too. */
 import { effect, signal, untracked } from 'nsh';
-import type { ThemeSettings } from '../core/account';
+import type { ThemeChange, ThemeSettings } from '../core/account';
 import type { Ctx } from './ctx';
 import { createRead } from './read';
 import type { Read } from './read';
@@ -11,7 +11,7 @@ export type ThemeState = Read<ThemeSettings> & {
   saving: () => boolean;
   /** Saves a pick and has the host draw it; throws when the instance refused
    * it. */
-  save: (change: { theme: string } | { accent: string }) => Promise<void>;
+  save: (change: ThemeChange) => Promise<void>;
 };
 
 /** Reads again when a theme was picked, edited or deleted, here or on another

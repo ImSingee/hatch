@@ -309,6 +309,8 @@ export type NumberFieldProps = FieldProps & {
   placeholder?: string;
   /** A unit after the number, such as "kg" or "%". */
   unit?: string;
+  /** Only for screen readers: what is around it says what it is. */
+  labelHidden?: boolean;
 };
 
 const STEPPER =
@@ -323,6 +325,7 @@ export function NumberField(props: NumberFieldProps): JSX.Element {
   return (
     <Field
       label={props.label}
+      labelHidden={props.labelHidden}
       description={props.description}
       error={error()}
       required={props.required}

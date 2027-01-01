@@ -173,6 +173,45 @@ export function agoText(iso: string): string {
   );
 }
 
+/** How long ago `iso` was, or how soon it is, in the one unit that says it
+ * best, as the React UI counts it: "3 months ago". */
+export function relativeTime(iso: string): string {
+  reads();
+  const diff = Date.parse(iso) - Date.now();
+  if (!Number.isFinite(diff)) return '';
+  const seconds = Math.abs(diff) / 1000;
+  const minutes = seconds / 60;
+  const hours = minutes / 60;
+  const days = hours / 24;
+  const months = days / 30.4375;
+  const [value, unit]: [number, Intl.RelativeTimeFormatUnit] =
+    seconds < 45
+      ? [seconds, 'second']
+      : seconds < 90
+        ? [1, 'minute']
+        : minutes < 45
+          ? [minutes, 'minute']
+          : minutes < 90
+            ? [1, 'hour']
+            : hours < 22
+              ? [hours, 'hour']
+              : hours < 36
+                ? [1, 'day']
+                : days < 26
+                  ? [days, 'day']
+                  : days < 46
+                    ? [1, 'month']
+                    : months < 11
+                      ? [months, 'month']
+                      : months < 18
+                        ? [1, 'year']
+                        : [days / 365.25, 'year'];
+  return new Intl.RelativeTimeFormat(locale(), { numeric: 'always' }).format(
+    (diff < 0 ? -1 : 1) * Math.max(1, Math.round(value)),
+    unit,
+  );
+}
+
 /** A random id for an attachment or a message. */
 export function randomId(): string {
   const bytes = new Uint8Array(16);
