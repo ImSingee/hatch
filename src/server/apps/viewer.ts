@@ -58,8 +58,9 @@ function readPreviewToken(token: string | undefined): Grant | null {
   return expiresAt > Date.now() ? { appId, userId, expiresAt } : null;
 }
 
-const COOKIE_PREFIX = 'hatch_preview_';
-const cookieName = (appId: string) => COOKIE_PREFIX + appId;
+/** One for all Apps: they share an origin, so a browser that kept a preview
+ * of two would let the page of one call the other. The last link counts. */
+const COOKIE = 'hatch_preview';
 
 const liveTestApp = (id: string) =>
   db.query.apps.findFirst({
@@ -123,7 +124,7 @@ export async function handlePreviewLink(request: Request): Promise<Response> {
     status: 303,
     headers: {
       location: `/app/${app.slug}/embed/${platform ? `?platform=${platform}` : ''}`,
-      'set-cookie': `${cookieName(grant.appId)}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`,
+      'set-cookie': `${COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`,
       'cache-control': 'no-store',
       'referrer-policy': 'no-referrer',
     },
@@ -132,7 +133,7 @@ export async function handlePreviewLink(request: Request): Promise<Response> {
 
 /** Whether a request may be from a preview of some App, still to be checked. */
 export function claimsPreview(request: Request): boolean {
-  return (request.headers.get('cookie') ?? '').includes(COOKIE_PREFIX);
+  return (request.headers.get('cookie') ?? '').includes(`${COOKIE}=`);
 }
 
 /** The preview a request's cookie grants for `appId`, if any. */
@@ -144,7 +145,7 @@ export async function previewViewer(
   // An explicit credential never falls back to a cookie.
   if (headers.has('authorization') || headers.has('x-api-key')) return null;
   const grant = readPreviewToken(
-    parseCookies(headers.get('cookie') ?? '').get(cookieName(appId)),
+    parseCookies(headers.get('cookie') ?? '').get(COOKIE),
   );
   if (grant?.appId !== appId || !(await liveTestApp(appId))) return null;
   return { userId: grant.userId, preview: true };
