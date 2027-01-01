@@ -211,6 +211,29 @@ describe('the end of a test App', () => {
     expect(mocks.dropAppDatabase).toHaveBeenCalledWith(id);
     expect(await exists('notes')).toBe(false);
   });
+
+  it('leaves no files when the App is deleted while one is made', async () => {
+    await addApp('notes');
+    // The deletion archives the source first, which refuses a new one, so start it
+    // once the test App is there and its source is still being copied.
+    const making = createTestApp('notes');
+    await vi.waitFor(
+      async () => {
+        const made = await db.query.apps.findFirst({
+          where: { testSourceAppId: 'notes' },
+          columns: { id: true },
+        });
+        expect(made).toBeDefined();
+      },
+      { interval: 1 },
+    );
+    await deleteApp('notes');
+    const { id } = await making;
+    expect(await exists(id)).toBe(false);
+    for (const app of ['notes', id]) {
+      await expect(stat(appRepoDir(app))).rejects.toThrow('ENOENT');
+    }
+  });
 });
 
 describe('a live test App', () => {
