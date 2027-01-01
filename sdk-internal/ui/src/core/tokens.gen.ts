@@ -14,6 +14,7 @@ export type ThemeColor =
   | 'chart-3'
   | 'chart-4'
   | 'chart-5'
+  | 'composer-border'
   | 'control-border'
   | 'danger'
   | 'danger-pressed'

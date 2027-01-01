@@ -36,6 +36,7 @@ import type { Ctx } from './context';
 import { chatErrorText, randomId } from './context';
 import { openableLink } from '../core/links';
 import { ChatProblem, EnvCard, PendingTray, RetryRow } from './chat-parts';
+import { CHAT_COLUMN } from './chat-composer';
 import { ChatSteps, ChatWork, stepLine, workText } from './chat-steps';
 import { DeskModeContext } from './desk-mode';
 import {
@@ -372,7 +373,7 @@ export function Chat(props: {
         scrollTo={reveal()}
         items={rowsShown()}
         rest={desk() ? 'start' : 'end'}
-        maxWidth={desk() ? 852 : undefined}
+        maxWidth={desk() ? CHAT_COLUMN + 32 : undefined}
         getKey={(item) => item.key}
         renderItem={renderItem}
         empty={
@@ -390,12 +391,16 @@ export function Chat(props: {
       <View class="self-stretch px-4">
         <View
           class="w-full max-w-3xl gap-2 self-center"
-          style={{ maxWidth: desk() ? 860 : undefined }}
+          style={{ maxWidth: desk() ? CHAT_COLUMN : undefined }}
         >
-          <If when={desk()} else={<PendingTray ctx={props.ctx} chat={chat} />}>
-            <WaitingMessages ctx={props.ctx} chat={chat} />
+          <If when={!desk()}>
+            <PendingTray ctx={props.ctx} chat={chat} />
           </If>
           <ChatProblem chat={chat} />
+          {/* Last, as it joins the composer. */}
+          <If when={desk()}>
+            <WaitingMessages ctx={props.ctx} chat={chat} />
+          </If>
         </View>
       </View>
       <ChatComposer
@@ -411,6 +416,10 @@ export function Chat(props: {
           chat.stop().catch((error) => chat.report(null, error));
         }}
       />
+      {/* Clear of the handle the Dock leaves at the window's bottom. */}
+      <If when={desk()}>
+        <View class="h-2" />
+      </If>
     </>
   );
 

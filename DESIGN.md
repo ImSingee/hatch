@@ -50,8 +50,8 @@ later.
 | Dock panel      | `surfaces.dock`             | white 82%    | The dock and the tab bar, which sit over the ground shapes |
 | Widget panel    | `surfaces.widget`           | white 80%    | Desk widget panels and the desk's own panels on the ground |
 | Window body     | `surfaces.window`           | `#FAF9F6`    | The pale body of a window that grouped cards sit on        |
-| Bubble          | `surfaces.bubble`           | `#F3F2EE`    | The Agent's chat bubble                                    |
-| Composer border | `surfaces.composerBorder`   | `#DEDBD3`    | The 1.5 px outline of the Agent composer                   |
+| Bubble          | `surfaces.bubble`           | `#F3F2EE`    | The Agent's bubble; the user's in `@hatch/ui` on the web   |
+| Composer border | `surfaces.composerBorder`   | `#DEDBD3`    | The outline of the Agent composer                          |
 | Hairline        | `surfaces.hairline`         | ink 14%      | Dividers and outlines; reads on ground and sheet           |
 | Field border    | `light.input`               | `#D5D1C8`    | Border of a field                                          |
 | Hover / pressed | `surfaces.hover`, `pressed` | ink 6% / 10% | Hover wash, neutral tint, skeletons                        |
@@ -541,6 +541,32 @@ fill, border or bubble radius.
 - Open: the steps hang off a 1 px hairline rail through the mark's centre;
   step icons sit on the text column. A finished reply folds; a running,
   failed, stopped or ended-early one stays open.
+
+In `@hatch/ui` on the web the line is Control small 13, min height 26, flush
+with the text, and a hairline under it sets the work apart from the answer. A
+step is 30 high: a 22 box (radius 6, hairline) holds its mark, then the label
+in 13 / 600 and what it works on in mono 12.
+
+### Chat in a browser
+
+The text, the cards and the composer of a chat share one column, 820 wide on a
+desk.
+
+- Composer: white, composer border (a control border while it has the focus),
+  radius 20, `card` shadow, a field at least two lines tall. Attachments and
+  other tools start the row under it; the model, without an outline, and the
+  send button end it. The send button is the neutral fill until there is
+  something to send. Attachments are muted chips without a border; a failed
+  one is red. Waiting messages sit in a muted tray on its upper edge.
+- The user's message: bubble fill, ink text, radius 16.
+- Header: one line, 48 high, with the title in 14 / 800, then the model and
+  the Runner in muted caption text.
+- Failed or cut reply, and deployed Apps: hairline cards, radius 16, without a
+  shadow, as wide as the column. Only the 32 icon square of a notice is
+  tinted. What can be done sits at the right.
+
+The platform looks (iOS, Android, macOS, Windows) keep the accent bubble and
+their own composer.
 
 ### Menu, popover, tooltip
 

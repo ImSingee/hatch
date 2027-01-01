@@ -48,6 +48,12 @@ export type MenuProps = {
   /** `icon` (default) shows an icon button; `button` a button with the
    * label and a chevron, the label cut short when there is no room. */
   trigger?: 'icon' | 'button';
+  /** A `button` without an outline, for a `Composer`'s `endTools`. On the
+   * web; the other looks keep theirs. */
+  quiet?: boolean;
+  /** Said after the label of a `button`, quieter than it: "Medium" after a
+   * model's name. */
+  detail?: string;
   /** The trigger's icon; default three dots. */
   icon?: IconData;
 };
@@ -93,6 +99,42 @@ const TRIGGER = byLook({
   },
 });
 
+/** How a `button` trigger looks. */
+type ButtonTrigger = {
+  button: string;
+  label: string;
+  detail: string;
+  glyph: GlyphColor;
+  size: 'sm' | 'md';
+  align: 'start' | 'end';
+};
+
+const PLAIN: ButtonTrigger = {
+  button: TRIGGER.button,
+  label: TRIGGER.label,
+  detail: TRIGGER.label,
+  glyph: TRIGGER.buttonGlyph,
+  size: 'md',
+  align: 'start',
+};
+
+/** A `quiet` button trigger. Only the web has one. */
+const QUIET = byLook<ButtonTrigger>({
+  web: {
+    button: `min-w-0 shrink min-h-8 flex-row items-center gap-1.5 rounded-(--radius-sm) px-2 hover:bg-surface-hover aria-expanded:bg-surface-pressed pointer-coarse:min-h-11 ${FOCUS_RING}`,
+    label: 'shrink truncate text-control-sm font-label text-foreground',
+    detail: 'shrink-0 text-control-sm font-strong text-muted-foreground',
+    glyph: 'muted-foreground',
+    size: 'sm',
+    // It sits at the end of its row, beside the send button.
+    align: 'end',
+  },
+  ios: PLAIN,
+  android: PLAIN,
+  macos: PLAIN,
+  windows: PLAIN,
+});
+
 /**
  * Actions behind a button: a popup on desktops and wide touch screens (a
  * tablet, an unfolded phone), a sheet on phones. Use it for secondary
@@ -101,6 +143,7 @@ const TRIGGER = byLook({
 export function Menu(props: MenuProps): JSX.Element {
   const asButton = () => props.trigger === 'button';
   const open = signal(false);
+  const button = () => (props.quiet ? QUIET : PLAIN);
   const clearSearch = () => {
     if (props.search?.value) props.search.onChange('');
   };
@@ -108,7 +151,7 @@ export function Menu(props: MenuProps): JSX.Element {
     <BaseMenu
       // A button trigger gives way in a crowded row: its label is cut short.
       class={asButton() ? 'min-w-0 shrink' : undefined}
-      align={asButton() ? 'start' : 'end'}
+      align={asButton() ? button().align : 'end'}
       offset={4}
       popupClass={`${POPUP} min-w-48`}
       popupStyle={menuSides()}
@@ -125,15 +168,23 @@ export function Menu(props: MenuProps): JSX.Element {
       }}
       trigger={
         asButton() ? (
-          <View class={TRIGGER.button} accessibilityLabel={props.label}>
+          <View
+            class={button().button}
+            accessibilityLabel={[props.label, props.detail]
+              .filter(Boolean)
+              .join(', ')}
+          >
             {props.icon ? (
-              <Glyph icon={props.icon} size="md" color={TRIGGER.buttonGlyph} />
+              <Glyph icon={props.icon} size="md" color={button().glyph} />
             ) : null}
-            <Text class={TRIGGER.label}>{props.label}</Text>
+            <Text class={button().label}>{props.label}</Text>
+            <If when={props.detail}>
+              {(detail) => <Text class={button().detail}>{detail()}</Text>}
+            </If>
             <Glyph
               icon={IconChevronDown}
-              size="md"
-              color={TRIGGER.buttonGlyph}
+              size={button().size}
+              color={button().glyph}
             />
           </View>
         ) : (

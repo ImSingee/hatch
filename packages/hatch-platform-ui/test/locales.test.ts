@@ -36,7 +36,6 @@ const SAME_EVERYWHERE = new Set([
   'tailscale.title',
   'tasks.trigger.app',
   'tasks.trigger.webhook',
-  'web.agent.header.apps.one',
   'web.agentRunner.runners.id',
   'web.agentRunner.runs.runner',
   'web.api.title',

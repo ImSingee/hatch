@@ -2652,10 +2652,6 @@
         "unknown": "模型服务商返回了未知错误。"
       },
       "header": {
-        "apps": {
-          "one": "App",
-          "other": "App"
-        },
         "openApp": "打开 %{name}"
       },
       "layout": {
@@ -3184,9 +3180,9 @@
       "title": "仪表盘"
     },
     "deployment": {
+      "deployed": "已部署",
       "deployedApp": "已部署的 App",
       "deployedApps": "已部署的 App",
-      "deployedAppsCount": "已部署的 App · %{count}",
       "manageApp": "管理 App",
       "manageName": "管理 %{name}",
       "moreActions": "%{name} 的更多操作",

@@ -3,7 +3,15 @@
  * environment values, the replay of a failed turn, the tray of messages
  * sent while the Agent works and the model picker.
  */
-import { Scroll, cleanup, computed, effect, signal, untracked } from 'nsh';
+import {
+  Scroll,
+  cleanup,
+  computed,
+  effect,
+  platform,
+  signal,
+  untracked,
+} from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
@@ -19,7 +27,6 @@ import {
   IconRefresh,
   IconSend,
   IconSettings,
-  IconSparkles,
   IconButton,
   IconX,
   If,
@@ -250,6 +257,21 @@ function ticking(counting: (now: number) => boolean): () => number {
  * countdown with a way to stop it, as on the Web.
  */
 export function RetryRow(props: { chat: ChatState; retry: () => RetryState }) {
+  const { when, buttons } = retryParts(props);
+  return (
+    <Stack gap="sm" align="start">
+      {when}
+      {buttons}
+    </Stack>
+  );
+}
+
+/** When the turn is tried again by itself, and the buttons: a notice on a
+ * desk has them in two places. */
+export function retryParts(props: {
+  chat: ChatState;
+  retry: () => RetryState;
+}) {
   const { chat } = props;
   const at = () => {
     const next = props.retry().nextRetryAt;
@@ -275,13 +297,15 @@ export function RetryRow(props: { chat: ChatState; retry: () => RetryState }) {
       chat.report(() => t('chat.retry.stopFailed'), error);
     });
   };
-  return (
-    <Stack gap="sm" align="start">
+  return {
+    when: (
       <If when={props.retry().attempt > 0}>
         <Text size="sm" tone="muted">
           {autoRetryText(props.retry(), at(), now())}
         </Text>
       </If>
+    ),
+    buttons: (
       <Row wrap>
         <Button
           label={scheduled() ? t('chat.retry.now') : t('chat.retry.retry')}
@@ -303,8 +327,8 @@ export function RetryRow(props: { chat: ChatState; retry: () => RetryState }) {
           />
         </If>
       </Row>
-    </Stack>
-  );
+    ),
+  };
 }
 
 /** One message of the tray: its mode, its text and what can be done to it
@@ -621,12 +645,21 @@ export function ModelMenu(props: {
     const known = catalog?.models.find((model) => sameModel(model, shown));
     return { shown, known, level: levelOf(known, shown?.thinkingLevel) };
   });
+  const name = () => {
+    const { shown, known } = current();
+    return known?.name ?? shown?.modelId ?? t('chat.model');
+  };
+  const thinking = () => {
+    const { level } = current();
+    return level ? LEVEL_LABEL[level]() : undefined;
+  };
+  // The web sets the level apart by its colour, the clients by a dot.
+  const web = platform.os === 'web';
   const label = () => {
-    const { shown, known, level } = current();
-    const model = known?.name ?? shown?.modelId ?? t('chat.model');
-    return level
-      ? t('chat.modelWithLevel', { model, level: LEVEL_LABEL[level]() })
-      : model;
+    const level = thinking();
+    return level && !web
+      ? t('chat.modelWithLevel', { model: name(), level })
+      : name();
   };
   // Built from the catalog and the choice alone: a reply streaming in leaves
   // an open menu in place.
@@ -750,8 +783,9 @@ export function ModelMenu(props: {
     <If when={(ctx.models.catalog()?.models.length ?? 0) > 0}>
       <Menu
         trigger="button"
-        icon={desk() ? IconSparkles : undefined}
+        quiet
         label={label()}
+        detail={web ? thinking() : undefined}
         items={items()}
         search={{
           label: t('chat.searchModels'),

@@ -1,5 +1,6 @@
 /** The parts of a chat that a window on a desk shows its own way. */
 import { Image, Text, View, effect, signal, untracked } from 'nsh';
+import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { t } from 'nsh/i18n';
 import {
@@ -34,14 +35,14 @@ import type { AppSummary, AppTarget } from '../../core/apps';
 import { readParts } from '../../core/mentions';
 import type { NoticeKind } from '../../core/transcript';
 import type { PendingMessage, RetryState } from '../../core/types';
-import { RetryRow, appMentions } from '../chat-parts';
+import { appMentions, retryParts } from '../chat-parts';
 import { chatTitle } from '../chat-row';
 import type { ChatState } from '../chat-state';
 import { chatErrorText } from '../context';
 import type { Ctx } from '../context';
 import { sameModel } from '../models-state';
 import { SmallButton } from './kit';
-import { TextLink, Words } from './parts';
+import { Words } from './parts';
 
 const canOpen = (app: AppSummary) => app.live && app.hasPage;
 
@@ -52,7 +53,8 @@ const manage = (ctx: Ctx, app: AppSummary) =>
     )
     .catch((error) => Toast.error(chatErrorText(error)));
 
-/** What a chat is called, what it runs with and the Apps it worked on. */
+/** What a chat is called and what it runs with, and the way to the App it
+ * worked on. */
 export function ChatHead(props: {
   ctx: Ctx;
   chat: ChatState;
@@ -80,58 +82,55 @@ export function ChatHead(props: {
   };
   const only = () => {
     const [app, another] = apps();
-    return app && !another && canOpen(app) ? app : null;
+    return app && !another ? app : null;
   };
   return (
-    <View class="min-h-15 flex-row flex-wrap items-center justify-between gap-2.5 self-stretch border-b border-hairline px-5 py-2.5">
-      <View class="min-w-0 flex-1" style={{ flexBasis: 240 }}>
+    <View class="min-h-12 flex-row items-center gap-3 self-stretch border-b border-hairline py-2 pl-5 pr-3">
+      <View class="min-w-0 flex-1 flex-row items-center gap-3">
         <Text
           // oxlint-disable-next-line jsx-a11y/aria-role -- NSH's role for headings.
           role="header"
           accessibilityLevel={2}
-          class="truncate text-subsection font-heading text-foreground"
+          class="min-w-0 shrink truncate text-body font-heading text-foreground"
         >
           {chat.detail()
             ? chatTitle(chat.detail()?.title ?? '')
             : t('web.agent.chat.untitled')}
         </Text>
-        <View class="min-w-0 flex-row flex-wrap items-center gap-x-1">
-          <If when={facts()}>
-            {(text) => (
-              <Words size="xs" tone="muted">
-                {apps().length > 0 ? `${text()} ·` : text()}
-              </Words>
-            )}
-          </If>
-          <If when={apps().length > 0}>
-            <Words size="xs" tone="muted">
-              {apps().length === 1
-                ? t('web.agent.header.apps.one')
-                : t('web.agent.header.apps.other')}
-            </Words>
-          </If>
-          <Each of={apps()} key={(app) => app.id}>
-            {(app) => (
-              <TextLink
-                size="xs"
-                label={app().name}
-                onPress={() => manage(ctx, untracked(app))}
-              />
-            )}
-          </Each>
-        </View>
+        <If when={facts()}>
+          {(text) => (
+            <Text class="max-w-[45%] shrink-0 truncate text-caption text-muted-foreground">
+              {text()}
+            </Text>
+          )}
+        </If>
       </View>
       <If when={only()}>
         {(app) => (
-          <SmallButton
-            icon={IconExternalLink}
-            label={t('web.agent.header.openApp', { name: app().name })}
-            name={t('web.agent.header.openApp', { name: app().name })}
-            onPress={() => {
-              const { id, slug } = untracked(app);
-              props.openApp({ appId: id, slug, route: '' });
-            }}
-          />
+          // An App that never went live has no card with a way to manage it.
+          <If
+            when={canOpen(app())}
+            else={
+              <SmallButton
+                plain
+                icon={IconSettings}
+                label={t('web.deployment.manageName', { name: app().name })}
+                name={t('web.deployment.manageName', { name: app().name })}
+                onPress={() => manage(ctx, untracked(app))}
+              />
+            }
+          >
+            <SmallButton
+              plain
+              icon={IconExternalLink}
+              label={t('web.agent.header.openApp', { name: app().name })}
+              name={t('web.agent.header.openApp', { name: app().name })}
+              onPress={() => {
+                const { id, slug } = untracked(app);
+                props.openApp({ appId: id, slug, route: '' });
+              }}
+            />
+          </If>
         )}
       </If>
     </View>
@@ -183,28 +182,49 @@ export function ReplyNotice(props: {
         return t('web.agent.endedEarly.stopped');
     }
   };
+  const words = (when?: JSX.Element) => (
+    <View class="min-w-0 flex-1" style={{ flexBasis: 240 }}>
+      <Text class="text-body font-label text-foreground">
+        {failed()
+          ? t('web.agent.error.title')
+          : t('web.agent.endedEarly.title')}
+      </Text>
+      <Text
+        class="text-control-sm text-muted-foreground"
+        style={{ userSelect: 'text' }}
+      >
+        {text()}
+      </Text>
+      {when}
+    </View>
+  );
   return (
     <View
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- NSH has no fieldset; the role is its group.
       role="group"
-      class={`flex-row gap-3.5 self-stretch rounded-(--radius-lg) px-4 py-3.5 ${failed() ? 'bg-danger-tint' : 'bg-warning-tint'}`}
+      class="flex-row items-start gap-3 self-stretch rounded-(--radius-lg) border border-hairline px-3.5 py-3"
     >
-      <Icon icon={IconAlertTriangle} tone={failed() ? 'danger' : 'warning'} />
-      <View class="min-w-0 flex-1 items-start gap-2">
-        <Text
-          class={`text-body font-heading ${failed() ? 'text-danger-strong' : 'text-warning-strong'}`}
-        >
-          {failed()
-            ? t('web.agent.error.title')
-            : t('web.agent.endedEarly.title')}
-        </Text>
-        <Text class="text-body text-foreground" style={{ userSelect: 'text' }}>
-          {text()}
-        </Text>
-        <If when={props.retry}>
-          {(retry) => <RetryRow chat={props.chat} retry={retry} />}
-        </If>
+      <View
+        class={`mt-0.75 size-8 items-center justify-center rounded-(--radius-sm) ${failed() ? 'bg-danger-tint' : 'bg-warning-tint'}`}
+      >
+        <Icon
+          icon={IconAlertTriangle}
+          size="md"
+          tone={failed() ? 'danger' : 'warning'}
+        />
       </View>
+      <If when={props.retry} else={words()}>
+        {(retry) => {
+          const { when, buttons } = retryParts({ chat: props.chat, retry });
+          // Under the words where both do not fit in a row.
+          return (
+            <View class="min-w-0 flex-1 flex-row flex-wrap items-center gap-x-3 gap-y-2">
+              {words(when)}
+              {buttons}
+            </View>
+          );
+        }}
+      </If>
     </View>
   );
 }
@@ -232,7 +252,7 @@ export function DeployedApps(props: {
   return (
     <If when={rows().length > 0}>
       <View
-        class="max-w-140 self-stretch overflow-hidden rounded-(--radius-xl) border border-control-border bg-card shadow-card"
+        class="self-stretch overflow-hidden rounded-(--radius-lg) border border-hairline bg-card"
         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- NSH has no section element; the role is its landmark.
         role="region"
         accessibilityLabel={
@@ -241,14 +261,9 @@ export function DeployedApps(props: {
             : t('web.deployment.deployedApp')
         }
       >
-        <Text class="px-3.5 pt-3 text-caption font-label text-success-strong">
-          {rows().length > 1
-            ? t('web.deployment.deployedAppsCount', { count: rows().length })
-            : t('web.deployment.deployedApp')}
-        </Text>
         <Each of={rows()} key={(row) => row.key}>
           {(row) => (
-            <View class="min-w-0 flex-row items-center gap-3 border-b border-hairline px-3.5 pb-3 pt-2.5">
+            <View class="min-w-0 flex-row items-center gap-3 border-t border-hairline px-3.5 py-3 first:border-t-0">
               <Avatar
                 name={row().name}
                 colorKey={row().key}
@@ -264,9 +279,23 @@ export function DeployedApps(props: {
                 <Text class="truncate text-body font-heading text-foreground">
                   {row().name}
                 </Text>
-                <Words size="xs" tone="muted">
-                  {row().app?.slug ?? t('web.deployment.noLongerAvailable')}
-                </Words>
+                <If
+                  when={row().app}
+                  else={
+                    <Words size="xs" tone="muted">
+                      {t('web.deployment.noLongerAvailable')}
+                    </Words>
+                  }
+                >
+                  {(app) => (
+                    <Text class="truncate text-caption text-muted-foreground">
+                      <Text class="font-label text-success-strong">
+                        {t('web.deployment.deployed')}
+                      </Text>
+                      {` · ${app().slug}`}
+                    </Text>
+                  )}
+                </If>
               </View>
               <If
                 when={row().app}
@@ -292,7 +321,7 @@ export function DeployedApps(props: {
                   >
                     <Button
                       size="sm"
-                      kind="primary"
+                      kind="tint"
                       icon={IconExternalLink}
                       label={t('web.common.open')}
                       onPress={() => {
@@ -330,7 +359,8 @@ export function DeployedApps(props: {
   );
 }
 
-/** Messages sent while the Agent works, in send order, over the composer. */
+/** Messages sent while the Agent works, in send order, in a tray on the
+ * composer's upper edge (the margin takes back the space over it). */
 export function WaitingMessages(props: { ctx: Ctx; chat: ChatState }) {
   const { chat } = props;
   const resume = () =>
@@ -342,7 +372,7 @@ export function WaitingMessages(props: { ctx: Ctx; chat: ChatState }) {
   return (
     <If when={chat.pending().messages.length > 0}>
       <View
-        class="gap-2 self-stretch rounded-(--radius-lg) border border-hairline bg-muted p-2.5"
+        class="-mb-1 mx-3.5 gap-2 self-stretch rounded-t-(--radius-lg) border border-b-0 border-composer-border bg-muted px-3 py-2"
         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- NSH has no section element; the role is its landmark.
         role="region"
         accessibilityLabel={t('web.agent.pending.label')}
@@ -473,7 +503,7 @@ function WaitingMessage(props: {
                 </View>
               }
             >
-              <View class="flex-row gap-0.5">
+              <View class="-my-1 flex-row gap-0.5">
                 <IconButton
                   size="sm"
                   icon={IconPencil}

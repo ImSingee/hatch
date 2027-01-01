@@ -50,7 +50,12 @@ describe('native App themes', () => {
           ...library.cssVars.theme,
           'radius-sheet': library.cssVars.theme['radius-window'],
         },
-        light: { ...library.cssVars.light, ...pressed, ...working },
+        light: {
+          ...library.cssVars.light,
+          ...pressed, // Added since: the outline of the composer on the web.
+          'composer-border': tokens.surfaces.composerBorder,
+          ...working,
+        },
       },
     };
     expect(buildAppTheme({ accent })).toEqual(expected);
