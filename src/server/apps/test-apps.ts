@@ -8,7 +8,7 @@
  * source and empty data, and runs the same source: a manifest naming the
  * source App is accepted for it, so commits move between the two unchanged.
  *
- * What differs keeps it from touching anything real:
+ * What differs keeps it apart from what people use:
  * - its schedules do not fire (a job or task can be run by hand);
  * - its notifications are recorded but sent to no device or webhook;
  * - it reads the Data Tables its `appAccess` grants and reaches nothing else
@@ -132,92 +132,100 @@ export async function createTestApp(
   if (await appSlugExists(slug)) throw taken();
 
   const id = ulid().toLowerCase();
-  // The row comes first: what is on disk without one is never cleaned up,
-  // and a failure from here on deletes the new App again.
-  await db.transaction(async (tx) => {
-    // Held against the source being deleted or archived and against another
-    // request passing the limit at the same time.
-    const [locked] = await tx
-      .select()
-      .from(schema.apps)
-      .where(eq(schema.apps.id, sourceId))
-      .for('update');
-    if (!locked || locked.status === 'archived') {
-      throw new AppError('The App is archived or was deleted.', 409);
-    }
-    const existing = await tx.query.apps.findMany({
-      where: { testSourceAppId: sourceId },
-      columns: { slug: true },
+  // The row comes first: what is on disk without one is never cleaned up.
+  let committed = false;
+  const make = async () => {
+    await db.transaction(async (tx) => {
+      // Held against the source being deleted or archived and against another
+      // request passing the limit at the same time.
+      const [locked] = await tx
+        .select()
+        .from(schema.apps)
+        .where(eq(schema.apps.id, sourceId))
+        .for('update');
+      if (!locked || locked.status === 'archived') {
+        throw new AppError('The App is archived or was deleted.', 409);
+      }
+      const existing = await tx.query.apps.findMany({
+        where: { testSourceAppId: sourceId },
+        columns: { slug: true },
+      });
+      if (existing.length >= TEST_APPS_PER_APP) {
+        throw new AppError(
+          `The App already has ${existing.length} test Apps (${existing
+            .map((app) => app.slug)
+            .join(', ')}). Delete one first.`,
+          409,
+        );
+      }
+      const [created] = await tx
+        .insert(schema.apps)
+        .values({
+          id,
+          slug,
+          name: testAppName(locked.name),
+          description: locked.description,
+          status: 'draft',
+          testSourceAppId: sourceId,
+          testExpiresAt: new Date(Date.now() + ttlMs),
+        })
+        .onConflictDoNothing()
+        .returning({ id: schema.apps.id });
+      if (!created) throw taken();
+      await claimAppSlug(tx, slug);
+      if (options.sessionId) {
+        await tx
+          .insert(schema.agentSessionApps)
+          .values({ sessionId: options.sessionId, appId: id });
+      }
+      const [roles, themes] = await Promise.all([
+        tx
+          .select()
+          .from(schema.appAiRoleBindings)
+          .where(eq(schema.appAiRoleBindings.appId, sourceId)),
+        tx
+          .select()
+          .from(schema.userAppThemes)
+          .where(eq(schema.userAppThemes.appId, sourceId)),
+      ]);
+      if (roles.length > 0) {
+        await tx
+          .insert(schema.appAiRoleBindings)
+          .values(roles.map((role) => ({ ...role, appId: id })));
+      }
+      if (themes.length > 0) {
+        await tx
+          .insert(schema.userAppThemes)
+          .values(themes.map((theme) => ({ ...theme, appId: id })));
+      }
     });
-    if (existing.length >= TEST_APPS_PER_APP) {
-      throw new AppError(
-        `The App already has ${existing.length} test Apps (${existing
-          .map((app) => app.slug)
-          .join(', ')}). Delete one first.`,
-        409,
-      );
-    }
-    const [created] = await tx
-      .insert(schema.apps)
-      .values({
-        id,
-        slug,
-        name: testAppName(locked.name),
-        description: locked.description,
-        status: 'draft',
-        testSourceAppId: sourceId,
-        testExpiresAt: new Date(Date.now() + ttlMs),
-      })
-      .onConflictDoNothing()
-      .returning({ id: schema.apps.id });
-    if (!created) throw taken();
-    await claimAppSlug(tx, slug);
-    if (options.sessionId) {
-      await tx
-        .insert(schema.agentSessionApps)
-        .values({ sessionId: options.sessionId, appId: id });
-    }
-    const [roles, themes] = await Promise.all([
-      tx
-        .select()
-        .from(schema.appAiRoleBindings)
-        .where(eq(schema.appAiRoleBindings.appId, sourceId)),
-      tx
-        .select()
-        .from(schema.userAppThemes)
-        .where(eq(schema.userAppThemes.appId, sourceId)),
-    ]);
-    if (roles.length > 0) {
-      await tx
-        .insert(schema.appAiRoleBindings)
-        .values(roles.map((role) => ({ ...role, appId: id })));
-    }
-    if (themes.length > 0) {
-      await tx
-        .insert(schema.userAppThemes)
-        .values(themes.map((theme) => ({ ...theme, appId: id })));
-    }
-  });
 
-  try {
+    committed = true;
     const repoPath = await ensureAppRepo(id);
     const commit = await copyAppMaster(sourceId, id);
     await db
       .update(schema.apps)
       .set({ repoPath, currentSourceCommit: commit })
       .where(eq(schema.apps.id, id));
+    // Looks only: a missing icon is no reason to fail.
+    await readAppIcon(sourceId, 256)
+      .then((icon) => icon && setAppIcon(id, icon.body))
+      .catch((error) => {
+        console.error(`[apps] could not copy the icon to ${id}:`, error);
+      });
+  };
+  try {
+    // Deleting the App or its source waits for these, so neither goes away
+    // while files are still being written for them.
+    await appDeployLock.withLock(id, () => withAppDataCutoverLock(id, make));
   } catch (error) {
-    await deleteTestApp(id).catch((cleanup) => {
-      console.error(`[apps] could not remove test App ${id}:`, cleanup);
-    });
+    if (committed) {
+      await deleteTestApp(id).catch((cleanup) => {
+        console.error(`[apps] could not remove test App ${id}:`, cleanup);
+      });
+    }
     throw error;
   }
-  // Looks only: a missing icon is no reason to fail.
-  await readAppIcon(sourceId, 256)
-    .then((icon) => icon && setAppIcon(id, icon.body))
-    .catch((error) => {
-      console.error(`[apps] could not copy the icon to ${id}:`, error);
-    });
   publishPlatformEvent({ type: 'apps.updated' });
   return { id, slug };
 }

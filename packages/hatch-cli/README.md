@@ -352,11 +352,12 @@ hatch app test delete notes-try --yes --json
   gives the App that same commit. `app clone <test-id-or-slug>` works too. An
   App that is not a test App of the checkout's App is refused with
   `not_a_test_app` (6).
-- **Touches nothing real.** Cron jobs and task schedules do not fire (run them
+- **Kept apart from the App.** Cron jobs and task schedules do not fire (run them
   with `app cron run` and `app task run`). Notifications stay in the history and
   are sent to no device or webhook. `appAccess` only reads the Data Tables of
   other Apps; RPC, tasks, webhooks and writes answer 403. Native capabilities
-  start ungranted. Outbound network and AI calls work as the manifest says.
+  start ungranted. Outbound network and AI calls work as the manifest says, so
+  a request it sends to an outside service is a real one.
 - **Opens without a login.** `test link` prints `{url,expiresAt}`: a link that
   opens the test App's page in any browser for two hours, so an agent can look
   at the App and operate it. That browser reaches the page, the App's RPC
