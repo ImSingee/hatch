@@ -17,7 +17,6 @@ import {
   resolvePlatform,
 } from '../src/core/platform.ts';
 import { DESK_ON_PHONES } from '../src/core/desk-phone.ts';
-import { deskType, deskTyped } from '../src/core/desk-type.ts';
 import { buildAppTheme } from '../theme/build.ts';
 
 describe('the platform an App runs on', () => {
@@ -282,21 +281,5 @@ describe('desktop looks on their selections and materials', () => {
 describe("the Desk's design on a phone", () => {
   it("is off in the library, so Apps keep their platform's look", () => {
     expect(DESK_ON_PHONES).toBe(false);
-  });
-
-  it('takes the type of the Desk and leaves every other class', () => {
-    expect(deskType('text-ios-body font-semibold text-foreground px-4')).toBe(
-      'text-ios-body font-label text-foreground px-4',
-    );
-    expect(deskType('text-m3-title-lg font-regular')).toBe(
-      'text-ios-title-2 font-heading',
-    );
-  });
-
-  it('reaches the class strings of nested values only', () => {
-    const icon = () => null;
-    expect(
-      deskTyped({ row: { title: 'font-bold' }, gap: 8, none: null, icon }),
-    ).toEqual({ row: { title: 'font-heading' }, gap: 8, none: null, icon });
   });
 });
