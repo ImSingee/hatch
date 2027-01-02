@@ -258,7 +258,7 @@ async function openDetails(
   });
   await app.waitFor('label:Apps');
   await app.host.send('hatch.host.link.open', { path: '/app/garden/manage' });
-  await app.waitFor('text:At a glance');
+  await app.waitFor('text:/^At a glance$/i');
   return app;
 }
 
@@ -677,7 +677,7 @@ test('says nothing of the tables of an App that does not run', async () => {
 test('comes back to the App whose links led to another', async () => {
   const app = await openPart(instance(), 'Other Apps', 'text:Shed');
   await app.press('label:Details');
-  await app.waitFor('text:At a glance');
+  await app.waitFor('text:/^At a glance$/i');
   await app.press('label:Back');
   await app.waitFor('text:Reads tables: notes, gone (not in the live version)');
 });

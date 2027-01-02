@@ -16,6 +16,7 @@ import {
   IconBell,
   IconButton,
   IconDashboard,
+  IconHome,
   IconInfoCircle,
   IconLogin,
   IconMessages,
@@ -29,8 +30,10 @@ import {
   Toast,
   setLabels,
   signal,
+  IconLayoutGrid,
+  IconSparkles,
 } from '@hatch/ui';
-import type { AppShortcuts, LibraryLabels } from '@hatch/ui';
+import type { AppSection, AppShortcuts, LibraryLabels } from '@hatch/ui';
 import { Button as BaseButton } from 'nsh/base';
 import {
   Text,
@@ -52,6 +55,7 @@ import {
   SectionsListedContext,
   currentPane,
   defineTheme,
+  deskPhone,
   goBack,
   overlayShown,
   showLanguage,
@@ -1224,11 +1228,11 @@ function Signed(props: {
                         </>
                       }
                       shortcuts={shortcuts()}
-                      sections={[
+                      sections={inOrder([
                         {
                           id: 'desk',
-                          label: t('desk.title'),
-                          icon: IconDashboard,
+                          label: deskPhone ? t('desk.home') : t('desk.title'),
+                          icon: deskPhone ? IconHome : IconDashboard,
                           content: () => (
                             <GroundContext.Provider value={deskMode}>
                               <Desk
@@ -1264,7 +1268,7 @@ function Signed(props: {
                         {
                           id: 'agent',
                           label: t('agent.title'),
-                          icon: IconMessages,
+                          icon: deskPhone ? IconSparkles : IconMessages,
                           content: () => (
                             <Agent
                               ctx={ctx}
@@ -1282,7 +1286,7 @@ function Signed(props: {
                         {
                           id: 'apps',
                           label: t('apps.title'),
-                          icon: IconApps,
+                          icon: deskPhone ? IconLayoutGrid : IconApps,
                           content: () => (
                             <Apps
                               ctx={ctx}
@@ -1349,7 +1353,7 @@ function Signed(props: {
                             />
                           ),
                         },
-                      ]}
+                      ])}
                     />
                   </If>
                 </SearchContext.Provider>
@@ -1362,6 +1366,15 @@ function Signed(props: {
       </WindowsContext.Provider>
     </DeskModeContext.Provider>
   );
+}
+
+/** The phone apps' tabs, in their order; the rest go by the web's. */
+const PHONE_ORDER = ['desk', 'apps', 'agent', 'notifications', 'me'];
+
+function inOrder(sections: AppSection[]): AppSection[] {
+  return deskPhone
+    ? PHONE_ORDER.flatMap((id) => sections.filter((one) => one.id === id))
+    : sections;
 }
 
 export function Root(props: {

@@ -1,6 +1,6 @@
 import { Text, View } from 'nsh';
 import type { JSX } from 'nsh';
-import { byLook, look } from '../core/env';
+import { byLook, deskPhone, look } from '../core/env';
 import { SURFACE_FILL, SurfaceContext } from '../core/surface';
 import { Glyph } from '../icons/Icon';
 import { IconAlertCircle } from '../icons/icons.gen';
@@ -44,8 +44,8 @@ export function Field(
     labelHidden?: boolean;
   },
 ): JSX.Element {
-  if (look === 'ios') return <IosField {...props} />;
-  if (look === 'android') return <AndroidField {...props} />;
+  if (look === 'ios' && !deskPhone) return <IosField {...props} />;
+  if (look === 'android' && !deskPhone) return <AndroidField {...props} />;
   return (
     <View class="self-stretch gap-1.5">
       {props.labelHidden ? null : (
@@ -79,6 +79,10 @@ export function Field(
 /** The label above a field on the web and the desktops, and the line
  * under it. (iOS and Android draw their own frames.) */
 const LABEL = byLook({
+  phone: {
+    label: 'text-control font-label',
+    description: 'text-ios-footnote font-body',
+  },
   web: { label: 'text-body font-label', description: 'text-caption' },
   ios: { label: 'text-body font-label', description: 'text-caption' },
   android: { label: 'text-body font-label', description: 'text-caption' },
@@ -188,7 +192,7 @@ function AndroidField(props: FieldFrameProps): JSX.Element {
  * on Android the label stands above them instead of on a border. Internal.
  */
 export function PlainField(props: FieldFrameProps): JSX.Element {
-  return look === 'android' ? (
+  return look === 'android' && !deskPhone ? (
     <AndroidPlainField {...props} />
   ) : (
     <Field {...props} />
@@ -253,6 +257,8 @@ const ERROR_TEXT = byLook({
  * with the focus.
  */
 export const WELL = byLook({
+  phone:
+    'flex-row items-center gap-2 self-stretch rounded-(--radius-md) border bg-card px-3.5 transition-colors focus-within:border-ring',
   web: 'flex-row items-center gap-2 self-stretch rounded-(--radius-md) border bg-card px-3 transition-colors focus-within:border-ring focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring',
   ios: 'flex-row items-center gap-2 self-stretch',
   android:
@@ -267,6 +273,7 @@ export const WELL = byLook({
  * 44-point target. iOS: the 44-point line under the label; Android: 56
  * points; macOS 28, Windows 32. The least: a well grows with the text. */
 export const WELL_HEIGHT = byLook({
+  phone: 'min-h-12',
   web: 'min-h-9 pointer-coarse:min-h-11.5',
   ios: 'min-h-11',
   android: 'min-h-14',
@@ -275,6 +282,10 @@ export const WELL_HEIGHT = byLook({
 });
 
 export function wellState(invalid: boolean, disabled: boolean): string {
+  if (deskPhone) {
+    if (disabled) return 'border-input bg-muted';
+    return invalid ? 'border-danger' : 'border-input';
+  }
   if (look === 'ios') return disabled ? 'opacity-60' : '';
   if (look === 'android') {
     if (disabled) return 'border-input opacity-60';
@@ -291,6 +302,8 @@ export function wellState(invalid: boolean, disabled: boolean): string {
 
 /** The text inside a well. */
 export const WELL_TEXT = byLook({
+  phone:
+    'text-body-lg font-strong text-foreground placeholder:text-muted-foreground disabled:text-muted-foreground',
   web: 'text-body font-strong text-foreground placeholder:text-muted-foreground pointer-coarse:text-body-lg disabled:text-muted-foreground',
   ios: 'text-ios-body font-regular text-foreground placeholder:text-muted-foreground disabled:text-muted-foreground',
   android:
@@ -314,6 +327,8 @@ export const TRIGGER_STATE = byLook({
 /** A search field at the top of a list or a popup, without a label: a
  * filled capsule on iOS, the outlined field on Android. */
 export const SEARCH_WELL = byLook({
+  phone:
+    'flex-row items-center gap-2.5 self-stretch min-h-12.5 rounded-full bg-surface-sunken px-4.5',
   web: '',
   ios: 'flex-row items-center gap-1.5 self-stretch min-h-9 rounded-(--radius-sm) bg-surface-hover px-2',
   android: '',
@@ -324,6 +339,7 @@ export const SEARCH_WELL = byLook({
 /** The search field above a list of options in a popup. */
 export const SEARCH_FIELD = byLook({
   web: `mb-1.5 ${WELL} ${WELL_HEIGHT} border-input ${WELL_TEXT}`,
+  phone: `mx-4 mb-1.5 mt-2 ${SEARCH_WELL} ${WELL_TEXT}`,
   ios: `mb-1.5 ${SEARCH_WELL} ${WELL_TEXT}`,
   android: `mb-1.5 ${WELL} ${WELL_HEIGHT} border-control-border ${WELL_TEXT}`,
   macos: `mb-1 ${WELL} ${WELL_HEIGHT} border-input ${WELL_TEXT}`,

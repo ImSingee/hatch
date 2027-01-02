@@ -24,7 +24,12 @@
  * opened from (`DetailOriginContext`), and how a shell that has windows of its
  * own on a desk lists the sections itself (`SectionsListedContext`), shows a
  * page on the desk's ground (`GroundContext`), opens a menu from anything
- * it draws (`TriggerMenu`) and draws an icon on a colour (`Glyph`). Not for App source.
+ * it draws (`TriggerMenu`) and draws an icon on a colour (`Glyph`), and how the
+ * platform UI on a phone (`deskPhone`) draws in the Desk's design: a page's
+ * bar and ground (`PhonePageContext`), rows outside a card
+ * (`PlainRowsContext`), a composer's tools (`ComposerToolsContext`) and App
+ * tiles that say their state (`StatusTile`, `AddIconTile`). Not for App
+ * source.
  */
 export {
   applyHostTheme,
@@ -47,8 +52,19 @@ export { showLanguage } from './core/language';
 export { nameWindow } from './core/shell';
 export { WrapLabelsContext, overlayShown } from './core/overlay';
 export { holdsHostedView } from './core/hosted-view';
-export { ListTopContext } from './core/list-top';
-export type { ListTop } from './core/list-top';
+export {
+  ListBodyContext,
+  ListTopContext,
+  PhonePageContext,
+  PlainRowsContext,
+} from './core/list-top';
+export type { ListBody, ListTop } from './core/list-top';
+export { deskPhone } from './core/env';
+export { CountedLabel } from './display/List';
+export { RowMenu } from './display/RowActions';
+export { ComposerToolsContext } from './core/surface';
+export { AddIconTile, StatusTile } from './display/IconTile';
+export { PhoneGround } from './layout/Ground';
 export { PaneLayout } from './core/pane';
 export type { PaneLayoutProps } from './core/pane';
 export { MentionField } from './chat/MentionField';

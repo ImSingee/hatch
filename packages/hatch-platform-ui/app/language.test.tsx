@@ -58,20 +58,20 @@ function start(
 test('is Chinese on a device set to Simplified Chinese, however it writes it', async () => {
   for (const tag of ['zh-Hans-CN', 'zh-Hans-US', 'zh-CN']) {
     const app = await start([tag, 'en-US']);
-    await app.waitFor('text:添加实例');
+    await app.waitFor('text:你自己的软件，装进口袋。');
   }
 });
 
 test('stays English on a device set to Traditional Chinese', async () => {
   const app = await start(['zh-Hant-TW']);
-  await app.waitFor('text:Add an instance');
+  await app.waitFor('text:Your own software, in your pocket.');
 });
 
 test("goes by the user's pick, and by the device again once signed out", async () => {
   const app = await start(['zh-Hans-CN'], 'en');
   await app.waitFor('label:Me');
   await app.host.send('hatch.host.session.changed', null);
-  await app.waitFor('text:添加实例');
+  await app.waitFor('text:你自己的软件，装进口袋。');
 });
 
 test("keeps the user's pick when the device's language changes", async () => {
@@ -90,12 +90,12 @@ const told = (app: App) =>
 
 test('shows the picker in the language the host kept', async () => {
   const app = await start(['zh-Hans-CN'], undefined, { kept: 'en' });
-  await app.waitFor('text:Add an instance');
+  await app.waitFor('text:Your own software, in your pocket.');
 });
 
 test('goes by the device where the host kept a language the UI lacks', async () => {
   const app = await start(['zh-Hans-CN'], undefined, { kept: 'fr' });
-  await app.waitFor('text:添加实例');
+  await app.waitFor('text:你自己的软件，装进口袋。');
 });
 
 test('keeps the language the host kept while the instance does not answer', async () => {
@@ -126,6 +126,6 @@ test("leaves the last user's language to a host that keeps it", async () => {
   const app = await start(['en-US'], 'zh-CN', { kept: 'zh-CN' });
   await app.waitFor('label:我');
   await app.host.send('hatch.host.session.changed', null);
-  await app.waitFor('text:Add an instance');
+  await app.waitFor('text:Your own software, in your pocket.');
   expect(told(app)).toEqual([]);
 });

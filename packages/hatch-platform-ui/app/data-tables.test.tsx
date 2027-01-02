@@ -196,7 +196,9 @@ async function openDetails(
   });
   await app.waitFor(platform === 'web' ? 'text:All apps' : 'label:Apps');
   await app.host.send('hatch.host.link.open', { path: '/app/garden/manage' });
-  await app.waitFor(platform === 'web' ? 'text:Bed 1' : 'text:At a glance');
+  await app.waitFor(
+    platform === 'web' ? 'text:Bed 1' : 'text:/^At a glance$/i',
+  );
   return app;
 }
 

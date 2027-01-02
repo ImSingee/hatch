@@ -306,7 +306,7 @@ test("leads to the list from an App's details opened there", async () => {
   }
 });
 
-test("leads back with Android's own Back, and names the page on an iPhone", async () => {
+test("leads back with Android's own Back, and with the bar's on an iPhone", async () => {
   const android = await start({ platform: 'android' });
   await openAccount(android);
   await link(android, '/app/garden');
@@ -318,14 +318,13 @@ test("leads back with Android's own Back, and names the page on an iPhone", asyn
   await openAccount(ios);
   await link(ios, '/app/garden');
   await shown(ios);
-  // The back button's own text, first on the page.
-  expect(ios.texts()[0]).toBe('Me');
   await ios.press('label:Back');
   await ios.waitFor(SETTINGS);
+  // Nothing over the sections: their bar is back.
+  await ios.press('label:Back');
   await ios.press('label:Apps');
   await ios.press('text:Garden');
   await shown(ios, 2);
-  expect(ios.texts()[0]).toBe('Apps');
   await ios.press('label:Back');
   await ios.waitFor(LIST);
 });

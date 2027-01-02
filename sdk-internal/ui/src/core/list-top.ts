@@ -13,3 +13,37 @@ export type ListTop = {
 };
 
 export const ListTopContext = context<ListTop | null>(null);
+
+/**
+ * True where a shell UI draws a list's rows on the ground itself, without a
+ * sheet, lines or chevrons (`@hatch/ui/surfaces`). Never set in an App.
+ */
+export const PlainRowsContext = context<boolean>(false);
+
+/** What a shell UI on a phone shows on a list page in place of the plain
+ * list: something above it, or a list of its own. Never set in an App. */
+export type ListBody = {
+  /** Under the title, over the search field and the list. */
+  top?: () => JSX.Element;
+  /** In place of the rows, while there are some. */
+  rows?: () => JSX.Element;
+  /** Reads the list again when it is pulled down. */
+  onRefresh?: () => Promise<unknown>;
+  /** A line over the title. */
+  eyebrow?: () => string | undefined;
+  /** No search field. */
+  noSearch?: () => boolean;
+};
+
+export const ListBodyContext = context<ListBody | null>(null);
+
+/** How a shell UI on a phone shows one of its pages, where that is not as
+ * most are. Never set in an App. */
+export type PhonePage = {
+  /** The ground alone, without its shapes: a page to read or sign in on. */
+  plain?: boolean;
+  /** The description is a short line over the title, not text under it. */
+  eyebrow?: boolean;
+};
+
+export const PhonePageContext = context<PhonePage>({});

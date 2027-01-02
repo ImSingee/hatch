@@ -27,6 +27,7 @@ import {
   IconArchive,
   IconBolt,
   IconButton,
+  IconDots,
   IconExternalLink,
   IconInfoCircle,
   IconLayoutGrid,
@@ -42,6 +43,7 @@ import {
   IconSettings,
   IconSortDescending,
   IconSparkles,
+  IconTileGrid,
   IconX,
   If,
   ListDetailPage,
@@ -50,6 +52,8 @@ import {
   Page,
   Row,
   Skeleton,
+  Stack,
+  Tabs,
   Toast,
   createNavStack,
   onScreen,
@@ -57,14 +61,18 @@ import {
 } from '@hatch/ui';
 import { IconServerBolt } from './desk/icons';
 import {
+  CountedLabel,
   DetailOriginContext,
   DetailThemeContext,
+  ListBodyContext,
   SectionsContext,
   StackOriginContext,
   ThemeScope,
   ThemeScopeContext,
   currentPane,
+  deskPhone,
   usePaint,
+  StatusTile,
 } from '@hatch/ui/surfaces';
 import type { DetailOrigin } from '@hatch/ui/surfaces';
 import type {
@@ -73,6 +81,7 @@ import type {
   EmptyStateProps,
   ListItemProps,
   MenuEntry,
+  Tone,
 } from '@hatch/ui';
 import { UiError, isCancelled } from '../core/errors';
 import { sessionOf } from '../core/app-sessions';
@@ -101,6 +110,16 @@ import { DeskModeContext } from './desk-mode';
 import { Empty } from './desk/kit';
 import { AllApps } from './desk/AllApps';
 import { createRead } from './read';
+
+/** The dot on an App's icon while it runs, by tone. */
+const DOT: Record<Tone, string> = {
+  neutral: 'bg-neutral-strong',
+  accent: 'bg-primary',
+  info: 'bg-info',
+  success: 'bg-success',
+  warning: 'bg-warning',
+  danger: 'bg-danger',
+};
 
 function stateBadge(app: AppSummary): BadgeProps | undefined {
   if (app.live) return undefined;
@@ -1104,6 +1123,16 @@ function AppList(props: {
   const tools = () => (
     <Row gap="xs">
       {findButton()}
+      {deskPhone ? phoneTools() : wideTools()}
+      <IconButton
+        icon={IconPlus}
+        label={t('apps.newApp')}
+        onPress={() => props.askAgent()}
+      />
+    </Row>
+  );
+  const wideTools = () => (
+    <>
       <IconButton
         icon={IconRefresh}
         label={t('apps.refresh')}
@@ -1130,12 +1159,27 @@ function AppList(props: {
         label={t('executions.title')}
         onPress={props.executions}
       />
-      <IconButton
-        icon={IconPlus}
-        label={t('apps.newApp')}
-        onPress={() => props.askAgent()}
-      />
-    </Row>
+    </>
+  );
+  /** On a phone the order is a pair of tabs over the grid, and the list is
+   * pulled to refresh it: the rest is in a menu. */
+  const phoneTools = () => (
+    <Menu
+      label={t('apps.more')}
+      icon={IconDots}
+      items={[
+        {
+          label: t('apps.refresh'),
+          icon: IconRefresh,
+          onSelect: () => void refresh(),
+        },
+        {
+          label: t('executions.title'),
+          icon: IconActivity,
+          onSelect: props.executions,
+        },
+      ]}
+    />
   );
   const notice = () =>
     // Whenever rows show: an App kept while it runs is one too.
@@ -1202,6 +1246,70 @@ function AppList(props: {
       askAgent={props.askAgent}
     />
   );
+  const tile = (app: () => AppSummary) => {
+    const session = () => sessionOf(sessions(), app().id);
+    const mark = () => status(session());
+    return (
+      <View class={app().status === 'archived' ? 'opacity-60' : ''}>
+        <StatusTile
+          label={app().name}
+          status={mark()?.label}
+          icon={picture(app())}
+          onPress={() => {
+            const now = untracked(app);
+            // Nothing of it runs yet: what there is to say is in its details.
+            if (!now.live && untracked(session) === null)
+              props.details({ appId: now.id, slug: now.slug });
+            else select(now.id);
+          }}
+          menu={rowActions(app(), session()).menu}
+        />
+        <If when={mark()}>
+          {(now) => (
+            <View class="pointer-events-none absolute -top-0.5 left-0 right-0 items-center">
+              <View class="w-15 items-end">
+                <View
+                  class={`size-3.5 rounded-full border-2 border-background ${DOT[now().tone ?? 'neutral']}`}
+                />
+              </View>
+            </View>
+          )}
+        </If>
+      </View>
+    );
+  };
+  /** A phone's list: the Apps as icons, by name or the last changed first. */
+  const tiles = () => {
+    const group = (title: string, apps: () => AppSummary[]) => (
+      <If when={apps().length > 0}>
+        <Stack gap="md" align="stretch">
+          <CountedLabel title={title} count={apps().length} />
+          <IconTileGrid>
+            <Each of={apps()} key={(app) => app.id}>
+              {tile}
+            </Each>
+          </IconTileGrid>
+        </Stack>
+      </If>
+    );
+    const archived = (app: AppSummary) => app.status === 'archived';
+    return (
+      <Stack gap="xl" align="stretch">
+        <Tabs
+          label={t('apps.order')}
+          fullWidth
+          items={[
+            { id: 'name', label: t('apps.alphabet') },
+            { id: 'recent', label: t('apps.recent') },
+          ]}
+          value={order()}
+          onChange={(id) => order.set(id as AppOrder)}
+        />
+        {group(t('apps.title'), () => shown().filter((app) => !archived(app)))}
+        {group(t('apps.archived'), () => shown().filter(archived))}
+      </Stack>
+    );
+  };
   /** In a window of its own: one App, or all of them. */
   const framed = () => {
     const what = () =>
@@ -1241,39 +1349,43 @@ function AppList(props: {
         // With an App beside the sections, no App has the whole window.
         value={(id) => (beside.shown() ? null : appThemes.of(id))}
       >
-        <ListDetailPage
-          title={t('apps.title')}
-          actions={tools()}
-          search={{
-            value: query(),
-            onChange: (value) => query.set(value),
-            label: t('apps.search'),
-          }}
-          items={shown()}
-          getKey={(app) => app.id}
-          group={heading}
-          loading={loading()}
-          notice={notice()}
-          selectedKey={selected()}
-          onSelect={select}
-          empty={empty()}
-          renderItem={(app) => {
-            const session = sessionOf(sessions(), app.id);
-            return {
-              title: app.name,
-              description: serverText(session),
-              avatar: { ...picture(app), shape: 'tile' },
-              status: status(session),
-              badge: stateBadge(app),
-              ...rowActions(app, session),
-            };
-          }}
-          detailTitle={(app) => app.name}
-          detailScroll={false}
-          renderDetail={(app) => (
-            <ListedApp app={app} actions={actions} themes={appThemes} />
-          )}
-        />
+        <ListBodyContext.Provider
+          value={deskPhone ? { rows: tiles, onRefresh: refresh } : null}
+        >
+          <ListDetailPage
+            title={t('apps.title')}
+            actions={tools()}
+            search={{
+              value: query(),
+              onChange: (value) => query.set(value),
+              label: t('apps.search'),
+            }}
+            items={shown()}
+            getKey={(app) => app.id}
+            group={heading}
+            loading={loading()}
+            notice={notice()}
+            selectedKey={selected()}
+            onSelect={select}
+            empty={empty()}
+            renderItem={(app) => {
+              const session = sessionOf(sessions(), app.id);
+              return {
+                title: app.name,
+                description: serverText(session),
+                avatar: { ...picture(app), shape: 'tile' },
+                status: status(session),
+                badge: stateBadge(app),
+                ...rowActions(app, session),
+              };
+            }}
+            detailTitle={(app) => app.name}
+            detailScroll={false}
+            renderDetail={(app) => (
+              <ListedApp app={app} actions={actions} themes={appThemes} />
+            )}
+          />
+        </ListBodyContext.Provider>
       </DetailThemeContext.Provider>
     </If>
   );

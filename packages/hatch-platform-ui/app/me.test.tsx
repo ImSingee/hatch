@@ -1275,7 +1275,7 @@ test('shows a settings page of the web inside the app, and Back leaves them', as
   expect(calls(app, 'apps.attach')[0].data).toMatchObject({ sessionId: 's1' });
   // The page alone: the sections and their tab bar are out of the way.
   expect(app.shows('text:Avery Example')).toBe(false);
-  expect(app.shows('label:Desk')).toBe(false);
+  expect(app.shows('label:Home')).toBe(false);
   await app.press('label:Back');
   await app.waitFor('text:Avery Example');
   await app.waitUntil(() => calls(app, 'apps.close').length === 1);
@@ -1567,7 +1567,7 @@ test('a page that leads to the settings or to an App closes, and Back passes it 
     expect(app.shows(`text:${there.under}`)).toBe(true);
     expect(calls(app, 'apps.attach')).toHaveLength(index + 1);
     // What the page had been over is as the user left it.
-    await app.press('label:Desk');
+    if (!app.shows('label:Back')) await app.press('label:Home');
     await app.waitFor('text:a1');
   }
 });

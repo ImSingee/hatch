@@ -1250,8 +1250,7 @@ test('shows a widget a page on a phone in a browser, and all when asked', async 
   await again.press('label:One at a time');
   await again.waitFor('label:All widgets');
 
-  // A native client's phone has them in one column.
+  // The phone apps show them so too.
   const native = await openDesk({ ...phone, platform: 'ios', host: host() });
-  expect(native.shows('label:All widgets')).toBe(false);
-  expect(native.shows('label:Greenhouse')).toBe(true);
+  await native.waitFor('label:All widgets');
 });

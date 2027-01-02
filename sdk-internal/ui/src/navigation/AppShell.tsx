@@ -1,4 +1,13 @@
-import { Scroll, Text, View, computed, effect, signal, untracked } from 'nsh';
+import {
+  Scroll,
+  Text,
+  View,
+  cleanup,
+  computed,
+  effect,
+  signal,
+  untracked,
+} from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton, Tab, Tabs as BaseTabs } from 'nsh/base';
 import { Each, If } from '../core/control';
@@ -7,6 +16,8 @@ import {
   SIDEBAR_MIN,
   byLook,
   currentPane,
+  deskPhone,
+  typed,
   BottomCoveredContext,
   SectionsContext,
   SectionsListedContext,
@@ -28,6 +39,7 @@ import type { GlyphColor, IconSize } from '../icons/Icon';
 import {
   BarBelowContext,
   BottomChromeContext,
+  CoversBarContext,
   SidebarToggleContext,
   offerSidebar,
   bottomBarShown,
@@ -552,7 +564,7 @@ function IosTabBar(props: AppShellProps & { selected: Selected }): JSX.Element {
                 />
                 <Text
                   maxFontSizeMultiplier={BAR_TEXT}
-                  class="max-w-full truncate text-ios-tab font-semibold text-muted-foreground group-selected:text-primary-strong"
+                  class={`max-w-full truncate ${typed('text-ios-tab font-semibold')} text-muted-foreground group-selected:text-primary-strong`}
                 >
                   {item().label}
                 </Text>
@@ -573,7 +585,9 @@ function AndroidNavigationBar(
   props: AppShellProps & { selected: Selected },
 ): JSX.Element {
   return (
-    <View class="bg-muted pb-[env(safe-area-inset-bottom)]">
+    <View
+      class={`${deskPhone ? 'bg-surface-sunken' : 'bg-muted'} pb-[env(safe-area-inset-bottom)]`}
+    >
       <BaseTabs
         accessibilityLabel={label('sections')}
         class="h-20 flex-row"
@@ -603,7 +617,7 @@ function AndroidNavigationBar(
               </View>
               <Text
                 maxFontSizeMultiplier={BAR_TEXT}
-                class="max-w-full truncate text-m3-label-md font-medium text-muted-foreground group-selected:font-bold group-selected:text-foreground"
+                class={`max-w-full truncate ${typed('text-m3-label-md font-medium')} text-muted-foreground group-selected:text-foreground ${deskPhone ? '' : 'group-selected:font-bold'}`}
               >
                 {item().label}
               </Text>
@@ -760,9 +774,22 @@ export function AppShell(props: AppShellProps): JSX.Element {
     if (pane.width() >= SIDEBAR_MIN && pane.fold() === null) return 'sidebar';
     return touch ? 'bottom' : 'top';
   };
+  // On the Desk's phone pages one pushed over its section covers the bar.
+  const covers = signal<readonly (() => boolean)[]>([]);
+  const coversBar = deskPhone
+    ? (covered: () => boolean) => {
+        covers.set([...untracked(covers), covered]);
+        cleanup(() =>
+          covers.set(untracked(covers).filter((one) => one !== covered)),
+        );
+      }
+    : null;
+  const barShown = computed(
+    () => layout() === 'bottom' && !covers().some((covered) => covered()),
+  );
   // Toasts rise above the bottom bar while it shows.
   effect(() => {
-    const shown = layout() === 'bottom';
+    const shown = barShown();
     bottomBarShown.set(shown);
     return () => bottomBarShown.set(false);
   });
@@ -790,19 +817,21 @@ export function AppShell(props: AppShellProps): JSX.Element {
             }}
           >
             <BottomChromeContext.Provider
-              value={() => (layout() === 'bottom' ? 'h-20' : '')}
+              value={() => (barShown() ? 'h-20' : '')}
             >
               <SectionsContext.Provider value={() => AROUND[layout()]}>
-                <Panels
-                  items={props.sections}
-                  selected={selected.get}
-                  scope={sectionScope}
-                />
+                <CoversBarContext.Provider value={coversBar}>
+                  <Panels
+                    items={props.sections}
+                    selected={selected.get}
+                    scope={sectionScope}
+                  />
+                </CoversBarContext.Provider>
               </SectionsContext.Provider>
             </BottomChromeContext.Provider>
           </PaneContext.Provider>
         </View>
-        <If when={layout() === 'bottom'}>
+        <If when={barShown()}>
           <IosTabBar {...props} selected={selected} />
         </If>
       </View>
@@ -814,11 +843,11 @@ export function AppShell(props: AppShellProps): JSX.Element {
   // The bottom bar sits under the section: pages that fill it read its
   // height (`BarBelowContext`).
   const barHeight = signal(0);
-  const below = () => (layout() === 'bottom' ? barHeight() : 0);
+  const below = () => (barShown() ? barHeight() : 0);
   // The panels are made inside the provider: their pages read the context
   // when they are created.
   const panels = (
-    <BottomCoveredContext.Provider value={() => layout() === 'bottom'}>
+    <BottomCoveredContext.Provider value={barShown}>
       <SectionsContext.Provider
         value={() =>
           layout() === 'sidebar' && !sidebarShown() ? null : AROUND[layout()]
@@ -840,11 +869,13 @@ export function AppShell(props: AppShellProps): JSX.Element {
               />
             </SidebarToggleContext.Provider>
           ) : (
-            <Panels
-              items={props.sections}
-              selected={selected.get}
-              scope={sectionScope}
-            />
+            <CoversBarContext.Provider value={coversBar}>
+              <Panels
+                items={props.sections}
+                selected={selected.get}
+                scope={sectionScope}
+              />
+            </CoversBarContext.Provider>
           )}
         </BarBelowContext.Provider>
       </SectionsContext.Provider>
@@ -874,7 +905,7 @@ export function AppShell(props: AppShellProps): JSX.Element {
       >
         {panels}
       </View>
-      <If when={layout() === 'bottom'}>
+      <If when={barShown()}>
         <View
           class="self-stretch"
           onLayout={(event) => barHeight.set(event.bounds.size.height)}

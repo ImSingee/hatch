@@ -126,6 +126,13 @@ export function Panels(props: {
  * item an accent line underlines.
  */
 const SEGMENTED = byLook({
+  phone: {
+    list: 'flex-row rounded-(--radius-md) bg-surface-sunken p-0.75',
+    indicator: 'inset-y-0.75 rounded-(--radius-sm) bg-card shadow-card',
+    tab: 'group min-h-9.5 flex-row items-center justify-center gap-1.5 rounded-(--radius-sm) px-3 disabled:opacity-50',
+    text: 'text-control font-label text-muted-foreground group-selected:text-foreground',
+    selectedGlyph: 'foreground' as GlyphColor,
+  },
   web: {
     list: 'flex-row gap-0.5 rounded-(--radius-md) bg-surface-sunken p-0.5',
     indicator: 'inset-y-0.5 rounded-(--radius-sm) bg-card shadow-card',

@@ -14,6 +14,7 @@ import {
   GroundContext,
   byLook,
   currentPane,
+  deskPhone,
   look,
   mobileLook,
   pageInsets,
@@ -35,12 +36,15 @@ import {
 import { IconButton } from '../input/Button';
 import {
   BarBelowContext,
+  BesideListContext,
   BottomChromeContext,
   PageNavContext,
   SidebarToggleContext,
 } from '../navigation/nav-context';
 import type { PageNav } from '../navigation/nav-context';
 import { label } from '../core/labels';
+import { PhoneGround } from './Ground';
+import { PhonePageContext } from '../core/list-top';
 
 export type PageWidth = 'narrow' | 'default' | 'wide' | 'full';
 
@@ -165,7 +169,9 @@ export function Page(props: PageProps): JSX.Element {
     return (
       <ShellScopeContext.Provider value={own}>
         <SurfaceContext.Provider value="background">
-          {look === 'ios' ? (
+          {deskPhone ? (
+            <DeskPhonePage {...props} nav={nav} />
+          ) : look === 'ios' ? (
             <IosPage {...props} nav={nav} />
           ) : (
             <AndroidPage {...props} nav={nav} />
@@ -341,6 +347,12 @@ function FillBody(props: {
   );
 }
 
+/** Around a platform page's content: on the Desk's phone pages the sheets
+ * sit 16 points in and the words 20. */
+const BODY_FRAME = deskPhone
+  ? 'w-full self-center px-4 pb-8 sm:px-6 lg:px-8'
+  : 'w-full self-center px-5 pb-5 sm:px-6 lg:px-8';
+
 type PlatformPageProps = PageProps & { nav: PageNav | null };
 
 /**
@@ -373,7 +385,7 @@ function PlatformBody(props: {
     >
       <View
         class={[
-          'w-full self-center px-5 pb-5 sm:px-6 lg:px-8',
+          BODY_FRAME,
           WIDTH[props.page.width ?? 'default'],
           GAP[props.page.gap ?? 'xl'],
         ].join(' ')}
@@ -633,6 +645,135 @@ function AndroidPage(props: PlatformPageProps): JSX.Element {
               {props.description}
             </Text>
           ) : null}
+          {props.children}
+        </PlatformBody>
+      )}
+    </View>
+  );
+}
+
+/**
+ * A page of a shell UI in the Desk's design on iOS and Android (`deskPhone`):
+ * the title stands on the ground, large, with the actions beside it, and
+ * scrolls with the content. A line over the title says what a first page is
+ * about (the date). A pushed page has a bar for back and its actions; one
+ * that does not scroll names itself there.
+ */
+function DeskPhonePage(props: PlatformPageProps): JSX.Element {
+  const paint = usePaint();
+  const pushed = () => props.nav?.canGoBack() === true;
+  const fill = props.scroll === false;
+  const beside = BesideListContext();
+  const how = PhonePageContext();
+  const ios = look === 'ios';
+  const over = () => !pushed() || how.eyebrow === true;
+  const inline = () => fill && !props.hideTitle && (pushed() || beside);
+  const bar = () => pushed() || inline();
+  const pane = currentPane();
+  const insets = pageInsets(pane);
+  const inset = () => pane.corner()?.right ?? (ios ? 16 : IOS_BAR_INSET);
+  const actions = () =>
+    props.actions ? <BarActions>{props.actions}</BarActions> : null;
+  const small = 'text-ios-footnote font-body text-muted-foreground';
+  /** One word that would break beside the actions ("Notifications"). */
+  const long = () =>
+    !pushed() &&
+    Boolean(props.actions) &&
+    props.title.split(/\s/).some((word) => word.length > 11);
+  const masthead = () => (
+    <View
+      class={`flex-row items-end gap-3 px-1 ${pushed() ? 'pt-1' : 'pt-3.5'}`}
+    >
+      <View class="min-w-0 flex-1 gap-1">
+        {props.description && over() ? (
+          <Text class={paint(`${small} line-clamp-2`)}>
+            {props.description}
+          </Text>
+        ) : null}
+        <HeadingText
+          level={1}
+          maxScale={long() ? 1.2 : 1.6}
+          class={`line-clamp-3 ${long() ? 'text-ios-title-1' : 'text-ios-large-title'} text-foreground`}
+        >
+          {props.title}
+        </HeadingText>
+        {props.description && !over() ? (
+          <Text class={paint(`${small} text-pretty`)}>{props.description}</Text>
+        ) : null}
+      </View>
+      {pushed() ? null : actions()}
+    </View>
+  );
+  return (
+    <View
+      class={paint('flex-1 self-stretch overflow-hidden bg-background')}
+      role={props.hideTitle ? 'group' : undefined}
+      accessibilityLabel={props.hideTitle ? props.title : undefined}
+    >
+      {how.plain || inline() ? null : <PhoneGround />}
+      {bar() ? (
+        <View class={insets.topClass()} style={insets.topStyle()}>
+          <View
+            class={`flex-row items-center ${ios ? 'h-13 gap-2 px-4' : 'h-12 gap-1 px-2'}`}
+            style={{ paddingLeft: inset() }}
+          >
+            {pushed() && props.nav ? (
+              <IconButton
+                kind={ios ? 'default' : 'subtle'}
+                icon={ios ? IconChevronLeft : IconArrowLeft}
+                label={label('back')}
+                onPress={props.nav.back}
+              />
+            ) : null}
+            <View class={`min-w-0 flex-1 ${pushed() ? '' : 'pl-3'}`}>
+              {inline() ? (
+                <HeadingText
+                  level={1}
+                  maxScale={BAR_TEXT}
+                  class={`truncate text-ios-body font-heading text-foreground ${ios && pushed() ? 'text-center' : ''}`}
+                >
+                  {props.title}
+                </HeadingText>
+              ) : null}
+            </View>
+            {!ios || !pushed() ? (
+              actions()
+            ) : props.actions ? (
+              // One white pill behind them, as the back button has.
+              <View class="min-w-0 shrink rounded-full border border-hairline bg-card">
+                {actions()}
+              </View>
+            ) : (
+              // As wide as the back button: the title stays in the middle.
+              <View class="w-11" />
+            )}
+          </View>
+        </View>
+      ) : (
+        <View
+          class={pane.corner() ? '' : insets.topClass()}
+          style={
+            pane.corner()
+              ? { height: pane.corner()?.bottom }
+              : insets.topStyle()
+          }
+        />
+      )}
+      {fill ? (
+        <>
+          {inline() && props.description ? (
+            <Text class={paint(`px-5 pb-2 ${small} text-pretty`)}>
+              {props.description}
+            </Text>
+          ) : null}
+          {inline() || props.hideTitle ? null : (
+            <View class="px-4 pb-3">{masthead()}</View>
+          )}
+          <FillBody page={props}>{props.children}</FillBody>
+        </>
+      ) : (
+        <PlatformBody page={props}>
+          {props.hideTitle ? null : masthead()}
           {props.children}
         </PlatformBody>
       )}

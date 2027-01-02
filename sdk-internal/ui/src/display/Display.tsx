@@ -59,6 +59,11 @@ export function Badge(props: BadgeProps): JSX.Element {
 }
 
 const BADGE = byLook({
+  phone: {
+    chip: 'min-h-6 flex-row items-center gap-1.5 rounded-full px-2.5',
+    text: 'text-ios-caption font-label',
+    outlined: false,
+  },
   web: null,
   ios: {
     chip: 'min-h-5.5 flex-row items-center gap-1.5 rounded-full px-2.5',
@@ -85,6 +90,7 @@ const BADGE = byLook({
 /** A figure's sheet: on iOS and Android, as a `Card` there, without an
  * edge. */
 const STAT = byLook({
+  phone: 'self-stretch gap-1.5 rounded-(--radius-xl) bg-card p-4.5 shadow-card',
   web: 'self-stretch gap-1.5 rounded-(--radius-lg) border border-hairline bg-card p-4',
   ios: 'self-stretch gap-1.5 rounded-(--radius-lg) bg-card p-4',
   android: 'self-stretch gap-1.5 rounded-(--radius-lg) bg-card p-4',
@@ -95,6 +101,9 @@ const STAT = byLook({
 });
 
 export type AvatarSize = 'sm' | 'md' | 'lg' | 'xl';
+
+/** Also the Desk's home-screen tile on a phone, 60 points: internal. */
+type DrawnSize = AvatarSize | '2xl';
 
 export type AvatarProps = {
   /** The person's or the thing's name: its first letter is the monogram,
@@ -114,25 +123,28 @@ export type AvatarProps = {
   decorative?: boolean;
 };
 
-const AVATAR_SIZE: Record<AvatarSize, string> = {
+const AVATAR_SIZE: Record<DrawnSize, string> = {
   sm: 'size-6',
   md: 'size-8',
   lg: 'size-10',
   xl: 'size-14',
+  '2xl': 'size-15',
 };
 
-const AVATAR_TEXT: Record<AvatarSize, string> = {
+const AVATAR_TEXT: Record<DrawnSize, string> = {
   sm: 'text-caption',
   md: 'text-body',
   lg: 'text-control',
   xl: 'text-section',
+  '2xl': 'text-ios-title-1',
 };
 
-const TILE_RADIUS: Record<AvatarSize, string> = {
+const TILE_RADIUS: Record<DrawnSize, string> = {
   sm: 'rounded-(--radius-xs)',
   md: 'rounded-(--radius-sm)',
   lg: 'rounded-(--radius-md)',
   xl: 'rounded-(--radius-tile)',
+  '2xl': 'rounded-(--radius-tile)',
 };
 
 /** One class per `tiles` token; the token test keeps the count in step. */
@@ -162,6 +174,13 @@ export function tileIndex(key: string): number {
 
 /** A person's picture, or a monogram on a colour chosen from their name. */
 export function Avatar(props: AvatarProps): JSX.Element {
+  return DrawnAvatar(props);
+}
+
+/** `Avatar`, also at the home-screen tile's size. Internal. */
+export function DrawnAvatar(
+  props: Omit<AvatarProps, 'size'> & { size?: DrawnSize },
+): JSX.Element {
   const size = () => props.size ?? 'md';
   const radius = () =>
     props.shape === 'tile' ? TILE_RADIUS[size()] : 'rounded-full';
@@ -171,7 +190,7 @@ export function Avatar(props: AvatarProps): JSX.Element {
       src={props.src ?? null}
       name={props.name}
       accessibilityLabel={props.decorative ? '' : props.name}
-      class={`shrink-0 ${AVATAR_SIZE[size()]}`}
+      class={`shrink-0 ${AVATAR_SIZE[size()]} ${size() === '2xl' ? `${TILE_RADIUS['2xl']} shadow-card` : ''}`}
       imageClass={`size-full ${radius()}`}
       fallbackClass={`size-full items-center justify-center ${radius()} ${TILE_FILL[tileIndex(props.colorKey ?? props.name)]}`}
       fallback={

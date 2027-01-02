@@ -7,8 +7,9 @@
  * versions, the delivery log and the section's settings (this device's
  * push) on a stack.
  */
-import { View, effect, lifecycle, untracked } from 'nsh';
+import { Text as BaseText, View, effect, lifecycle, untracked } from 'nsh';
 import type { JSX } from 'nsh';
+import { Button as BaseButton } from 'nsh/base';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
@@ -48,6 +49,7 @@ import {
   onScreen,
   signal,
 } from '@hatch/ui';
+import { RowMenu, deskPhone } from '@hatch/ui/surfaces';
 import type { MenuEntry } from '@hatch/ui';
 import type { AppTarget } from '../core/apps';
 import { UiError, isCancelled } from '../core/errors';
@@ -595,10 +597,10 @@ function Stream(props: {
       }
     >
       <If when={unreadCount() > 0 && !jumped() && firstUnread() !== null}>
-        <Row justify="center">
+        <JumpPlace>
           <Button
-            kind="tint"
-            size="sm"
+            kind={deskPhone ? 'default' : 'tint'}
+            size={deskPhone ? 'md' : 'sm'}
             icon={IconArrowUp}
             loading={jumping()}
             label={
@@ -610,7 +612,7 @@ function Stream(props: {
             }
             onPress={() => void jump()}
           />
-        </Row>
+        </JumpPlace>
       </If>
       <If when={Boolean(state.loadFailed()) && state.items().length > 0}>
         <Card padding="sm">
@@ -771,6 +773,20 @@ function TimelineRowView(props: {
   }
 }
 
+/** The way back to what is unread: over the stream on a phone, so that it
+ * does not move as the button goes. */
+function JumpPlace(props: { children: JSX.Element }) {
+  return deskPhone ? (
+    <View class="z-10 h-0 items-center self-stretch">
+      <View class="absolute top-2 rounded-(--radius-md) bg-card shadow-dock">
+        {props.children}
+      </View>
+    </View>
+  ) : (
+    <Row justify="center">{props.children}</Row>
+  );
+}
+
 function Divided(props: { accent?: boolean; children: JSX.Element }) {
   const line = props.accent
     ? 'h-px flex-1 bg-primary'
@@ -899,6 +915,97 @@ function Entry(props: {
       onSelect: () => void actions.remove({ id: item.id, headline }),
     },
   ];
+  const body = () => (
+    <NotificationBody
+      shown={item}
+      answer={item.response}
+      editedAt={item.editedAt}
+      onSubmit={
+        awaiting && inline
+          ? actions.submit(item.id, item.replyRound)
+          : undefined
+      }
+      draft={draft}
+      onLinkPress={actions.openLink}
+      bubble={item.sourceType === 'user' && !item.reply && !item.url}
+    />
+  );
+  const edited = () =>
+    item.earlierVersions === 1
+      ? t('notifications.edited.one')
+      : t('notifications.edited.other', {
+          count: String(item.earlierVersions),
+        });
+  if (deskPhone)
+    return (
+      <View class="flex-row items-start gap-2.5 self-stretch">
+        <View class="mt-px">
+          <Avatar
+            size="sm"
+            name={item.sourceName || '?'}
+            shape={item.sourceType === 'user' ? 'circle' : 'tile'}
+            colorKey={item.sourceId ?? item.sourceName}
+            decorative
+          />
+        </View>
+        <View class="min-w-0 flex-1 gap-1.25">
+          {/* A card with answers and links of its own cannot be a button: the
+              line over it always opens the notification. */}
+          <BaseButton
+            accessibilityLabel={`${headline}, ${sourceLine(item)}, ${clockTime(item.activityAt)}`}
+            onPress={() => actions.open(item.id)}
+            hitSlop={8}
+            class="min-h-7 flex-row items-center gap-2 self-stretch active:opacity-60"
+          >
+            <BaseText class="min-w-0 shrink truncate text-ios-caption font-label text-foreground">
+              {sourceLine(item)}
+            </BaseText>
+            <BaseText class="text-ios-caption font-label text-muted-foreground">
+              {clockTime(item.activityAt)}
+            </BaseText>
+          </BaseButton>
+          <RowMenu entries={menu}>
+            {item.format === 'text' ? (
+              <BaseButton
+                accessibilityLabel={headline}
+                onPress={() => actions.open(item.id)}
+                class="self-stretch active:opacity-85"
+              >
+                {body()}
+              </BaseButton>
+            ) : (
+              body()
+            )}
+          </RowMenu>
+          {awaiting && !inline ? (
+            <Row>
+              <Button
+                kind="tint"
+                size="sm"
+                icon={IconMessage}
+                label={t('notifications.answer')}
+                onPress={() => actions.open(item.id)}
+              />
+            </Row>
+          ) : item.reply && item.response ? (
+            <Text size="sm" tone="success">
+              {answerText(item.reply, item.response)}
+            </Text>
+          ) : null}
+          {item.earlierVersions > 0 ? (
+            <View class="-ml-3.5 self-start">
+              <Button
+                kind="subtle"
+                size="sm"
+                icon={IconPencil}
+                label={edited()}
+                onPress={() => actions.history(item.id)}
+              />
+            </View>
+          ) : null}
+        </View>
+      </View>
+    );
   return (
     <Stack gap="sm">
       <Row gap="sm">
@@ -921,18 +1028,7 @@ function Entry(props: {
           items={menu}
         />
       </Row>
-      <NotificationBody
-        shown={item}
-        answer={item.response}
-        editedAt={item.editedAt}
-        onSubmit={
-          awaiting && inline
-            ? actions.submit(item.id, item.replyRound)
-            : undefined
-        }
-        draft={draft}
-        onLinkPress={actions.openLink}
-      />
+      {body()}
       {awaiting && !inline ? (
         <Row>
           <Button
@@ -963,13 +1059,7 @@ function Entry(props: {
             kind="subtle"
             size="sm"
             icon={IconPencil}
-            label={
-              item.earlierVersions === 1
-                ? t('notifications.edited.one')
-                : t('notifications.edited.other', {
-                    count: String(item.earlierVersions),
-                  })
-            }
+            label={edited()}
             onPress={() => actions.history(item.id)}
           />
         ) : null}

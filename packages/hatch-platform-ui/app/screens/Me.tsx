@@ -6,7 +6,7 @@
  * `hatch.host.session.signOut` 1.4). It is the web's Settings: a page of
  * those this UI does not have yet opens on the web.
  */
-import { cleanup, effect, untracked } from 'nsh';
+import { View, cleanup, effect, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Avatar,
@@ -39,7 +39,9 @@ import {
   createNavStack,
   signal,
 } from '@hatch/ui';
+import { deskPhone } from '@hatch/ui/surfaces';
 import type { SettingsPage } from '../core/links';
+import { Wordmark } from './Wordmark';
 import { oneAtATime } from '../core/promises';
 import type { MessageMode } from '../core/account';
 import type { HostConsents } from '../host/api';
@@ -297,7 +299,12 @@ function Overview(props: {
 
   const findButton = titleSearch();
   return (
-    <Page title={t('me.title')} width="narrow" actions={findButton()}>
+    <Page
+      title={t('me.title')}
+      description={deskPhone ? address : undefined}
+      width="narrow"
+      actions={findButton()}
+    >
       <Stack gap="xl" align="stretch">
         <Row gap="md" align="center">
           <Avatar
@@ -459,6 +466,14 @@ function Overview(props: {
             {t('me.signOutInHost')}
           </Text>
         )}
+        {deskPhone ? (
+          <View class="gap-2 px-1 pt-4">
+            <Wordmark />
+            <Text size="sm" tone="muted">
+              {t('me.tagline')}
+            </Text>
+          </View>
+        ) : null}
       </Stack>
 
       {languages.dialog()}

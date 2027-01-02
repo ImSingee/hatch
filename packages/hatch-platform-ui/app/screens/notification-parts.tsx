@@ -4,10 +4,11 @@
  * title and text otherwise), its answer, and the words for its states, in
  * the user's language.
  */
-import { locale, untracked } from 'nsh';
+import { Text as BaseText, View, locale, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
 import { Card, Each, Heading, Stack, Text, memo } from '@hatch/ui';
+import { deskPhone } from '@hatch/ui/surfaces';
 import type { BadgeProps } from '@hatch/ui';
 import * as CardUi from '@hatch/ui/card';
 import type { CardLabels } from '@hatch/ui/card';
@@ -307,6 +308,8 @@ export function NotificationBody(props: {
   selectable?: boolean;
   /** What shows it has the frame. */
   bare?: boolean;
+  /** On a phone's stream: a person's message, as a chat shows one. */
+  bubble?: boolean;
 }) {
   const shown = props.shown;
   const draft = props.draft;
@@ -342,6 +345,13 @@ export function NotificationBody(props: {
     );
   }
   const text = shown.body ?? shown.text;
+  // The page has the title.
+  if (deskPhone && props.selectable && shown.title && text)
+    return (
+      <Card>
+        <Text selectable>{text}</Text>
+      </Card>
+    );
   const words = (
     <Stack gap="xs">
       <Heading level={4}>{notificationHeadline(shown)}</Heading>
@@ -352,6 +362,31 @@ export function NotificationBody(props: {
       ) : null}
     </Stack>
   );
+  if (deskPhone && props.bubble !== undefined)
+    return (
+      <View
+        class={
+          props.bubble
+            ? 'gap-0.5 self-start rounded-(--radius-xl) rounded-bl-(--radius-xs) bg-muted px-3.5 py-2.5'
+            : 'gap-1.5 self-stretch rounded-(--radius-lg) border border-hairline bg-card p-3.5'
+        }
+      >
+        <BaseText
+          class={
+            props.bubble
+              ? 'text-body-lg font-body text-foreground'
+              : 'text-ios-body font-heading text-foreground'
+          }
+        >
+          {notificationHeadline(shown)}
+        </BaseText>
+        {text ? (
+          <BaseText class="line-clamp-4 text-control font-body text-muted-foreground">
+            {text}
+          </BaseText>
+        ) : null}
+      </View>
+    );
   return props.bare ? words : <Card>{words}</Card>;
 }
 

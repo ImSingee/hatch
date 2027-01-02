@@ -10,7 +10,7 @@ import {
 import type { JSX, ListRef } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { Each, If } from '../core/control';
-import { byLook, mobileLook } from '../core/env';
+import { byLook, deskPhone, mobileLook } from '../core/env';
 import { CHAT_FOLLOW_THRESHOLD } from '../core/metrics';
 import { heldLoad } from '../display/List';
 import { Spinner } from '../display/Spinner';
@@ -305,6 +305,12 @@ const ON_ACCENT = {
  * accent, with one tight corner toward its sender's side (iMessage and
  * Material alike). `glyph` and `focus` are for the button in it. */
 const BUBBLE = byLook({
+  phone: {
+    shape:
+      'rounded-(--radius-xl) rounded-br-(--radius-xs) px-4 py-3 bg-primary',
+    text: 'text-body-lg font-body text-primary-foreground',
+    ...ON_ACCENT,
+  },
   web: {
     shape: 'rounded-(--radius-lg) px-3.5 py-2 bg-surface-bubble',
     text: 'text-body text-foreground',
@@ -336,6 +342,12 @@ const BUBBLE = byLook({
     ...ON_ACCENT,
   },
 });
+
+/** On the Desk's phone pages the Agent answers in a white bubble, its tight
+ * corner toward the Agent's side. */
+const REPLY_BUBBLE = deskPhone
+  ? 'max-w-[94%] self-start rounded-(--radius-xl) rounded-bl-(--radius-xs) bg-card px-4 py-3'
+  : 'self-stretch';
 
 /** The Agent's reply reads as the page's own text, in the look's body
  * size. */
@@ -370,22 +382,24 @@ export function ChatMessage(props: ChatMessageProps): JSX.Element {
       when={props.role === 'user'}
       else={
         <View class="self-stretch items-start gap-2">
-          <ChatMarkdown
-            class="self-stretch"
-            markdown={props.text}
-            root={REPLY.root}
-            streaming={props.streaming === true}
-            selectable
-            streamingCaret={
-              props.streaming ? (
-                <View
-                  class="ml-1 size-2.5 rounded-full bg-muted-foreground animate-pulse motion-reduce:animate-none"
-                  importantForAccessibility="no-hide-descendants"
-                />
-              ) : undefined
-            }
-            onLinkPress={props.onLinkPress}
-          />
+          <View class={REPLY_BUBBLE}>
+            <ChatMarkdown
+              class="self-stretch"
+              markdown={props.text}
+              root={REPLY.root}
+              streaming={props.streaming === true}
+              selectable
+              streamingCaret={
+                props.streaming ? (
+                  <View
+                    class="ml-1 size-2.5 rounded-full bg-muted-foreground animate-pulse motion-reduce:animate-none"
+                    importantForAccessibility="no-hide-descendants"
+                  />
+                ) : undefined
+              }
+              onLinkPress={props.onLinkPress}
+            />
+          </View>
           {props.children}
           <Meta text={props.meta} />
         </View>
@@ -435,7 +449,10 @@ function Folded(props: {
   const closed = () => props.fold !== undefined && !props.fold.open;
   return (
     <>
-      <View class={`max-w-[80%] ${BUBBLE.shape}`} selectable>
+      <View
+        class={`${deskPhone ? 'max-w-[88%]' : 'max-w-[80%]'} ${BUBBLE.shape}`}
+        selectable
+      >
         <View class={closed() ? 'max-h-45 overflow-hidden' : ''}>
           <View
             // Its own height, whatever of it shows.

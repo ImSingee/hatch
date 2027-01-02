@@ -247,7 +247,7 @@ async function openAccount(
   });
   await app.waitFor('label:Me');
   await app.host.send('hatch.host.link.open', { path: '/settings/account' });
-  await app.waitFor('text:Active sessions');
+  await app.waitFor('text:/^Active sessions$/i');
   return app;
 }
 
@@ -279,7 +279,7 @@ async function openInBrowser(
       },
     },
   });
-  await app.waitFor('text:Active sessions');
+  await app.waitFor('text:/^Active sessions$/i');
   return app;
 }
 

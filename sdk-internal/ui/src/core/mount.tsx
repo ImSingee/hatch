@@ -5,7 +5,7 @@ import { AlertDialogHost } from '../feedback/Dialog';
 import { ToastRegion } from '../feedback/Toast';
 import builtInTheme from '../theme.json';
 import { If } from './control';
-import { look } from './env';
+import { deskPhone, look } from './env';
 import { followLanguage } from './language';
 import { toastsOnPage } from './overlay';
 import { platformTheme } from './platform';
@@ -44,7 +44,7 @@ let shownTheme: EngineTheme = builtInTheme;
 /** Sets `theme` with the platform's font where it names none of its own, and
  * with the colours of the themes kept for parts of the UI. */
 function applyTheme(theme: EngineTheme): void {
-  const { cssVars } = platformTheme(theme, look);
+  const { cssVars } = platformTheme(theme, look, deskPhone);
   setTheme({
     cssVars: { ...cssVars, light: { ...cssVars.light, ...scopedTokens() } },
   });

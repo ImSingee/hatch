@@ -7,15 +7,22 @@ import { Text, View, signal } from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { BODY } from './Text';
+import { deskPhone, largeText } from '../core/env';
 import { FOCUS_RING } from '../core/styles';
 import type { MenuEntry } from '../feedback/Menu';
-import { Avatar } from './Display';
+import { Glyph } from '../icons/Icon';
+import { IconPlus } from '../icons/icons.gen';
+import { DrawnAvatar } from './Display';
 import { RowMenu } from './RowActions';
 
 /** The narrowest a tile gets, in points, unless the grid is narrower. */
 const MIN_TILE_WIDTH = 88;
+/** The same on the Desk's phone pages, whose labels are one line; wider for
+ * large text. */
+const PHONE_TILE_WIDTH = 76;
+const PHONE_TILE_WIDTH_LARGE = 104;
 /** The space between tiles: 16 points across, 8 down. */
-const COLUMN_GAP = 16;
+const COLUMN_GAP = deskPhone ? 8 : 16;
 
 /** An icon tile's picture: the image at `src`, else the first letter of
  * `name` on a colour picked by `colorKey` (pass an id, so it stays when
@@ -42,31 +49,86 @@ export type IconTileProps = {
   disabled?: boolean;
 };
 
+/** An App's tile in the platform UI. */
+export type StatusTileProps = IconTileProps & {
+  /** What a mark on the icon says; read after the name. */
+  status?: string;
+};
+
+/** A tile on the looks, and on the Desk's phone pages. */
+const TILE = deskPhone
+  ? {
+      button: 'gap-1.75 rounded-(--radius-md) pb-3',
+      label: 'text-ios-caption font-label truncate',
+      maxScale: 1.3,
+    }
+  : {
+      button: 'gap-1.5 rounded-(--radius-md) px-1 py-2',
+      label: `${BODY.caption} line-clamp-2`,
+      maxScale: undefined,
+    };
+
 /** One tile of an `IconTileGrid`. */
 export function IconTile(props: IconTileProps): JSX.Element {
+  return StatusTile(props);
+}
+
+/** An `IconTile` whose icon may carry a mark with a meaning. Internal: the
+ * platform UI's. */
+export function StatusTile(props: StatusTileProps): JSX.Element {
   return (
     <RowMenu entries={props.menu ?? []} disabled={props.disabled}>
       <BaseButton
         onPress={() => props.onPress?.()}
         disabled={props.disabled}
-        accessibilityLabel={props.label}
-        class={`min-w-0 items-center gap-1.5 rounded-(--radius-md) px-1 py-2 active:opacity-60 disabled:opacity-50 ${FOCUS_RING}`}
+        accessibilityLabel={
+          props.status ? `${props.label}, ${props.status}` : props.label
+        }
+        class={`min-w-0 items-center ${TILE.button} active:opacity-60 disabled:opacity-50 ${FOCUS_RING}`}
       >
-        <Avatar
+        <DrawnAvatar
           name={props.icon.name}
           src={props.icon.src}
           colorKey={props.icon.colorKey}
           shape="tile"
-          size="xl"
+          size={deskPhone ? '2xl' : 'xl'}
           decorative
         />
         <Text
-          class={`${BODY.caption} line-clamp-2 self-stretch text-center text-foreground`}
+          maxFontSizeMultiplier={TILE.maxScale}
+          class={`${TILE.label} self-stretch text-center text-foreground`}
         >
           {props.label}
         </Text>
       </BaseButton>
     </RowMenu>
+  );
+}
+
+/** The last tile of a grid on the Desk's phone pages: a dashed outline that
+ * adds one. Internal: the platform UI's. */
+export function AddIconTile(props: {
+  label: string;
+  /** What it adds, for screen readers. */
+  name: string;
+  onPress: () => void;
+}): JSX.Element {
+  return (
+    <BaseButton
+      onPress={() => props.onPress()}
+      accessibilityLabel={props.name}
+      class={`min-w-0 items-center ${TILE.button} active:opacity-60 ${FOCUS_RING}`}
+    >
+      <View class="size-15 items-center justify-center rounded-(--radius-tile) border-2 border-dashed border-control-border">
+        <Glyph icon={IconPlus} size="lg" color="muted-foreground" />
+      </View>
+      <Text
+        maxFontSizeMultiplier={TILE.maxScale}
+        class={`${TILE.label} self-stretch text-center text-muted-foreground`}
+      >
+        {props.label}
+      </Text>
+    </BaseButton>
   );
 }
 
@@ -91,14 +153,22 @@ export function iconTileColumns(width: number, minTile: number): number {
 export function IconTileGrid(props: IconTileGridProps): JSX.Element {
   const width = signal(0);
   const columns = () =>
-    iconTileColumns(width(), props.minTileWidth ?? MIN_TILE_WIDTH);
+    iconTileColumns(
+      width(),
+      props.minTileWidth ??
+        (deskPhone
+          ? largeText()
+            ? PHONE_TILE_WIDTH_LARGE
+            : PHONE_TILE_WIDTH
+          : MIN_TILE_WIDTH),
+    );
   return (
     <View
       class="self-stretch"
       onLayout={(event) => width.set(event.bounds.size.width)}
     >
       <View
-        class="grid self-stretch gap-x-4 gap-y-2"
+        class={`grid self-stretch ${deskPhone ? 'gap-2' : 'gap-x-4 gap-y-2'}`}
         style={{ gridTemplateColumns: `repeat(${columns()}, minmax(0, 1fr))` }}
       >
         {props.children}

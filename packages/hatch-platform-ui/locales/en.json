@@ -88,7 +88,8 @@
       "edit": "Edit pin",
       "editFailed": "Could not save the pin",
       "againTitle": "Pin once more",
-      "againDescription": "An App can have several pins, each with a name and a page of its own."
+      "againDescription": "An App can have several pins, each with a name and a page of its own.",
+      "addShort": "Add"
     },
     "welcome": {
       "title": "Welcome to Hatch",
@@ -125,7 +126,8 @@
       "hours": "%{count}h",
       "minutes": "%{count}m",
       "seconds": "%{count}s"
-    }
+    },
+    "home": "Home"
   },
   "dashboards": {
     "title": "Dashboards",
@@ -230,7 +232,16 @@
     "renameFailed": "Could not rename the chat",
     "deleteFailed": "Could not delete the chat",
     "deleteUnsupported": "This instance can't delete chats. Update it, then try again.",
-    "createFailed": "Could not start a chat"
+    "createFailed": "Could not start a chat",
+    "start": {
+      "title": "What should we make?",
+      "lead": "Describe an App, a fix or a half-formed idea."
+    },
+    "count": {
+      "one": "1 chat",
+      "other": "%{count} chats"
+    },
+    "countMore": "%{count}+ chats"
   },
   "newChat": {
     "title": "What do you want to build?",
@@ -597,7 +608,10 @@
     "unpinAll": "Remove its %{count} pins",
     "pinDone": "Pinned to the Desk",
     "unpinDone": "Unpinned",
-    "askAgent": "Continue with the Agent"
+    "askAgent": "Continue with the Agent",
+    "alphabet": "A–Z",
+    "recent": "Recent",
+    "more": "More"
   },
   "notifications": {
     "title": "Notifications",
@@ -956,7 +970,8 @@
     "account": "Account",
     "accountDescription": "Your name, picture, password and sign-in methods",
     "space": "Space",
-    "status": "Status"
+    "status": "Status",
+    "tagline": "Small software, grown on your own server."
   },
   "menuBar": {
     "title": "Menu bar",
@@ -1449,7 +1464,16 @@
     "removeFailed": "Could not remove the instance",
     "choose": "Choose an instance",
     "chooseFailed": "Could not show your instances",
-    "signedOutDescription": "Choose an instance to sign in to."
+    "signedOutDescription": "Choose an instance to sign in to.",
+    "step": {
+      "address": "Enter your Hatch address",
+      "approve": "Approve this phone in your browser",
+      "done": "Come back, and you’re in"
+    },
+    "welcome": {
+      "title": "Your own software, in your pocket.",
+      "lead": "Hatch runs on your server. Point this phone at it and approve the sign-in from your browser."
+    }
   },
   "webPage": {
     "title": "Page on the web",

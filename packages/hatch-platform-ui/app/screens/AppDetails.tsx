@@ -16,6 +16,7 @@ import {
   Button,
   Card,
   EmptyState,
+  Heading,
   IconAlertTriangle,
   IconArchive,
   IconButton,
@@ -37,6 +38,8 @@ import {
   Stack,
   Text,
 } from '@hatch/ui';
+import { deskPhone } from '@hatch/ui/surfaces';
+import type { JSX } from 'nsh';
 import { managePath } from '../core/links';
 import type { AppPartPlace } from '../core/links';
 import type { AppSummary } from '../core/apps';
@@ -48,7 +51,7 @@ import {
   AppDatabasePart,
   AppStoragePart,
 } from './app-backend';
-import { AppFacts, AppIcon } from './app-basics';
+import { AppFacts, AppIcon, appStatusText } from './app-basics';
 import { AppHomeActions } from './app-home-actions';
 import { AppPartsList } from './app-parts-list';
 import { AppShortcutPart } from './app-shortcut';
@@ -107,6 +110,8 @@ export function AppDetails(props: {
   return (
     <Page
       title={app()?.name ?? t('appDetails.title')}
+      // The App's icon and name are its heading there.
+      hideTitle={deskPhone && app() !== null}
       width="narrow"
       onRefresh={refresh}
       actions={
@@ -197,27 +202,42 @@ export function AppDetails(props: {
                 decorative
               />
               <Stack gap="xs" grow>
-                <Text size="lg" weight="strong">
-                  {current().name}
-                </Text>
+                {deskPhone ? (
+                  <Heading level={1}>{current().name}</Heading>
+                ) : (
+                  <Text size="lg" weight="strong">
+                    {current().name}
+                  </Text>
+                )}
                 <Text size="sm" tone="muted">
                   {current().description || t('appDetails.noDescription')}
                 </Text>
                 {/* An archived App's too: no list shows it, and only this page
                     can take it off. */}
-                <If when={pinned()}>
-                  <Row gap="xs">
-                    <Badge label={t('appDetails.pinned')} tone="accent" />
+                <If when={pinned() || deskPhone}>
+                  <Row gap="xs" wrap>
+                    {deskPhone ? (
+                      <Badge
+                        label={appStatusText(current().status)}
+                        tone={current().live ? 'success' : 'neutral'}
+                        dot
+                      />
+                    ) : null}
+                    <If when={pinned()}>
+                      <Badge label={t('appDetails.pinned')} tone="accent" />
+                    </If>
                   </Row>
                 </If>
               </Stack>
             </Row>
-            <Row gap="sm" wrap>
+            <ActionRow>
               <If when={current().hasPage || !current().live}>
                 <Button
                   label={t('apps.open')}
                   icon={IconPlayerPlay}
                   kind="primary"
+                  size={deskPhone ? 'lg' : undefined}
+                  fullWidth={deskPhone}
                   disabled={current().status === 'archived'}
                   onPress={() => props.onOpen(current())}
                 />
@@ -225,9 +245,10 @@ export function AppDetails(props: {
               <Button
                 label={t('appDetails.editWithAgent')}
                 icon={IconSparkles}
+                fullWidth={deskPhone}
                 onPress={agent}
               />
-            </Row>
+            </ActionRow>
             <If when={failed()}>
               {(error) => (
                 <RetryNote
@@ -337,5 +358,19 @@ export function AppDetails(props: {
         )}
       </If>
     </Page>
+  );
+}
+
+/** What is done with the App: one under the other on a phone, each as wide
+ * as the page. */
+function ActionRow(props: { children: JSX.Element }) {
+  return deskPhone ? (
+    <Stack gap="sm" align="stretch">
+      {props.children}
+    </Stack>
+  ) : (
+    <Row gap="sm" wrap>
+      {props.children}
+    </Row>
   );
 }

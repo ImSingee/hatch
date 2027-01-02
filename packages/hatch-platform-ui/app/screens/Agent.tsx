@@ -4,7 +4,17 @@
  * menu), beside the open chat on wide panes, before it on narrow ones
  * (`ListDetailPage`).
  */
-import { Storage, cleanup, computed, effect, locale, untracked } from 'nsh';
+import {
+  Storage,
+  Text,
+  View,
+  cleanup,
+  computed,
+  effect,
+  locale,
+  untracked,
+} from 'nsh';
+import { Button as BaseButton } from 'nsh/base';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
@@ -15,6 +25,7 @@ import {
   IconMessages,
   IconPencil,
   IconPlus,
+  IconSearch,
   IconTrash,
   IconButton,
   ListDetailPage,
@@ -23,7 +34,13 @@ import {
   onScreen,
   signal,
 } from '@hatch/ui';
-import { SectionsContext } from '@hatch/ui/surfaces';
+import {
+  Glyph,
+  ListBodyContext,
+  PlainRowsContext,
+  SectionsContext,
+  deskPhone,
+} from '@hatch/ui/surfaces';
 import { DeskModeContext } from './desk-mode';
 import { AgentWindow } from './desk/AgentWindow';
 import { OnDesk } from './OnDesk';
@@ -569,6 +586,8 @@ export function Agent(props: {
       unread: row.id !== selected() && isUnread(read(), row),
     }));
 
+  /** On a phone the search field shows when it is asked for. */
+  const searching = signal(false);
   const findButton = titleSearch();
   const sections = SectionsContext();
   const opener = () => {
@@ -604,17 +623,29 @@ export function Agent(props: {
       )}
     />
   );
-  const inPage = () => (
+  const page = () => (
     <ListDetailPage
       title={t('agent.title')}
       actions={
         <>
           {findButton()}
-          <IconButton
-            icon={IconPlus}
-            label={t('agent.newChat')}
-            onPress={() => create()}
-          />
+          {deskPhone ? (
+            <IconButton
+              icon={IconSearch}
+              label={t('agent.search')}
+              selected={searching()}
+              onPress={() => {
+                if (untracked(searching)) searchFor('');
+                searching.set(!untracked(searching));
+              }}
+            />
+          ) : (
+            <IconButton
+              icon={IconPlus}
+              label={t('agent.newChat')}
+              onPress={() => create()}
+            />
+          )}
         </>
       }
       items={rows()}
@@ -742,6 +773,32 @@ export function Agent(props: {
       )}
     />
   );
+  /** On a phone: the card that starts a chat, then the chats by day on the
+   * ground itself. */
+  const inPage = () =>
+    deskPhone ? (
+      <ListBodyContext.Provider
+        value={{
+          eyebrow: () => {
+            const { sessions, nextCursor } = list();
+            return sessions.length === 0
+              ? undefined
+              : nextCursor !== null
+                ? t('agent.countMore', { count: sessions.length })
+                : sessions.length === 1
+                  ? t('agent.count.one')
+                  : t('agent.count.other', { count: sessions.length });
+          },
+          top: () => <StartCard onPress={() => create()} />,
+          noSearch: () => !searching(),
+          onRefresh: refresh,
+        }}
+      >
+        <PlainRowsContext.Provider value>{page()}</PlainRowsContext.Provider>
+      </ListBodyContext.Provider>
+    ) : (
+      page()
+    );
   return (
     <>
       <OnDesk desk={inWindow} else={inPage} />
@@ -772,5 +829,28 @@ export function Agent(props: {
         />
       </Dialog>
     </>
+  );
+}
+
+/** Starts a chat, over the list of a phone. */
+function StartCard(props: { onPress: () => void }) {
+  return (
+    <BaseButton
+      accessibilityLabel={t('agent.newChat')}
+      onPress={props.onPress}
+      class="flex-row items-center gap-4 self-stretch rounded-(--radius-window) bg-card p-4.5 shadow-dock active:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+    >
+      <View class="min-w-0 flex-1 gap-1">
+        <Text class="text-ios-title-2 font-heading text-foreground">
+          {t('agent.start.title')}
+        </Text>
+        <Text class="text-control font-body text-muted-foreground">
+          {t('agent.start.lead')}
+        </Text>
+      </View>
+      <View class="size-11 items-center justify-center rounded-full bg-primary">
+        <Glyph icon={IconPlus} size="lg" color="primary-foreground" />
+      </View>
+    </BaseButton>
   );
 }

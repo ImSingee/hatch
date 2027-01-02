@@ -233,7 +233,11 @@ test('lists the chats under the day they changed', async () => {
     name(daysAgo(400), { month: 'long', day: 'numeric', year: 'numeric' }),
     'Chat 4',
   ];
-  expect(app.texts().filter((text) => wanted.includes(text))).toEqual(wanted);
+  // A phone's group labels are small capitals.
+  const shown = wanted.map((text) =>
+    text.startsWith('Chat') ? text : text.toUpperCase(),
+  );
+  expect(app.texts().filter((text) => shown.includes(text))).toEqual(shown);
 });
 
 test('searches the chats that are not listed yet too', async () => {

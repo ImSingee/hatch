@@ -183,7 +183,7 @@ async function openProviders(
   });
   await app.waitFor('label:Me');
   await app.host.send('hatch.host.link.open', { path: '/settings/providers' });
-  await app.waitFor('text:Router');
+  await app.waitFor('text:/^Router$/i');
   return app;
 }
 

@@ -26,7 +26,11 @@ import type { StackInsets } from '../core/env';
 import { ShellScopeContext, normalizeRoute } from '../core/shell';
 import type { RoutePath } from '../core/shell';
 import { claimBack } from './back';
-import { PageNavContext, StackOriginContext } from './nav-context';
+import {
+  CoversBarContext,
+  PageNavContext,
+  StackOriginContext,
+} from './nav-context';
 
 export type { NavStackState };
 
@@ -141,6 +145,8 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
     () => scope.active() && props.stack.routes().length > 1,
     () => props.stack.pop(),
   );
+
+  CoversBarContext()?.(() => scope.active() && props.stack.routes().length > 1);
 
   const origin = StackOriginContext();
   // Whatever took the pages away: their button, a gesture, the system's or

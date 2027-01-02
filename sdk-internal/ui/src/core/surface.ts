@@ -15,3 +15,6 @@ export const SURFACE_FILL: Record<Surface, string> = {
   card: 'bg-card',
   muted: 'bg-muted',
 };
+
+/** True among the tools of a `Composer`. */
+export const ComposerToolsContext = context<boolean>(false);

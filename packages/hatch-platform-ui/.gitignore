@@ -2,6 +2,8 @@
 /.hatch/
 /nsh.json
 /app/tsconfig.json
+# The Desk's faces on phones, from `@expo-google-fonts/nunito`.
+/app/fonts/
 # The dev harness's instance and session token (scripts/dev-sign-in.ts).
 /app/dev/instance.gen.ts
 # The push the dev harness opens at launch (scripts/dev-push-opened.ts).

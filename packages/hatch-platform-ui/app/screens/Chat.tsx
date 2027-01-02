@@ -6,10 +6,12 @@
  * `detailScroll={false}`).
  */
 import { Image, View, effect, signal, untracked } from 'nsh';
+import { Button as BaseButton } from 'nsh/base';
 import { t } from 'nsh/i18n';
 import {
   AskCard,
   AttachmentStrip,
+  Avatar,
   Button,
   ChatMessage,
   ChatThread,
@@ -22,10 +24,11 @@ import {
   List,
   ListItem,
   Row,
+  Stack,
   Text,
 } from '@hatch/ui';
 import type { Attachment } from '@hatch/ui';
-import { markdownAsCopied } from '@hatch/ui/surfaces';
+import { markdownAsCopied, deskPhone } from '@hatch/ui/surfaces';
 import type { AppTarget } from '../core/apps';
 import type { ChatItem, NoticeKind } from '../core/transcript';
 import type { WorkItem } from '../core/work';
@@ -261,26 +264,59 @@ export function Chat(props: {
           )}
           key={(app) => app.id}
         >
-          {(app) => (
-            <List>
-              <ListItem
-                title={app().name}
-                description={t('chat.workedOnHere')}
-                avatar={{
-                  name: app().name,
-                  src:
-                    (app().iconPath &&
-                      mentionApps.icons()[app().iconPath ?? '']) ||
-                    undefined,
-                  shape: 'tile',
-                  colorKey: app().id,
-                }}
+          {(app) =>
+            deskPhone ? (
+              <BaseButton
+                class="flex-row items-center gap-3 self-stretch rounded-(--radius-xl) bg-card px-3 py-3 shadow-card active:bg-muted"
                 onPress={() =>
                   props.openApp({ appId, slug: app().slug, route: '' })
                 }
-              />
-            </List>
-          )}
+              >
+                <Avatar
+                  name={app().name}
+                  src={
+                    (app().iconPath &&
+                      mentionApps.icons()[app().iconPath ?? '']) ||
+                    undefined
+                  }
+                  colorKey={app().id}
+                  shape="tile"
+                  size="lg"
+                  decorative
+                />
+                <Stack gap="none" grow>
+                  <Text weight="strong">{app().name}</Text>
+                  <Text size="sm" tone="muted">
+                    {t('chat.workedOnHere')}
+                  </Text>
+                </Stack>
+                <View class="pr-1.5">
+                  <Text tone="accent" weight="strong">
+                    {t('apps.open')}
+                  </Text>
+                </View>
+              </BaseButton>
+            ) : (
+              <List>
+                <ListItem
+                  title={app().name}
+                  description={t('chat.workedOnHere')}
+                  avatar={{
+                    name: app().name,
+                    src:
+                      (app().iconPath &&
+                        mentionApps.icons()[app().iconPath ?? '']) ||
+                      undefined,
+                    shape: 'tile',
+                    colorKey: app().id,
+                  }}
+                  onPress={() =>
+                    props.openApp({ appId, slug: app().slug, route: '' })
+                  }
+                />
+              </List>
+            )
+          }
         </Each>
       );
     }

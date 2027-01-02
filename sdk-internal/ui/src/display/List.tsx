@@ -10,8 +10,16 @@ import {
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { Each, If } from '../core/control';
-import { UNNAMED_LIST, byLook, largeText, look, mobileLook } from '../core/env';
+import {
+  UNNAMED_LIST,
+  byLook,
+  deskPhone,
+  largeText,
+  look,
+  mobileLook,
+} from '../core/env';
 import { label } from '../core/labels';
+import { PlainRowsContext } from '../core/list-top';
 import { SurfaceContext } from '../core/surface';
 import { FOCUS_RING_INSET, TONE_FILL } from '../core/styles';
 import type { Action, IconData, Tone } from '../core/types';
@@ -24,7 +32,7 @@ import type { BadgeProps } from './Display';
 import { RowMenu, SwipeRow, rowActionEntries } from './RowActions';
 import type { RowAction, SwipeState } from './RowActions';
 import { Spinner } from './Spinner';
-import { HeadingText } from './Text';
+import { HeadingText, SECTION_LABEL } from './Text';
 
 export type { RowAction };
 
@@ -69,6 +77,13 @@ export type ListProps<T> = {
  * platform's corner.
  */
 const FRAME = byLook({
+  phone: {
+    title: `px-1 ${SECTION_LABEL}`,
+    sheet: 'self-stretch rounded-(--radius-lg) bg-card shadow-card',
+    // Each row draws the line under it; the last one's is clipped.
+    rows: 'self-stretch overflow-hidden rounded-(--radius-lg)',
+    empty: 'text-center text-control font-body text-muted-foreground',
+  },
   web: {
     title:
       'px-1 text-eyebrow font-heading uppercase tracking-eyebrow text-muted-foreground',
@@ -111,6 +126,12 @@ const FRAME = byLook({
  * of a group. On iOS rows draw the separator under them, which goes off the
  * last. */
 const GROUPED = byLook({
+  phone: {
+    sheet: 'overflow-hidden bg-card',
+    first: 'rounded-t-(--radius-lg)',
+    last: 'rounded-b-(--radius-lg)',
+    lastRow: '-mb-px',
+  },
   web: {
     sheet: 'overflow-hidden border-x border-t border-hairline bg-card',
     first: 'rounded-t-(--radius-lg)',
@@ -142,6 +163,7 @@ const GROUPED = byLook({
  * their own (each row is made in a cell of its own there, so a row cannot
  * tell it is the first). */
 const PAGED_SEPARATOR = byLook({
+  phone: false,
   web: true,
   ios: false,
   android: false,
@@ -215,7 +237,27 @@ type Place = {
   last: boolean;
   /** The list's first group: no space goes over its heading. */
   top: boolean;
+  /** How many items the group has. */
+  count: number;
 };
+
+/** The heading of a group on the Desk's phone pages, with how many it has.
+ * Internal: the platform UI's. */
+export function CountedLabel(props: {
+  title: string;
+  count: number;
+}): JSX.Element {
+  return (
+    <View class="flex-row items-center gap-2.5 self-stretch px-1">
+      <HeadingText level={2} class={`flex-1 ${SECTION_LABEL}`}>
+        {props.title}
+      </HeadingText>
+      <Text class="text-ios-caption font-label text-muted-foreground">
+        {String(props.count)}
+      </Text>
+    </View>
+  );
+}
 
 /** `renderItem` for a grouped list: a row on its part of the group's sheet,
  * the first one under the heading. A row stays as the groups around it
@@ -225,6 +267,9 @@ function groupedRows<T>(props: ListProps<T>): (item: () => T) => JSX.Element {
   const places = computed(() => {
     const items = props.items ?? [];
     const headings = items.map((item) => props.group?.(item) ?? '');
+    const counts = new Map<string, number>();
+    for (const heading of headings)
+      counts.set(heading, (counts.get(heading) ?? 0) + 1);
     return new Map<unknown, Place>(
       items.map((item, index) => [
         keyOf(item),
@@ -233,24 +278,39 @@ function groupedRows<T>(props: ListProps<T>): (item: () => T) => JSX.Element {
           first: headings[index] !== headings[index - 1],
           last: headings[index] !== headings[index + 1],
           top: index === 0,
+          count: counts.get(headings[index]) ?? 0,
         },
       ]),
     );
   });
+  const plain = PlainRowsContext();
   return (item) => {
     const place = () => places().get(keyOf(item()));
     return (
       <View class="self-stretch">
         <If when={place()?.first === true && place()?.heading !== ''}>
-          <HeadingText
-            level={2}
-            class={`${FRAME.title} pb-2 ${place()?.top ? '' : 'pt-4'}`}
-          >
-            {place()?.heading}
-          </HeadingText>
+          {deskPhone ? (
+            <View class={`pb-2.5 ${place()?.top ? '' : 'pt-6'}`}>
+              <CountedLabel
+                title={place()?.heading ?? ''}
+                count={place()?.count ?? 0}
+              />
+            </View>
+          ) : (
+            <HeadingText
+              level={2}
+              class={`${FRAME.title} pb-2 ${place()?.top ? '' : 'pt-4'}`}
+            >
+              {place()?.heading}
+            </HeadingText>
+          )}
         </If>
         <View
-          class={`self-stretch ${GROUPED.sheet} ${place()?.first ? GROUPED.first : ''} ${place()?.last ? GROUPED.last : ''}`}
+          class={
+            plain
+              ? 'self-stretch'
+              : `self-stretch ${GROUPED.sheet} ${place()?.first ? GROUPED.first : ''} ${place()?.last ? GROUPED.last : ''}`
+          }
         >
           <View class={`self-stretch ${place()?.last ? GROUPED.lastRow : ''}`}>
             {untracked(() => props.renderItem?.(item))}
@@ -288,6 +348,7 @@ export function loadFirstPage(props: {
 /** Rows of related items on one sheet, divided by hairlines. */
 export function List<T>(props: ListProps<T>): JSX.Element {
   loadFirstPage(props);
+  const plain = PlainRowsContext();
   const grouped = untracked(() => props.group) !== undefined;
   const renderItem = grouped ? groupedRows(props) : null;
   const row = (item: () => T) => (renderItem ?? props.renderItem)?.(item);
@@ -345,16 +406,20 @@ export function List<T>(props: ListProps<T>): JSX.Element {
         accessibilityLabel={props.title}
         // The line for no items and the placeholders have the list's own.
         class={
-          grouped && !empty() && props.loading !== true
+          (grouped || plain) && !empty() && props.loading !== true
             ? 'self-stretch'
             : FRAME.sheet
         }
       >
         {/* The rows are made here, inside the surface they sit on: on iOS
             the list's own card, so their controls take the opposite fill. */}
-        {look === 'ios' ? (
+        {look === 'ios' || deskPhone ? (
           <SurfaceContext.Provider value="card">
-            <View class={grouped ? 'self-stretch' : FRAME.rows}>{rows()}</View>
+            <View class={grouped || plain ? 'self-stretch' : FRAME.rows}>
+              <View class={deskPhone && !grouped ? '-mb-px' : ''}>
+                {rows()}
+              </View>
+            </View>
           </SurfaceContext.Provider>
         ) : (
           rows()
@@ -692,6 +757,18 @@ const DESK_ROW = byLook<DeskRow | null>({
 
 /** A row's classes on iOS and Android. */
 const ROW = byLook({
+  phone: {
+    row: 'group flex-row items-stretch',
+    content: 'flex-1 flex-row items-center gap-3 pl-4',
+    press: 'active:bg-surface-hover',
+    tile: 'size-8.5 items-center justify-center rounded-(--radius-sm)',
+    body: 'min-h-15 flex-1 flex-row items-center gap-3 self-stretch pr-4',
+    text: 'gap-0.5 py-2.5',
+    title: 'text-ios-body font-label',
+    description: 'text-ios-footnote font-body text-muted-foreground',
+    value: 'my-2.5 ml-2 text-control font-strong text-muted-foreground',
+    chevron: true,
+  },
   web: null,
   ios: {
     row: 'group flex-row items-stretch',
@@ -722,11 +799,27 @@ const ROW = byLook({
   windows: null,
 });
 
+/** A row on the ground itself, in a list without a sheet
+ * (`PlainRowsContext`): the Desk's conversations. */
+const PLAIN_ROW = {
+  row: 'group flex-row items-stretch rounded-(--radius-md)',
+  content: 'flex-1 flex-row items-center gap-3 rounded-(--radius-md) pl-3',
+  press: 'active:bg-surface-hover',
+  tile: 'size-8.5 items-center justify-center rounded-(--radius-sm)',
+  body: 'min-h-12 flex-1 flex-row items-center gap-3 self-stretch pr-3',
+  text: 'gap-0.5 py-2.5',
+  title: 'text-control font-label',
+  description: 'text-ios-caption font-label text-muted-foreground',
+  value: 'my-2.5 ml-3 text-ios-caption font-label text-muted-foreground',
+  chevron: false,
+};
+
 /** `ListItem` on iOS and Android. */
 function PlatformListItem(
   props: ListItemProps & { swipe: SwipeState | null },
 ): JSX.Element {
-  const style = ROW as NonNullable<typeof ROW>;
+  const plain = PlainRowsContext();
+  const style = plain ? PLAIN_ROW : (ROW as NonNullable<typeof ROW>);
   const actionsOnText = () =>
     !props.onPress && (props.swipe?.accessibilityActions().length ?? 0) > 0;
   // A control and actions stay out of the row's own button.
@@ -824,6 +917,9 @@ function PlatformListItem(
       class={`${style.row} ${props.selected ? 'bg-primary-tint' : ''}`}
       classList={{ 'opacity-50': props.disabled === true }}
     >
+      {deskPhone && !plain ? (
+        <View class="pointer-events-none absolute bottom-0 left-4 right-0 h-px bg-hairline" />
+      ) : null}
       {props.onPress ? (
         <>
           {props.swipe ? (

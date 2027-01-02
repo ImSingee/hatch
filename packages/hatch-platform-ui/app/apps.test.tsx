@@ -937,7 +937,7 @@ test('puts the list and the App on either side of the fold the host reports', as
   // enough for two columns: one column still, not two across the fold.
   await app.host.send('hatch.host.window.changed', fold(100, 20));
   await app.setViewport(1100, 900);
-  await app.waitUntil(() => app.layout('label:Me')!.y > 700);
+  await app.waitUntil(() => !app.shows('label:Me'));
   expect(app.shows('text:Harvest log')).toBe(false);
   expect(attached(app, 's1').length).toBe(2);
   await app.setViewport(800, 900);
@@ -1000,7 +1000,9 @@ test('runs an App beside the sections with another App, and keeps it while there
   const front = app.layout(`id:${attached(app, 's2')[0]}`)!;
   expect(beside.x).toBeGreaterThan(front.x + front.width);
   expect(beside.hidden || front.hidden).toBe(false);
-  // Another section: the App beside stays.
+  // Another section, once the App that covers them is left: the App beside
+  // stays.
+  await app.press('label:Back');
   await app.press('label:Agent');
   await app.waitFor('text:No chats yet');
   expect(app.layout(`id:${attached(app, 's1')[0]}`)!.hidden).toBe(false);
@@ -1218,7 +1220,7 @@ test('gives the controls of an iPad window the corner, not a column', async () =
   await wide.press('label:Apps');
   await wide.waitFor('text:Harvest log');
   // The page beside the sidebar is nowhere near the controls.
-  expect(wide.layout('label:Search Apps')!.x).toBeLessThan(240 + 66);
+  expect(wide.layout('text:/^apps$/i >> nth=1')!.x).toBeLessThan(240 + 66);
 
   const sideways = await windowed(900, statusBarSideways);
   await sideways.waitFor('label:Apps');
@@ -1233,19 +1235,16 @@ test('gives the controls of an iPad window the corner, not a column', async () =
   const title = narrow.layout('text:Apps >> nth=0')!;
   expect(title.x).toBeLessThan(66);
   expect(title.y).toBeGreaterThanOrEqual(43);
-  expect(narrow.layout('label:Desk')!.x).toBeLessThan(66);
+  expect(narrow.layout('label:Home')!.x).toBeLessThan(66);
   // A page above it: its back button clears the controls.
   await narrow.press('text:Harvest log');
   await narrow.waitFor('label:Back');
   expect(narrow.layout('label:Back')!.x).toBeGreaterThanOrEqual(66);
-  // Its title moves over for them rather than being cut short, and is in
-  // the middle again where it fits.
-  const titleAt = () => narrow.layout('text:Harvest log >> nth=0')!;
-  const { x, width } = titleAt();
-  expect(Math.abs(x + width / 2 - 300)).toBeLessThan(1);
-  await narrow.setViewport(360, 950);
-  await narrow.waitUntil(() => titleAt().x + titleAt().width / 2 > 180);
-  expect(titleAt().width).toBe(width);
+  // Its title is after the button.
+  const back = narrow.layout('label:Back')!;
+  expect(narrow.layout('text:Harvest log >> nth=0')!.x).toBeGreaterThanOrEqual(
+    back.x + back.width,
+  );
 });
 
 test('keeps the whole side clear where the inset is not the window controls', async () => {
@@ -1330,7 +1329,8 @@ test('keeps an App beside only while it shows there', async () => {
   });
   await app.waitFor('text:Harvest log stopped unexpectedly');
   listed = APPS.filter((listedApp) => listedApp.id !== 'a2');
-  await app.press('label:Refresh');
+  await app.press('label:More');
+  await app.press('text:Refresh');
   await app.waitUntil(() => !app.shows('label:Hide Harvest log'));
   failClose = false;
 });
@@ -1496,14 +1496,11 @@ test('shows no announcement over an open App, and shows it again on leaving the 
   const place = () => app.layout(`id:${attached(app, 's1')[0]}`);
   const before = place();
   await announce(app);
-  await app.press('label:Agent');
-  await app.waitFor(STRIP);
-  await app.press('label:Apps');
-  await app.waitUntil(() => !app.shows(STRIP));
+  await app.wait(300);
+  expect(app.shows(STRIP)).toBe(false);
   // The App has all the room it had, in the view it had.
   expect(place()).toEqual(before);
   expect(attached(app, 's1').length).toBe(1);
-  await app.press('label:Apps');
   await app.press('label:Back');
   await app.waitFor(STRIP);
   expect(app.shows('text:Harvest log')).toBe(true);
@@ -1531,11 +1528,12 @@ test('keeps an announcement in the part beside an App', async () => {
   expect(withIt - list()).toBe(strip.y + strip.height - 47);
 
   // The same for an App beside the sections.
-  await app.press('label:Desk');
+  await app.press('label:Home');
   await app.press('label:Apps');
   await app.longPress('text:Harvest log');
   await app.press('label:Open beside');
   await app.waitUntil(() => attached(app, 's2').length === 1);
+  await app.press('label:Back');
   await app.press('label:Agent');
   const beside = () => app.layout(`id:${attached(app, 's2')[0]}`)!;
   const place = beside();
@@ -1885,12 +1883,12 @@ test('reads the details of an App again when they are pulled down on a phone', a
     await app.host.send('hatch.host.link.open', {
       path: '/app/harvest-log/manage',
     });
-    await app.waitFor('text:Deployed');
+    await app.waitFor('text:Deployed >> nth=0');
     const reads = () =>
       app.requests().filter((request) => request.url.endsWith('/GetApp'))
         .length;
     const before = reads();
-    await app.drag('text:Deployed', { y: 300 });
+    await app.drag('text:Deployed >> nth=0', { y: 300 });
     await app.waitUntil(() => reads() > before);
   }
 });

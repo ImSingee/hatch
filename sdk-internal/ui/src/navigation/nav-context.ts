@@ -51,6 +51,13 @@ export const BottomChromeContext = context<() => string>(() => '');
  * section leaves the safe area to it, and the keyboard rises over it. */
 export const BarBelowContext = context<() => number>(() => 0);
 
+/** Where an `AppShell` hears of the pages that cover its bottom bar: on the
+ * Desk's phone pages one pushed over a section takes the bar's place. The
+ * function says whether one does, and is heard until its caller goes. */
+export const CoversBarContext = context<
+  ((covered: () => boolean) => void) | null
+>(null);
+
 /** Whether an `AppShell` shows its bottom tab bar, which toasts rise above. */
 export const bottomBarShown = signal(false);
 
@@ -89,3 +96,7 @@ export function toggleSidebar(): boolean {
   sidebar?.toggle();
   return sidebar !== undefined;
 }
+
+/** True beside a list (`ListDetailPage`): the page there names itself in its
+ * bar on the Desk's phone pages, as the list has the large title. */
+export const BesideListContext = context<boolean>(false);

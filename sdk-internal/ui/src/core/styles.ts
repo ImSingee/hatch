@@ -125,6 +125,8 @@ export function menuSides(): ReturnType<typeof sheetSides> {
  * material over the content (vibrancy), 24-point rows; Windows: Fluent's
  * flyout, 32-point rows. */
 export const POPUP = byLook({
+  phone:
+    'rounded-(--radius-xl) bg-popover py-2 shadow-window transition-all duration-150 ease-out',
   web: 'rounded-(--radius-lg) border border-hairline bg-popover p-1.5 shadow-dock transition-all duration-150 ease-out',
   ios: 'rounded-(--radius-md) bg-popover py-1 shadow-window transition-all duration-150 ease-out',
   android:
@@ -141,6 +143,8 @@ export const BACKDROP = 'bg-scrim';
 /** A row of a menu or a list box: 32 points, 44 on touch; 44 on iOS and
  * 48 on Android; 24 on macOS and 32 on Windows. */
 export const POPUP_ITEM = byLook({
+  phone:
+    'group min-h-12 flex-row items-center gap-3 px-5 py-2 text-body-lg font-strong text-popover-foreground focus:bg-surface-hover active:bg-surface-hover disabled:opacity-50',
   web: 'group min-h-8 flex-row items-center gap-2 rounded-(--radius-sm) px-2.5 py-1.5 text-body font-strong text-popover-foreground focus:bg-surface-hover hover:bg-surface-hover disabled:opacity-50 pointer-coarse:min-h-11',
   ios: 'group min-h-11 flex-row items-center gap-3 px-4 py-2 text-ios-body font-regular text-popover-foreground focus:bg-surface-hover active:bg-surface-pressed disabled:opacity-40',
   android:
@@ -153,6 +157,7 @@ export const POPUP_ITEM = byLook({
 
 /** The text of a popup row. */
 export const POPUP_ITEM_TEXT = byLook({
+  phone: 'text-body-lg font-strong',
   web: 'text-body font-strong',
   ios: 'text-ios-body font-regular',
   android: 'text-m3-label-lg font-medium',
@@ -162,6 +167,8 @@ export const POPUP_ITEM_TEXT = byLook({
 
 /** A group's label inside a popup. */
 export const POPUP_GROUP = byLook({
+  phone:
+    'px-5 pb-1 pt-2 text-eyebrow font-heading uppercase tracking-eyebrow text-muted-foreground',
   web: 'px-2.5 pb-1 pt-2 text-eyebrow font-heading uppercase tracking-eyebrow text-muted-foreground',
   ios: 'px-4 pb-1 pt-2 text-ios-footnote font-regular text-muted-foreground',
   android: 'px-3 pb-1 pt-2 text-m3-title-sm font-medium text-muted-foreground',

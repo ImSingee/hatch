@@ -57,6 +57,7 @@ const SIZE = byLook<Record<TextSize, string>>({
 });
 
 const WEIGHT = byLook<Record<TextWeight, string>>({
+  phone: { regular: 'font-body', strong: 'font-label', bold: 'font-heading' },
   web: { regular: 'font-body', strong: 'font-strong', bold: 'font-label' },
   ios: { regular: 'font-regular', strong: 'font-semibold', bold: 'font-bold' },
   android: {
@@ -206,6 +207,10 @@ export const TITLE = byLook({
     section: 'text-win-subtitle font-semibold tracking-normal',
   },
 });
+
+/** The small label over a group on the Desk's phone pages. Internal. */
+export const SECTION_LABEL =
+  'text-ios-footnote font-heading uppercase tracking-eyebrow text-muted-foreground';
 
 /** Body and secondary text components draw around content. Internal. */
 export const BODY = byLook({

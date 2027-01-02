@@ -11,6 +11,7 @@
 import {
   Scroll,
   Storage,
+  Text as BaseText,
   View,
   cleanup,
   effect,
@@ -20,6 +21,7 @@ import {
   untracked,
 } from 'nsh';
 import type { JSX } from 'nsh';
+import { Button as BaseButton } from 'nsh/base';
 import { t } from 'nsh/i18n';
 import {
   Button,
@@ -64,9 +66,19 @@ import {
   memo,
   onScreen,
   signal,
+  Avatar,
+  IconChevronRight,
 } from '@hatch/ui';
-import { ThemeScope, currentPane, nameWindow } from '@hatch/ui/surfaces';
-import type { MenuEntry } from '@hatch/ui';
+import {
+  AddIconTile,
+  ThemeScope,
+  currentPane,
+  deskPhone,
+  nameWindow,
+  Glyph,
+  RowMenu,
+} from '@hatch/ui/surfaces';
+import type { MenuEntry, IconTileIcon } from '@hatch/ui';
 import type { AppSummary, AppTarget } from '../core/apps';
 import { managePlace } from '../core/links';
 import type { TasksPage } from '../core/links';
@@ -286,6 +298,62 @@ function HostedWidget(props: { desk: DeskState; widget: DeskWidget }) {
 
 /** One widget's card: its name, its App, and what it shows. The card is
  * made for a placement and the way its App draws it; names follow reads. */
+/** A widget's head on a phone: its App's icon, its name, and the App it is
+ * from, which a press anywhere on it opens. Holding it offers a refresh of
+ * this widget alone. */
+function PhoneWidgetHead(props: {
+  name: string;
+  app: string;
+  icon: IconTileIcon;
+  refresh: (() => void) | null;
+  open: () => void;
+}) {
+  return (
+    <RowMenu
+      entries={[
+        {
+          label: t('desk.widget.open', { app: props.app }),
+          icon: IconExternalLink,
+          onSelect: props.open,
+        },
+        {
+          label: t('desk.widget.refresh', { name: props.name }),
+          icon: IconRefresh,
+          disabled: props.refresh === null,
+          onSelect: () => props.refresh?.(),
+        },
+      ]}
+    >
+      <BaseButton
+        class="min-h-9 flex-row items-center gap-2.5 self-stretch rounded-(--radius-sm) px-1.5 active:opacity-60"
+        accessibilityLabel={t('desk.widget.open', { app: props.app })}
+        onPress={() => props.open()}
+      >
+        <Avatar
+          name={props.icon.name}
+          src={props.icon.src}
+          colorKey={props.icon.colorKey}
+          shape="tile"
+          size="sm"
+          decorative
+        />
+        <BaseText
+          // oxlint-disable-next-line jsx-a11y/aria-role -- NSH's role for headings.
+          role="header"
+          accessibilityLevel={2}
+          class="min-w-0 flex-1 truncate text-control font-heading text-foreground"
+        >
+          {props.name}
+        </BaseText>
+        <BaseText class="min-w-0 max-w-[45%] truncate text-ios-footnote font-label text-muted-foreground">
+          {props.app}
+        </BaseText>
+        <Glyph icon={IconChevronRight} size="sm" color="muted-foreground" />
+      </BaseButton>
+    </RowMenu>
+  );
+}
+
 function WidgetCard(props: {
   desk: DeskState;
   ctx: Ctx;
@@ -381,6 +449,21 @@ function WidgetCard(props: {
         >
           {content()}
         </WidgetPanel>
+      ) : deskPhone ? (
+        <Card padding="sm" gap="sm">
+          <PhoneWidgetHead
+            name={name()}
+            app={appName()}
+            icon={{
+              name: appName(),
+              src: (iconPath() && desk.icons()[iconPath()!]) || undefined,
+              colorKey: widget.appId,
+            }}
+            refresh={state().supported && !state().busy ? refresh : null}
+            open={open}
+          />
+          {content()}
+        </Card>
       ) : (
         <Card
           title={name()}
@@ -490,13 +573,15 @@ function Pins(props: {
   );
   return (
     <Section
-      title={t('desk.pins.title')}
+      title={deskPhone ? t('apps.title') : t('desk.pins.title')}
       actions={
-        <IconButton
-          icon={IconPlus}
-          label={t('desk.pins.add')}
-          onPress={() => adding.set(true)}
-        />
+        deskPhone ? undefined : (
+          <IconButton
+            icon={IconPlus}
+            label={t('desk.pins.add')}
+            onPress={() => adding.set(true)}
+          />
+        )
       }
     >
       {desk.pinsFailed() && desk.pins() === null ? (
@@ -511,7 +596,7 @@ function Pins(props: {
         />
       ) : desk.pins() === null ? (
         <Skeleton lines={2} />
-      ) : (desk.pins() ?? []).length === 0 ? (
+      ) : (desk.pins() ?? []).length === 0 && !deskPhone ? (
         <EmptyState
           icon={IconPin}
           title={t('desk.pins.emptyTitle')}
@@ -596,6 +681,13 @@ function Pins(props: {
                   );
                 }}
               </Each>
+              {deskPhone ? (
+                <AddIconTile
+                  label={t('desk.pins.addShort')}
+                  name={t('desk.pins.add')}
+                  onPress={() => adding.set(true)}
+                />
+              ) : null}
             </IconTileGrid>
           )}
         </MovableTiles>
@@ -1122,6 +1214,36 @@ function DeskHome(props: {
       0,
       desk.dashboards().findIndex((entry) => entry.id === desk.current()?.id),
     );
+  /** The dashboards and what changes them. */
+  const dashboardItems = (): MenuEntry[] => [
+    ...desk.dashboards().map((entry) => ({
+      label: entry.name || t('desk.untitled'),
+      checked: entry.id === desk.current()?.id,
+      onSelect: () => desk.select(entry.id),
+    })),
+    'separator' as const,
+    {
+      label: t('dashboardEditor.edit'),
+      icon: IconPencil,
+      disabled: shown() === null,
+      onSelect: () => edit(false),
+    },
+    { label: t('dashboards.new'), icon: IconPlus, onSelect: make },
+    {
+      label: t('dashboards.manage'),
+      icon: IconSettings,
+      onSelect: props.manage,
+    },
+  ];
+  /** On a phone the dashboard's name is under its widgets, not by the title. */
+  const dashboardName = () => (
+    <Menu
+      label={desk.current()?.name || t('desk.untitled')}
+      trigger="button"
+      quiet
+      items={dashboardItems()}
+    />
+  );
   const today = () =>
     new Intl.DateTimeFormat(locale(), {
       weekday: 'long',
@@ -1183,10 +1305,12 @@ function DeskHome(props: {
         : Storage.removeItem(IN_COLUMN_KEY)
     ).catch(() => undefined);
   };
-  /** One widget a page, on a phone's width in a browser. The native clients
-   * keep the column. */
+  /** One widget a page, on a phone's width in a browser and in the phone
+   * apps. The desktop clients keep the column. */
   const pageable = () =>
-    platform.os === 'web' && breakpoint() === 'mobile' && places().length > 1;
+    (platform.os === 'web' || deskPhone) &&
+    breakpoint() === 'mobile' &&
+    places().length > 1;
   const paged = () => pageable() && column() === false;
   const pane = currentPane();
   /** Room for the column beside the widgets, and whether there ever was. */
@@ -1413,47 +1537,53 @@ function DeskHome(props: {
       actions={
         <>
           {findButton()}
-          <IconButton
-            icon={IconRefresh}
-            label={t('desk.refresh')}
-            onPress={refreshAll}
-          />
-          <Menu
-            label={seconds() > 0 ? intervalText(seconds()) : t('desk.interval')}
-            icon={IconClock}
-            items={desk.current() ? intervals() : []}
-          />
-          {desk.dashboards().length > 0 ? (
-            <Menu
-              label={desk.current()?.name || t('desk.untitled')}
-              trigger="button"
-              icon={IconDashboard}
-              items={[
-                ...desk.dashboards().map((entry) => ({
-                  label: entry.name || t('desk.untitled'),
-                  checked: entry.id === desk.current()?.id,
-                  onSelect: () => desk.select(entry.id),
-                })),
-                'separator' as const,
-                {
-                  label: t('dashboardEditor.edit'),
-                  icon: IconPencil,
-                  disabled: shown() === null,
-                  onSelect: () => edit(false),
-                },
-                {
-                  label: t('dashboards.new'),
-                  icon: IconPlus,
-                  onSelect: make,
-                },
-                {
-                  label: t('dashboards.manage'),
-                  icon: IconSettings,
-                  onSelect: props.manage,
-                },
-              ]}
-            />
-          ) : null}
+          {deskPhone ? (
+            <View class="rounded-full bg-card shadow-card">
+              <Menu
+                label={t('desk.refresh')}
+                icon={IconRefresh}
+                items={[
+                  {
+                    label: t('desk.refresh'),
+                    icon: IconRefresh,
+                    onSelect: () => void refreshAll(),
+                  },
+                  {
+                    label: t('desk.interval'),
+                    note:
+                      seconds() > 0
+                        ? intervalText(seconds())
+                        : t('desk.intervalOff'),
+                    disabled: desk.current() === null,
+                    items: intervals(),
+                  },
+                ]}
+              />
+            </View>
+          ) : (
+            <>
+              <IconButton
+                icon={IconRefresh}
+                label={t('desk.refresh')}
+                onPress={refreshAll}
+              />
+              <Menu
+                label={
+                  seconds() > 0 ? intervalText(seconds()) : t('desk.interval')
+                }
+                icon={IconClock}
+                items={desk.current() ? intervals() : []}
+              />
+              {desk.dashboards().length > 0 ? (
+                <Menu
+                  label={desk.current()?.name || t('desk.untitled')}
+                  trigger="button"
+                  icon={IconDashboard}
+                  items={dashboardItems()}
+                />
+              ) : null}
+            </>
+          )}
         </>
       }
     >
@@ -1584,6 +1714,7 @@ function DeskHome(props: {
                 ) : paged() ? (
                   <WidgetPages
                     places={places}
+                    start={deskPhone ? dashboardName : undefined}
                     showAll={() => showInColumn(true)}
                   >
                     {card}
@@ -1611,14 +1742,17 @@ function DeskHome(props: {
                     </Each>
                   </TileGrid>
                 )}
-                {pageable() && column() ? (
-                  <Row justify="end">
-                    <Button
-                      kind="subtle"
-                      size="sm"
-                      label={t('desk.pages.one')}
-                      onPress={() => showInColumn(false)}
-                    />
+                {(deskPhone && !paged()) || (pageable() && column()) ? (
+                  <Row justify={deskPhone ? 'between' : 'end'}>
+                    {deskPhone ? dashboardName() : null}
+                    {pageable() && column() ? (
+                      <Button
+                        kind="subtle"
+                        size="sm"
+                        label={t('desk.pages.one')}
+                        onPress={() => showInColumn(false)}
+                      />
+                    ) : null}
                   </Row>
                 ) : null}
                 {/* One row of dots at a time: the title's menu switches the

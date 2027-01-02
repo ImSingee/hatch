@@ -17,6 +17,7 @@ import type { JSX } from 'nsh';
 import { Button as BaseButton, ContextMenu } from 'nsh/base';
 import { Each, If } from '../core/control';
 import { byLook } from '../core/env';
+import { PlainRowsContext } from '../core/list-top';
 import { SURFACE_FILL, SurfaceContext } from '../core/surface';
 import { SWIPE_ACTION_WIDTH, SWIPE_FLING_VELOCITY } from '../core/metrics';
 import {
@@ -172,6 +173,7 @@ export function SwipeRow(props: {
 }): JSX.Element {
   // The content covers the actions with the fill the row sits on.
   const surface = SurfaceContext();
+  const plain = PlainRowsContext();
   // The App may replace the actions, or disable the row, while it shows.
   const count = computed(() => props.actions.length);
   const width = () => count() * SWIPE_ACTION_WIDTH;
@@ -239,7 +241,7 @@ export function SwipeRow(props: {
         </View>
       </If>
       <View
-        class={`self-stretch ${swipes() ? SURFACE_FILL[surface] : ''}`}
+        class={`self-stretch ${plain ? (shown() ? 'rounded-(--radius-md) bg-background' : '') : swipes() ? SURFACE_FILL[surface] : ''}`}
         style={{
           transform: swipes()
             ? [

@@ -1,7 +1,8 @@
 /**
  * Lays the platform UI's root out for NSH, as `prepareAppRoot` does for an
  * App: `@hatch/ui` from `sdk-internal/ui/src`, the generated `nsh.json`
- * (the grant below) and `app/tsconfig.json`. It also writes the dev
+ * (the grant below) and `app/tsconfig.json`, with the Desk's design on phones
+ * and its fonts. It also writes the dev
  * harness's `app/dev/instance.gen.ts` as signed out, and
  * `app/dev/push-opened.gen.ts`, `app/dev/link-open.gen.ts`,
  * `app/dev/fold.gen.ts` and `app/dev/announcements.gen.ts` empty, where there
@@ -12,6 +13,7 @@
  *   pnpm platform-ui:prepare
  */
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareAppRoot } from '../../../sdk-internal/ui/gallery/prepare.ts';
@@ -72,6 +74,37 @@ export const NO_ANNOUNCEMENTS = `// Written by scripts/prepare.ts; \`pnpm platfo
 export const DEV_ANNOUNCEMENTS: unknown = null;
 `;
 
+/** `@hatch/ui` draws in the Desk's design on iOS and Android here, and only
+ * here: an App keeps the platform's habits (`core/desk-phone.ts`). */
+export const DESK_ON_PHONES = `// Written by packages/hatch-platform-ui/scripts/prepare.ts.
+export const DESK_ON_PHONES: boolean = true;
+`;
+
+/** The faces of the Desk's type the phones load (`app/phone-fonts.ts`): one
+ * file a weight, since the systems' text engines name a variable font's
+ * weights each their own way. */
+const PHONE_FACES = {
+  '500Medium': 'nunito-500.ttf',
+  '600SemiBold': 'nunito-600.ttf',
+  '700Bold': 'nunito-700.ttf',
+  '800ExtraBold': 'nunito-800.ttf',
+};
+
+function copyPhoneFonts(root: string): void {
+  const source = path.dirname(
+    createRequire(import.meta.url).resolve(
+      '@expo-google-fonts/nunito/package.json',
+    ),
+  );
+  const target = path.join(root, 'app/fonts');
+  fs.mkdirSync(target, { recursive: true });
+  for (const [face, file] of Object.entries(PHONE_FACES))
+    fs.copyFileSync(
+      path.join(source, face, `Nunito_${face}.ttf`),
+      path.join(target, file),
+    );
+}
+
 /** The dev harness's instance while nobody signed in. */
 export const SIGNED_OUT_INSTANCE = `// Written by scripts/prepare.ts; \`pnpm platform-ui:sign-in\` fills it in.
 export const DEV_INSTANCE: unknown = null;
@@ -91,6 +124,11 @@ export function preparePlatformUi(
     name: PLATFORM_UI_NAME,
     capabilities,
   });
+  fs.writeFileSync(
+    path.join(root, '.hatch/sdk/@hatch/ui/dist/core/desk-phone.ts'),
+    DESK_ON_PHONES,
+  );
+  copyPhoneFonts(root);
   const instance = path.join(root, 'app/dev/instance.gen.ts');
   if (!fs.existsSync(instance))
     fs.writeFileSync(instance, SIGNED_OUT_INSTANCE, { mode: 0o600 });

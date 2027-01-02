@@ -11,6 +11,8 @@
  */
 import { context, fontScale, host, platform, windowSize } from 'nsh';
 import { windowCorner } from './corner';
+import { DESK_ON_PHONES } from './desk-phone';
+import { deskType, deskTyped } from './desk-type';
 import type { WindowCorner } from './corner';
 import type { PaneFold } from './fold';
 import { InOverlayContext } from './overlay';
@@ -44,10 +46,22 @@ export const webRuntime: boolean = platform.os === 'web';
 /** iOS or Android: the touch looks, with their own page and list trees. */
 export const mobileLook: boolean = look === 'ios' || look === 'android';
 
-/** The value for the App's look. */
-export function byLook<T>(values: Record<Look, T>): T {
-  return values[look];
+/** A shell's own UI on iOS and Android, in the Desk's design: the phone's
+ * structure and gestures in the Desk's type, sheets and ground. */
+export const deskPhone: boolean = DESK_ON_PHONES && mobileLook;
+
+/** The value for the App's look. `phone` is the Desk's own on iOS and Android
+ * (`deskPhone`); without one, the platform's in the Desk's type. */
+export function byLook<T>(values: Record<Look, T> & { phone?: T }): T {
+  if (!deskPhone) return values[look];
+  return values.phone !== undefined ? values.phone : deskTyped(values[look]);
 }
+
+/** Class strings written for a platform look, in the Desk's type where the
+ * shell draws in it. */
+export const typed: (classes: string) => string = deskPhone
+  ? deskType
+  : (classes) => classes;
 
 /** Phones and tablets (and Mac Catalyst): touch targets, sheets, tab bars. */
 export const touch: boolean = !platform.desktop;

@@ -196,7 +196,7 @@ test('shows above the signed-in screens, which stay as they were', async () => {
   await app.press('label:Update Hatch now (and 1 more)');
   await app.waitFor('text:On 1 March.');
   // The bottom bar stays at the bottom.
-  const bar = app.layout('label:Desk')!;
+  const bar = app.layout('label:Home')!;
   expect(bar.y + bar.height).toBeLessThanOrEqual(844 - 34);
 });
 

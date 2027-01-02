@@ -2083,7 +2083,7 @@ test('says push is not available where the host has none', async () => {
   await app.waitFor('label:Notifications, 3');
   await app.press('label:Notifications, 3');
   await app.press('label:Notification settings');
-  await app.waitFor("text:Push isn't available here");
+  await app.waitFor("text:/^Push isn't available here$/i");
 });
 
 test('says on a computer that notifications show while the app runs', async () => {

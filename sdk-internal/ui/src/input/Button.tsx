@@ -5,7 +5,14 @@ import { BAR_TEXT, FOCUS_RING } from '../core/styles';
 import type { ControlSize, IconData } from '../core/types';
 import { Spinner } from '../display/Spinner';
 import { TooltipBubble } from '../feedback/Tooltip';
-import { byLook, largeText, look, mobileLook, touch } from '../core/env';
+import {
+  byLook,
+  deskPhone,
+  largeText,
+  look,
+  mobileLook,
+  touch,
+} from '../core/env';
 import {
   BarActionsContext,
   InOverlayContext,
@@ -257,8 +264,49 @@ const WIN_LABEL: Record<ControlSize, string> = {
   lg: 'text-win-body font-semibold',
 };
 
+/** The Desk's buttons on a phone: 36, 44 and 50 points tall, a white one with
+ * a hairline beside the filled main one, quiet ones in the accent. */
+const PHONE_KIND: Record<ButtonKind, string> = {
+  primary: 'bg-primary active:bg-primary-pressed',
+  default: 'border border-hairline bg-card active:bg-muted',
+  tint: 'bg-primary-tint active:bg-primary-tint-hover',
+  subtle: 'active:bg-surface-hover',
+  danger: 'bg-danger active:bg-danger-pressed',
+  'danger-tint': 'bg-danger-tint active:bg-danger-tint-hover',
+};
+
+const PHONE_SIZE: Record<ControlSize, string> = {
+  sm: 'min-h-9 px-3.5 py-1',
+  md: 'min-h-11 px-4.5 py-2',
+  lg: 'min-h-12.5 px-5 py-2.5',
+};
+
+const PHONE_SQUARE: Record<ControlSize, string> = {
+  sm: 'size-9 rounded-full',
+  md: 'size-11 rounded-full',
+  lg: 'size-12.5 rounded-full',
+};
+
+const PHONE_LABEL: Record<ControlSize, string> = {
+  sm: 'text-control-sm font-label',
+  md: 'text-control font-label',
+  lg: 'text-body-lg font-heading',
+};
+
 /** A button's classes on the App's look. */
 const STYLE = byLook({
+  phone: {
+    base: `flex-row items-center justify-center rounded-(--radius-md) transition-colors disabled:opacity-50 ${FOCUS_RING}`,
+    kind: PHONE_KIND,
+    size: PHONE_SIZE,
+    square: PHONE_SQUARE,
+    label: PHONE_LABEL,
+    labelColor: IOS_LABEL_COLOR,
+    glyphColor: IOS_GLYPH_COLOR,
+    iconKind: PHONE_KIND,
+    // Icons beside a title are quiet; the accent marks the main action.
+    iconGlyph: { ...GLYPH_COLOR, subtle: 'muted-foreground' as GlyphColor },
+  },
   web: {
     base: BASE,
     kind: KIND,
@@ -371,11 +419,13 @@ function BarButton(props: ButtonProps): JSX.Element {
       class={paint(
         [
           'flex-row items-center justify-center disabled:opacity-40',
-          ios
-            ? 'h-11 min-w-11 rounded-(--radius-md) px-2 active:opacity-50'
-            : props.icon
-              ? 'size-12 rounded-full active:bg-surface-pressed'
-              : 'min-h-10 rounded-full px-3 active:bg-surface-pressed',
+          deskPhone
+            ? 'h-11 min-w-11 rounded-full px-2.5 active:bg-surface-hover'
+            : ios
+              ? 'h-11 min-w-11 rounded-(--radius-md) px-2 active:opacity-50'
+              : props.icon
+                ? 'size-12 rounded-full active:bg-surface-pressed'
+                : 'min-h-10 rounded-full px-3 active:bg-surface-pressed',
           FOCUS_RING,
         ].join(' '),
       )}
@@ -386,15 +436,23 @@ function BarButton(props: ButtonProps): JSX.Element {
         <Glyph
           icon={props.icon}
           size="2xl"
-          color={ios || props.kind === 'danger' ? tone() : 'foreground'}
+          color={
+            props.kind === 'danger' || (ios && !deskPhone)
+              ? tone()
+              : deskPhone
+                ? 'muted-foreground'
+                : 'foreground'
+          }
         />
       ) : (
         <Text
           maxFontSizeMultiplier={BAR_TEXT}
           class={paint(
-            ios
-              ? `text-ios-body ${props.kind === 'primary' || props.type === 'submit' ? 'font-semibold' : 'font-regular'} ${textTone()}`
-              : `text-m3-label-lg font-medium ${textTone()}`,
+            deskPhone
+              ? `text-control font-label ${textTone()}`
+              : ios
+                ? `text-ios-body ${props.kind === 'primary' || props.type === 'submit' ? 'font-semibold' : 'font-regular'} ${textTone()}`
+                : `text-m3-label-lg font-medium ${textTone()}`,
           )}
         >
           {props.label}
@@ -452,7 +510,7 @@ export function Button(props: ButtonProps): JSX.Element {
         class={paint(
           [
             STYLE.base,
-            look === 'ios' && kind() === 'default'
+            look === 'ios' && !deskPhone && kind() === 'default'
               ? `${STYLE.kind[kind()]} ${iosDefaultFill(surface)}`
               : STYLE.kind[kind()],
             STYLE.size[size()],
@@ -537,7 +595,7 @@ export function IconButton(props: IconButtonProps): JSX.Element {
           STYLE.base,
           props.selected
             ? 'bg-primary-tint'
-            : look === 'ios' && kind() === 'default'
+            : look === 'ios' && !deskPhone && kind() === 'default'
               ? `${STYLE.iconKind[kind()]} ${iosDefaultFill(surface)}`
               : STYLE.iconKind[kind()],
           STYLE.square[size()],
