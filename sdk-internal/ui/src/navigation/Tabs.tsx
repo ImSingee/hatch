@@ -3,6 +3,7 @@ import type { JSX } from 'nsh';
 import { Tab, Tabs as BaseTabs } from 'nsh/base';
 import { Each, If } from '../core/control';
 import { byLook } from '../core/env';
+import { SeenThroughContext } from './nav-context';
 import { ShellScopeContext } from '../core/shell';
 import type { ShellScope } from '../core/shell';
 import { FOCUS_RING } from '../core/styles';
@@ -73,7 +74,13 @@ export function Panels(props: {
   items: readonly TabItem[];
   selected: () => string;
   scope?: (id: string, shown: () => boolean) => ShellScope;
+  /** The panel that stays drawn under the selected one. */
+  beneath?: () => string | null;
 }): JSX.Element {
+  const beneath = () => {
+    const id = props.beneath?.() ?? null;
+    return id === props.selected() ? null : id;
+  };
   const parent = ShellScopeContext();
   const visited = signal<ReadonlySet<string>>(new Set([props.selected()]));
   effect(() => {
@@ -85,6 +92,8 @@ export function Panels(props: {
     <Each of={props.items} key={(item) => item.id}>
       {(item) => {
         const shown = () => props.selected() === item().id;
+        const under = () => beneath() === item().id;
+        const over = () => shown() && beneath() !== null;
         const content = computed(() => item().content);
         return (
           <If
@@ -94,7 +103,11 @@ export function Panels(props: {
           >
             <View
               class="flex-1 self-stretch"
-              classList={{ hidden: !shown() }}
+              classList={{
+                hidden: !shown() && !under(),
+                'absolute inset-0': under(),
+                'z-10': over(),
+              }}
               accessibilityElementsHidden={!shown()}
             >
               <ShellScopeContext.Provider
@@ -108,7 +121,9 @@ export function Panels(props: {
                 {/* Made once: the App may pass new items at any update (a
                     badge's count), and a panel made again for each would
                     lose its input and scroll position. */}
-                {untracked(() => content()?.())}
+                <SeenThroughContext.Provider value={over}>
+                  {untracked(() => content()?.())}
+                </SeenThroughContext.Provider>
               </ShellScopeContext.Provider>
             </View>
           </If>

@@ -1,4 +1,5 @@
 import { cleanup, context, signal, untracked } from 'nsh';
+import type { JSX } from 'nsh';
 import { overlayShown } from '../core/overlay';
 import { onScreen } from '../core/shell';
 
@@ -22,6 +23,9 @@ export type DetailOrigin = {
   /** That page's title, which iOS's back button names. */
   title: string;
   back: () => void;
+  /** Draws that page again, for a swipe back to uncover. Needed only where
+   * it is in the same section, gone while the detail shows. */
+  page?: () => JSX.Element;
 };
 
 export const DetailOriginContext = context<() => DetailOrigin | null>(
@@ -46,6 +50,15 @@ export type StillPages = {
 };
 
 export const StillPagesContext = context<StillPages>({ enters: () => false });
+
+/** The section, by id, that what an `AppShell` shows was opened from: it stays
+ * drawn under the selected one, for a swipe back to uncover. Never set in an
+ * App. */
+export const SectionBeneathContext = context<() => string | null>(() => null);
+
+/** Whether the section around is the one over that: its first pages then leave
+ * their ground out. */
+export const SeenThroughContext = context<() => boolean>(() => false);
 
 /** Set by `AppShell` and pattern pages that draw their own title, so a
  * `Page` inside them does not repeat it. */

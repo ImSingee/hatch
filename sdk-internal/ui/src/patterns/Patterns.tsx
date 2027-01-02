@@ -185,6 +185,8 @@ function SwipedBack<T>(props: {
   /** The item was opened from another page, where Back leads: it shows at
    * once, and the list, which is not that page, stays out of sight. */
   still: () => boolean;
+  /** Draws that page under the item's, where nothing else shows it. */
+  behind: () => (() => JSX.Element) | undefined;
   list: () => JSX.Element;
   page: (item: () => T | null) => JSX.Element;
   leave: () => void;
@@ -217,9 +219,22 @@ function SwipedBack<T>(props: {
               props.page(() => held())
             ) : (
               <View
-                class={`flex-1 self-stretch ${props.still() ? 'opacity-0' : ''}`}
+                class="flex-1 self-stretch"
+                accessibilityElementsHidden={props.still()}
               >
-                {props.list()}
+                <View
+                  class={`flex-1 self-stretch ${props.still() ? 'opacity-0' : ''}`}
+                >
+                  {props.list()}
+                </View>
+                <If when={props.behind() !== undefined}>
+                  <View
+                    class="absolute inset-0"
+                    style={{ pointerEvents: 'none' }}
+                  >
+                    {untracked(() => props.behind()?.())}
+                  </View>
+                </If>
               </View>
             )
           }
@@ -529,6 +544,7 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
               open={covered}
               item={selected}
               still={() => cameFrom() !== null}
+              behind={() => cameFrom()?.page}
               list={() => (
                 <PageNavContext.Provider value={nav}>
                   {listPage()}

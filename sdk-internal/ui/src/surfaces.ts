@@ -78,6 +78,8 @@ export { OverPage } from './navigation/OverPage';
 export { goBack } from './navigation/back';
 export {
   DetailOriginContext,
+  PageNavContext,
+  SectionBeneathContext,
   StackOriginContext,
   StillPagesContext,
   toggleSidebar,

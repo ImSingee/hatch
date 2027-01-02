@@ -41,6 +41,7 @@ import {
   BarBelowContext,
   BottomChromeContext,
   CoversBarContext,
+  SectionBeneathContext,
   SidebarToggleContext,
   offerSidebar,
   bottomBarShown,
@@ -782,6 +783,8 @@ export function AppShell(props: AppShellProps): JSX.Element {
     if (pane.width() >= SIDEBAR_MIN && pane.fold() === null) return 'sidebar';
     return touch ? 'bottom' : 'top';
   };
+  const from = SectionBeneathContext();
+  const beneath = () => (layout() === 'bottom' ? from() : null);
   // On the Desk's phone pages one pushed over its section covers the bar.
   const covers = signal<readonly (() => boolean)[]>([]);
   const coversBar = deskPhone
@@ -833,6 +836,7 @@ export function AppShell(props: AppShellProps): JSX.Element {
                     items={props.sections}
                     selected={selected.get}
                     scope={sectionScope}
+                    beneath={beneath}
                   />
                 </CoversBarContext.Provider>
               </SectionsContext.Provider>

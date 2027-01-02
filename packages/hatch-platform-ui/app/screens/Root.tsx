@@ -52,6 +52,7 @@ import {
   GroundContext,
   OverPage,
   PaneLayout,
+  SectionBeneathContext,
   SectionsListedContext,
   currentPane,
   defineTheme,
@@ -424,6 +425,11 @@ function Signed(props: {
         };
   const appOrigin = () => originOf(appFrom());
   const pagesOrigin = () => originOf(pagesFrom());
+  /** On iPhone it stays drawn under the App, for a swipe back to uncover. */
+  const beneath = () =>
+    deskPhone && platform.os === 'ios' && section() === 'apps'
+      ? (appFrom() ?? pagesFrom())
+      : null;
   /** Asks for pages over the list. Over others, Back leads to where those
    * were opened. */
   const openPages = (
@@ -1214,147 +1220,151 @@ function Signed(props: {
                     <Opening />
                   </If>
                   <If when={!startup?.waiting()}>
-                    <AppShell
-                      title={t('app.name')}
-                      value={section()}
-                      defaultValue={first()}
-                      onChange={(id) => section.set(id)}
-                      actions={
-                        <>
-                          <SearchButton search={search} />
-                          <If when={runnerOffline()}>
-                            <RunnerWarning onPress={openRunner} />
-                          </If>
-                        </>
-                      }
-                      shortcuts={shortcuts()}
-                      sections={inOrder([
-                        {
-                          id: 'desk',
-                          label: deskPhone ? t('desk.home') : t('desk.title'),
-                          icon: deskPhone ? IconHome : IconDashboard,
-                          content: () => (
-                            <GroundContext.Provider value={deskMode}>
-                              <Desk
-                                onHome={(home) => deskHome.set(home)}
+                    <SectionBeneathContext.Provider value={beneath}>
+                      <AppShell
+                        title={t('app.name')}
+                        value={section()}
+                        defaultValue={first()}
+                        onChange={(id) => section.set(id)}
+                        actions={
+                          <>
+                            <SearchButton search={search} />
+                            <If when={runnerOffline()}>
+                              <RunnerWarning onPress={openRunner} />
+                            </If>
+                          </>
+                        }
+                        shortcuts={shortcuts()}
+                        sections={inOrder([
+                          {
+                            id: 'desk',
+                            label: deskPhone ? t('desk.home') : t('desk.title'),
+                            icon: deskPhone ? IconHome : IconDashboard,
+                            content: () => (
+                              <GroundContext.Provider value={deskMode}>
+                                <Desk
+                                  onHome={(home) => deskHome.set(home)}
+                                  ctx={ctx}
+                                  AppMarkdown={props.screens.AppMarkdown}
+                                  AppPart={props.screens.AppPart}
+                                  ManageApp={props.screens.ManageApp}
+                                  pins={pins}
+                                  openApp={openApp}
+                                  askAgent={(prompt) => newChat({ prompt })}
+                                  QuickChat={props.screens.QuickChat}
+                                  openChat={(id) =>
+                                    openLink(
+                                      id === null
+                                        ? SECTION_PATHS.agent
+                                        : `/agent/${encodeURIComponent(id)}`,
+                                    )
+                                  }
+                                  takenChat={chatTaken}
+                                  browseApps={() =>
+                                    openLink(SECTION_PATHS.apps)
+                                  }
+                                  openTasks={(app, page = { name: 'tasks' }) =>
+                                    openLink(tasksPath(app, page))
+                                  }
+                                  openExecutions={() => openLink('/executions')}
+                                  opening={dashboardOpening}
+                                  onOpening={() => dashboardOpening.set(null)}
+                                  onChanged={onDeskChanged}
+                                />
+                              </GroundContext.Provider>
+                            ),
+                          },
+                          {
+                            id: 'agent',
+                            label: t('agent.title'),
+                            icon: deskPhone ? IconSparkles : IconMessages,
+                            content: () => (
+                              <Agent
+                                ctx={ctx}
+                                Chat={props.screens.Chat}
+                                NewChat={props.screens.NewChat}
+                                openApp={openApp}
+                                runnerOffline={runnerOffline}
+                                openRunner={openRunner}
+                                opening={chatOpening}
+                                onOpening={() => chatOpening.set(null)}
+                                onTaken={(id) => chatTaken.set(id)}
+                              />
+                            ),
+                          },
+                          {
+                            id: 'apps',
+                            label: t('apps.title'),
+                            icon: deskPhone ? IconLayoutGrid : IconApps,
+                            content: () => (
+                              <Apps
                                 ctx={ctx}
                                 AppMarkdown={props.screens.AppMarkdown}
                                 AppPart={props.screens.AppPart}
                                 ManageApp={props.screens.ManageApp}
-                                pins={pins}
-                                openApp={openApp}
-                                askAgent={(prompt) => newChat({ prompt })}
-                                QuickChat={props.screens.QuickChat}
-                                openChat={(id) =>
-                                  openLink(
-                                    id === null
-                                      ? SECTION_PATHS.agent
-                                      : `/agent/${encodeURIComponent(id)}`,
-                                  )
-                                }
-                                takenChat={chatTaken}
-                                browseApps={() => openLink(SECTION_PATHS.apps)}
-                                openTasks={(app, page = { name: 'tasks' }) =>
-                                  openLink(tasksPath(app, page))
-                                }
-                                openExecutions={() => openLink('/executions')}
-                                opening={dashboardOpening}
-                                onOpening={() => dashboardOpening.set(null)}
+                                apps={appsOf}
+                                beside={beside}
+                                selected={frontId}
+                                onRoot={(root) => appsRoot.set(root)}
+                                Tasks={props.screens.Tasks}
+                                Executions={props.screens.Executions}
+                                onAppShown={(shown) => appShown.set(shown)}
+                                origin={appOrigin}
+                                pagesOrigin={pagesOrigin}
+                                onPicked={() => {
+                                  appFrom.set(null);
+                                  pagesFrom.set(null);
+                                }}
+                                request={request}
+                                onRequest={() => requested.set(false)}
+                                details={appDetails}
+                                onDetails={() => appDetails.set(null)}
+                                askAgent={(appId) => newChat({ appId })}
                                 onChanged={onDeskChanged}
                               />
-                            </GroundContext.Provider>
-                          ),
-                        },
-                        {
-                          id: 'agent',
-                          label: t('agent.title'),
-                          icon: deskPhone ? IconSparkles : IconMessages,
-                          content: () => (
-                            <Agent
-                              ctx={ctx}
-                              Chat={props.screens.Chat}
-                              NewChat={props.screens.NewChat}
-                              openApp={openApp}
-                              runnerOffline={runnerOffline}
-                              openRunner={openRunner}
-                              opening={chatOpening}
-                              onOpening={() => chatOpening.set(null)}
-                              onTaken={(id) => chatTaken.set(id)}
-                            />
-                          ),
-                        },
-                        {
-                          id: 'apps',
-                          label: t('apps.title'),
-                          icon: deskPhone ? IconLayoutGrid : IconApps,
-                          content: () => (
-                            <Apps
-                              ctx={ctx}
-                              AppMarkdown={props.screens.AppMarkdown}
-                              AppPart={props.screens.AppPart}
-                              ManageApp={props.screens.ManageApp}
-                              apps={appsOf}
-                              beside={beside}
-                              selected={frontId}
-                              onRoot={(root) => appsRoot.set(root)}
-                              Tasks={props.screens.Tasks}
-                              Executions={props.screens.Executions}
-                              onAppShown={(shown) => appShown.set(shown)}
-                              origin={appOrigin}
-                              pagesOrigin={pagesOrigin}
-                              onPicked={() => {
-                                appFrom.set(null);
-                                pagesFrom.set(null);
-                              }}
-                              request={request}
-                              onRequest={() => requested.set(false)}
-                              details={appDetails}
-                              onDetails={() => appDetails.set(null)}
-                              askAgent={(appId) => newChat({ appId })}
-                              onChanged={onDeskChanged}
-                            />
-                          ),
-                        },
-                        {
-                          id: 'notifications',
-                          label: t('notifications.title'),
-                          icon: IconBell,
-                          // The count every device shares; more than 99 shows as 99+.
-                          badge:
-                            unread() > 99
-                              ? '99+'
-                              : unread() > 0
-                                ? String(unread())
-                                : undefined,
-                          content: () => (
-                            <Notifications
-                              ctx={ctx}
-                              Settings={props.screens.DeliverySettings}
-                              state={notifications}
-                              openApp={openApp}
-                              opening={pushOpened}
-                              onOpening={() => pushOpened.set(null)}
-                            />
-                          ),
-                        },
-                        {
-                          id: 'me',
-                          label: t('me.title'),
-                          icon: IconUser,
-                          content: () => (
-                            <Me
-                              ctx={ctx}
-                              account={account.get()}
-                              language={language}
-                              screens={props.screens}
-                              opening={settingsOpening}
-                              onOpening={() => settingsOpening.set(null)}
-                              openLink={openLink}
-                            />
-                          ),
-                        },
-                      ])}
-                    />
+                            ),
+                          },
+                          {
+                            id: 'notifications',
+                            label: t('notifications.title'),
+                            icon: IconBell,
+                            // The count every device shares; more than 99 shows as 99+.
+                            badge:
+                              unread() > 99
+                                ? '99+'
+                                : unread() > 0
+                                  ? String(unread())
+                                  : undefined,
+                            content: () => (
+                              <Notifications
+                                ctx={ctx}
+                                Settings={props.screens.DeliverySettings}
+                                state={notifications}
+                                openApp={openApp}
+                                opening={pushOpened}
+                                onOpening={() => pushOpened.set(null)}
+                              />
+                            ),
+                          },
+                          {
+                            id: 'me',
+                            label: t('me.title'),
+                            icon: IconUser,
+                            content: () => (
+                              <Me
+                                ctx={ctx}
+                                account={account.get()}
+                                language={language}
+                                screens={props.screens}
+                                opening={settingsOpening}
+                                onOpening={() => settingsOpening.set(null)}
+                                openLink={openLink}
+                              />
+                            ),
+                          },
+                        ])}
+                      />
+                    </SectionBeneathContext.Provider>
                   </If>
                 </SearchContext.Provider>
               </OverPage>

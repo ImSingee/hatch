@@ -63,6 +63,7 @@ import { IconServerBolt } from './desk/icons';
 import {
   CountedLabel,
   DetailOriginContext,
+  PageNavContext,
   DetailThemeContext,
   ListBodyContext,
   SectionsContext,
@@ -605,11 +606,22 @@ export function Apps(props: {
   const putBack = new WeakSet<Route>();
   /** The pages an App takes the place of: they go at once. */
   const replaced = signal<readonly Route[]>([]);
+  /** An App's details once more, under the App opened from them: what a swipe
+   * back uncovers until the page itself is there again. */
+  const pageBehind = (route: Route | undefined) =>
+    route?.name === 'app' ? (
+      <PageNavContext.Provider
+        value={{ canGoBack: () => true, back: () => undefined }}
+      >
+        {details(route)}
+      </PageNavContext.Provider>
+    ) : null;
   const origin = (): DetailOrigin | null => {
     const from = under();
     return from
       ? {
           title: from.title,
+          page: () => pageBehind(from.pages.at(-1)),
           back: () => {
             under.set(null);
             replaced.set([]);
@@ -636,6 +648,18 @@ export function Apps(props: {
     // Once the pages know that they do not slide.
     setTimeout(() => ask(target), 0);
   };
+  const details = (route: Extract<Route, { name: 'app' }>) => (
+    <AppDetails
+      ctx={props.ctx}
+      appId={route.appId}
+      slug={route.slug}
+      onPart={(target) => nav.push({ name: 'appPart', ...target })}
+      onGone={() => nav.remove(route)}
+      onChanged={props.onChanged}
+      onOpen={open}
+      onTasks={() => show(targetOf(route), { name: 'tasks' })}
+    />
+  );
   const manage = (app: DetailsTarget & ManagePlace, leave: () => void) => {
     // Here too, not in the page alone: its file may still be on its way.
     props.ctx.showsAt(() => managePlace(app.appId, app.slug, app.section));
@@ -713,20 +737,7 @@ export function Apps(props: {
             ) : route.name === 'app' ? (
               <OnDesk
                 desk={() => manage(route, () => nav.remove(route))}
-                else={() => (
-                  <AppDetails
-                    ctx={props.ctx}
-                    appId={route.appId}
-                    slug={route.slug}
-                    onPart={(target) =>
-                      nav.push({ name: 'appPart', ...target })
-                    }
-                    onGone={() => nav.remove(route)}
-                    onChanged={props.onChanged}
-                    onOpen={open}
-                    onTasks={() => show(targetOf(route), { name: 'tasks' })}
-                  />
-                )}
+                else={() => details(route)}
               />
             ) : route.name === 'appPart' ? (
               <OnDesk

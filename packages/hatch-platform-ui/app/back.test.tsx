@@ -318,8 +318,11 @@ test("leads back with Android's own Back, and with the bar's on an iPhone", asyn
   await openAccount(ios);
   await link(ios, '/app/garden');
   await shown(ios);
-  await ios.press('label:Back');
+  // The page it came from stays drawn under it, for a swipe to uncover.
+  expect(ios.shows(SETTINGS)).toBe(true);
+  await ios.press('label:Back >> nth=1');
   await ios.waitFor(SETTINGS);
+  await ios.waitUntil(() => !ios.shows('text:Shed'));
   // Nothing over the sections: their bar is back.
   await ios.press('label:Back');
   await ios.press('label:Apps');
