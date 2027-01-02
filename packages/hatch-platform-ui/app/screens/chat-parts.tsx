@@ -59,7 +59,6 @@ import { DeskModeContext } from './desk-mode';
 import { chatErrorText } from './context';
 import type { Ctx } from './context';
 import { levelOf, sameModel, searchModels } from './models-state';
-import { IconCpu } from './desk/icons';
 
 type EnvItem = Extract<ChatItem, { kind: 'env' }>;
 
@@ -791,7 +790,6 @@ export function ModelMenu(props: {
       <Menu
         trigger="button"
         quiet
-        icon={deskPhone ? IconCpu : undefined}
         label={label()}
         detail={web ? thinking() : undefined}
         items={items()}

@@ -595,8 +595,11 @@ platform's look.
 - iPad: a sidebar in place of the tab bar. Where the page beside it is wide
   enough, Home has its widgets at the left and the pinned Apps at the right.
 - App tiles: 60 points, one-line names, and a dashed tile that adds one.
-- Composer: a white sheet, the field above its tools; the tools are muted
-  circles and a pill without an outline.
+- Composer: a white sheet, the attachments and the field above its tools. The
+  message leads: the tools have no fill and are a 16-point icon and the model's
+  name at 12 points with its level. Only Stop and Send are filled, as 26-point
+  circles. What shows is 11 points from the sheet's edges and takes touches on
+  44 (Stop and Send on 42 across, side by side).
 
 ### Menu, popover, tooltip
 
