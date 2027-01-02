@@ -42,6 +42,14 @@ export const appSummarySchema = resourceSchema
     dataSchemaHash: nullable,
     compatibility: compatibilitySchema.nullable(),
     capabilities: z.array(str),
+    /** Set on a test App: the App it was made from and when it is deleted. */
+    test: z
+      .object({
+        source: z.object({ id: str, slug: str, name: str }).strict(),
+        expiresAt: timestamp,
+      })
+      .strict()
+      .nullable(),
   })
   .strict();
 const footprint = z.object({ w: z.number(), h: z.number() });

@@ -72,6 +72,7 @@ import {
   restartBackendForApp,
 } from './apps/backends';
 import { listKv, setKv, deleteKv } from './apps/kv';
+import { type TestAppOf, testAppsOf } from './apps/test-apps';
 import { webhookSecretUse } from './apps/webhook-secret';
 import {
   inspectDataTables,
@@ -135,6 +136,8 @@ export type AppDetail = {
   reservedShortcuts: string[];
   currentSourceCommit: string | null;
   dbName: string | null;
+  /** Set on a test App; see apps/test-apps.ts. */
+  test: TestAppOf | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -164,6 +167,8 @@ export const getAppBySlug = createServerFn({ method: 'GET' })
       currentDeploymentId: true,
       currentSourceCommit: true,
       dbName: true,
+      testSourceAppId: true,
+      testExpiresAt: true,
       createdAt: true,
       updatedAt: true,
     } as const;
@@ -171,7 +176,12 @@ export const getAppBySlug = createServerFn({ method: 'GET' })
     if (!id) return null;
     const row = await db.query.apps.findFirst({ where: { id }, columns });
     if (!row) return null;
-    const { currentDeploymentId, ...detail } = row;
+    const {
+      currentDeploymentId,
+      testSourceAppId: _source,
+      testExpiresAt: _expires,
+      ...detail
+    } = row;
     const deployment = currentDeploymentId
       ? await db.query.deployments.findFirst({
           where: { id: currentDeploymentId },
@@ -180,6 +190,7 @@ export const getAppBySlug = createServerFn({ method: 'GET' })
       : null;
     return {
       ...detail,
+      test: (await testAppsOf([row])).get(row.id) ?? null,
       deploymentRevision: currentDeploymentId,
       compatibility: deployment
         ? appCompatibility(deployment.compatibilityVersion)

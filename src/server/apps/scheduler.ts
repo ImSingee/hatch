@@ -13,6 +13,7 @@ import {
   hatchSignature,
 } from '../secrets';
 import type { CronJob, NormalizedManifest } from './manifest';
+import { testSourceAppId } from './access';
 import { nextRun, parseCron } from './cron-expr';
 import { BackendDeploymentChangedError, callAppBackend } from './runtime';
 import { ensureTaskScheduler, reloadTaskScheduler } from './tasks/scheduler';
@@ -258,7 +259,8 @@ const scheduler = createCronScheduler<CronJob>({
   },
   loadJobs: async () => {
     const apps = await db.query.apps.findMany({
-      where: { status: 'deployed' },
+      // A test App's schedules never fire; see test-apps.ts.
+      where: { status: 'deployed', testSourceAppId: { isNull: true } },
       columns: { id: true, capabilities: true, currentDeploymentId: true },
     });
     const cronApps = apps.filter(
@@ -428,10 +430,12 @@ export type CronJobView = {
 /** List an app's cron jobs with their next computed run time (for UI). */
 export async function listCronJobs(appId: string): Promise<CronJobView[]> {
   const jobs = await cronJobsFor(appId);
+  const scheduled = !(await testSourceAppId(appId));
   return jobs.map((job) => {
     let next: string | null = null;
     try {
-      next = nextRun(parseCron(job.schedule))?.toISOString() ?? null;
+      if (scheduled)
+        next = nextRun(parseCron(job.schedule))?.toISOString() ?? null;
     } catch {
       next = null;
     }

@@ -128,6 +128,12 @@ export async function resolveRoutedDestinations(
   if (source.type === 'platform' || source.type === 'user') return result;
 
   if (source.type === 'app') {
+    // What a test App sends stays in the history; see apps/test-apps.ts.
+    const app = await tx.query.apps.findFirst({
+      where: { id: source.appId },
+      columns: { testSourceAppId: true },
+    });
+    if (app?.testSourceAppId) return result;
     const own = await tx.query.notificationDestinations.findMany({
       where: { onlyAppId: source.appId, enabled: true },
       columns: routableColumns,

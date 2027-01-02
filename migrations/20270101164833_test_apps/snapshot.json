@@ -1,0 +1,165 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "a7a0a2f7-9403-412e-aac6-02a8320aefdb",
+  "prevIds": [
+    "4835db14-3193-4752-8219-e48e041ff605",
+    "6a7f022f-823a-4efd-896d-f9ee84efc8b1"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "apps", "test_source_app_id"],
+      "writes": [
+        "s|col|public.apps.test_source_app_id",
+        "n|col|public.apps.test_source_app_id",
+        "e|col|public.apps.test_source_app_id"
+      ],
+      "reads": ["n|tbl|public.apps", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "apps", "test_expires_at"],
+      "writes": [
+        "s|col|public.apps.test_expires_at",
+        "n|col|public.apps.test_expires_at",
+        "e|col|public.apps.test_expires_at"
+      ],
+      "reads": ["n|tbl|public.apps", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "apps", "apps_test_source_idx"],
+      "writes": [
+        "s|idx|public.apps_test_source_idx",
+        "n|idx|public.apps_test_source_idx",
+        "e|idx|public.apps_test_source_idx",
+        "n|rel|public.apps_test_source_idx"
+      ],
+      "reads": [
+        "n|tbl|public.apps",
+        "n|sch|public",
+        "n|col|public.apps.test_source_app_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "apps"],
+      "writes": [
+        "s|fk|public.apps.apps_test_source_app_id_apps_id_fkey",
+        "n|fk|public.apps.apps_test_source_app_id_apps_id_fkey",
+        "e|fk|public.apps.apps_test_source_app_id_apps_id_fkey",
+        "n|con|public.apps.apps_test_source_app_id_apps_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.apps",
+        "n|sch|public",
+        "n|tbl|public.apps",
+        "n|sch|public",
+        "n|col|public.apps.test_source_app_id",
+        "n|col|public.apps.id",
+        "e|uniqueness|public.apps.id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "apps"],
+      "writes": [
+        "s|ck|public.apps.apps_test_check",
+        "n|ck|public.apps.apps_test_check",
+        "e|ck|public.apps.apps_test_check",
+        "n|con|public.apps.apps_test_check"
+      ],
+      "reads": [
+        "n|tbl|public.apps",
+        "n|sch|public",
+        "n|col|public.apps.test_source_app_id",
+        "n|col|public.apps.test_expires_at"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apps",
+        "name": "test_source_app_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apps",
+        "name": "test_expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apps",
+        "name": "apps_test_source_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "test_source_app_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apps",
+        "name": "apps_test_source_app_id_apps_id_fkey",
+        "nameExplicit": false,
+        "columns": ["test_source_app_id"],
+        "schemaTo": "public",
+        "tableTo": "apps",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "RESTRICT",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apps",
+        "name": "apps_test_check",
+        "value": "(\"test_source_app_id\" is null) = (\"test_expires_at\" is null)",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

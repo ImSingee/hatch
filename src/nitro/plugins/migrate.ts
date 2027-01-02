@@ -11,6 +11,7 @@ import { hardenPlatformDatabase } from '~server/apps/provision';
 import { ensureBuildSweeper } from '~server/apps/builds';
 import { reconcilePendingAppActivations } from '~server/apps/deploy';
 import { warmLongRunningBackends } from '~server/apps/runtime';
+import { ensureTestAppSweep } from '~server/apps/test-apps';
 import { ensureScheduler } from '~server/apps/scheduler';
 import { recoverTaskRuns } from '~server/apps/tasks/service';
 import { ensureRetentionSweep } from '~server/retention';
@@ -67,6 +68,7 @@ export default definePlugin(async () => {
   // The keep-alive registry is in-memory, so long-running backends stay down
   // after a restart until their first request; boot them proactively.
   await warmLongRunningBackends();
+  ensureTestAppSweep();
   // Trim unbounded history tables (logs, cron runs, App task runs, agent
   // run events) daily so a long-lived install doesn't grow without bound.
   ensureRetentionSweep();

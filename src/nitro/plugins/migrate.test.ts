@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => {
     recoverTaskRuns: asyncStep('task-recovery'),
     ensureScheduler: step('app-scheduler'),
     warmLongRunningBackends: asyncStep('backend-warmup'),
+    ensureTestAppSweep: step('test-app-sweep'),
     ensureRetentionSweep: step('retention'),
     ensureModelCatalogRefresh: step('model-catalog'),
     startNotificationDelivery: step('notification-delivery'),
@@ -57,6 +58,9 @@ vi.mock('~server/apps/deploy', () => ({
 }));
 vi.mock('~server/apps/runtime', () => ({
   warmLongRunningBackends: mocks.warmLongRunningBackends,
+}));
+vi.mock('~server/apps/test-apps', () => ({
+  ensureTestAppSweep: mocks.ensureTestAppSweep,
 }));
 vi.mock('~server/apps/scheduler', () => ({
   ensureScheduler: mocks.ensureScheduler,
@@ -101,6 +105,7 @@ describe('platform startup migrations', () => {
       'task-recovery',
       'app-scheduler',
       'backend-warmup',
+      'test-app-sweep',
       'retention',
       'model-catalog',
       'notification-delivery',

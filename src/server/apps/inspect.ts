@@ -26,6 +26,7 @@ import {
 import { countKv } from './kv';
 import { isAppRunning } from './runtime';
 import { listCronJobs } from './scheduler';
+import { type TestAppOf, testAppsOf } from './test-apps';
 
 /** Every capability flag, in the order the management UI lists them. */
 const CAPABILITY_KEYS = Object.keys({
@@ -63,6 +64,8 @@ type AppSummary = {
   compatibility: AppCompatibility | null;
   capabilities: string[];
   updatedAt: string;
+  /** Set on a test App; see test-apps.ts. */
+  test: TestAppOf | null;
 };
 
 /** The hash is kept when an App gives its Data Tables up. */
@@ -97,7 +100,9 @@ export async function listAppsForAgent(): Promise<AppSummary[]> {
       appCompatibility(deployment.compatibilityVersion),
     ]),
   );
+  const tests = await testAppsOf(apps);
   return apps.map((app) => ({
+    test: tests.get(app.id) ?? null,
     id: app.id,
     slug: app.slug,
     name: app.name,
@@ -189,6 +194,8 @@ export type AppDetail = {
   currentDeploymentId: string | null;
   compatibility: AppCompatibility | null;
   currentSourceCommit: string | null;
+  /** Set on a test App; see test-apps.ts. */
+  test: TestAppOf | null;
   capabilities: string[];
   createdAt: string;
   updatedAt: string;
@@ -270,6 +277,7 @@ export async function getAppDetailForAgent(
       ? appCompatibility(currentDeployment.compatibilityVersion)
       : null,
     currentSourceCommit: app.currentSourceCommit ?? null,
+    test: (await testAppsOf([app])).get(app.id) ?? null,
     capabilities: enabledCapabilities(caps),
     createdAt: app.createdAt.toISOString(),
     updatedAt: app.updatedAt.toISOString(),

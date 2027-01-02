@@ -139,6 +139,27 @@ describe('accepting a build package', () => {
     ).rejects.toThrow(/does not match the App id/);
   });
 
+  it("releases the tested App's source as the test App, and nobody else's", async () => {
+    const accept = async (overrides = {}, manifest = {}) =>
+      finalizeBuild({
+        packageDir: await writePackage(overrides, manifest),
+        outDir: path.join(root, `out-${++counter}`),
+        appId: 'demo-copy',
+        testSourceAppId: 'demo',
+        deploymentId: 'dep-1',
+        commit: COMMIT,
+        tooling: async () => TOOLING,
+      });
+    const { normalized } = await accept({ appId: 'demo-copy' });
+    expect(normalized).toMatchObject({ id: 'demo-copy', name: 'Demo (test)' });
+    // The source keeps naming the App it is the source of.
+    await expect(
+      accept({ appId: 'demo-copy' }, { id: 'demo-copy' }),
+    ).rejects.toThrow(/does not match the App id "demo"/);
+    // Pages built for the tested App would call it.
+    await expect(accept()).rejects.toThrow(/another deployment/);
+  });
+
   it('refuses output of another toolchain', async () => {
     await expect(
       finalize(

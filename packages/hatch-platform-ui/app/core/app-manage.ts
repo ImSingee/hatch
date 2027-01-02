@@ -32,6 +32,8 @@ export type NetworkAccess = {
 };
 
 export type AppManage = AppSummary & {
+  /** What a test App tests and when it is deleted; `null` for any other. */
+  test: { name: string; expiresAt: string } | null;
   /** `null` without a live deployment. */
   compatibility: Compatibility | null;
   /** Something was deployed once: there is source to download. */
@@ -76,6 +78,13 @@ function readCompatibility(value: unknown): Compatibility | null {
   };
 }
 
+function readTest(value: unknown): AppManage['test'] {
+  if (!record(value) || !record(value.source)) return null;
+  const name = string(value.source.name);
+  const expiresAt = string(value.expiresAt);
+  return name && expiresAt ? { name, expiresAt } : null;
+}
+
 function readNetwork(value: unknown): NetworkAccess | null {
   if (!record(value)) return null;
   const { mode } = value;
@@ -97,6 +106,7 @@ export function readAppManage(value: unknown): AppManage {
   const permissions = backend.extraPermissions;
   return {
     ...app,
+    test: readTest(view.test),
     compatibility: readCompatibility(view.compatibility),
     hasSource: string(view.currentSourceCommit) !== null,
     backend: can.includes('backend')

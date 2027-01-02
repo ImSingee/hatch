@@ -54,6 +54,7 @@ import {
 
 type JobRequest = {
   appId: string;
+  sourceAppId?: string;
   deploymentId: string;
   commit: string;
   sourceDir: string;
@@ -126,6 +127,7 @@ async function runJob(file: string): Promise<void> {
   try {
     await buildAppSource(host, {
       appId: request.appId,
+      sourceAppId: request.sourceAppId,
       deploymentId: request.deploymentId,
       commit: request.commit,
       sourceDir: request.sourceDir,
@@ -423,6 +425,7 @@ async function startBuilder(): Promise<void> {
       const outDir = path.join(work, 'package');
       const request: JobRequest = {
         appId: build.appId,
+        sourceAppId: build.sourceAppId,
         deploymentId: build.id,
         commit: build.commit,
         sourceDir,

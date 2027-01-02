@@ -723,6 +723,31 @@ export function deleteApp(id: string): Promise<{ ok: true }> {
   );
 }
 
+/**
+ * {@link deleteApp} for a test App only: any other App, and with
+ * `onlyExpired` one whose time was extended meanwhile, is left alone.
+ */
+export function deleteTestApp(
+  id: string,
+  options: { onlyExpired?: boolean } = {},
+): Promise<{ deleted: boolean }> {
+  return appDeployLock.withLock(id, () =>
+    withAppDataCutoverLock(id, async () => {
+      const app = await db.query.apps.findFirst({
+        where: { id },
+        columns: { testExpiresAt: true },
+      });
+      if (
+        !app?.testExpiresAt ||
+        (options.onlyExpired && app.testExpiresAt.getTime() > Date.now())
+      )
+        return { deleted: false };
+      await deleteAppInner(id);
+      return { deleted: true };
+    }),
+  );
+}
+
 async function deleteAppInner(id: string): Promise<{ ok: true }> {
   const app = await db.query.apps.findFirst({
     where: { id },
@@ -759,6 +784,12 @@ async function deleteAppInner(id: string): Promise<{ ok: true }> {
   // App is out of use meanwhile.
   publishPlatformEvent({ type: 'apps.updated' });
   killApp(id);
+  // None is added any more: making one needs an App that is not archived.
+  const testApps = await db.query.apps.findMany({
+    where: { testSourceAppId: id },
+    columns: { id: true },
+  });
+  for (const testApp of testApps) await deleteTestApp(testApp.id);
   if (hasManagedData) {
     await closeDataRealtime(id);
     if (app?.dataDbPasswordCiphertext) {

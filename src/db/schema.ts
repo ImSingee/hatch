@@ -13,6 +13,7 @@ import {
   snakeCase,
   text,
   uniqueIndex,
+  type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import { monotonicFactory } from 'ulid';
 import { session, user } from './auth-schema';
@@ -287,12 +288,29 @@ export const apps = snakeCase.table(
      * which native shells accept. Read only for native deployments.
      */
     activationSeq: integer().notNull().default(0),
+    /**
+     * Set on a test App: the App it was made from. A test App is an App of
+     * its own (source, databases, files, address) that runs the other App's
+     * source. Its test Apps are deleted before an App is, so the row must
+     * not go first.
+     */
+    testSourceAppId: text('test_source_app_id').references(
+      (): AnyPgColumn => apps.id,
+      { onDelete: 'restrict' },
+    ),
+    /** When a test App is deleted with everything it has. */
+    testExpiresAt: timestamp('test_expires_at'),
     createdAt,
     updatedAt,
   },
   (table) => [
     uniqueIndex('apps_slug_idx').on(table.slug),
     uniqueIndex('apps_shortcut_token_idx').on(table.shortcutToken),
+    index('apps_test_source_idx').on(table.testSourceAppId),
+    check(
+      'apps_test_check',
+      sql`(${table.testSourceAppId} is null) = (${table.testExpiresAt} is null)`,
+    ),
   ],
 );
 

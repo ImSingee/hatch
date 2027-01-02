@@ -59,6 +59,15 @@ export async function appSlug(id: string): Promise<string | null> {
   return app?.slug ?? null;
 }
 
+/** The App whose source a test App runs; null for any other App. */
+export async function testSourceAppId(appId: string): Promise<string | null> {
+  const app = await db.query.apps.findFirst({
+    where: { id: appId },
+    columns: { testSourceAppId: true },
+  });
+  return app?.testSourceAppId ?? null;
+}
+
 export async function appSlugExists(
   candidate: string,
   selfId?: string,

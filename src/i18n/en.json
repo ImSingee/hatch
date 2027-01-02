@@ -460,6 +460,8 @@
   "appStatus.deployed": "Live",
   "appStatus.failed": "Failed",
   "appStatus.archived": "Archived",
+  "testApp.title": "Test App",
+  "testApp.body": "This App is for testing {{name}}. It has its own data, runs nothing on a schedule and sends no notifications to devices. It is deleted with its data on {{time}}.",
   "compatibility.platformUpdate.title": "Platform update required",
   "compatibility.platformUpdate.body": "This App uses compatibility v{{version}}, newer than this platform's latest supported v{{latest}}. Its runtime is disabled. Update the platform before running it.",
   "compatibility.appUpdate.title": "App update required",

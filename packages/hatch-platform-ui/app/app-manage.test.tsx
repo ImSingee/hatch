@@ -535,3 +535,16 @@ test('says why an App built for an older platform does not run', async () => {
   await app.press('label:Open the Agent');
   await app.waitUntil(() => !app.shows('text:At a glance'));
 });
+
+test('says what a test App tests and when it is deleted', async () => {
+  const server = instance();
+  server.state.view.test = {
+    source: { id: 'a9', slug: 'orchard', name: 'Orchard' },
+    expiresAt: '2026-12-08T09:00:00.000Z',
+  };
+  const app = await openManage(server);
+  await app.waitFor('text:Test App');
+  await app.waitFor(
+    'text:/for testing Orchard.*deleted with its data on Dec 8, 2026/',
+  );
+});

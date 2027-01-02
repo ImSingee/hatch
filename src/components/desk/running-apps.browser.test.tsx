@@ -77,6 +77,7 @@ function appDetail(slug: string): AppDetail {
     id: fixtures.owners.get(slug) ?? `id-${slug}`,
     slug,
     name: NAMES[slug] ?? slug,
+    test: null,
     description: null,
     status: 'deployed',
     capabilities: {

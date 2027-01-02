@@ -147,6 +147,8 @@ hatch app deployments logs <id-or-slug> <deployment-id> --follow
 hatch app deployments build-log <id-or-slug> <deployment-id>
 hatch app deployments artifact <id-or-slug> <deployment-id> --out ./version.tar.gz
 hatch app deployments cancel <id-or-slug> <deployment-id> --yes --json
+hatch app test create <id-or-slug> --expires-in 24h --json
+hatch app deploy --directory ./notes-copy --test-app <test-id-or-slug> --json
 hatch app rollback <id-or-slug> --version 1 --json
 hatch app rename <id-or-slug> --slug <new-slug> --json
 hatch app archive <id-or-slug> --json
@@ -324,6 +326,47 @@ is rejected with `workspace_instance_mismatch`.
   All three wait for a release in progress, so `--timeout` defaults to 300s.
   After `outcome_unknown` run `app get <id>`: `NOT_FOUND` means the App was
   deleted, otherwise `status` tells whether it is archived.
+
+### Test Apps
+
+A test App is where a change is tried before the App people use gets it. It is
+an ordinary App made from another one: it has its own address, source
+repository, deployments, databases, KV, files and secrets, and every command
+here works on it.
+
+```sh
+hatch app test create notes --slug notes-try --expires-in 2h --json
+hatch app deploy --directory ./notes --test-app notes-try --json
+hatch app test list notes --limit 20 --json
+hatch app test extend notes-try --expires-in 3d --json
+hatch app test delete notes-try --yes --json
+```
+
+- **Starts with** the App's source (platform master), icon, AI model choices and
+  themes. Its data is empty: nothing is copied from the App. Nothing is
+  deployed, and it is not pinned. It is named `<name> (test)`.
+- **Same source.** The manifest keeps the App's own `id`; the platform accepts it
+  for the test App. `deploy --test-app` from a checkout of the App pushes HEAD to
+  the test App's master and deploys it there. A later `deploy` without the flag
+  gives the App that same commit. `app clone <test-id-or-slug>` works too. An
+  App that is not a test App of the checkout's App is refused with
+  `not_a_test_app` (6).
+- **Kept apart from the App.** Cron jobs and task schedules do not fire (run them
+  with `app cron run` and `app task run`). Notifications stay in the history and
+  are sent to no device or webhook. `appAccess` only reads the Data Tables of
+  other Apps; RPC, tasks, webhooks and writes answer 403. Native capabilities
+  start ungranted. Outbound network and AI calls work as the manifest says, so
+  a request it sends to an outside service is a real one.
+- **Ends by itself** with everything it has after `--expires-in` (`10m` to `7d`, 24
+  hours by default), or with the App it tests. `test extend` counts from now.
+  `test delete` ends it at once and refuses any other App (`not_a_test_app`).
+- **Lists** page with `--limit` (1–100) and `--cursor`, the printed `nextCursor`;
+  JSON is `{apps, nextCursor}`.
+- **Limits:** five test Apps per App. One more, a test App of a test App and an
+  archived App are refused with `CONFLICT`.
+
+In JSON, `test` is `{source:{id,slug,name},expiresAt}` for a test App and
+`null` for any other, in `app list` and `app get`.
 
 ### Plain Git
 

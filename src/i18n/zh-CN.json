@@ -460,6 +460,8 @@
   "appStatus.deployed": "已上线",
   "appStatus.failed": "失败",
   "appStatus.archived": "已归档",
+  "testApp.title": "测试应用",
+  "testApp.body": "此 App 用来测试“{{name}}”。它有自己的数据，不会按计划自动运行，也不会发出通知推送。它和其中的数据会在 {{time}} 删除。",
   "compatibility.platformUpdate.title": "需要更新平台",
   "compatibility.platformUpdate.body": "此 App 使用兼容性 v{{version}}，高于本平台支持的最新版本 v{{latest}}。它的运行时已停用。请先更新平台再运行它。",
   "compatibility.appUpdate.title": "需要更新 App",

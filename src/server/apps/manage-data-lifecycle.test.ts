@@ -87,7 +87,7 @@ vi.mock('~agent/paths', () => ({
 vi.mock('~/db', () => ({
   db: {
     query: {
-      apps: { findFirst: mocks.findApp },
+      apps: { findFirst: mocks.findApp, findMany: async () => [] },
       deployments: {
         findFirst: mocks.findDeployment,
         findMany: mocks.findDeployments,

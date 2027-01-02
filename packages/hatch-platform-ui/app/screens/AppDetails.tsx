@@ -14,6 +14,7 @@ import {
   Avatar,
   Badge,
   Button,
+  Card,
   EmptyState,
   IconAlertTriangle,
   IconArchive,
@@ -54,7 +55,7 @@ import { AppShortcutPart } from './app-shortcut';
 import { AppThemeSection } from './AppTheme';
 import { CompatibilityNote } from './CompatibilityNote';
 import type { Ctx } from './context';
-import { errorText } from './context';
+import { errorText, exactTime } from './context';
 import { createAppDetails } from './app-details-state';
 import { RetryNote } from './RetryNote';
 
@@ -234,6 +235,21 @@ export function AppDetails(props: {
                   description={errorText(error())}
                   onRetry={() => void refresh()}
                 />
+              )}
+            </If>
+            <If when={current().test}>
+              {(test) => (
+                <Card padding="md">
+                  <Stack gap="xs">
+                    <Text weight="strong">{t('web.testApp.title')}</Text>
+                    <Text size="sm">
+                      {t('web.testApp.body', {
+                        name: test().name,
+                        time: exactTime(test().expiresAt),
+                      })}
+                    </Text>
+                  </Stack>
+                </Card>
               )}
             </If>
             <If when={current().compatibility}>

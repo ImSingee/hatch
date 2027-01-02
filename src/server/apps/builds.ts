@@ -46,6 +46,7 @@ import {
 import { appDeployLock } from './deploy-lock';
 import { BuildPackageError, finalizeBuild } from './finalize';
 import { manifestWarnings } from './manifest';
+import { testSourceAppId } from './access';
 import { checkoutAppCommit, resolveDeployCommit } from './git';
 import { COMMIT_NOT_ON_MASTER_ERROR } from '../source-git';
 import { evaluateAppSourceManifest } from '../../app-build/produce';
@@ -968,6 +969,7 @@ export async function acceptArtifact(
           packageDir,
           outDir: outputDir,
           appId: row.appId,
+          testSourceAppId: await testSourceAppId(row.appId),
           deploymentId: row.id,
           commit: row.commit,
           tooling: platformBuildHost({ sdkDigest }).tooling,

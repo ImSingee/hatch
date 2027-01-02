@@ -25,6 +25,7 @@ import { writeFiles } from './workspace';
 
 const requestSchema = z.object({
   appId: z.string().min(1),
+  sourceAppId: z.string().min(1).optional(),
   deploymentId: z.string(),
   commit: z
     .string()
@@ -284,6 +285,7 @@ async function main(): Promise<void> {
   try {
     await buildAppSource(host, {
       appId: request.appId,
+      sourceAppId: request.sourceAppId,
       deploymentId: request.deploymentId,
       commit: request.commit,
       sourceDir: request.sourceDir,

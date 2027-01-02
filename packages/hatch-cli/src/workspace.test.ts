@@ -41,6 +41,8 @@ let origin: string;
 let generation: string;
 /** Bare repository behind the fixture's Git endpoint. */
 let remote: string;
+/** Bare repository of the fixture's test App `trial`. */
+let trialRemote: string;
 let master: string | null;
 let released: string | null;
 let deployedCommits: (string | undefined)[];
@@ -129,6 +131,18 @@ const getResource = () => ({
   updatedAt: generation,
   view: fromJson(ValueSchema, { currentSourceCommit: released }),
 });
+/** A test App of the fixture App. */
+const getTrial = () => ({
+  ...getResource(),
+  id: 'trial',
+  slug: 'fixture-test',
+  view: fromJson(ValueSchema, {
+    test: {
+      source: { id: 'immutable', slug: resourceSlug, name: 'Fixture' },
+      expiresAt: generation,
+    },
+  }),
+});
 function createResource(
   data: Pick<CreateAppRequest, 'slug' | 'name' | 'pin' | 'description'>,
 ) {
@@ -167,7 +181,11 @@ const rpc = connectNodeAdapter({
   routes: (router) => {
     router.service(AppService, {
       createApp: createResource,
-      getApp: () => ({ resource: getResource() }),
+      getApp: ({ id }) => ({
+        resource: ['trial', 'fixture-test'].includes(id)
+          ? getTrial()
+          : getResource(),
+      }),
       associateAppSession: () => {
         associations++;
         return { appId: 'immutable', association: 'not-applicable' };
@@ -183,7 +201,7 @@ const rpc = connectNodeAdapter({
         const id = `deployment-${deploys}`;
         const record = {
           id,
-          appId: 'immutable',
+          appId: data.id,
           seq: deploys,
           commit: data.commit ?? '',
           message: data.message,
@@ -268,7 +286,11 @@ const rpc = connectNodeAdapter({
   },
 });
 /** Minimal Git smart HTTP over the fixture's bare repository. */
-function gitHttp(request: IncomingMessage, response: ServerResponse) {
+function gitHttp(
+  request: IncomingMessage,
+  response: ServerResponse,
+  repository: string,
+) {
   const basic = /^Basic (\S+)$/.exec(request.headers.authorization ?? '')?.[1];
   const secret = basic
     ? Buffer.from(basic, 'base64').toString().split(':')[1]
@@ -290,7 +312,7 @@ function gitHttp(request: IncomingMessage, response: ServerResponse) {
       service.replace('git-', ''),
       '--stateless-rpc',
       ...(advertise ? ['--advertise-refs'] : []),
-      remote,
+      repository,
     ],
     { env: { ...process.env, GIT_PROTOCOL: protocol } },
   );
@@ -311,7 +333,11 @@ function gitHttp(request: IncomingMessage, response: ServerResponse) {
 }
 const server = createServer(async (request, response) => {
   if (request.url?.startsWith('/api/git/app/immutable.git/')) {
-    gitHttp(request, response);
+    gitHttp(request, response, remote);
+    return;
+  }
+  if (request.url?.startsWith('/api/git/app/trial.git/')) {
+    gitHttp(request, response, trialRemote);
     return;
   }
   currentSocket = request.socket;
@@ -436,6 +462,11 @@ describe('CLI workspace safety', { timeout: 30_000 }, () => {
     remote = `${directory}-remote.git`;
     execFileSync('git', ['init', '--quiet', '--bare', '-b', 'master', remote]);
     git(remote, 'config', 'receive.denyNonFastForwards', 'true');
+    trialRemote = `${directory}-trial.git`;
+    execFileSync('git', ['clone', '--quiet', '--bare', remote, trialRemote], {
+      stdio: 'ignore',
+    });
+    git(trialRemote, 'config', 'receive.denyNonFastForwards', 'true');
     master = null;
     released = null;
     deployedCommits = [];
@@ -481,6 +512,7 @@ describe('CLI workspace safety', { timeout: 30_000 }, () => {
     await new Promise<void>((resolve) => server.close(() => resolve()));
     await rm(directory, { recursive: true, force: true });
     await rm(remote, { recursive: true, force: true });
+    await rm(trialRemote, { recursive: true, force: true });
   });
   it('creates an App with a digit-leading slug in the default directory and keeps it when preparation fails', async () => {
     const input = { slug: '123-test-app', name: 'Test resource', pin: false };
@@ -667,6 +699,32 @@ describe('CLI workspace safety', { timeout: 30_000 }, () => {
         (await run(['app', 'deploy', '--directory', root, ...extra]).result)
           .data.error.code,
       ).toBe('invalid_arguments');
+    expect(deploys).toBe(2);
+  });
+  it('deploys a checkout to a test App of its App, leaving that App alone', async () => {
+    const root = await create();
+    const deploy = (...extra: string[]) =>
+      run(['app', 'deploy', '--directory', root, ...extra]).result;
+    const first = git(root, 'rev-parse', 'HEAD');
+
+    const tried = await deploy('--test-app', 'fixture-test');
+    expect(tried.data).toMatchObject({ id: 'trial', sourceCommit: first });
+    expect(deployments.map((item) => item.appId)).toEqual(['trial']);
+    expect(git(trialRemote, 'rev-parse', 'refs/heads/master')).toBe(first);
+    expect(() => remoteMaster()).toThrow(/refs\/heads\/master/);
+
+    // The same checkout still belongs to the App, whose turn comes next.
+    expect((await deploy()).data).toMatchObject({
+      id: 'immutable',
+      sourceCommit: first,
+    });
+    expect(remoteMaster()).toBe(first);
+    expect(git(root, 'remote', 'get-url', 'origin')).toContain('immutable.git');
+
+    // Any other App is refused before anything is sent to it.
+    const other = await deploy('--test-app', 'immutable');
+    expect(other.code).toBe(6);
+    expect(other.data.error.code).toBe('not_a_test_app');
     expect(deploys).toBe(2);
   });
   it('keeps local commits when platform master moves back, then pushes them again', async () => {

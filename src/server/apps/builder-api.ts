@@ -32,6 +32,7 @@ import {
   renewBuildLease,
   followBuildChanges,
 } from './builds';
+import { testSourceAppId } from './access';
 import { archiveAppCommit } from './git';
 
 const MAX_JSON_BYTES = LOG_BATCH_MAX_BYTES;
@@ -171,6 +172,7 @@ export async function handleBuilderApiRequest(
       ? {
           id: build.id,
           appId: build.appId,
+          sourceAppId: (await testSourceAppId(build.appId)) ?? undefined,
           commit: build.commit,
           token: buildLeaseToken({
             buildId: build.id,

@@ -74,7 +74,12 @@ export async function handleAppAccessRequest(
 
   const caller = await db.query.apps.findFirst({
     where: { id: callerId },
-    columns: { status: true, currentDeploymentId: true, signingSecret: true },
+    columns: {
+      status: true,
+      currentDeploymentId: true,
+      signingSecret: true,
+      testSourceAppId: true,
+    },
   });
   const prefix = `/api/app/${callerId}/access`;
   const verified =
@@ -114,6 +119,16 @@ export async function handleAppAccessRequest(
       403,
       'permission_denied',
       `"${target}" is not listed in this App's appAccess.`,
+    );
+  }
+
+  // A test App must not change another App, and only a Data Table query is
+  // known not to.
+  if (caller.testSourceAppId && !(kind === 'data' && restPath === '/query')) {
+    return accessError(
+      403,
+      'permission_denied',
+      'A test App can only read the Data Tables of another App; its RPC methods, tasks, webhook and writes are refused.',
     );
   }
 

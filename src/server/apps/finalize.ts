@@ -23,6 +23,7 @@ import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { FileDescriptorSet } from '@bufbuild/protobuf/wkt';
+import { testAppName } from '~/test-app';
 import { readAppApi } from '../../app-build/api';
 import {
   BUILD_PACKAGE_API_DESCRIPTOR,
@@ -107,6 +108,11 @@ export type FinalizeBuildOptions = {
   /** Where the artifact is written; must not exist yet. */
   outDir: string;
   appId: string;
+  /**
+   * For a test App, the App it was made from, which its source names. What is
+   * released names `appId`, and the test App's name.
+   */
+  testSourceAppId?: string | null;
   deploymentId: string;
   /** The deployment's source commit; null for a build without one. */
   commit: string | null;
@@ -419,7 +425,7 @@ export async function finalizeBuild(
   const manifestFile = pkg.manifestFile;
   const logs = [pkg.log];
 
-  const manifest = parseSourceManifest(pkg.manifest);
+  let manifest = parseSourceManifest(pkg.manifest);
   if (options.committedManifest) {
     const committed = await options.committedManifest().catch((error) => {
       // The source's own fault is reported as such; anything else means the
@@ -466,10 +472,15 @@ export async function finalizeBuild(
   // The manifest id drives every generated URL (app/widget/RPC), but
   // artifacts and the DB row are keyed by the App id. If they diverge, the
   // deploy "succeeds" with URLs pointing at a different slug.
-  if (manifest.id !== id) {
-    throw manifestInvalid(['id'], `does not match the App id "${id}"`).inFile(
-      manifestFile,
-    );
+  const sourceId = options.testSourceAppId ?? id;
+  if (manifest.id !== sourceId) {
+    throw manifestInvalid(
+      ['id'],
+      `does not match the App id "${sourceId}"`,
+    ).inFile(manifestFile);
+  }
+  if (options.testSourceAppId) {
+    manifest = { ...manifest, id, name: testAppName(manifest.name) };
   }
   const nativeFrontend = Boolean(
     manifest.capabilities.frontend && manifest.app?.runtime === 'native',

@@ -75,6 +75,7 @@ import { AppCompatibilityNotice } from '~components/apps/app-compatibility-notic
 import { AppGlyph } from '~components/apps/app-glyph';
 import { AppIconSettings } from '~components/apps/app-icon-settings';
 import { AppThemeSection } from '~components/apps/app-theme-section';
+import { TestAppNotice } from '~components/apps/test-app-notice';
 import { ShortcutSection } from '~components/apps/shortcut-section';
 import { DeploymentActivity } from '~components/apps/deployment-activity';
 import { DeploymentHistory } from '~components/apps/deployment-history';
@@ -385,6 +386,7 @@ function AppDetailPage() {
         }
       >
         <WindowBody>
+          <TestAppNotice test={app.test} />
           <AppCompatibilityNotice
             compatibility={app.compatibility}
             appId={app.id}

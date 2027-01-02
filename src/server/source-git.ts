@@ -414,6 +414,30 @@ export function createGitSource(cfg: GitSourceConfig) {
     return repoDir;
   }
 
+  /**
+   * Give a new, still empty repository the source another one has on master.
+   * Returns the commit, or null when that master is empty.
+   */
+  async function copyMaster(
+    fromId: string,
+    toId: string,
+  ): Promise<string | null> {
+    const from = await ensureRepo(fromId);
+    const to = await ensureRepo(toId);
+    const ref = `refs/heads/${SOURCE_BRANCH}`;
+    if (!(await refCommit(from, ref))) return null;
+    await runGit([
+      '--git-dir',
+      to,
+      'fetch',
+      '--quiet',
+      '--no-tags',
+      from,
+      `${ref}:${ref}`,
+    ]);
+    return refCommit(to, ref);
+  }
+
   async function masterCommit(id: string): Promise<string | null> {
     return refCommit(cfg.repoDir(id), `refs/heads/${SOURCE_BRANCH}`);
   }
@@ -656,6 +680,7 @@ export function createGitSource(cfg: GitSourceConfig) {
 
   return {
     ensureRepo,
+    copyMaster,
     masterCommit,
     archiveCommit,
     checkoutCommitInto,
