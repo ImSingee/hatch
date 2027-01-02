@@ -38,6 +38,7 @@ vi.mock('~server/apps/data-table/realtime', () => ({
 
 import { handle } from '~/routes/api/app/$appId/data/$.ts';
 import { hatchSignature } from '~server/secrets';
+import { isStaleAnswer } from '../../../../sdk-internal/app/src/data-stale';
 
 describe('managed Data Table runtime fence', () => {
   beforeEach(() => {
@@ -67,26 +68,43 @@ describe('managed Data Table runtime fence', () => {
     expect(mocks.subscribeDataChanges).not.toHaveBeenCalled();
   });
 
-  it('rejects a client built for an inactive deployment', async () => {
-    mocks.findApp.mockResolvedValue({
-      status: 'deployed',
-      currentDeploymentId: 'deployment-v2',
-      capabilities: { dataTable: true },
-      dataActivationId: null,
+  /** A query of an App's page, opened while `deploymentId` was live. */
+  function pageQuery(deploymentId: string): Request {
+    return new Request('https://hatch.test/api/app/example/data/query', {
+      method: 'POST',
+      headers: { 'x-hatch-data-deployment': deploymentId },
+      body: JSON.stringify({ table: 'todos' }),
     });
+  }
 
-    const response = await handle({
-      request: new Request(
-        'https://hatch.test/api/app/example/data/events?since=0',
-        { headers: { 'x-hatch-data-deployment': 'deployment-v1' } },
-      ),
-    });
+  it.each([
+    ['migrated the schema', true],
+    ['gave the Data Tables up', false],
+  ])(
+    'tells an open page to reload after a deploy that %s',
+    async (_what, dataTable) => {
+      mocks.findApp.mockResolvedValue({
+        status: 'deployed',
+        currentDeploymentId: 'deployment-v2',
+        capabilities: { dataTable },
+        dataActivationId: null,
+        dataSchemaHash: 'schema-b',
+      });
+      mocks.findDeployment.mockResolvedValue({ dataSchemaHash: 'schema-a' });
 
-    expect(response.status).toBe(409);
-    await expect(response.text()).resolves.toContain('inactive deployment');
-    expect(mocks.getSession).not.toHaveBeenCalled();
-    expect(mocks.subscribeDataChanges).not.toHaveBeenCalled();
-  });
+      // Nothing is said of the deployments to who may not read the App.
+      mocks.getSession.mockResolvedValue(null);
+      const stranger = await handle({ request: pageQuery('deployment-v1') });
+      expect(stranger.status).toBe(401);
+
+      mocks.getSession.mockResolvedValue({ user: { id: 'user-1' } });
+      const response = await handle({ request: pageQuery('deployment-v1') });
+      expect(response.status).toBe(409);
+      // The SDK inside deployed Apps recognises the answer by its code.
+      expect(isStaleAnswer(response)).toBe(true);
+      expect(mocks.queryDataTable).not.toHaveBeenCalled();
+    },
+  );
 
   /** A query signed the way an App backend signs its Data requests. */
   function backendQuery(deploymentId: string): Request {
@@ -104,7 +122,7 @@ describe('managed Data Table runtime fence', () => {
     });
   }
 
-  it('lets a retired backend keep querying only while its deployment shares the live schema', async () => {
+  it('lets a superseded deployment keep querying only while it shares the live schema', async () => {
     mocks.findApp.mockResolvedValue({
       status: 'deployed',
       currentDeploymentId: 'deployment-v2',
@@ -140,18 +158,12 @@ describe('managed Data Table runtime fence', () => {
     expect(migrated.status).toBe(409);
     expect(mocks.queryDataTable).not.toHaveBeenCalled();
 
-    // A browser session never outlives its deployment, whatever the schema.
+    // A page that was open during the deploy is served the same way.
     mocks.findDeployment.mockResolvedValue({ dataSchemaHash: 'schema-a' });
     mocks.getSession.mockResolvedValue({ user: { id: 'user-1' } });
-    const browser = await handle({
-      request: new Request('https://hatch.test/api/app/example/data/query', {
-        method: 'POST',
-        headers: { 'x-hatch-data-deployment': 'deployment-v1' },
-        body: JSON.stringify({ table: 'todos' }),
-      }),
-    });
-    expect(browser.status).toBe(409);
-    expect(mocks.queryDataTable).not.toHaveBeenCalled();
+    const page = await handle({ request: pageQuery('deployment-v1') });
+    expect(page.status).toBe(200);
+    expect(mocks.queryDataTable).toHaveBeenCalledOnce();
   });
 
   it('holds a query through a short activation fence instead of failing it', async () => {
@@ -237,7 +249,7 @@ describe('managed Data Table runtime fence', () => {
       { table: 'todos' },
       {
         expectedDeploymentId: 'deployment-v2',
-        acceptSupersededDeployment: false,
+        acceptSupersededDeployment: true,
       },
     );
   });

@@ -62,6 +62,7 @@ vi.mock('~server/desk-preference-settings', () => ({
 }));
 vi.mock('~server/apps', () => ({
   getAppDeploymentRevision: async () => null,
+  isAppDataStaleFn: async () => false,
 }));
 vi.mock('~queries/sidebar', () => ({
   sidebarItemsQueryOptions: {

@@ -72,6 +72,7 @@ vi.mock('~server/apps', () => {
     getDeploymentBuildLog: unused,
     getNormalizedManifest: unused,
     inspectAppDataTablesFn: unused,
+    isAppDataStaleFn: unused,
     listAppBackendsFn: unused,
     listAppKvFn: unused,
     listApps: unused,
