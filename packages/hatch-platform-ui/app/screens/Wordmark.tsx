@@ -8,7 +8,13 @@ export function Wordmark() {
       accessible
       accessibilityLabel="Hatch"
     >
-      <View class="h-5.5 w-4.25 rounded-full bg-primary" />
+      <View class="w-4.25 items-center">
+        {/* A circle made narrower: round corners alone draw a capsule. */}
+        <View
+          class="size-5.5 shrink-0 rounded-full bg-primary"
+          style={{ transform: [{ scaleX: 0.77 }] }}
+        />
+      </View>
       <Text
         maxFontSizeMultiplier={1.4}
         class="text-title font-heading text-foreground"

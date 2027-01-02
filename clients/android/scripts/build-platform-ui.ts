@@ -8,8 +8,9 @@
  * links (`clients/phone-core/nsh-sdk.json`, fetched by `fetch-nsh-sdk.mjs cli`):
  * bytecode is only valid for the runtime that compiled it, and NSH loads it
  * only from the APK's assets. Writes `bundle.nshc`, `capabilities.json` (the
- * grant the host narrows) and `app.json` to the directory given, an asset
- * folder of the app (`loadAssetBundle`), with `nsh-version` beside them.
+ * grant the host narrows), `app.json` and the fonts (`assets/`) to the
+ * directory given, an asset folder of the app (`loadAssetBundle`), with
+ * `nsh-version` beside them.
  *
  *   tsx clients/android/scripts/build-platform-ui.ts <out>
  */
@@ -90,6 +91,9 @@ export function buildAndroidPlatformUi(out: string): void {
     fs.mkdirSync(staged, { recursive: true });
     for (const file of ['bundle.nshc', 'capabilities.json', 'app.json'])
       fs.copyFileSync(path.join(built, file), path.join(staged, file));
+    fs.cpSync(path.join(built, 'assets'), path.join(staged, 'assets'), {
+      recursive: true,
+    });
     fs.writeFileSync(path.join(staged, 'nsh-version'), pinned);
     fs.rmSync(out, { recursive: true, force: true });
     fs.renameSync(staged, out);
