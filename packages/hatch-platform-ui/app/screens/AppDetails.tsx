@@ -8,7 +8,7 @@
  * Open works for an App with nothing deployed too: Apps then says why it does
  * not run.
  */
-import { untracked } from 'nsh';
+import { Text as BaseText, View, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Avatar,
@@ -16,7 +16,6 @@ import {
   Button,
   Card,
   EmptyState,
-  Heading,
   IconAlertTriangle,
   IconArchive,
   IconButton,
@@ -192,44 +191,55 @@ export function AppDetails(props: {
       >
         {(current) => (
           <Stack gap="xl" align="stretch">
-            <Row gap="md" align="center">
-              <Avatar
-                name={current().name}
-                src={icon() ?? undefined}
-                colorKey={current().id}
-                shape="tile"
-                size="xl"
-                decorative
-              />
-              <Stack gap="xs" grow>
-                {deskPhone ? (
-                  <Heading level={1}>{current().name}</Heading>
-                ) : (
-                  <Text size="lg" weight="strong">
-                    {current().name}
+            {/* No title above it on a phone: its own room under the bar. */}
+            <View class={deskPhone ? 'pt-4' : ''}>
+              <Row gap="md" align="center">
+                <Avatar
+                  name={current().name}
+                  src={icon() ?? undefined}
+                  colorKey={current().id}
+                  shape="tile"
+                  size="xl"
+                  decorative
+                />
+                <Stack gap="xs" grow>
+                  {deskPhone ? (
+                    <BaseText
+                      // oxlint-disable-next-line jsx-a11y/aria-role -- NSH's role for headings.
+                      role="header"
+                      accessibilityLevel={1}
+                      maxFontSizeMultiplier={1.6}
+                      class="line-clamp-3 text-ios-title-1 font-heading text-foreground"
+                    >
+                      {current().name}
+                    </BaseText>
+                  ) : (
+                    <Text size="lg" weight="strong">
+                      {current().name}
+                    </Text>
+                  )}
+                  <Text size="sm" tone="muted">
+                    {current().description || t('appDetails.noDescription')}
                   </Text>
-                )}
-                <Text size="sm" tone="muted">
-                  {current().description || t('appDetails.noDescription')}
-                </Text>
-                {/* An archived App's too: no list shows it, and only this page
+                  {/* An archived App's too: no list shows it, and only this page
                     can take it off. */}
-                <If when={pinned() || deskPhone}>
-                  <Row gap="xs" wrap>
-                    {deskPhone ? (
-                      <Badge
-                        label={appStatusText(current().status)}
-                        tone={current().live ? 'success' : 'neutral'}
-                        dot
-                      />
-                    ) : null}
-                    <If when={pinned()}>
-                      <Badge label={t('appDetails.pinned')} tone="accent" />
-                    </If>
-                  </Row>
-                </If>
-              </Stack>
-            </Row>
+                  <If when={pinned() || deskPhone}>
+                    <Row gap="xs" wrap>
+                      {deskPhone ? (
+                        <Badge
+                          label={appStatusText(current().status)}
+                          tone={current().live ? 'success' : 'neutral'}
+                          dot
+                        />
+                      ) : null}
+                      <If when={pinned()}>
+                        <Badge label={t('appDetails.pinned')} tone="accent" />
+                      </If>
+                    </Row>
+                  </If>
+                </Stack>
+              </Row>
+            </View>
             <ActionRow>
               <If when={current().hasPage || !current().live}>
                 <Button

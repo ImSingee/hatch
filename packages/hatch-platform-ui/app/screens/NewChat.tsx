@@ -153,11 +153,11 @@ export function NewChat(props: {
     >
       <Scroll
         class="flex-1 self-stretch"
-        contentClass={`grow px-4 py-6 ${deskPhone ? '' : 'justify-center'}`}
+        contentClass={`grow px-4 ${deskPhone ? 'pt-9 pb-6' : 'justify-center py-6'}`}
         keyboardShouldPersistTaps="handled"
       >
         <View class="w-full max-w-3xl gap-6 self-center">
-          <Stack gap="sm">
+          <Stack gap={deskPhone ? 'md' : 'sm'}>
             <Heading level={deskPhone ? 1 : 2}>
               {deskPhone ? t('agent.start.title') : t('newChat.title')}
             </Heading>

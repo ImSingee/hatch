@@ -57,7 +57,7 @@ export function WidgetPages(props: {
     <Carousel
       index={index()}
       accessibilityLabel={t('desk.pages.title')}
-      class="self-stretch gap-2"
+      class={`self-stretch ${deskPhone ? 'gap-5' : 'gap-2'}`}
       onChange={(event) => picked.set(event.index)}
     >
       {/* Out to the screen's edges, past the page's gutter: a card swiped away
@@ -76,7 +76,8 @@ export function WidgetPages(props: {
         >
           {(entry, at) => (
             <CarouselItem
-              class="w-full shrink-0"
+              // The phone app's cards stand in from the gutter, as in 0.1.7.
+              class={`w-full shrink-0 ${deskPhone ? 'px-3.5' : ''}`}
               accessibilityLabel={label(at())}
               // WebKit scrolls to what the keyboard reaches without a word
               // to the carousel.

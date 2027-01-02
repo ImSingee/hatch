@@ -55,7 +55,7 @@ import {
   statusBadge,
 } from './notification-parts';
 import { RetryNote } from './RetryNote';
-import { PhonePageContext } from '@hatch/ui/surfaces';
+import { PhonePageContext, deskPhone } from '@hatch/ui/surfaces';
 
 /** One notification as it is read, kept current until the component that
  * made this is gone. */
@@ -242,7 +242,7 @@ function Body(props: { item: () => Detail; actions: NotificationActions }) {
     ].filter((fact) => fact.value);
   };
   return (
-    <Stack gap="lg" align="stretch">
+    <Stack gap={deskPhone ? '2xl' : 'lg'} align="stretch">
       <Stack gap="sm" align="stretch">
         <Row gap="xs" wrap>
           <Badge {...statusBadge(item().status)} />

@@ -685,10 +685,14 @@ function DeskPhonePage(props: PlatformPageProps): JSX.Element {
     props.title.split(/\s/).some((word) => word.length > 11);
   /** How wide the actions in the bar are: a long title ends before them. */
   const pill = signal(0);
+  /** Between the bar and the large words under it: less where a small line
+   * stands over them. */
+  const lead = () => {
+    if (!pushed()) return 'pt-3.5';
+    return props.description && over() ? 'pt-2' : 'pt-5';
+  };
   const masthead = () => (
-    <View
-      class={`flex-row items-end gap-3 px-1 ${pushed() ? 'pt-1' : 'pt-3.5'}`}
-    >
+    <View class={`flex-row items-end gap-3 px-1 ${lead()}`}>
       <View class="min-w-0 flex-1 gap-1">
         {props.description && over() ? (
           <Text class={paint(`${small} line-clamp-2`)}>
