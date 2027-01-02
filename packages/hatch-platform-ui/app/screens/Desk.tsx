@@ -751,6 +751,8 @@ export function Desk(props: {
   pins: PinsState;
   /** Whether the Desk itself shows, with no page over it. */
   onHome?: (home: boolean) => void;
+  /** On a phone: the App shown was opened from here. */
+  beneath?: () => boolean;
   openApp: (target: AppTarget) => void;
   /** Shows the tasks of the App `app` (its id or slug), or a page about
    * them, in Apps. */
@@ -905,6 +907,7 @@ export function Desk(props: {
             }}
             wanted={wanted}
             onWanted={() => wanted.set(null)}
+            beneath={() => props.beneath?.() === true}
           />
         )
       }
@@ -963,6 +966,7 @@ function DeskHome(props: {
   /** A dashboard to show, from a link. */
   wanted: () => string | null;
   onWanted: () => void;
+  beneath: () => boolean;
 }) {
   const { ctx, desk } = props;
   const dialogs = createDashboardDialogs(desk);
@@ -992,16 +996,26 @@ function DeskHome(props: {
   /** Widgets run while this holds: it turns off a moment after the Desk
    * leaves the screen. */
   const awake = signal(untracked(visible));
+  /** Under an App opened from it, where Back uncovers it: its widgets run on. */
+  const beneath = () =>
+    props.beneath() && !ctx.host.covered() && lifecycle() !== 'background';
+  let away = !untracked(awake);
   let sleep: ReturnType<typeof setTimeout> | undefined;
   effect(() => {
     clearTimeout(sleep);
     if (visible()) {
-      if (!untracked(awake)) {
-        awake.set(true);
-        // Back on screen: what changed elsewhere meanwhile shows.
-        void desk.refresh();
-      }
-    } else sleep = setTimeout(() => awake.set(false), OFF_SCREEN_STOP_MS);
+      awake.set(true);
+      // Back on screen: what changed elsewhere meanwhile shows.
+      if (away) void desk.refresh();
+      away = false;
+      return;
+    }
+    const runsOn = beneath();
+    if (runsOn) awake.set(true);
+    sleep = setTimeout(() => {
+      away = true;
+      awake.set(runsOn);
+    }, OFF_SCREEN_STOP_MS);
   });
   cleanup(() => clearTimeout(sleep));
   void desk.refresh();

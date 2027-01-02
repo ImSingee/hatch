@@ -1244,6 +1244,9 @@ function Signed(props: {
                               <GroundContext.Provider value={deskMode}>
                                 <Desk
                                   onHome={(home) => deskHome.set(home)}
+                                  beneath={() =>
+                                    deskPhone && appFrom() === 'desk'
+                                  }
                                   ctx={ctx}
                                   AppMarkdown={props.screens.AppMarkdown}
                                   AppPart={props.screens.AppPart}

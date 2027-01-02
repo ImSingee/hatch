@@ -476,6 +476,33 @@ test('stops native widgets a moment after the Desk leaves the screen', async () 
   await app.waitUntil(() => widgetOpens(app).length === 2);
 });
 
+test('keeps native widgets running on a phone under an App opened from Home', async () => {
+  const { network } = instance();
+  const app = await openDesk({
+    network,
+    host: host(),
+    clock: {},
+    platform: 'ios',
+    width: 390,
+    height: 844,
+  });
+  await app.waitUntil(() => widgetOpens(app).length === 1);
+  await app.press('text:Garden beds');
+  await app.waitUntil(() => calls(app, 'apps.open').length === 2);
+  await app.clock?.runFor(5000);
+  // Back uncovers them as they were.
+  await app.press('label:Back >> nth=0');
+  await app.clock?.runFor(3000);
+  expect(widgetOpens(app)).toHaveLength(1);
+  expect(calls(app, 'apps.close')).toEqual([]);
+  // In another section they stop as ever.
+  await app.press('label:Agent');
+  await app.clock?.runFor(1600);
+  expect(calls(app, 'apps.close').map((call) => call.data)).toEqual([
+    { sessionId: 'w1' },
+  ]);
+});
+
 test("stops native widgets while an App's details cover the Desk, and runs them again on the way back", async () => {
   const { network } = instance();
   const app = await openDesk({ network, host: host(), clock: {} });
