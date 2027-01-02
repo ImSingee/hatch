@@ -702,7 +702,7 @@ function DeskPhonePage(props: PlatformPageProps): JSX.Element {
         <HeadingText
           level={1}
           maxScale={long() ? 1.2 : 1.6}
-          class={`line-clamp-3 ${long() ? 'text-ios-title-1' : 'text-ios-large-title'} text-foreground`}
+          class={`${how.eyebrow ? '' : 'line-clamp-3'} ${long() ? 'text-ios-title-1' : 'text-ios-large-title'} text-foreground`}
         >
           {props.title}
         </HeadingText>

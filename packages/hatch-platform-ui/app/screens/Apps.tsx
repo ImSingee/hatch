@@ -645,10 +645,14 @@ export function Apps(props: {
     onPicked();
     const target = { appId: app.id, slug: app.slug, route: '' };
     if (pages.length === 0) return ask(target);
-    under.set({ title: app.name, pages });
+    const from = { title: app.name, pages };
+    under.set(from);
     replaced.set(pages);
-    // Once the pages know that they do not slide.
-    setTimeout(() => ask(target), 0);
+    // Once the pages know that they do not slide, unless a link or another
+    // App came in between.
+    setTimeout(() => {
+      if (untracked(under) === from) ask(target);
+    }, 0);
   };
   const details = (route: Extract<Route, { name: 'app' }>) => (
     <AppDetails

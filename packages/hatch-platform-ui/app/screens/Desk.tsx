@@ -1782,11 +1782,14 @@ function DeskHome(props: {
                 {(deskPhone && !paged()) || (pageable() && column()) ? (
                   <Row justify={deskPhone ? 'between' : 'end'}>
                     {deskPhone ? (
-                      <View class="min-w-0 flex-1 items-start">
+                      <View class="min-w-20 flex-1 items-start">
                         {dashboardName()}
                       </View>
                     ) : null}
-                    {deskPhone ? dashboardDots() : null}
+                    {/* More dots than fit scroll beside the name. */}
+                    {deskPhone ? (
+                      <View class="min-w-0 shrink">{dashboardDots()}</View>
+                    ) : null}
                     {pageable() && column() ? (
                       <Button
                         kind="subtle"
