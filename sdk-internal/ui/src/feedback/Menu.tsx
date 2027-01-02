@@ -159,9 +159,7 @@ const PHONE_TOOL = {
   button: {
     button: `min-w-0 shrink min-h-11 flex-row items-center gap-1.5 rounded-full bg-muted px-3 active:bg-surface-pressed ${FOCUS_RING}`,
     label: 'shrink truncate text-control font-label text-foreground',
-    // Gives way before the name does.
-    detail:
-      'min-w-0 shrink-999 truncate text-control font-strong text-muted-foreground',
+    detail: 'text-control font-strong text-muted-foreground',
     glyph: 'muted-foreground',
     size: 'sm',
     align: 'start',
@@ -216,10 +214,24 @@ export function Menu(props: MenuProps): JSX.Element {
                 color={tool ? 'primary-strong' : button().glyph}
               />
             ) : null}
-            <Text class={button().label}>{props.label}</Text>
-            <If when={tool && largeText() ? undefined : props.detail}>
-              {(detail) => <Text class={button().detail}>{detail()}</Text>}
-            </If>
+            {tool ? (
+              // One line of text: what is cut first is its end, the detail.
+              <Text class={button().label}>
+                {props.label}
+                <If when={largeText() ? undefined : props.detail}>
+                  {(detail) => (
+                    <Text class={button().detail}>{`  ${detail()}`}</Text>
+                  )}
+                </If>
+              </Text>
+            ) : (
+              <>
+                <Text class={button().label}>{props.label}</Text>
+                <If when={props.detail}>
+                  {(detail) => <Text class={button().detail}>{detail()}</Text>}
+                </If>
+              </>
+            )}
             <Glyph
               icon={tool ? IconSelector : IconChevronDown}
               size={button().size}

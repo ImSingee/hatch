@@ -5,6 +5,7 @@
  */
 import { context } from 'nsh';
 import type { JSX } from 'nsh';
+import type { PaneSplit } from './fold';
 
 export type ListTop = {
   shown: () => boolean;
@@ -33,6 +34,8 @@ export type ListBody = {
   eyebrow?: () => string | undefined;
   /** No search field. */
   noSearch?: () => boolean;
+  /** An item takes the whole width over a fold too: no list beside it. */
+  acrossFold?: boolean;
   /** Controls in the bar of an item's page; `undefined` for none. */
   itemActions?: (key: string) => JSX.Element | undefined;
 };
@@ -49,6 +52,16 @@ export type PhonePage = {
   /** A page that does not scroll: its `ChatThread` runs on under the tab bar,
    * and keeps that much room after its last item. */
   underBar?: boolean;
+  /** Its actions are icons, which stand under Back where that is beside the
+   * page (`side-strip.tsx`). */
+  iconActions?: boolean;
+  /** What follows the page's content. Over a fold it stands beside it, with
+   * the title over the content alone. */
+  second?: {
+    /** The two parts of the pane; `null`: one under the other. */
+    split: () => PaneSplit | null;
+    content: () => JSX.Element;
+  };
 };
 
 export const PhonePageContext = context<PhonePage>({});

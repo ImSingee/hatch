@@ -22,7 +22,17 @@ import {
   pageInsets,
 } from '../core/env';
 import { splitAtFold } from '../core/fold';
-import { ListBodyContext, ListTopContext } from '../core/list-top';
+import {
+  ListBodyContext,
+  ListTopContext,
+  PhonePageContext,
+} from '../core/list-top';
+import {
+  GroundOffsetContext,
+  PhoneGround,
+  windowOffset,
+} from '../layout/Ground';
+import { SideStripContext } from '../navigation/side-strip';
 import { SurfaceContext } from '../core/surface';
 import { DetailThemeContext, ThemeScopeContext } from '../core/theme-scope';
 import { ShellScopeContext, claimTitle } from '../core/shell';
@@ -271,6 +281,7 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     const matches = props.search?.matches;
     return matches ? props.items.filter(matches) : props.items;
   });
+  const body = ListBodyContext();
   const pane = currentPane();
   const insets = pageInsets(pane);
   // Over a fold the list and the detail take a side each, however wide the
@@ -282,7 +293,9 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
   // Over a fold, two columns only on either side of it: one too near an
   // edge to leave each side room stacks them as on a phone.
   const wide = () =>
-    pane.fold() ? folded() !== null : pane.width() >= WIDE_MIN;
+    pane.fold()
+      ? folded() !== null && !body?.acrossFold
+      : pane.width() >= WIDE_MIN;
   // The empty state replaces the list, which is then not there to ask for
   // the first page: the page asks instead.
   loadFirstPage({
@@ -299,6 +312,7 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
       return props.onEndReached;
     },
   });
+  const how = PhonePageContext();
   const nav = PageNavContext();
   const top = ListTopContext();
   const topShown = () => top?.shown() ?? false;
@@ -313,6 +327,10 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
   claimTitle(column, () => props.title);
   const cameFrom = DetailOriginContext();
   const origin = () => (selected() === null ? null : cameFrom());
+  /** The sides of a phone's fold, where the list looks as the page it is
+   * while the phone is closed. */
+  const split = () => (deskPhone ? folded() : null);
+  const strip = SideStripContext();
   // One column shows the item's page over the list: Android's back closes
   // it, as the arrow in its title row does. An item opened from another page
   // leads back there.
@@ -351,7 +369,6 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
       };
     },
   };
-  const body = ListBodyContext();
   const searchLabel = () =>
     props.search?.label ?? `${label('search')} ${props.title.toLowerCase()}`;
 
@@ -542,7 +559,11 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     >
       <BackScopeContext.Provider value={backScope}>
         <BottomChromeContext.Provider value={() => (coversBar ? '' : chrome())}>
-          {detail(shown)}
+          <PhonePageContext.Provider
+            value={{ ...how, iconActions: body?.itemActions !== undefined }}
+          >
+            {detail(shown)}
+          </PhonePageContext.Provider>
           {start(shown)}
         </BottomChromeContext.Provider>
       </BackScopeContext.Provider>
@@ -581,8 +602,25 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
       >
         <ShellScopeContext.Provider value={column}>
           <View class={WIDE_FRAME}>
+            {/* On a phone that folds, the list's ground ends on the fold. */}
+            <If when={split() !== null}>
+              <View
+                class="absolute inset-y-0 left-0 border-r border-hairline"
+                style={{
+                  width: (split()?.leading ?? 0) + (split()?.gutter ?? 0) / 2,
+                }}
+              >
+                <PhoneGround
+                  offset={() => (strip?.on() ? windowOffset(0) : null)}
+                />
+              </View>
+            </If>
             <View
-              class={`border-r border-hairline ${folded() ? '' : 'w-90'}`}
+              class={
+                split()
+                  ? ''
+                  : `border-r border-hairline ${folded() ? '' : 'w-90'}`
+              }
               style={folded() ? { width: folded()?.leading } : undefined}
             >
               <PaneContext.Provider value={listPane}>
@@ -620,10 +658,17 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
                           />
                         </View>
                       ) : null}
-                      <View class="flex-1 gap-1 pt-1">
+                      <View class={`flex-1 gap-1 ${split() ? '' : 'pt-1'}`}>
+                        <If when={split() ? body?.eyebrow?.() : undefined}>
+                          {(line) => (
+                            <Text class="text-ios-footnote font-body text-muted-foreground">
+                              {line()}
+                            </Text>
+                          )}
+                        </If>
                         <HeadingText
                           level={1}
-                          class={`${TITLE.section} text-foreground`}
+                          class={`${split() ? 'text-ios-large-title' : TITLE.section} text-foreground`}
                         >
                           {props.title}
                         </HeadingText>
@@ -649,43 +694,51 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
               style={folded() ? { marginLeft: folded()?.gutter } : undefined}
             >
               <PaneContext.Provider value={detailPane}>
-                <BesideListContext.Provider value>
-                  <PageNavContext.Provider
-                    value={{
-                      ...nav,
-                      canGoBack: () =>
-                        origin() !== null || nav?.canGoBack() === true,
-                      back: () =>
-                        untracked(origin) ? leaveDetail() : nav?.back(),
-                      backLabel: () => origin()?.title ?? nav?.backLabel?.(),
-                    }}
-                  >
-                    <BackScopeContext.Provider value={wideScope}>
-                      {detail()}
-                    </BackScopeContext.Provider>
-                  </PageNavContext.Provider>
-                  <If
-                    when={selected() === null && props.detailLoading === true}
-                    else={
-                      <If
-                        when={selected() === null && props.start === undefined}
-                        else={start()}
-                      >
-                        <View class="flex-1 items-center justify-center">
-                          <EmptyState
-                            title={label('nothingSelected')}
-                            description={label('nothingSelectedDescription')}
-                            compact
-                          />
-                        </View>
-                      </If>
-                    }
-                  >
-                    <View class="flex-1 items-center justify-center">
-                      <Spinner size="lg" color="muted-foreground" />
-                    </View>
-                  </If>
-                </BesideListContext.Provider>
+                <GroundOffsetContext.Provider
+                  value={() =>
+                    (folded()?.leading ?? 360) + (folded()?.gutter ?? 0)
+                  }
+                >
+                  <BesideListContext.Provider value>
+                    <PageNavContext.Provider
+                      value={{
+                        ...nav,
+                        canGoBack: () =>
+                          origin() !== null || nav?.canGoBack() === true,
+                        back: () =>
+                          untracked(origin) ? leaveDetail() : nav?.back(),
+                        backLabel: () => origin()?.title ?? nav?.backLabel?.(),
+                      }}
+                    >
+                      <BackScopeContext.Provider value={wideScope}>
+                        {detail()}
+                      </BackScopeContext.Provider>
+                    </PageNavContext.Provider>
+                    <If
+                      when={selected() === null && props.detailLoading === true}
+                      else={
+                        <If
+                          when={
+                            selected() === null && props.start === undefined
+                          }
+                          else={start()}
+                        >
+                          <View class="flex-1 items-center justify-center">
+                            <EmptyState
+                              title={label('nothingSelected')}
+                              description={label('nothingSelectedDescription')}
+                              compact
+                            />
+                          </View>
+                        </If>
+                      }
+                    >
+                      <View class="flex-1 items-center justify-center">
+                        <Spinner size="lg" color="muted-foreground" />
+                      </View>
+                    </If>
+                  </BesideListContext.Provider>
+                </GroundOffsetContext.Provider>
               </PaneContext.Provider>
             </View>
           </View>

@@ -54,6 +54,7 @@ import {
   PaneLayout,
   SectionBeneathContext,
   SectionsListedContext,
+  SideStripFrame,
   currentPane,
   defineTheme,
   deskPhone,
@@ -95,7 +96,13 @@ import { followUpdates } from './app-updates';
 import type { AppActions, BesideControl } from './app-actions';
 import { createApps } from './apps-state';
 import type { AppsState } from './apps-state';
-import { BesideLayout, besideSplit, deskSplit, surfaceFold } from './Beside';
+import {
+  BesideLayout,
+  besideSplit,
+  deskSplit,
+  openingFold,
+  surfaceFold,
+} from './Beside';
 import { createAccount } from './account-state';
 import {
   DESK_MIN,
@@ -1458,7 +1465,11 @@ export function Root(props: {
   const sides = computed(windowSides);
   const width = () =>
     Math.max(0, windowSize().width - sides().left - sides().right);
-  const fold = computed(() => surfaceFold(folds(), width(), sides().left));
+  const fold = computed(
+    () =>
+      surfaceFold(folds(), width(), sides().left) ??
+      openingFold(windowSize().width, width(), sides()),
+  );
   /** Stops the current attempt: its session listener, and its answers. */
   const attempt = { stop: () => undefined as void };
   /**
@@ -1569,136 +1580,140 @@ export function Root(props: {
       class="flex-1 self-stretch bg-background"
       style={{ paddingLeft: sides().left, paddingRight: sides().right }}
     >
-      {/* One `Signed` per user and instance, built once: a function child
+      <SideStripFrame>
+        {/* One `Signed` per user and instance, built once: a function child
           of `If` without a parameter is live content, rebuilt by every
           signal its build reads. */}
-      <Each of={identity() === null ? [] : [identity() as string]}>
-        {() =>
-          untracked(() => {
-            const current = signedIn();
-            if (!current) return undefined;
-            const { host, session } = current;
-            const token = () => {
-              // A new token for the same user and instance only: once the
-              // host switches, this instance never sees another's.
-              const now = signedIn()?.session;
-              return now &&
-                now.origin === session.origin &&
-                now.user.id === session.user.id
-                ? now.token
-                : session.token;
-            };
-            const expired = reportTogether((refused) =>
-              host.sessionExpired({ origin: session.origin, token: refused }),
-            );
-            return host.hello.app ? (
-              <Standalone
-                host={host}
-                session={session}
-                app={host.hello.app}
-                token={token}
-                expired={expired}
-                showIn={showIn}
-                kept={keptLanguage(host)}
-              />
-            ) : (
-              <Signed
-                host={host}
-                session={session}
-                width={width}
-                fold={fold}
-                announcements={announcements}
-                openUrl={openUrl}
-                languages={languages}
-                showIn={showIn}
-                kept={keptLanguage(host)}
-                screens={props.screens}
-                token={token}
-                expired={expired}
-              />
-            );
-          })
-        }
-      </Each>
-      {/* The other screens, in one frame while no one is signed in. */}
-      <If when={identity() === null}>
-        <PaneLayout width={width} fold={fold} corner>
-          <BelowAnnouncements
-            announcements={announcements}
-            Texts={props.screens.AnnouncementTexts}
-            openUrl={openUrl}
-            languages={languages}
-          >
-            <If when={state().kind === 'connecting'}>
-              <Opening />
-            </If>
-            {/* Signed out: the instance picker where the host started this
+        <Each of={identity() === null ? [] : [identity() as string]}>
+          {() =>
+            untracked(() => {
+              const current = signedIn();
+              if (!current) return undefined;
+              const { host, session } = current;
+              const token = () => {
+                // A new token for the same user and instance only: once the
+                // host switches, this instance never sees another's.
+                const now = signedIn()?.session;
+                return now &&
+                  now.origin === session.origin &&
+                  now.user.id === session.user.id
+                  ? now.token
+                  : session.token;
+              };
+              const expired = reportTogether((refused) =>
+                host.sessionExpired({ origin: session.origin, token: refused }),
+              );
+              return host.hello.app ? (
+                <Standalone
+                  host={host}
+                  session={session}
+                  app={host.hello.app}
+                  token={token}
+                  expired={expired}
+                  showIn={showIn}
+                  kept={keptLanguage(host)}
+                />
+              ) : (
+                <Signed
+                  host={host}
+                  session={session}
+                  width={width}
+                  fold={fold}
+                  announcements={announcements}
+                  openUrl={openUrl}
+                  languages={languages}
+                  showIn={showIn}
+                  kept={keptLanguage(host)}
+                  screens={props.screens}
+                  token={token}
+                  expired={expired}
+                />
+              );
+            })
+          }
+        </Each>
+        {/* The other screens, in one frame while no one is signed in. */}
+        <If when={identity() === null}>
+          <PaneLayout width={width} fold={fold} corner>
+            <BelowAnnouncements
+              announcements={announcements}
+              Texts={props.screens.AnnouncementTexts}
+              openUrl={openUrl}
+              languages={languages}
+            >
+              <If when={state().kind === 'connecting'}>
+                <Opening />
+              </If>
+              {/* Signed out: the instance picker where the host started this
           engine for it, else the way to it, else a note. Built once
           per answer, as the signed-in screens are. */}
-            <Each of={signedOut() ? ['signed-out'] : []}>
-              {() =>
-                untracked(() => {
-                  const host = signedOut();
-                  if (!host) return undefined;
-                  if (host.hello.app && host.instances)
+              <Each of={signedOut() ? ['signed-out'] : []}>
+                {() =>
+                  untracked(() => {
+                    const host = signedOut();
+                    if (!host) return undefined;
+                    if (host.hello.app && host.instances)
+                      return (
+                        <StandaloneSignIn
+                          host={host}
+                          instances={host.instances}
+                          app={host.hello.app}
+                        />
+                      );
+                    if (host.instances)
+                      return (
+                        <Instances host={host} instances={host.instances} />
+                      );
+                    if (host.chooseInstance)
+                      return <ChooseInstance choose={host.chooseInstance} />;
                     return (
-                      <StandaloneSignIn
-                        host={host}
-                        instances={host.instances}
-                        app={host.hello.app}
-                      />
+                      <Page title={t('app.signedOutTitle')} hideTitle>
+                        <EmptyState
+                          icon={IconLogin}
+                          title={t('app.signedOutTitle')}
+                          description={t('app.signedOutDescription')}
+                        />
+                      </Page>
                     );
-                  if (host.instances)
-                    return <Instances host={host} instances={host.instances} />;
-                  if (host.chooseInstance)
-                    return <ChooseInstance choose={host.chooseInstance} />;
-                  return (
-                    <Page title={t('app.signedOutTitle')} hideTitle>
-                      <EmptyState
-                        icon={IconLogin}
-                        title={t('app.signedOutTitle')}
-                        description={t('app.signedOutDescription')}
-                      />
-                    </Page>
-                  );
-                })
-              }
-            </Each>
-            <If
-              when={
-                state().kind === 'incompatible' || state().kind === 'failed'
-              }
-            >
-              <Page title={t('app.hostErrorTitle')} hideTitle>
-                <EmptyState
-                  icon={IconAlertTriangle}
-                  title={
-                    state().kind === 'incompatible'
-                      ? t('app.incompatibleTitle')
-                      : t('app.hostErrorTitle')
-                  }
-                  description={
-                    state().kind === 'incompatible'
-                      ? t('app.incompatibleDescription')
-                      : browser
-                        ? t('app.hostErrorPageDescription')
-                        : t('app.hostErrorDescription')
-                  }
-                  action={{ label: t('app.retry'), onPress: connect }}
-                  secondaryAction={
-                    browser
-                      ? {
-                          label: t('app.openClassic'),
-                          onPress: browser.openClassic,
-                        }
-                      : undefined
-                  }
-                />
-              </Page>
-            </If>
-          </BelowAnnouncements>
-        </PaneLayout>
-      </If>
+                  })
+                }
+              </Each>
+              <If
+                when={
+                  state().kind === 'incompatible' || state().kind === 'failed'
+                }
+              >
+                <Page title={t('app.hostErrorTitle')} hideTitle>
+                  <EmptyState
+                    icon={IconAlertTriangle}
+                    title={
+                      state().kind === 'incompatible'
+                        ? t('app.incompatibleTitle')
+                        : t('app.hostErrorTitle')
+                    }
+                    description={
+                      state().kind === 'incompatible'
+                        ? t('app.incompatibleDescription')
+                        : browser
+                          ? t('app.hostErrorPageDescription')
+                          : t('app.hostErrorDescription')
+                    }
+                    action={{ label: t('app.retry'), onPress: connect }}
+                    secondaryAction={
+                      browser
+                        ? {
+                            label: t('app.openClassic'),
+                            onPress: browser.openClassic,
+                          }
+                        : undefined
+                    }
+                  />
+                </Page>
+              </If>
+            </BelowAnnouncements>
+          </PaneLayout>
+        </If>
+      </SideStripFrame>
     </View>
   );
 }

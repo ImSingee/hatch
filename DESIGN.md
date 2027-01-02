@@ -586,6 +586,12 @@ platform's look.
   the title beside it. An opened page covers the tab bar.
 - Tab bar: on iOS a floating white pill with the selected tab on a muted
   pill; on Android Material's bar.
+- iPhone Duo: its status bar stands along a side, so the tab bar is an upright
+  pill of icons in that strip, and an opened page's Back (with an App's own
+  controls) takes its place from below the status icons. The ground runs on
+  under the strip. Over the fold, Home has its widgets at the left and the
+  pinned Apps at the right, the Agent its chats and the open one; an App takes
+  the whole width.
 - App tiles: 60 points, one-line names, and a dashed tile that adds one.
 - Composer: a white sheet, the field above its tools; the tools are muted
   circles and a pill without an outline.

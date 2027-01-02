@@ -1380,6 +1380,44 @@ test('keeps the open chat and its draft while new chats push it off the first pa
   expect(app.value('label:Message')).toBe('Half a thought');
 });
 
+test("puts the chats and the open one on either side of a phone's fold", async () => {
+  const { network } = instance(manyChats(3));
+  const foldable = host();
+  foldable.handlers['hatch.host.hello'].capabilities.push('window');
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    width: 951,
+    height: 669,
+    safeArea: { right: 84, bottom: 34 },
+    network,
+    host: foldable,
+  });
+  await app.waitFor('label:Agent');
+  await app.host.send('hatch.host.window.changed', {
+    folds: [
+      {
+        orientation: 'vertical',
+        bounds: { x: 455.5, y: 0, width: 40, height: 669 },
+        state: 'flat',
+        occludes: false,
+      },
+    ],
+  });
+  await app.press('label:Agent');
+  await app.waitFor('text:Chat 3');
+  await app.press('text:Chat 3');
+  await app.waitFor('label:Message');
+  const list = app.layout('text:Chat 2')!;
+  expect(list.x + list.width).toBeLessThanOrEqual(455.5);
+  const field = app.layout('label:Message')!;
+  expect(field.x).toBeGreaterThanOrEqual(495.5);
+  expect(field.x + field.width).toBeLessThanOrEqual(951 - 84);
+  // Beside its list nothing covers the tabs, and there is nothing to go
+  // back to.
+  expect(app.shows('label:Me')).toBe(true);
+  expect(app.shows('label:Back')).toBe(false);
+});
+
 test('keeps the draft as the window crosses the wide/narrow width', async () => {
   const server = instance([quietChat()]);
   const app = await open('./main.tsx', {

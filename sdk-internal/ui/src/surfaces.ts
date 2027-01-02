@@ -28,7 +28,8 @@
  * platform UI on a phone (`deskPhone`) draws in the Desk's design: a page's
  * bar and ground (`PhonePageContext`), rows outside a card
  * (`PlainRowsContext`), a composer's tools (`ComposerToolsContext`) and App
- * tiles that say their state (`StatusTile`, `AddIconTile`). Not for App
+ * tiles that say their state (`StatusTile`, `AddIconTile`), and where a
+ * display has its status bar along a side (`SideStripFrame`). Not for App
  * source.
  */
 export {
@@ -58,7 +59,7 @@ export {
   PhonePageContext,
   PlainRowsContext,
 } from './core/list-top';
-export type { ListBody, ListTop } from './core/list-top';
+export type { ListBody, ListTop, PhonePage } from './core/list-top';
 export { deskPhone, largeText } from './core/env';
 export { CountedLabel } from './display/List';
 export { RowMenu } from './display/RowActions';
@@ -74,6 +75,7 @@ export { markdownAsCopied } from './chat/Markdown';
 export { StepDiff, StepRow, StepText, WorkLine } from './chat/Steps';
 export type { StepMark } from './chat/Steps';
 export { MarkdownDocument } from './card/card';
+export { SideStripFrame, sideStripOn } from './navigation/side-strip';
 export { OverPage } from './navigation/OverPage';
 export { goBack } from './navigation/back';
 export {

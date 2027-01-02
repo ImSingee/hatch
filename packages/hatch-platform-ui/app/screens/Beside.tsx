@@ -11,7 +11,7 @@
 import { View, platform, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { If } from '@hatch/ui';
-import { PaneLayout, splitAtFold } from '@hatch/ui/surfaces';
+import { PaneLayout, sideStripOn, splitAtFold } from '@hatch/ui/surfaces';
 import type { PaneFold, PaneSplit } from '@hatch/ui/surfaces';
 import type { HostFold } from '../host/contract';
 import { STAGE_PAD_Y, stagePad } from './desk-mode';
@@ -22,6 +22,8 @@ import type { DeskView } from './desk-mode';
 const BESIDE_MIN = 320;
 /** The room between them where no fold sets it. */
 const BESIDE_GAP = 16;
+/** How wide an iPhone Duo's fold is, as iOS reports it. */
+const OPENING_FOLD = 40;
 
 /**
  * The vertical fold the UI lays out around, in the points of the pane it
@@ -43,6 +45,19 @@ export function surfaceFold(
     if (center > 0 && center < width) return { x, width: fold.bounds.width };
   }
   return null;
+}
+
+/** The fold of an iPhone Duo's open display until the host reports it, which
+ * can be after the window grew: what is laid out for no fold meanwhile would
+ * start the widgets and the chat on screen again. It is in the middle of a
+ * window `window` points wide, whose status bar stands along a side. */
+export function openingFold(
+  window: number,
+  width: number,
+  sides: { left: number; right: number },
+): PaneFold | null {
+  if (!sideStripOn(sides) || width < BESIDE_MIN * 2 + OPENING_FOLD) return null;
+  return { x: (window - OPENING_FOLD) / 2 - sides.left, width: OPENING_FOLD };
 }
 
 /** The sections and an App beside them in a pane `width` points wide:

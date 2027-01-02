@@ -509,6 +509,48 @@ test('keeps native widgets running on a phone under an App opened from Home', as
   ]);
 });
 
+test("puts the widgets and the pins on either side of a phone's fold, and keeps both as it folds", async () => {
+  const { network } = instance();
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    width: 466,
+    height: 678,
+    safeArea: { right: 84, bottom: 34 },
+    network,
+    host: host([...ALL, 'window']),
+  });
+  await app.waitUntil(() => widgetOpens(app).length === 1);
+  const view = () => {
+    const [attach] = calls(app, 'apps.attach');
+    return app.layout(`id:${(attach.data as { viewId: string }).viewId}`)!;
+  };
+  const pin = () => app.layout('text:Garden beds')!;
+  await app.waitUntil(
+    () => calls(app, 'apps.attach').length === 1 && view() !== null,
+  );
+  expect(pin().y).toBeGreaterThan(view().y + view().height);
+  await app.setViewport(951, 669);
+  await app.host.send('hatch.host.window.changed', {
+    folds: [
+      {
+        orientation: 'vertical',
+        bounds: { x: 455.5, y: 0, width: 40, height: 669 },
+        state: 'flat',
+        occludes: false,
+      },
+    ],
+  });
+  await app.waitUntil(() => pin().x > 495);
+  expect(pin().y).toBeLessThan(view().y);
+  expect(view().x + view().width).toBeLessThanOrEqual(455.5);
+  await app.host.send('hatch.host.window.changed', { folds: [] });
+  await app.setViewport(466, 678);
+  await app.waitUntil(() => pin().x < 466);
+  // The widget ran on, in the view it was in.
+  expect(widgetOpens(app)).toHaveLength(1);
+  expect(calls(app, 'apps.attach')).toHaveLength(1);
+});
+
 test("stops native widgets while an App's details cover the Desk, and runs them again on the way back", async () => {
   const { network } = instance();
   const app = await openDesk({ network, host: host(), clock: {} });

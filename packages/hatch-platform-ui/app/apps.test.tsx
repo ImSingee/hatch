@@ -905,7 +905,7 @@ test('lays out around a fold the host reported before the UI listened', async ()
   await app.waitUntil(() => appsTab(app).y > 700);
 });
 
-test('puts the list and the App on either side of the fold the host reports', async () => {
+test('gives an App the whole width over the fold the host reports', async () => {
   const handlers = {
     'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
     'hatch.host.apps.attach': { attached: true },
@@ -928,24 +928,23 @@ test('puts the list and the App on either side of the fold the host reports', as
   await app.waitFor('text:Seed swap');
   await app.press('text:Seed swap');
   await app.waitUntil(() => attached(app, 's1').length === 1);
-  // The list stays left of the fold, the App right of it.
-  expect(app.shows('text:Harvest log')).toBe(true);
-  expect(app.layout('label:Search Apps')!.x).toBeLessThan(430);
-  const view = app.layout(`id:${attached(app, 's1')[0]}`)!;
-  expect(view.x).toBeGreaterThanOrEqual(450);
-  expect(view.x + view.width).toBeLessThanOrEqual(800);
-  // A fold across the display (held the other way) splits no columns: the
-  // App covers the list, and shows in the new view.
-  await app.host.send('hatch.host.window.changed', fold(440, 20, 'horizontal'));
-  await app.waitUntil(() => attached(app, 's1').length === 2);
+  // The App covers the list, on both sides of the fold.
   expect(app.shows('text:Harvest log')).toBe(false);
+  const view = app.layout(`id:${attached(app, 's1')[0]}`)!;
+  expect(view.x).toBe(0);
+  expect(view.width).toBe(800);
+  // It shows in the same view once the fold runs across the display (held
+  // the other way).
+  await app.host.send('hatch.host.window.changed', fold(440, 20, 'horizontal'));
+  expect(app.shows('text:Harvest log')).toBe(false);
+  expect(attached(app, 's1').length).toBe(1);
   // A fold too near the edge to leave the list room, on a window wide
   // enough for two columns: one column still, not two across the fold.
   await app.host.send('hatch.host.window.changed', fold(100, 20));
   await app.setViewport(1100, 900);
   await app.waitUntil(() => !app.shows('label:Me'));
   expect(app.shows('text:Harvest log')).toBe(false);
-  expect(attached(app, 's1').length).toBe(2);
+  expect(attached(app, 's1').length).toBe(1);
   await app.setViewport(800, 900);
   // No fold again: a sidebar.
   await app.host.send('hatch.host.window.changed', { folds: [] });
@@ -1090,6 +1089,8 @@ test('opens an App beside on either side of a fold, and keeps it until the user 
   });
   await app.waitFor('text:Harvest log stopped unexpectedly');
   expect(app.shows('label:Hide Harvest log')).toBe(true);
+  // The row's menu has an Open of its own, until it is gone.
+  await app.waitUntil(() => !app.shows('label:Open in browser'));
   await app.press('text:Open');
   await app.waitUntil(() => attached(app, 's2').length === 1);
   // Closed from its row in Apps: no longer beside.
@@ -1158,36 +1159,63 @@ test("keeps the sections and an App beside clear of the window's side insets", a
     expect(half.x).toBeGreaterThan(width / 2);
     expect(inside(phone.layout('label:Me')!, width, left, right)).toBe(true);
   }
+});
 
-  // An iPhone Duo's open display, its status bar along the right side,
-  // held either way: the fold where the host reports it, in window points.
-  for (const [left, right] of [
-    [0, 84],
-    [84, 0],
-  ]) {
+test('puts the tabs and Back of an iPhone Duo in the strip under its status bar', async () => {
+  const handlers = {
+    'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+    'hatch.host.apps.attach': { attached: true },
+    'hatch.host.apps.close': null,
+  };
+  // The open display, held either way, and the closed one.
+  for (const [width, height, left, right] of [
+    [951, 669, 0, 84],
+    [951, 669, 84, 0],
+    [466, 678, 0, 84],
+  ] as const) {
+    const open_ = width > height;
     const duo = await open('./main.tsx', {
       platform: 'ios',
-      width: 951,
-      height: 669,
+      width,
+      height,
       safeArea: { left, right, bottom: 34 },
       network: network(),
-      host: host(capabilities, handlers),
+      host: host(
+        ['apps.open', 'apps.attach', 'apps.close', 'window'],
+        handlers,
+      ),
     });
+    const inStrip = ({ x, width: wide }: { x: number; width: number }) =>
+      left > 0 ? x + wide <= left : x >= width - right;
     await duo.waitFor('label:Apps');
-    await duo.host.send('hatch.host.window.changed', fold(455.5, 40));
-    await duo.waitUntil(() => appsTab(duo).y > 500);
+    if (open_)
+      await duo.host.send('hatch.host.window.changed', fold(455.5, 40));
+    // One under the other, each large enough for a finger.
+    expect(inStrip(appsTab(duo))).toBe(true);
+    const tab = appsTab(duo);
+    expect(duo.layout('label:Me')!.y - tab.y).toBeGreaterThanOrEqual(88);
+    expect(tab.width).toBeGreaterThanOrEqual(44);
     await duo.press('label:Apps');
     await duo.waitFor('text:Seed swap');
     await duo.press('text:Seed swap');
     await duo.waitUntil(() => attached(duo, 's1').length === 1);
-    // The list left of the fold, the App right of it, neither under an
-    // inset nor the fold.
-    const search = duo.layout('label:Search Apps')!;
-    expect(search.x).toBeGreaterThanOrEqual(left);
-    expect(search.x + search.width).toBeLessThanOrEqual(455.5);
+    // The App has the whole width beside the strip, over the fold too; Back
+    // and its own controls take the tabs' place.
     const view = duo.layout(`id:${attached(duo, 's1')[0]}`)!;
-    expect(view.x).toBeGreaterThanOrEqual(495.5);
-    expect(inside(view, 951, left, right)).toBe(true);
+    expect(view.x).toBe(left);
+    expect(view.width).toBe(width - left - right);
+    expect(inStrip(duo.layout('label:Back')!)).toBe(true);
+    expect(inStrip(duo.layout('label:Reload')!)).toBe(true);
+    expect(duo.shows('label:Me')).toBe(false);
+    // Folding and unfolding leaves it running as it is.
+    await duo.host.send(
+      'hatch.host.window.changed',
+      open_ ? { folds: [] } : fold(200, 40),
+    );
+    await duo.press('label:Back');
+    await duo.waitFor('label:Me');
+    expect(attached(duo, 's1').length).toBe(1);
+    expect(duo.shows('label:Back')).toBe(false);
   }
 });
 
@@ -1277,8 +1305,14 @@ test('keeps the whole side clear where the inset is not the window controls', as
       host: host([]),
     });
     await app.waitFor('label:Apps');
-    expect(appsTab(app).x).toBeGreaterThanOrEqual(left);
-    expect(app.layout('text:Hatch')!.x).toBe(left + 16);
+    if (app.shows('text:Hatch')) {
+      expect(appsTab(app).x).toBeGreaterThanOrEqual(left);
+      expect(app.layout('text:Hatch')!.x).toBe(left + 16);
+    } else {
+      // Wide enough for the tabs: they stand in it, beside the page.
+      expect(left).toBeGreaterThan(60);
+      expect(app.layout('text:APPS')!.x).toBeGreaterThanOrEqual(left);
+    }
   }
 });
 

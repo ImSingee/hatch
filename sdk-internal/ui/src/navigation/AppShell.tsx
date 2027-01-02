@@ -46,6 +46,7 @@ import {
   offerSidebar,
   bottomBarShown,
 } from './nav-context';
+import { SideStripContext } from './side-strip';
 import { Panels, selection } from './Tabs';
 import type { TabItem } from './Tabs';
 import { label } from '../core/labels';
@@ -586,6 +587,41 @@ function IosTabBar(props: AppShellProps & { selected: Selected }): JSX.Element {
   );
 }
 
+/** The same capsule upright, in the strip beside the pages (`SideStrip`): the
+ * icons alone, as that is no wider than they are. */
+function StripTabs(props: AppShellProps & { selected: Selected }): JSX.Element {
+  return (
+    <BaseTabs
+      accessibilityLabel={label('sections')}
+      orientation="vertical"
+      class="items-center rounded-full border border-hairline bg-surface-dock p-1 shadow-dock backdrop-blur-xl"
+      indicatorClass="hidden"
+    >
+      <Each of={props.sections} key={(item) => item.id}>
+        {(item) => (
+          <Tab
+            selected={props.selected.get() === item().id}
+            disabled={item().disabled}
+            onPress={() => props.selected.set(item().id)}
+            accessibilityLabel={badgeLabel(item())}
+            class={`group h-13 w-11 items-center justify-center rounded-full active:opacity-60 disabled:opacity-40 selected:bg-surface-hover ${FOCUS_RING_INSET}`}
+          >
+            <TabIcon
+              icon={item().icon as IconData}
+              badge={item().badge}
+              color={
+                props.selected.get() === item().id
+                  ? 'primary-strong'
+                  : 'muted-foreground'
+              }
+            />
+          </Tab>
+        )}
+      </Each>
+    </BaseTabs>
+  );
+}
+
 /**
  * Material 3's navigation bar: 80 points, the selected destination's icon
  * on a 64 by 32 tinted pill.
@@ -685,6 +721,7 @@ const AROUND = {
   top: 'above',
   bottom: null,
   listed: 'above',
+  strip: null,
 } as const;
 
 /** The section id an address names: its first segment, decoded. */
@@ -776,15 +813,18 @@ export function AppShell(props: AppShellProps): JSX.Element {
   });
   const pane = currentPane();
   const listed = SectionsListedContext();
+  const strip = SideStripContext();
   const layout = (): keyof typeof AROUND => {
     if (listed()) return 'listed';
+    if (strip?.on()) return 'strip';
     // Over a fold the sections take the whole width, a part on each side
     // (`ListDetailPage`): a sidebar would leave the first part too narrow.
     if (pane.width() >= SIDEBAR_MIN && pane.fold() === null) return 'sidebar';
     return touch ? 'bottom' : 'top';
   };
   const from = SectionBeneathContext();
-  const beneath = () => (layout() === 'bottom' ? from() : null);
+  const beneath = () =>
+    layout() === 'bottom' || layout() === 'strip' ? from() : null;
   // On the Desk's phone pages one pushed over its section covers the bar.
   const covers = signal<readonly (() => boolean)[]>([]);
   const coversBar = deskPhone
@@ -795,9 +835,12 @@ export function AppShell(props: AppShellProps): JSX.Element {
         );
       }
     : null;
-  const barShown = computed(
-    () => layout() === 'bottom' && !covers().some((covered) => covered()),
-  );
+  const covered = () => covers().some((one) => one());
+  const barShown = computed(() => layout() === 'bottom' && !covered());
+  strip?.tabs({
+    shown: () => scope.active() && layout() === 'strip' && !covered(),
+    content: () => <StripTabs {...props} selected={selected} />,
+  });
   // Toasts rise above the bottom bar while it shows.
   effect(() => {
     const shown = barShown();

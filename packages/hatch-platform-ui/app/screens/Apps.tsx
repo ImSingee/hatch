@@ -1444,7 +1444,14 @@ function AppList(props: {
       >
         <ListBodyContext.Provider
           value={
-            deskPhone ? { rows: tiles, onRefresh: refresh, itemActions } : null
+            deskPhone
+              ? {
+                  rows: tiles,
+                  onRefresh: refresh,
+                  itemActions,
+                  acrossFold: true,
+                }
+              : null
           }
         >
           <DetailOriginContext.Provider value={origin}>
