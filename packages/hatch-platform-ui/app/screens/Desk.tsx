@@ -1320,16 +1320,20 @@ function DeskHome(props: {
     ).catch(() => undefined);
   };
   /** One widget a page, on a phone's width in a browser and in the phone
-   * apps. The desktop clients keep the column. */
-  const pageable = () =>
-    (platform.os === 'web' || deskPhone) &&
-    breakpoint() === 'mobile' &&
-    places().length > 1;
-  const paged = () => pageable() && column() === false;
+   * apps. The desktop clients keep the column. Memos, as every read brings
+   * new places: what follows these would make each widget again. */
+  const pageable = memo(
+    () =>
+      (platform.os === 'web' || deskPhone) &&
+      breakpoint() === 'mobile' &&
+      places().length > 1,
+  );
+  const paged = memo(() => pageable() && column() === false);
   /** The only widget of a dashboard on a phone: in from the edges as the ones
    * that page, for the card to keep its place from dashboard to dashboard. */
-  const alone = () =>
-    deskPhone && breakpoint() === 'mobile' && places().length === 1;
+  const alone = memo(
+    () => deskPhone && breakpoint() === 'mobile' && places().length === 1,
+  );
   const dashboardDots = () => (
     <PageDots
       count={paged() ? 0 : desk.dashboards().length}

@@ -494,6 +494,12 @@ test('keeps native widgets running on a phone under an App opened from Home', as
   await app.press('label:Back >> nth=0');
   await app.clock?.runFor(3000);
   expect(widgetOpens(app)).toHaveLength(1);
+  // In the view they were in, also once the dashboard was read again.
+  expect(
+    calls(app, 'apps.attach').filter(
+      (call) => (call.data as { sessionId: string }).sessionId === 'w1',
+    ),
+  ).toHaveLength(1);
   expect(calls(app, 'apps.close')).toEqual([]);
   // In another section they stop as ever.
   await app.press('label:Agent');
