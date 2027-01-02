@@ -1,11 +1,11 @@
 import { Text, View, signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { Each, If } from '../core/control';
-import { byLook } from '../core/env';
+import { byLook, deskPhone } from '../core/env';
 import { Glyph } from '../icons/Icon';
 import { IconHelpCircle } from '../icons/icons.gen';
 import { Button } from '../input/Button';
-import { Checkbox, RadioRows } from '../input/Choice';
+import { Checkbox, OutlinedOptions, RadioRows } from '../input/Choice';
 import { TextField } from '../input/TextField';
 import { Card } from '../layout/Card';
 import { ChatMarkdown, markdownText } from './Markdown';
@@ -103,22 +103,31 @@ export function AskCard(props: AskCardProps): JSX.Element {
           <>
             <Each of={props.questions} key={(question) => question.id}>
               {(question) => (
-                <QuestionField
-                  question={question()}
-                  draft={draft()}
-                  onChange={setDraft}
-                  disabled={
-                    props.disabled === true || props.submitting === true
-                  }
-                  labels={props.labels}
-                />
+                <OutlinedOptions.Provider value={deskPhone}>
+                  <QuestionField
+                    question={question()}
+                    draft={draft()}
+                    onChange={setDraft}
+                    disabled={
+                      props.disabled === true || props.submitting === true
+                    }
+                    labels={props.labels}
+                  />
+                </OutlinedOptions.Provider>
               )}
             </Each>
-            <View class="flex-row flex-wrap justify-end gap-2">
+            <View
+              class={
+                deskPhone
+                  ? 'gap-2 self-stretch'
+                  : 'flex-row flex-wrap justify-end gap-2'
+              }
+            >
               <If when={props.onSkip !== undefined}>
                 <Button
                   label={props.labels?.skip ?? 'Skip'}
                   kind="subtle"
+                  fullWidth={deskPhone}
                   disabled={props.disabled || props.submitting}
                   onPress={() => props.onSkip?.()}
                 />
@@ -126,6 +135,7 @@ export function AskCard(props: AskCardProps): JSX.Element {
               <Button
                 label={props.labels?.submit ?? 'Send answers'}
                 kind="primary"
+                fullWidth={deskPhone}
                 loading={props.submitting}
                 disabled={props.disabled === true || !complete()}
                 onPress={submit}

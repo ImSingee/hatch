@@ -1,4 +1,4 @@
-import { Text, View } from 'nsh';
+import { Text, View, context } from 'nsh';
 import type { JSX } from 'nsh';
 import {
   Checkbox as BaseCheckbox,
@@ -8,7 +8,7 @@ import {
   Switch as BaseSwitch,
 } from 'nsh/base';
 import { Each } from '../core/control';
-import { byLook } from '../core/env';
+import { byLook, deskPhone, look } from '../core/env';
 import { FOCUS_RING } from '../core/styles';
 import { Glyph } from '../icons/Icon';
 import { IconCheck, IconMinus } from '../icons/icons.gen';
@@ -73,8 +73,8 @@ export const CHOICE_STYLE = byLook({
     description:
       'text-ios-footnote font-regular text-muted-foreground text-pretty',
     value: 'text-ios-body font-regular text-muted-foreground',
-    checkbox:
-      'size-5.5 items-center justify-center rounded-full border-2 border-control-border bg-card transition-colors checked:border-primary checked:bg-primary indeterminate:border-primary indeterminate:bg-primary',
+    // Square on the Desk's phone, to tell several answers from one.
+    checkbox: `${deskPhone ? 'rounded-(--radius-xs)' : 'rounded-full'} size-5.5 items-center justify-center border-2 border-control-border bg-card transition-colors checked:border-primary checked:bg-primary indeterminate:border-primary indeterminate:bg-primary`,
     checkboxBox: '',
     radio:
       'size-5.5 items-center justify-center rounded-full border-2 border-control-border bg-card group-checked:border-primary',
@@ -159,6 +159,13 @@ export const CHOICE_STYLE = byLook({
 
 const STYLE = CHOICE_STYLE;
 
+/** Each option on a sheet of its own, as an `AskCard` draws them on the
+ * Desk's phone. Internal. */
+export const OutlinedOptions = context(false);
+
+// Android's box brings room of its own: the circle that a press tints.
+const OUTLINED = `min-h-12 rounded-(--radius-md) border border-input bg-card checked:border-primary checked:bg-primary-tint ${look === 'android' ? 'px-1.5 py-1' : 'px-3.5 py-2.5'}`;
+
 export type CheckboxProps = Omit<FieldProps, 'required'> & {
   /** Checked, when the App controls it. */
   checked?: boolean;
@@ -183,6 +190,7 @@ export function Checkbox(props: CheckboxProps): JSX.Element {
     },
     false,
   );
+  const outlined = OutlinedOptions();
   const error = fieldError(props);
   const marked = () => field.get() || props.indeterminate === true;
   return (
@@ -193,7 +201,7 @@ export function Checkbox(props: CheckboxProps): JSX.Element {
         disabled={props.disabled || form?.disabled()}
         onChange={(event) => field.set(event.checked)}
         accessibilityLabel={props.label}
-        class={`${STYLE.row} ${FOCUS_RING}`}
+        class={`${STYLE.row} ${outlined ? OUTLINED : ''} ${FOCUS_RING}`}
         indicatorClass={STYLE.checkbox}
         indicator={
           STYLE.checkboxBox ? (
@@ -337,6 +345,7 @@ export function RadioRows(props: {
   disabled?: boolean;
   direction?: 'column' | 'row';
 }): JSX.Element {
+  const outlined = OutlinedOptions();
   return (
     <BaseRadioGroup
       accessibilityLabel={props.label}
@@ -353,7 +362,7 @@ export function RadioRows(props: {
             disabled={props.disabled || option().disabled}
             onChange={() => props.onChange(option().value)}
             accessibilityLabel={option().label}
-            class={`${STYLE.row} ${props.direction === 'row' ? 'self-auto' : ''} ${FOCUS_RING}`}
+            class={`${STYLE.row} ${props.direction === 'row' ? 'self-auto' : ''} ${outlined ? OUTLINED : ''} ${FOCUS_RING}`}
           >
             <View class={STYLE.radio}>
               {STYLE.radioRing ? (
