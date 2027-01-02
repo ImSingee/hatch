@@ -379,6 +379,7 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
         >
           <Page
             title={props.detailTitle(item())}
+            actions={body?.itemActions?.(props.getKey(item()))}
             scroll={props.detailScroll ?? true}
           >
             {untracked(() => props.renderDetail(item))}

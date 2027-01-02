@@ -3603,8 +3603,11 @@ for (const platform of ['macos', 'ios'] as const)
     });
     if (platform === 'ios') await app.press('text:Agent');
     await openChat(app);
+    // The phone's picker sets the level apart by its colour alone.
+    const picker = (model: string, level: string) =>
+      `label:${model}${platform === 'ios' ? ', ' : ' · '}${level}`;
     // The chat's own level, which a message without a pick leaves to it.
-    await app.waitFor('label:Sprout · High');
+    await app.waitFor(picker('Sprout', 'High'));
     const send = async (text: string) => {
       const before = runStarts(app).length;
       await app.waitUntil(() => app.enabled('label:Message'));
@@ -3616,16 +3619,16 @@ for (const platform of ['macos', 'ios'] as const)
       return { providerId, modelId, thinkingLevel };
     };
     expect(await send('One')).toEqual({ providerId: 'p1', modelId: 'm1' });
-    await app.press('label:Sprout · High');
+    await app.press(picker('Sprout', 'High'));
     await app.press('label:Thinking, High');
     await app.waitFor('label:Low, Default');
     await app.press('label:Off');
-    await app.waitFor('label:Sprout · Off');
+    await app.waitFor(picker('Sprout', 'Off'));
     // Another model starts at its own default; a model that does not
     // reason has no level at all.
-    await app.press('label:Sprout · Off');
+    await app.press(picker('Sprout', 'Off'));
     await app.press('text:Open Lab · Bloom');
-    await app.waitFor('label:Bloom · Medium');
+    await app.waitFor(picker('Bloom', 'Medium'));
     expect(JSON.parse(app.storage()[MODEL_KEY])).toEqual({
       providerId: 'p1',
       modelId: 'm2',
@@ -3636,15 +3639,15 @@ for (const platform of ['macos', 'ios'] as const)
       modelId: 'm2',
       thinkingLevel: 'medium',
     });
-    await app.press('label:Bloom · Medium');
+    await app.press(picker('Bloom', 'Medium'));
     await app.press('label:Thinking, Medium');
     await app.press('label:Max');
-    await app.waitFor('label:Bloom · Max');
+    await app.waitFor(picker('Bloom', 'Max'));
     // Refused since: the picker is back at the default, the draft stays.
     expect((await send('Three')).thinkingLevel).toBe('max');
-    await app.waitFor('label:Bloom · Medium');
+    await app.waitFor(picker('Bloom', 'Medium'));
     expect(app.value('label:Message')).toBe('Three');
-    await app.press('label:Bloom · Medium');
+    await app.press(picker('Bloom', 'Medium'));
     await app.press('text:Open Lab · Moss');
     await app.waitFor('label:Moss');
     expect(await send('')).toEqual({ providerId: 'p1', modelId: 'm3' });

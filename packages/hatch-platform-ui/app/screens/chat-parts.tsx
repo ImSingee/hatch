@@ -659,8 +659,9 @@ export function ModelMenu(props: {
     const { level } = current();
     return level ? LEVEL_LABEL[level]() : undefined;
   };
-  // The web sets the level apart by its colour, the clients by a dot.
-  const web = platform.os === 'web';
+  // The web and the phones set the level apart by its colour, the desktop
+  // clients by a dot.
+  const web = platform.os === 'web' || deskPhone;
   const label = () => {
     const level = thinking();
     return level && !web

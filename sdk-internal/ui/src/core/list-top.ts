@@ -33,6 +33,8 @@ export type ListBody = {
   eyebrow?: () => string | undefined;
   /** No search field. */
   noSearch?: () => boolean;
+  /** Controls in the bar of an item's page; `undefined` for none. */
+  itemActions?: (key: string) => JSX.Element | undefined;
 };
 
 export const ListBodyContext = context<ListBody | null>(null);
@@ -44,6 +46,9 @@ export type PhonePage = {
   plain?: boolean;
   /** The description is a short line over the title, not text under it. */
   eyebrow?: boolean;
+  /** A page that does not scroll: its `ChatThread` runs on under the tab bar,
+   * and keeps that much room after its last item. */
+  underBar?: boolean;
 };
 
 export const PhonePageContext = context<PhonePage>({});

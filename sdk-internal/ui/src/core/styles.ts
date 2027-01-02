@@ -3,9 +3,14 @@
  * and every size a step of the Tailwind scale or a token, so the host's
  * theme restyles them while the App runs.
  */
-import { horizontalSizeClass, platform, verticalSizeClass } from 'nsh';
+import {
+  horizontalSizeClass,
+  platform,
+  safeArea,
+  verticalSizeClass,
+} from 'nsh';
 import { windowSides } from './corner';
-import { byLook, mobileLook } from './env';
+import { byLook, deskPhone, look, mobileLook } from './env';
 import type { Align, Justify, Space, Tone } from './types';
 
 /** DESIGN.md "Focus": a 2-point ink outline, 2 points out, on keyboard
@@ -110,12 +115,20 @@ export function sheetSides(
  * a foldable iPhone's inner display (regular in both classes); there it gets
  * no sides. The same rule as NSH's own (`menu.rs`, `as_sheet`). The lists of
  * `Select` and the calendar of `DatePicker` stay sheets on those. */
-export function menuSides(): ReturnType<typeof sheetSides> {
+export function menuSides():
+  | (NonNullable<ReturnType<typeof sheetSides>> & { paddingBottom?: number })
+  | undefined {
   const popup =
     horizontalSizeClass() === 'regular' &&
     (platform.idiom === 'pad' ||
       (platform.os === 'ios' && verticalSizeClass() === 'regular'));
-  return popup ? undefined : sheetSides();
+  if (popup) return undefined;
+  const sides = sheetSides();
+  // The Desk's sheet keeps its last row above the home indicator.
+  const { bottom } = safeArea();
+  return deskPhone && look === 'ios' && sides && bottom > 0
+    ? { ...sides, paddingBottom: bottom }
+    : sides;
 }
 
 /** DESIGN.md "Menu, popover": the one treatment of every anchored popup.

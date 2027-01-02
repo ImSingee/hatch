@@ -368,7 +368,7 @@ export function NotificationBody(props: {
         class={
           props.bubble
             ? 'gap-0.5 self-start rounded-(--radius-xl) rounded-bl-(--radius-xs) bg-muted px-3.5 py-2.5'
-            : 'gap-1.5 self-stretch rounded-(--radius-lg) border border-hairline bg-card p-3.5'
+            : 'gap-1.5 self-stretch rounded-(--radius-xl) bg-card p-4.5 shadow-card'
         }
       >
         <BaseText

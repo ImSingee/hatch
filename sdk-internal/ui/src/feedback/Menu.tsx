@@ -157,7 +157,7 @@ const QUIET = byLook<ButtonTrigger>({
 const PHONE_TOOL = {
   icon: `size-11 items-center justify-center rounded-full bg-surface-sunken active:bg-surface-pressed ${FOCUS_RING}`,
   button: {
-    button: `min-w-0 shrink min-h-11 flex-row items-center gap-2 rounded-full bg-muted px-4 active:bg-surface-pressed ${FOCUS_RING}`,
+    button: `min-w-0 shrink min-h-11 flex-row items-center gap-1.5 rounded-full bg-muted px-3 active:bg-surface-pressed ${FOCUS_RING}`,
     label: 'shrink truncate text-control font-label text-foreground',
     detail: 'shrink-0 text-control font-strong text-muted-foreground',
     glyph: 'muted-foreground',

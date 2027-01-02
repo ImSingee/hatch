@@ -10,7 +10,15 @@ import {
 import type { JSX, ListRef } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { Each, If } from '../core/control';
-import { byLook, deskPhone, mobileLook } from '../core/env';
+import {
+  byLook,
+  currentPane,
+  deskPhone,
+  mobileLook,
+  pageInsets,
+} from '../core/env';
+import { BottomChromeContext } from '../navigation/nav-context';
+import { PhonePageContext } from '../core/list-top';
 import { CHAT_FOLLOW_THRESHOLD } from '../core/metrics';
 import { heldLoad } from '../display/List';
 import { Spinner } from '../display/Spinner';
@@ -160,12 +168,24 @@ function listHandle() {
   };
 }
 
+/** The room of the tab bar the messages run on under (`PhonePage`). */
+function UnderBar(): JSX.Element {
+  const bottom = BottomChromeContext();
+  const insets = pageInsets(currentPane());
+  return (
+    <View class={insets.bottomClass()} style={insets.bottomStyle()}>
+      <View class={bottom()} />
+    </View>
+  );
+}
+
 function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
   const older = heldLoad(
     () => props.loadingOlder === true,
     () => props.onLoadOlder?.(),
   );
   const list = listHandle();
+  const under = PhonePageContext().underBar === true;
   // The request handled last: one waits until its message is listed.
   let handled: { key: string } | null = null;
   effect(() => {
@@ -206,6 +226,7 @@ function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
       keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled"
       onLoadMoreAtStart={older}
+      footer={under ? () => <UnderBar /> : undefined}
       header={() => (
         <If when={props.loadingOlder === true}>
           <View class="items-center py-2">

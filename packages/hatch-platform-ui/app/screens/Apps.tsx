@@ -434,6 +434,8 @@ function ListedApp(props: {
   themes: AppThemes;
   /** In a window of its own, whose title bar closes it. */
   framed?: boolean;
+  /** The page's bar closes it. */
+  bare?: boolean;
 }) {
   const page = ThemeScopeContext();
   const seen = onScreen();
@@ -449,7 +451,7 @@ function ListedApp(props: {
     <Detail
       app={props.app}
       actions={props.actions}
-      bare={props.framed}
+      bare={props.framed || props.bare}
       centered={props.framed}
       theme={() => props.themes.of(props.app().id)}
     />
@@ -1118,6 +1120,26 @@ function AppList(props: {
     return { path: appPath(app.slug, route), of: `app:${app.id}` };
   });
 
+  /** An open App's, in the bar of its page on a phone. */
+  const itemActions = (id: string) => {
+    const app = apps().find((one) => one.id === id);
+    if (!app || !viewOf(state, app).startsWith('embedded:')) return undefined;
+    return (
+      <>
+        <IconButton
+          icon={IconRefresh}
+          label={t('apps.reload')}
+          onPress={() => void actions.reload(app)}
+        />
+        <IconButton
+          icon={IconX}
+          label={t('apps.close')}
+          onPress={() => void actions.close(app)}
+        />
+      </>
+    );
+  };
+
   const { appThemes } = props.ctx;
   const findButton = titleSearch();
   const tools = () => (
@@ -1350,7 +1372,9 @@ function AppList(props: {
         value={(id) => (beside.shown() ? null : appThemes.of(id))}
       >
         <ListBodyContext.Provider
-          value={deskPhone ? { rows: tiles, onRefresh: refresh } : null}
+          value={
+            deskPhone ? { rows: tiles, onRefresh: refresh, itemActions } : null
+          }
         >
           <ListDetailPage
             title={t('apps.title')}
@@ -1382,7 +1406,12 @@ function AppList(props: {
             detailTitle={(app) => app.name}
             detailScroll={false}
             renderDetail={(app) => (
-              <ListedApp app={app} actions={actions} themes={appThemes} />
+              <ListedApp
+                app={app}
+                actions={actions}
+                themes={appThemes}
+                bare={deskPhone}
+              />
             )}
           />
         </ListBodyContext.Provider>

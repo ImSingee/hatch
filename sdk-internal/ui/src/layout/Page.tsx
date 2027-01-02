@@ -313,6 +313,7 @@ function FillBody(props: {
   // first: the page keeps only the part of the keyboard above the bar.
   const below = BarBelowContext();
   const insets = pageInsets(currentPane());
+  const under = PhonePageContext().underBar === true;
   const hosted = signal(0);
   const hold = () => {
     hosted.set(untracked(hosted) + 1);
@@ -332,9 +333,11 @@ function FillBody(props: {
           <If
             when={keyboard() > 0}
             else={
-              <View class={insets.bottomClass()} style={insets.bottomStyle()}>
-                <View class={bottom()} />
-              </View>
+              under ? null : (
+                <View class={insets.bottomClass()} style={insets.bottomStyle()}>
+                  <View class={bottom()} />
+                </View>
+              )
             }
           >
             <View class="pb-[env(keyboard-inset-height)]" />

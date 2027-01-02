@@ -16,6 +16,7 @@ import {
   TileGrid,
   memo,
 } from '@hatch/ui';
+import { deskPhone } from '@hatch/ui/surfaces';
 import type { DeskWidget, TilePlace } from '../core/desk';
 
 /** The fewest rows a page is tall. */
@@ -57,8 +58,15 @@ export function WidgetPages(props: {
       onChange={(event) => picked.set(event.index)}
     >
       {/* Out to the screen's edges, past the page's gutter: a card swiped away
-          is not cut before them. */}
-      <CarouselContent class="-mx-4 px-4 flex-row gap-4 items-start">
+          is not cut before them. The phone app's cards cast a shadow: it has
+          room above and below too, and the next card's stays out of view. */}
+      <CarouselContent
+        class={
+          deskPhone
+            ? '-mx-4 -my-4 px-4 py-4 flex-row gap-8 items-start'
+            : '-mx-4 px-4 flex-row gap-4 items-start'
+        }
+      >
         <Each
           of={pages()}
           key={(entry) => `${entry.widget.id}/${entry.widget.runtime}`}

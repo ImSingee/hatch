@@ -49,7 +49,7 @@ import {
   onScreen,
   signal,
 } from '@hatch/ui';
-import { RowMenu, deskPhone } from '@hatch/ui/surfaces';
+import { PhonePageContext, RowMenu, deskPhone } from '@hatch/ui/surfaces';
 import type { MenuEntry } from '@hatch/ui';
 import type { AppTarget } from '../core/apps';
 import { UiError, isCancelled } from '../core/errors';
@@ -577,110 +577,112 @@ function Stream(props: {
     });
   const findButton = titleSearch();
   return (
-    <Page
-      title={t('notifications.title')}
-      scroll={false}
-      actions={
-        <>
-          {findButton()}
-          <IconButton
-            icon={IconListCheck}
-            label={t('notifications.log.title')}
-            onPress={props.onLog}
-          />
-          <IconButton
-            icon={IconSettings}
-            label={t('notifications.settings.title')}
-            onPress={props.onSettings}
-          />
-        </>
-      }
-    >
-      <If when={unreadCount() > 0 && !jumped() && firstUnread() !== null}>
-        <JumpPlace>
-          <Button
-            kind={deskPhone ? 'default' : 'tint'}
-            size={deskPhone ? 'md' : 'sm'}
-            icon={IconArrowUp}
-            loading={jumping()}
-            label={
-              unreadCount() === 1
-                ? t('notifications.jump.one')
-                : t('notifications.jump.other', {
-                    count: String(unreadCount()),
-                  })
-            }
-            onPress={() => void jump()}
-          />
-        </JumpPlace>
-      </If>
-      <If when={Boolean(state.loadFailed()) && state.items().length > 0}>
-        <Card padding="sm">
-          <Row justify="between" wrap>
-            <Text size="sm" tone="danger">
-              {t('notifications.refreshFailed')}
-            </Text>
-            <Button
-              size="sm"
-              label={t('app.retry')}
-              onPress={() => void state.reload()}
+    <PhonePageContext.Provider value={deskPhone ? { underBar: true } : {}}>
+      <Page
+        title={t('notifications.title')}
+        scroll={false}
+        actions={
+          <>
+            {findButton()}
+            <IconButton
+              icon={IconListCheck}
+              label={t('notifications.log.title')}
+              onPress={props.onLog}
             />
-          </Row>
-        </Card>
-      </If>
-      <ChatThread
-        label={t('notifications.title')}
-        items={rows()}
-        getKey={(row) => row.key}
-        onLoadOlder={loadOlder}
-        loadingOlder={state.loadingEarlier()}
-        onViewable={(keys) => {
-          viewable.set(keys);
-          if (keys.includes('unread')) jumped.set(true);
-        }}
-        scrollTo={scrollTo()}
-        empty={
-          state.loading() ? (
-            <Stack gap="md" align="stretch">
-              <Skeleton />
-              <Skeleton />
-              <Skeleton />
-            </Stack>
-          ) : state.loadFailed() ? (
-            <EmptyState
-              icon={IconAlertTriangle}
-              title={t('notifications.loadFailed')}
-              description={errorText(state.loadFailed())}
-              action={{
-                label: t('app.retry'),
-                onPress: () => void state.reload(),
-              }}
+            <IconButton
+              icon={IconSettings}
+              label={t('notifications.settings.title')}
+              onPress={props.onSettings}
             />
-          ) : (
-            <EmptyState
-              icon={IconBell}
-              title={t('notifications.emptyTitle')}
-              description={t('notifications.emptyDescription')}
-            />
-          )
+          </>
         }
-        renderItem={(row) => (
-          // A row keeps its key when a notification is recalled: what it
-          // shows is built again for its new kind.
-          <Each of={[row().kind]}>
-            {(kind) => (
-              <TimelineRowView
-                kind={kind()}
-                row={row}
-                actions={actions}
-                unread={unreadCount}
-                quietOpen={quietOpen}
+      >
+        <If when={unreadCount() > 0 && !jumped() && firstUnread() !== null}>
+          <JumpPlace>
+            <Button
+              kind={deskPhone ? 'default' : 'tint'}
+              size={deskPhone ? 'md' : 'sm'}
+              icon={IconArrowUp}
+              loading={jumping()}
+              label={
+                unreadCount() === 1
+                  ? t('notifications.jump.one')
+                  : t('notifications.jump.other', {
+                      count: String(unreadCount()),
+                    })
+              }
+              onPress={() => void jump()}
+            />
+          </JumpPlace>
+        </If>
+        <If when={Boolean(state.loadFailed()) && state.items().length > 0}>
+          <Card padding="sm">
+            <Row justify="between" wrap>
+              <Text size="sm" tone="danger">
+                {t('notifications.refreshFailed')}
+              </Text>
+              <Button
+                size="sm"
+                label={t('app.retry')}
+                onPress={() => void state.reload()}
               />
-            )}
-          </Each>
-        )}
-      />
-    </Page>
+            </Row>
+          </Card>
+        </If>
+        <ChatThread
+          label={t('notifications.title')}
+          items={rows()}
+          getKey={(row) => row.key}
+          onLoadOlder={loadOlder}
+          loadingOlder={state.loadingEarlier()}
+          onViewable={(keys) => {
+            viewable.set(keys);
+            if (keys.includes('unread')) jumped.set(true);
+          }}
+          scrollTo={scrollTo()}
+          empty={
+            state.loading() ? (
+              <Stack gap="md" align="stretch">
+                <Skeleton />
+                <Skeleton />
+                <Skeleton />
+              </Stack>
+            ) : state.loadFailed() ? (
+              <EmptyState
+                icon={IconAlertTriangle}
+                title={t('notifications.loadFailed')}
+                description={errorText(state.loadFailed())}
+                action={{
+                  label: t('app.retry'),
+                  onPress: () => void state.reload(),
+                }}
+              />
+            ) : (
+              <EmptyState
+                icon={IconBell}
+                title={t('notifications.emptyTitle')}
+                description={t('notifications.emptyDescription')}
+              />
+            )
+          }
+          renderItem={(row) => (
+            // A row keeps its key when a notification is recalled: what it
+            // shows is built again for its new kind.
+            <Each of={[row().kind]}>
+              {(kind) => (
+                <TimelineRowView
+                  kind={kind()}
+                  row={row}
+                  actions={actions}
+                  unread={unreadCount}
+                  quietOpen={quietOpen}
+                />
+              )}
+            </Each>
+          )}
+        />
+      </Page>
+    </PhonePageContext.Provider>
   );
 }
 
