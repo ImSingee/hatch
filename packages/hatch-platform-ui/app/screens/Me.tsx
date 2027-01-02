@@ -306,27 +306,29 @@ function Overview(props: {
       actions={findButton()}
     >
       <Stack gap="xl" align="stretch">
-        <Row gap="md" align="center">
-          <Avatar
-            name={account.user().name || account.user().email || '?'}
-            src={account.picture() ?? undefined}
-            colorKey={account.user().id}
-            size="xl"
-            decorative
-          />
-          <Stack gap="xs" grow>
-            <Text size="lg" weight="strong">
-              {account.user().name || t('me.unnamed')}
-            </Text>
-            <If when={account.user().email}>
-              {(email) => (
-                <Text size="sm" tone="muted" selectable>
-                  {email()}
-                </Text>
-              )}
-            </If>
-          </Stack>
-        </Row>
+        <View class={deskPhone ? 'pt-4' : ''}>
+          <Row gap="md" align="center">
+            <Avatar
+              name={account.user().name || account.user().email || '?'}
+              src={account.picture() ?? undefined}
+              colorKey={account.user().id}
+              size="xl"
+              decorative
+            />
+            <Stack gap="xs" grow>
+              <Text size="lg" weight="strong">
+                {account.user().name || t('me.unnamed')}
+              </Text>
+              <If when={account.user().email}>
+                {(email) => (
+                  <Text size="sm" tone="muted" selectable>
+                    {email()}
+                  </Text>
+                )}
+              </If>
+            </Stack>
+          </Row>
+        </View>
 
         <Section title={t('me.instance')}>
           <List>

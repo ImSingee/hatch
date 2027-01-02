@@ -95,3 +95,4 @@ export {
 export { splitAtFold } from './core/fold';
 export type { PaneFold, PaneSplit } from './core/fold';
 export { Spinner } from './display/Spinner';
+export { DrawnAvatar } from './display/Display';

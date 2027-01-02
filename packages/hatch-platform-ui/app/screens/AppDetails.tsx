@@ -11,7 +11,6 @@
 import { Text as BaseText, View, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
-  Avatar,
   Badge,
   Button,
   Card,
@@ -37,7 +36,7 @@ import {
   Stack,
   Text,
 } from '@hatch/ui';
-import { deskPhone } from '@hatch/ui/surfaces';
+import { DrawnAvatar, deskPhone } from '@hatch/ui/surfaces';
 import type { JSX } from 'nsh';
 import { managePath } from '../core/links';
 import type { AppPartPlace } from '../core/links';
@@ -194,12 +193,12 @@ export function AppDetails(props: {
             {/* No title above it on a phone: its own room under the bar. */}
             <View class={deskPhone ? 'pt-4' : ''}>
               <Row gap="md" align="center">
-                <Avatar
+                <DrawnAvatar
                   name={current().name}
                   src={icon() ?? undefined}
                   colorKey={current().id}
                   shape="tile"
-                  size="xl"
+                  size={deskPhone ? '3xl' : 'xl'}
                   decorative
                 />
                 <Stack gap="xs" grow>

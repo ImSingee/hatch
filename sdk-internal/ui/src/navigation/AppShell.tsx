@@ -5,6 +5,7 @@ import {
   cleanup,
   computed,
   effect,
+  safeArea,
   signal,
   untracked,
 } from 'nsh';
@@ -535,7 +536,14 @@ function BottomBar(props: AppShellProps & { selected: Selected }): JSX.Element {
  */
 function IosTabBar(props: AppShellProps & { selected: Selected }): JSX.Element {
   return (
-    <View class="absolute inset-x-5 bottom-0 mb-2 pb-[env(safe-area-inset-bottom)]">
+    <View
+      class={`absolute inset-x-5 bottom-0 ${deskPhone ? '' : 'mb-2 pb-[env(safe-area-inset-bottom)]'}`}
+      // The Desk's sits as low as the system's own floating tab bar: 21
+      // points over the edge, beside the home indicator.
+      style={
+        deskPhone ? { bottom: Math.max(8, safeArea().bottom - 13) } : undefined
+      }
+    >
       <View class="h-16 flex-row items-center rounded-full border border-hairline bg-surface-dock px-1.5 shadow-dock backdrop-blur-xl">
         <BaseTabs
           accessibilityLabel={label('sections')}

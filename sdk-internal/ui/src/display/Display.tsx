@@ -102,8 +102,9 @@ const STAT = byLook({
 
 export type AvatarSize = 'sm' | 'md' | 'lg' | 'xl';
 
-/** Also the Desk's home-screen tile on a phone, 60 points: internal. */
-type DrawnSize = AvatarSize | '2xl';
+/** Also the Desk's home-screen tile on a phone, 60 points, and an App's icon
+ * at the top of its own page there, 72: internal. */
+type DrawnSize = AvatarSize | '2xl' | '3xl';
 
 export type AvatarProps = {
   /** The person's or the thing's name: its first letter is the monogram,
@@ -129,6 +130,7 @@ const AVATAR_SIZE: Record<DrawnSize, string> = {
   lg: 'size-10',
   xl: 'size-14',
   '2xl': 'size-15',
+  '3xl': 'size-18',
 };
 
 const AVATAR_TEXT: Record<DrawnSize, string> = {
@@ -137,6 +139,7 @@ const AVATAR_TEXT: Record<DrawnSize, string> = {
   lg: 'text-control',
   xl: 'text-section',
   '2xl': 'text-ios-title-1',
+  '3xl': 'text-ios-title-1',
 };
 
 const TILE_RADIUS: Record<DrawnSize, string> = {
@@ -145,6 +148,7 @@ const TILE_RADIUS: Record<DrawnSize, string> = {
   lg: 'rounded-(--radius-md)',
   xl: 'rounded-(--radius-tile)',
   '2xl': 'rounded-(--radius-tile)',
+  '3xl': 'rounded-(--radius-tile)',
 };
 
 /** One class per `tiles` token; the token test keeps the count in step. */
@@ -190,7 +194,7 @@ export function DrawnAvatar(
       src={props.src ?? null}
       name={props.name}
       accessibilityLabel={props.decorative ? '' : props.name}
-      class={`shrink-0 ${AVATAR_SIZE[size()]} ${size() === '2xl' ? `${TILE_RADIUS['2xl']} shadow-card` : ''}`}
+      class={`shrink-0 ${AVATAR_SIZE[size()]} ${size() === '2xl' || size() === '3xl' ? `${TILE_RADIUS[size()]} shadow-card` : ''}`}
       imageClass={`size-full ${radius()}`}
       fallbackClass={`size-full items-center justify-center ${radius()} ${TILE_FILL[tileIndex(props.colorKey ?? props.name)]}`}
       fallback={
