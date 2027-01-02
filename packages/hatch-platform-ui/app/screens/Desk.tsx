@@ -1312,6 +1312,10 @@ function DeskHome(props: {
     breakpoint() === 'mobile' &&
     places().length > 1;
   const paged = () => pageable() && column() === false;
+  /** The only widget of a dashboard on a phone: in from the edges as the ones
+   * that page, for the card to keep its place from dashboard to dashboard. */
+  const alone = () =>
+    deskPhone && breakpoint() === 'mobile' && places().length === 1;
   const dashboardDots = () => (
     <PageDots
       count={paged() ? 0 : desk.dashboards().length}
@@ -1737,27 +1741,29 @@ function DeskHome(props: {
                     {card}
                   </WidgetPages>
                 ) : (
-                  <TileGrid columns={COLUMNS[breakpoint()]}>
-                    {/* A card is kept across reads, and made again when
+                  <View class={`self-stretch ${alone() ? 'px-3.5 pb-2' : ''}`}>
+                    <TileGrid columns={COLUMNS[breakpoint()]}>
+                      {/* A card is kept across reads, and made again when
                     its App draws the widget another way. */}
-                    <Each
-                      of={places()}
-                      key={(entry) =>
-                        `${entry.widget.id}/${entry.widget.runtime}`
-                      }
-                    >
-                      {(entry) => (
-                        <Tile
-                          x={entry().place.x}
-                          y={entry().place.y}
-                          w={entry().place.w}
-                          h={entry().place.h}
-                        >
-                          {card(entry)}
-                        </Tile>
-                      )}
-                    </Each>
-                  </TileGrid>
+                      <Each
+                        of={places()}
+                        key={(entry) =>
+                          `${entry.widget.id}/${entry.widget.runtime}`
+                        }
+                      >
+                        {(entry) => (
+                          <Tile
+                            x={entry().place.x}
+                            y={entry().place.y}
+                            w={entry().place.w}
+                            h={entry().place.h}
+                          >
+                            {card(entry)}
+                          </Tile>
+                        )}
+                      </Each>
+                    </TileGrid>
+                  </View>
                 )}
                 {(deskPhone && !paged()) || (pageable() && column()) ? (
                   <Row justify={deskPhone ? 'between' : 'end'}>
