@@ -16,7 +16,7 @@ import {
 import type { IconData } from '../core/types';
 import type { GlyphColor } from '../icons/Icon';
 import { Glyph } from '../icons/Icon';
-import { IconChevronDown, IconDots, IconSelector } from '../icons/icons.gen';
+import { IconChevronDown, IconDots } from '../icons/icons.gen';
 import { SearchedEntries } from './SearchedEntries';
 import type { MenuSearch } from './SearchedEntries';
 import { TooltipBubble } from './Tooltip';
@@ -152,18 +152,18 @@ const QUIET = byLook<ButtonTrigger>({
   windows: PLAIN,
 });
 
-/** On the Desk's phone pages, a menu among a composer's tools: a gray circle,
- * and a pill with what it picks. */
+/** On the Desk's phone pages, a menu among a composer's tools: a quiet icon,
+ * and the words of what it picks. They are 32 points tall in a touch area of
+ * 44, which the trigger is; a press shows on the part inside. */
 const PHONE_TOOL = {
-  icon: `size-11 items-center justify-center rounded-full bg-surface-sunken active:bg-surface-pressed ${FOCUS_RING}`,
-  button: {
-    button: `min-w-0 shrink min-h-11 flex-row items-center gap-1.5 rounded-full bg-muted px-3 active:bg-surface-pressed ${FOCUS_RING}`,
-    label: 'shrink truncate text-control font-label text-foreground',
-    detail: 'text-control font-strong text-muted-foreground',
-    glyph: 'muted-foreground',
-    size: 'sm',
-    align: 'start',
-  } satisfies ButtonTrigger,
+  icon: `group size-11 items-center justify-center rounded-full ${FOCUS_RING}`,
+  iconShape:
+    'size-8 items-center justify-center rounded-full group-active:bg-surface-pressed',
+  button: `group min-w-0 shrink min-h-11 flex-row items-center rounded-full ${FOCUS_RING}`,
+  buttonShape:
+    'min-w-0 shrink min-h-8 flex-row items-center gap-1 rounded-full px-1.5 group-active:bg-surface-pressed',
+  label: 'shrink truncate text-control-sm font-label text-foreground',
+  detail: 'text-control-sm font-strong text-muted-foreground',
 };
 
 /**
@@ -175,8 +175,7 @@ export function Menu(props: MenuProps): JSX.Element {
   const asButton = () => props.trigger === 'button';
   const open = signal(false);
   const tool = deskPhone && ComposerToolsContext();
-  const button = () =>
-    !props.quiet ? PLAIN : tool ? PHONE_TOOL.button : QUIET;
+  const button = () => (props.quiet ? QUIET : PLAIN);
   const clearSearch = () => {
     if (props.search?.value) props.search.onChange('');
   };
@@ -202,41 +201,45 @@ export function Menu(props: MenuProps): JSX.Element {
       trigger={
         asButton() ? (
           <View
-            class={button().button}
+            class={tool ? PHONE_TOOL.button : button().button}
             accessibilityLabel={[props.label, props.detail]
               .filter(Boolean)
               .join(', ')}
           >
-            {props.icon ? (
-              <Glyph
-                icon={props.icon}
-                size="md"
-                color={tool ? 'primary-strong' : button().glyph}
-              />
-            ) : null}
             {tool ? (
-              // One line of text: what is cut first is its end, the detail.
-              <Text class={button().label}>
-                {props.label}
-                <If when={largeText() ? undefined : props.detail}>
-                  {(detail) => (
-                    <Text class={button().detail}>{`  ${detail()}`}</Text>
-                  )}
-                </If>
-              </Text>
+              <View class={PHONE_TOOL.buttonShape}>
+                {/* One line of text: what is cut first is its end, the
+                    detail. */}
+                <Text class={PHONE_TOOL.label}>
+                  {props.label}
+                  <If when={largeText() ? undefined : props.detail}>
+                    {(detail) => (
+                      <Text class={PHONE_TOOL.detail}>{`  ${detail()}`}</Text>
+                    )}
+                  </If>
+                </Text>
+                <Glyph
+                  icon={IconChevronDown}
+                  size="sm"
+                  color="muted-foreground"
+                />
+              </View>
             ) : (
               <>
+                {props.icon ? (
+                  <Glyph icon={props.icon} size="md" color={button().glyph} />
+                ) : null}
                 <Text class={button().label}>{props.label}</Text>
                 <If when={props.detail}>
                   {(detail) => <Text class={button().detail}>{detail()}</Text>}
                 </If>
+                <Glyph
+                  icon={IconChevronDown}
+                  size={button().size}
+                  color={button().glyph}
+                />
               </>
             )}
-            <Glyph
-              icon={tool ? IconSelector : IconChevronDown}
-              size={button().size}
-              color={button().glyph}
-            />
           </View>
         ) : (
           <View
@@ -244,11 +247,21 @@ export function Menu(props: MenuProps): JSX.Element {
             accessibilityLabel={props.label}
             tooltip={touch ? undefined : <TooltipBubble label={props.label} />}
           >
-            <Glyph
-              icon={props.icon ?? IconDots}
-              size={mobileLook ? '2xl' : 'md'}
-              color={tool ? 'foreground' : TRIGGER.glyph}
-            />
+            {tool ? (
+              <View class={PHONE_TOOL.iconShape}>
+                <Glyph
+                  icon={props.icon ?? IconDots}
+                  size="xl"
+                  color="muted-foreground"
+                />
+              </View>
+            ) : (
+              <Glyph
+                icon={props.icon ?? IconDots}
+                size={mobileLook ? '2xl' : 'md'}
+                color={TRIGGER.glyph}
+              />
+            )}
           </View>
         )
       }

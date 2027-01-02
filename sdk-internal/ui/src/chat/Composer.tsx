@@ -30,7 +30,7 @@ import { FOCUS_RING } from '../core/styles';
 import type { IconData } from '../core/types';
 import { Spinner } from '../display/Spinner';
 import { Glyph } from '../icons/Icon';
-import type { GlyphColor } from '../icons/Icon';
+import type { GlyphColor, IconSize } from '../icons/Icon';
 import {
   IconAlertCircle,
   IconArrowUp,
@@ -156,8 +156,10 @@ export type ComposerProps = {
  * there are tools. */
 const FRAME = byLook({
   // The Desk's sheet over the ground: the words above, the tools under them.
+  // A tool's touch area is 6 points wider than what it shows, so what shows
+  // is 10 points from the sheet's edges.
   phone:
-    'flex-1 flex-row items-end gap-2 rounded-(--radius-sheet) bg-card p-3 shadow-dock',
+    'flex-1 flex-row items-end rounded-(--radius-sheet) bg-card px-1 pb-1 pt-2.5 shadow-dock',
   web: 'self-stretch gap-1.5 rounded-(--radius-xl) border border-composer-border bg-card pb-2.5 pl-3.5 pr-2.5 pt-3 shadow-card focus-within:border-control-border',
   ios: 'min-h-9 flex-1 flex-row items-end gap-1 rounded-(--radius-xl) border border-hairline bg-card py-0.5 pl-3.5 pr-1',
   android:
@@ -171,7 +173,7 @@ const FRAME = byLook({
 /** The field's padding inside the frame, around the input: the input
  * itself is as tall as its text, and two lines at least on the web. */
 const FIELD_PAD = byLook({
-  phone: 'px-1.5 pb-1 pt-1.5',
+  phone: 'px-3.5 pb-1.5 pt-1',
   web: 'pr-1',
   ios: 'py-1.5',
   android: 'py-1.5',
@@ -180,10 +182,10 @@ const FIELD_PAD = byLook({
 });
 
 /** The round send and stop buttons: 32 points on the web and the
- * desktops, 32 in iOS's capsule (its touch area is 44), Material's
- * 40-point icon button. */
+ * desktops, 32 in iOS's capsule and on the Desk's phone pages (their touch
+ * area is 44), Material's 40-point icon button. */
 const ROUND = byLook({
-  phone: 'size-11',
+  phone: 'size-8',
   web: 'size-8 pointer-coarse:size-10',
   ios: 'size-8',
   android: 'size-10',
@@ -218,6 +220,18 @@ const NEUTRAL_IDLE = byLook({
   android: false,
   macos: false,
   windows: false,
+});
+
+/** The row under the field on touch screens, and its send and stop buttons.
+ * The Desk's tools bring their touch area with them; the buttons keep 6
+ * points around them for theirs, so that Stop's and Send's do not meet. */
+const TOUCH_ROW = byLook({
+  phone: { row: '', lead: '', buttons: 'flex-row gap-3 p-1.5' },
+  web: { row: '', lead: '', buttons: '' },
+  ios: { row: 'gap-1', lead: '-ml-2', buttons: 'flex-row gap-1' },
+  android: { row: 'gap-1', lead: '-ml-2', buttons: 'flex-row gap-1' },
+  macos: { row: '', lead: '', buttons: '' },
+  windows: { row: '', lead: '', buttons: '' },
 });
 
 /** An element was given: `undefined` or a condition's `false` is none. */
@@ -398,7 +412,8 @@ export function Composer(props: ComposerProps): JSX.Element {
   const strip = (
     <>
       <If when={attachments().length > 0}>
-        <AttachmentStrip
+        <ChipRow
+          inset={deskPhone ? 'px-1.5' : ''}
           attachments={attachments()}
           onRemove={props.onRemoveAttachment}
           removeLabel={props.labels?.remove}
@@ -408,7 +423,9 @@ export function Composer(props: ComposerProps): JSX.Element {
       {/* There before it has words, as a screen reader may read only what
           changes in a live region; out of the flow until then. */}
       <View
-        class={held() ? 'self-stretch px-1' : 'absolute'}
+        class={
+          held() ? `self-stretch ${deskPhone ? 'px-3.5' : 'px-1'}` : 'absolute'
+        }
         accessibilityLiveRegion="polite"
       >
         <If when={held()}>
@@ -423,7 +440,7 @@ export function Composer(props: ComposerProps): JSX.Element {
   if (mobileLook) {
     return (
       <View class="self-stretch gap-2 px-3 py-2">
-        {strip}
+        {deskPhone ? null : strip}
         <View class="flex-row items-end gap-2">
           {attach}
           <SurfaceContext.Provider value="card">
@@ -435,19 +452,23 @@ export function Composer(props: ComposerProps): JSX.Element {
               }
             >
               {field.list}
+              {/* On the Desk's sheet the files are part of the message. */}
+              <If when={deskPhone && (attachments().length > 0 || held())}>
+                <View class="w-full gap-1.5 pb-2">{strip}</View>
+              </If>
               {input}
               <View
-                class={`flex-row gap-1 ${stacked() ? 'w-full items-center' : 'min-w-0 shrink items-end'}`}
+                class={`flex-row ${TOUCH_ROW.row} ${stacked() ? 'w-full items-center' : 'min-w-0 shrink items-end'}`}
               >
                 <View
                   // An icon button's space around its icon goes past the
                   // text's edge, so that the icon lines up with the text.
-                  class={`min-w-0 shrink flex-row items-center gap-1 ${stacked() ? `${deskPhone ? '' : '-ml-2'} flex-1` : ''}`}
+                  class={`min-w-0 shrink flex-row items-center ${TOUCH_ROW.row} ${stacked() ? `${TOUCH_ROW.lead} flex-1` : ''}`}
                 >
                   {tools()}
                   {endTools()}
                 </View>
-                {buttons}
+                <View class={TOUCH_ROW.buttons}>{buttons}</View>
               </View>
             </View>
           </SurfaceContext.Provider>
@@ -483,6 +504,9 @@ export function Composer(props: ComposerProps): JSX.Element {
     </View>
   );
 }
+
+/** The arrow in the send button. */
+const SEND_ICON: IconSize = deskPhone ? 'lg' : 'md';
 
 /** The composer's round send or stop button. */
 function RoundButton(props: {
@@ -529,7 +553,13 @@ function RoundButton(props: {
     >
       <If
         when={props.busy === true}
-        else={<Glyph icon={props.icon} size="md" color={color()} />}
+        else={
+          <Glyph
+            icon={props.icon}
+            size={props.kind === 'stop' ? 'md' : SEND_ICON}
+            color={color()}
+          />
+        }
       >
         <Spinner size="md" color={color()} />
       </If>
@@ -571,6 +601,7 @@ const CHIP_TEXT = byLook({
 
 /** A chip whose file is fine, and the square its icon sits in. */
 const CHIP = byLook({
+  phone: { box: 'border-muted bg-muted', icon: 'bg-neutral-fill' },
   web: { box: 'border-muted bg-muted', icon: 'bg-neutral-fill' },
   ios: { box: 'border-hairline bg-card', icon: 'bg-muted' },
   android: { box: 'border-hairline bg-card', icon: 'bg-muted' },
@@ -584,6 +615,21 @@ const CHIP = byLook({
  * remove button. A failed one says why in red, and comes into view.
  */
 export function AttachmentStrip(props: AttachmentStripProps): JSX.Element {
+  return (
+    <ChipRow
+      attachments={props.attachments}
+      onRemove={props.onRemove}
+      removeLabel={props.removeLabel}
+      disabled={props.disabled}
+    />
+  );
+}
+
+/** `AttachmentStrip`'s row. `inset` is the space at its ends, which the chips
+ * scroll through. */
+function ChipRow(
+  props: AttachmentStripProps & { inset?: string },
+): JSX.Element {
   const scroll = rowScroll();
   /** Where each chip sits in the row. */
   const chips = new Map<string, { x: number; width: number }>();
@@ -614,7 +660,7 @@ export function AttachmentStrip(props: AttachmentStripProps): JSX.Element {
     >
       <View
         role={UNNAMED_LIST}
-        class="flex-row items-start gap-2"
+        class={`flex-row items-start gap-2 ${props.inset ?? ''}`}
         onLayout={(event) => scroll.filled(event.bounds.size.width)}
       >
         <Each of={props.attachments} key={(attachment) => attachment.id}>

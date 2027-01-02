@@ -41,11 +41,6 @@ export const IconChevronsDown: IconData = {
   d: 'M7 7l5 5l5 -5 M7 13l5 5l5 -5',
 };
 
-export const IconCpu: IconData = {
-  name: 'cpu',
-  d: 'M5 6a1 1 0 0 1 1 -1h12a1 1 0 0 1 1 1v12a1 1 0 0 1 -1 1h-12a1 1 0 0 1 -1 -1v-12 M9 9h6v6h-6v-6 M3 10h2 M3 14h2 M10 3v2 M14 3v2 M21 10h-2 M21 14h-2 M14 21v-2 M10 21v-2',
-};
-
 export const IconDeviceMobileCog: IconData = {
   name: 'device-mobile-cog',
   d: 'M12 21h-4a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v6.5 M11 4h2 M12 17v.01 M17.001 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0 M19.001 15.5v1.5 M19.001 21v1.5 M22.032 17.25l-1.299 .75 M17.27 20l-1.3 .75 M15.97 17.25l1.3 .75 M20.733 20l1.3 .75',
