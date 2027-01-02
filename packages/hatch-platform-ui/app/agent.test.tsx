@@ -1418,6 +1418,44 @@ test("puts the chats and the open one on either side of a phone's fold", async (
   expect(app.shows('label:Back')).toBe(false);
 });
 
+test('keeps a reader in the middle of a chat as the display folds and unfolds', async () => {
+  const chat: Chat = {
+    id: 'c1',
+    title: 'Beds',
+    updatedAt: at(5),
+    messages: Array.from({ length: 60 }, (_, index) => ({
+      role: 'user',
+      content: [{ type: 'text', text: `Note ${index}` }],
+    })),
+  };
+  const { network } = instance([chat]);
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    width: 951,
+    height: 669,
+    safeArea: { right: 84, bottom: 34 },
+    network,
+    host: host(),
+  });
+  await app.waitFor('text:Beds');
+  await app.press('text:Beds');
+  await app.waitFor('text:Note 59');
+  await app.scroll('text:Note 59', -1200);
+  await app.waitUntil(() => !app.shows('text:Note 59'));
+  const notes = () => app.texts().filter((text) => /^Note \d+$/.test(text));
+  const shown = notes()[2];
+  const y = app.layout(`text:${shown}`)!.y;
+  await app.setViewport(466, 678);
+  await app.waitFor('label:Back');
+  await app.waitUntil(() => app.shows(`text:${shown}`));
+  expect(app.shows('text:Note 59')).toBe(false);
+  expect(Math.abs(app.layout(`text:${shown}`)!.y - y)).toBeLessThan(8);
+  await app.setViewport(951, 669);
+  await app.waitUntil(() => !app.shows('label:Back'));
+  await app.waitUntil(() => app.shows(`text:${shown}`));
+  expect(app.shows('text:Note 59')).toBe(false);
+});
+
 test('keeps the draft as the window crosses the wide/narrow width', async () => {
   const server = instance([quietChat()]);
   const app = await open('./main.tsx', {

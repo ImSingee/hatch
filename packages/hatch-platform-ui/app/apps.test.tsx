@@ -1204,6 +1204,9 @@ test('puts the tabs and Back of an iPhone Duo in the strip under its status bar'
     const view = duo.layout(`id:${attached(duo, 's1')[0]}`)!;
     expect(view.x).toBe(left);
     expect(view.width).toBe(width - left - right);
+    // And the whole height, without a bar.
+    expect(view.y).toBe(0);
+    expect(view.height).toBe(height);
     expect(inStrip(duo.layout('label:Back')!)).toBe(true);
     expect(inStrip(duo.layout('label:Reload')!)).toBe(true);
     expect(duo.shows('label:Me')).toBe(false);

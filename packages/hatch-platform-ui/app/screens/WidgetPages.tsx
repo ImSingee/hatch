@@ -19,7 +19,7 @@ import {
 import { deskPhone, largeText } from '@hatch/ui/surfaces';
 import type { DeskWidget, TilePlace } from '../core/desk';
 
-/** The fewest rows a page is tall, unless `rows` says. */
+/** The fewest rows a page is tall. */
 const MIN_ROWS = 3;
 
 type Entry = { widget: DeskWidget; place: TilePlace };
@@ -28,8 +28,6 @@ export function WidgetPages(props: {
   places: () => readonly Entry[];
   /** Before the dots, which are then in the middle. */
   start?: () => JSX.Element;
-  /** The fewest rows a page is tall. */
-  rows?: () => number;
   /** Shows all in one column. */
   showAll: () => void;
   /** A widget's card, made once. */
@@ -86,12 +84,7 @@ export function WidgetPages(props: {
               onFocusIn={() => picked.set(untracked(at))}
             >
               <TileGrid columns={1}>
-                <Tile
-                  x={0}
-                  y={0}
-                  w={1}
-                  h={Math.max(props.rows?.() ?? MIN_ROWS, entry().place.h)}
-                >
+                <Tile x={0} y={0} w={1} h={Math.max(MIN_ROWS, entry().place.h)}>
                   {props.children(entry)}
                 </Tile>
               </TileGrid>
@@ -112,7 +105,7 @@ export function WidgetPages(props: {
             pageLabel={label}
           />
         </View>
-        <View class={props.start ? `min-w-28 items-end ${side()}` : ''}>
+        <View class={props.start ? `min-w-32 items-end ${side()}` : ''}>
           <Button
             kind="subtle"
             size="sm"

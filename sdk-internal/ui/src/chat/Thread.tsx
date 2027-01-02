@@ -28,6 +28,8 @@ import { IconChevronDown, IconChevronUp } from '../icons/icons.gen';
 import { Button } from '../input/Button';
 import { KeepPlaceContext } from './keep-place';
 import { ChatMarkdown } from './Markdown';
+import { ThreadPlaceContext } from './thread-place';
+import type { ThreadPlace } from './thread-place';
 import { mentionText, splitMentions } from './mentions';
 import type { ComposerMention } from './mentions';
 
@@ -95,6 +97,7 @@ const THREAD_SPACE = 16;
 function listHandle() {
   let list: ListRef | null = null;
   let height = 0;
+  let extent = 0;
   /**
    * Room above the messages, in points, part of what scrolls. Messages
    * shorter than the thread rest at its bottom, where a row that grows
@@ -155,6 +158,7 @@ function listHandle() {
     /** The content's height changed. One that fits the thread rests at its
      * bottom without the room. */
     measured(content: number) {
+      extent = content;
       if (untracked(room) && content <= height) room.set(0);
     },
     /** A scroll came to rest at `offset`: the room out of view is let go
@@ -162,8 +166,48 @@ function listHandle() {
     rested(offset: number) {
       if (offset > 0 && untracked(room)) keepPlace(() => undefined);
     },
+    /** The item at the top and how far into it, `null` at the end, where the
+     * thread follows what arrives. */
+    async placeAt(offset: number) {
+      return offset >= extent - height - CHAT_FOLLOW_THRESHOLD ? null : place();
+    },
+    goTo({ index, offset }: { index: number; offset: number }) {
+      list?.scrollToIndex({ index, viewOffset: -offset, animated: false });
+    },
     scrollTo(index: number, animated: boolean) {
       list?.scrollToIndex({ index, animated });
+    },
+  };
+}
+
+/** Keeps in `kept` where the reader is, and leads a list made again around the
+ * same messages, whose keys `keys` says, back there. */
+function readerPlace(
+  kept: { place: ThreadPlace | null } | null,
+  list: ReturnType<typeof listHandle>,
+  keys: () => readonly string[],
+) {
+  let back = kept?.place ?? null;
+  const index = () => (back ? untracked(keys).indexOf(back.key) : -1);
+  const start = index();
+  return {
+    opening:
+      start < 0 ? { initialScrollAtEnd: true } : { initialScrollIndex: start },
+    /** Once the content has its height, `extent`. */
+    restore(extent: number) {
+      if (!back || extent <= 0) return;
+      const at = index();
+      if (at >= 0) list.goTo({ index: at, offset: back.offset });
+      back = null;
+    },
+    /** A scroll came to rest at `offset`. */
+    keep(offset: number) {
+      if (!kept) return;
+      void list.placeAt(offset).then((at) => {
+        const key = at ? untracked(keys)[at.index] : undefined;
+        kept.place =
+          at && key !== undefined ? { key, offset: at.offset } : null;
+      });
     },
   };
 }
@@ -186,6 +230,10 @@ function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
   );
   const list = listHandle();
   const under = PhonePageContext().underBar === true;
+  // Built again around the messages it had, it opens where the reader was.
+  const reader = readerPlace(ThreadPlaceContext(), list, () =>
+    props.items.map((item) => props.getKey(item)),
+  );
   // The request handled last: one waits until its message is listed.
   let handled: { key: string } | null = null;
   effect(() => {
@@ -213,13 +261,19 @@ function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
       class="flex-1 self-stretch"
       contentClass="gap-4 py-4"
       onLayout={(event) => list.resized(event.bounds.size.height)}
-      onContentSizeChange={(event) => list.measured(event.size.height)}
-      onScrollEnd={(event) => list.rested(event.offset.y)}
+      onContentSizeChange={(event) => {
+        list.measured(event.size.height);
+        reader.restore(event.size.height);
+      }}
+      onScrollEnd={(event) => {
+        list.rested(event.offset.y);
+        reader.keep(event.offset.y);
+      }}
       contentStyle={list.contentStyle()}
       each={props.items}
       keyExtractor={(item) => props.getKey(item)}
       alignment={untracked(() => props.rest) === 'start' ? 'top' : 'bottom'}
-      initialScrollAtEnd
+      {...reader.opening}
       maintainVisibleContentPosition={{
         autoscrollToBottomThreshold: CHAT_FOLLOW_THRESHOLD,
       }}

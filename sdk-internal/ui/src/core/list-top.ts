@@ -52,8 +52,9 @@ export type PhonePage = {
   /** A page that does not scroll: its `ChatThread` runs on under the tab bar,
    * and keeps that much room after its last item. */
   underBar?: boolean;
-  /** Its actions are icons, which stand under Back where that is beside the
-   * page (`side-strip.tsx`). */
+  /** Its content is an App, and its actions are icons: where Back stands
+   * beside the page (`side-strip.tsx`) they stand under it, and the App has
+   * the page whole, without a bar. */
   iconActions?: boolean;
   /** What follows the page's content. Over a fold it stands beside it, with
    * the title over the content alone. */

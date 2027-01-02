@@ -315,7 +315,12 @@ function FillBody(props: {
   // first: the page keeps only the part of the keyboard above the bar.
   const below = BarBelowContext();
   const insets = pageInsets(currentPane());
-  const under = PhonePageContext().underBar === true;
+  const how = PhonePageContext();
+  const under = how.underBar === true;
+  const strip = SideStripContext();
+  /** An App beside the strip runs on to the display's end. */
+  const whole = () =>
+    hosted() > 0 && how.iconActions === true && strip?.on() === true;
   const hosted = signal(0);
   const hold = () => {
     hosted.set(untracked(hosted) + 1);
@@ -335,7 +340,7 @@ function FillBody(props: {
           <If
             when={keyboard() > 0}
             else={
-              under ? null : (
+              under || whole() ? null : (
                 <View class={insets.bottomClass()} style={insets.bottomStyle()}>
                   <View class={bottom()} />
                 </View>
@@ -679,15 +684,15 @@ function DeskPhonePage(props: PlatformPageProps): JSX.Element {
   // for a bar is a title of one line, and its actions.
   const strip = SideStripContext();
   const aside = () => strip?.on() === true;
-  const bar = () => inline() || (pushed() && !aside());
+  /** An App: its controls are in the strip too, and it has the page whole. */
+  const stacked = () => aside() && pushed() && how.iconActions === true;
+  const bar = () => (inline() && !stacked()) || (pushed() && !aside());
   const ground = () => !how.plain && !inline();
   const pane = currentPane();
   const insets = pageInsets(pane);
   const inset = () => pane.corner()?.right ?? (ios ? 16 : IOS_BAR_INSET);
   const actions = () =>
     props.actions ? <BarActions>{props.actions}</BarActions> : null;
-  /** The actions stand under Back. */
-  const stacked = () => aside() && pushed() && how.iconActions === true;
   /** On iOS the title is in the middle of a bar with Back. */
   const centred = () => ios && pushed() && !aside();
   const backButton = () => (
@@ -753,8 +758,10 @@ function DeskPhonePage(props: PlatformPageProps): JSX.Element {
   return (
     <View
       class={paint('flex-1 self-stretch overflow-hidden bg-background')}
-      role={props.hideTitle ? 'group' : undefined}
-      accessibilityLabel={props.hideTitle ? props.title : undefined}
+      role={props.hideTitle || stacked() ? 'group' : undefined}
+      accessibilityLabel={
+        props.hideTitle || stacked() ? props.title : undefined
+      }
     >
       {ground() ? (
         <PhoneGround

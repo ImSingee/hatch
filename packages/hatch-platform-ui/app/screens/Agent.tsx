@@ -41,7 +41,9 @@ import {
   PlainRowsContext,
   SectionsContext,
   deskPhone,
+  ThreadPlaceContext,
 } from '@hatch/ui/surfaces';
+import type { ThreadPlace } from '@hatch/ui/surfaces';
 import { DeskModeContext } from './desk-mode';
 import { AgentWindow } from './desk/AgentWindow';
 import { OnDesk } from './OnDesk';
@@ -540,7 +542,12 @@ export function Agent(props: {
     drafts.set(id, kept);
     return kept;
   };
-  const opened = signal<{ id: string; chat: ChatState } | null>(null);
+  const opened = signal<{
+    id: string;
+    chat: ChatState;
+    /** Where its reader is. */
+    reading: { place: ThreadPlace | null };
+  } | null>(null);
   effect(() => {
     const open = opened();
     const error = open?.chat.loadError();
@@ -579,7 +586,7 @@ export function Agent(props: {
         },
         draftOf(id),
       );
-      opened.set({ id, chat });
+      opened.set({ id, chat, reading: { place: null } });
     });
   });
 
@@ -775,7 +782,11 @@ export function Agent(props: {
       renderDetail={(row) => (
         <Each of={chatOf(row().id)}>
           {(chat) => (
-            <props.Chat ctx={ctx} chat={chat()} openApp={props.openApp} />
+            <ThreadPlaceContext.Provider
+              value={untracked(opened)?.reading ?? null}
+            >
+              <props.Chat ctx={ctx} chat={chat()} openApp={props.openApp} />
+            </ThreadPlaceContext.Provider>
           )}
         </Each>
       )}

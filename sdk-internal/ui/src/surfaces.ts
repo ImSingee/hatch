@@ -70,6 +70,8 @@ export { PaneLayout } from './core/pane';
 export type { PaneLayoutProps } from './core/pane';
 export { MentionField } from './chat/MentionField';
 export type { MentionFieldProps } from './chat/MentionField';
+export { ThreadPlaceContext } from './chat/thread-place';
+export type { ThreadPlace } from './chat/thread-place';
 export { onlyMentions, trimMentioned } from './chat/mentions';
 export { markdownAsCopied } from './chat/Markdown';
 export { StepDiff, StepRow, StepText, WorkLine } from './chat/Steps';

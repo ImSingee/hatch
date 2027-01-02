@@ -19,7 +19,6 @@ import {
   locale,
   platform,
   untracked,
-  windowSize,
 } from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
@@ -172,6 +171,22 @@ const COLUMN_FROM = 1680;
  * either may be. */
 const FOLD_GAP = 16;
 const FOLD_MIN = 320;
+
+/** How long another width must last before the widgets are laid out anew. */
+const SETTLE_MS = 400;
+
+/** One thing to do later: the last one asked for. */
+function latest() {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => clearTimeout(timer);
+  return {
+    stop,
+    after(ms: number, run: () => void) {
+      stop();
+      timer = setTimeout(run, ms);
+    },
+  };
+}
 
 /** The greeting for the hour, as the Mobile home has it. */
 function greeting(hour: number): string {
@@ -1032,6 +1047,22 @@ function DeskHome(props: {
   /** The grid's width, once laid out: the breakpoint follows the pane. */
   const width = signal(0);
   const breakpoint = memo(() => breakpointOf(width()));
+  const settling = latest();
+  /** The grid is `next` wide. On a phone another layout waits until that
+   * lasts: as a display unfolds, the window grows before its insets and its
+   * fold are known, and a layout for the widths in between would start every
+   * widget again. */
+  const laidOut = (next: number) => {
+    settling.stop();
+    // Off screen the pane may be laid out at no width: the grid keeps the
+    // last, so leaving the Desk does not stop widgets at once.
+    if (next <= 0) return;
+    const now = untracked(width);
+    if (deskPhone && now > 0 && breakpointOf(next) !== breakpointOf(now))
+      settling.after(SETTLE_MS, () => width.set(next));
+    else width.set(next);
+  };
+  cleanup(settling.stop);
   const shown = memo(() => {
     const current = desk.current();
     const read = desk.detail();
@@ -1472,10 +1503,7 @@ function DeskHome(props: {
     >
       <View
         class="self-stretch"
-        onLayout={(event) => {
-          const next = event.bounds.size.width;
-          if (next > 0) width.set(next);
-        }}
+        onLayout={(event) => laidOut(event.bounds.size.width)}
       >
         {body() === 'loadFailed' || (body() === 'desk' && grid() === 'none') ? (
           <View class={`py-4 ${PANEL}`}>
@@ -1582,11 +1610,6 @@ function DeskHome(props: {
   const phone: PhonePage = deskPhone
     ? { second: { split: halves, content: pinned } }
     : {};
-  /** A card as tall as its side leaves, under the title and over the dots. */
-  const pageRows = () =>
-    halves()
-      ? Math.max(3, Math.floor((windowSize().height - 210) / ROW_STEP))
-      : 3;
   nameWindow(() => desk.current()?.name || t('desk.title'));
   return windows() ? (
     <>
@@ -1678,12 +1701,7 @@ function DeskHome(props: {
             <View class="min-w-0 flex-1 gap-6">
               <View
                 class="self-stretch"
-                onLayout={(event) => {
-                  // Off screen the pane may be laid out at no width: the grid keeps
-                  // the last, so leaving the Desk does not stop widgets at once.
-                  const next = event.bounds.size.width;
-                  if (next > 0) width.set(next);
-                }}
+                onLayout={(event) => laidOut(event.bounds.size.width)}
               >
                 {body() === 'loadFailed' ? (
                   <EmptyState
@@ -1787,7 +1805,6 @@ function DeskHome(props: {
                     ) : paged() ? (
                       <WidgetPages
                         places={places}
-                        rows={pageRows}
                         start={deskPhone ? dashboardName : undefined}
                         showAll={() => showInColumn(true)}
                       >
