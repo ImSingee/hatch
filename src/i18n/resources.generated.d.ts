@@ -872,6 +872,9 @@ export type TranslationResource = {
   'appDetail.reload': 'Reload app';
   'appDetail.reloadToApply': 'Reload to apply the new version';
   'appDetail.updateAvailable': 'Update available';
+  'appDetail.dataChanged.title': '{{name}} was updated';
+  'appDetail.dataChanged.body': 'Its data changed, so it loads again in a moment.';
+  'appDetail.dataChanged.reload': 'Reload now';
   'appDetail.openInNewTab': 'Open in new tab';
   'appDetail.backendOnly.title': 'Backend-only app';
   'appDetail.notDeployed.title': 'Not deployed yet';
@@ -1815,6 +1818,7 @@ export type TranslationResource = {
   'error.ops.dataTable.deleteFinalizing': 'Cannot delete the Data Table database while a deployment is being finalized.';
   'error.ops.dataTable.notProvisioned': 'Data Table database is not provisioned.';
   'error.ops.dataTable.nameMismatch': 'Data Table database name confirmation does not match.';
+  'error.ops.dataTable.clientStale': 'This page is from an older version of the App. Reload the App.';
   'error.ops.dataTable.finalizing': 'Data Table deployment is being finalized.';
   'error.ops.dataTable.unknownTable': 'Unknown Data Table "{{name}}".';
   'error.ops.dataTable.unknownField': 'Unknown Data Table field "{{name}}".';

@@ -1,6 +1,7 @@
 // @ts-self-types="./data.d.ts"
 /** @hatch/app/data — schema DSL and runtime client for managed Data Tables. */
 
+import { isStaleAnswer, reloadStalePage } from './data-stale.js';
 import { hmacHeaders, runtimeEnv } from './signing.js';
 
 declare const __DATA_DEPLOYMENT_ID__: string;
@@ -398,6 +399,17 @@ export type DataClient<TSchema extends DataSchema> = {
     id: string,
   ): Promise<boolean>;
   transaction(operations: DataMutation[]): Promise<DataMutationResult>;
+  /**
+   * Live results of `query`. `listener` gets a snapshot at once, after each
+   * change and after each recovery from a failure.
+   *
+   * The watch recovers by itself: it tries again after a failure, and at
+   * once when the App comes back to the front or the network returns.
+   * `onError` hears of a failure that lasts, once, and of a short one not at
+   * all; the next snapshot means it is over, so clear an error there. Only a
+   * query the platform refuses as wrong, or a deployment whose Data Tables
+   * have changed since (the App is then loaded again), ends a watch.
+   */
   watch<TName extends DataTableName<TSchema>>(
     query: DataQueryFor<TSchema, TName>,
     listener: (result: DataQueryResultFor<TSchema, TName>) => void,
@@ -422,13 +434,76 @@ async function responseError(
   );
 }
 
-function isPermanentRequestError(error: unknown): boolean {
-  return (
-    error instanceof DataRequestError &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    ![408, 425, 429].includes(error.status)
-  );
+/** Statuses that pass by themselves, as a network failure does. */
+const TRANSIENT_STATUSES = new Set([408, 425, 429]);
+/**
+ * Refusals that may end without the App changing: the user signs in again, a
+ * proxy or a restarting platform stops answering for it.
+ */
+const BLOCKED_STATUSES = new Set([401, 403, 404]);
+
+/** How a watch goes on after a failure. */
+type FailureKind = 'retry' | 'blocked' | 'permanent';
+
+function failureKind(error: unknown): FailureKind {
+  if (
+    !(error instanceof DataRequestError) ||
+    error.status < 400 ||
+    error.status >= 500 ||
+    TRANSIENT_STATUSES.has(error.status)
+  )
+    return 'retry';
+  return BLOCKED_STATUSES.has(error.status) ? 'blocked' : 'permanent';
+}
+
+/** Waits before another try, after one failure, two, and so on. */
+const RETRY_DELAYS_MS = [1_000, 2_000, 4_000, 8_000, 15_000];
+/** How often a refused watch asks again while nothing else wakes it. */
+const BLOCKED_RETRY_MS = 60_000;
+/** A watch that has shown data reports an outage after this many failures in
+ * a row, or this long. */
+const REPORTED_FAILURES = 4;
+const REPORTED_OUTAGE_MS = 15_000;
+/** A connection that lasted this long worked: the next try comes soon. */
+const HELD_MS = 10_000;
+/** A connection left alone this long may be dead without having said so. */
+const SUSPECT_AFTER_MS = 5_000;
+/** How long a query may take. The platform waits 10 s for a deploy. */
+const QUERY_TIMEOUT_MS = 30_000;
+/** The platform sends a line every 20 s; without one the stream is dead. */
+const STREAM_IDLE_MS = 50_000;
+
+/**
+ * What is known of the App's page or window: when it goes out of sight and
+ * comes back, and when the device has a network again.
+ */
+export type DataLifecycle = {
+  hidden(): boolean;
+  subscribe(
+    listener: (event: 'hidden' | 'shown' | 'online') => void,
+  ): () => void;
+};
+
+/** The lifecycle of a browser page; none in a backend. */
+function pageLifecycle(): DataLifecycle | undefined {
+  if (typeof window === 'undefined' || typeof document === 'undefined')
+    return undefined;
+  return {
+    hidden: () => document.visibilityState === 'hidden',
+    subscribe(listener) {
+      const changed = () =>
+        listener(document.visibilityState === 'hidden' ? 'hidden' : 'shown');
+      const online = () => listener('online');
+      document.addEventListener('visibilitychange', changed);
+      window.addEventListener('pageshow', changed);
+      window.addEventListener('online', online);
+      return () => {
+        document.removeEventListener('visibilitychange', changed);
+        window.removeEventListener('pageshow', changed);
+        window.removeEventListener('online', online);
+      };
+    },
+  };
 }
 
 /** One change notification for a watched table. */
@@ -452,9 +527,9 @@ export type DataTransport = {
   ): Promise<T>;
   /**
    * Report changes to `table` after revision `since` until `signal` aborts
-   * or the connection ends (resolve), or fails (reject). A
-   * `DataRequestError` with a 4xx status stops the watch, except 408, 425
-   * and 429, after which it reconnects.
+   * or the connection ends (resolve), or fails (reject). After a
+   * `DataRequestError` with status 400, 409 or another 4xx that no waiting
+   * mends the watch stops; after any other failure it connects again.
    */
   changes(
     table: string,
@@ -462,7 +537,48 @@ export type DataTransport = {
     signal: AbortSignal,
     onChange: (event: DataChangeEvent) => void,
   ): Promise<void>;
+  /** When the App goes out of sight and comes back. */
+  lifecycle?: DataLifecycle;
 };
+
+/** `work`, or an error once it has taken `ms`. */
+async function within<T>(
+  work: Promise<T>,
+  ms: number,
+  message: string,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error(message)), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** `work`, or an error as soon as `signal` aborts, whether or not it stops. */
+async function unlessAborted<T>(
+  work: Promise<T>,
+  signal: AbortSignal,
+): Promise<T> {
+  let stop = () => {};
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_resolve, reject) => {
+        stop = () => reject(new Error('The attempt was given up.'));
+        if (signal.aborted) stop();
+        else signal.addEventListener('abort', stop, { once: true });
+      }),
+    ]);
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
+}
 
 type HttpDataOptions = {
   baseUrl: string;
@@ -476,7 +592,12 @@ function httpDataTransport(options: HttpDataOptions): DataTransport {
   const deploymentId = options.deploymentId ?? runtimeDeploymentId();
   const deploymentHeaders = (): Record<string, string> =>
     deploymentId ? { [DATA_DEPLOYMENT_HEADER]: deploymentId } : {};
+  const refused = async (response: Response, fallback: string) => {
+    if (deploymentId && isStaleAnswer(response)) reloadStalePage(deploymentId);
+    return responseError(response, fallback);
+  };
   return {
+    lifecycle: pageLifecycle(),
     async post<T>(
       action: 'query' | 'mutate',
       body: unknown,
@@ -497,7 +618,7 @@ function httpDataTransport(options: HttpDataOptions): DataTransport {
         signal,
       });
       if (!response.ok) {
-        throw await responseError(response, 'Data request failed');
+        throw await refused(response, 'Data request failed');
       }
       return (await response.json()) as T;
     },
@@ -513,7 +634,7 @@ function httpDataTransport(options: HttpDataOptions): DataTransport {
         { credentials: 'same-origin', headers, signal },
       );
       if (!response.ok) {
-        throw await responseError(response, 'Data stream failed');
+        throw await refused(response, 'Data stream failed');
       }
       if (!response.body) {
         throw new Error('Data stream returned no response body.');
@@ -523,7 +644,16 @@ function httpDataTransport(options: HttpDataOptions): DataTransport {
         .getReader();
       let buffer = '';
       for (;;) {
-        const { done, value } = await reader.read();
+        // A phone that slept, or a network that changed, can leave a stream
+        // open that will never say anything again.
+        const { done, value } = await within(
+          reader.read(),
+          STREAM_IDLE_MS,
+          'The data stream stopped responding.',
+        ).catch((error: unknown) => {
+          void reader.cancel().catch(() => undefined);
+          throw error;
+        });
         if (done) return;
         buffer += value;
         const events = buffer.split('\n\n');
@@ -638,64 +768,123 @@ export function createDataClient<TSchema extends DataSchema>(
     },
     transaction,
     watch(input, listener, onError) {
+      /** Ends the watch. */
       const abort = new AbortController();
+      const { lifecycle } = transport;
       let timer: ReturnType<typeof setTimeout> | undefined;
       let timerDeadline: number | undefined;
       let revision = 0;
       /** Resets seen so far; a query compares it across its run. */
       let resets = 0;
-      let refetching: Promise<'success' | 'retry' | 'permanent'> | undefined;
+      let refetching:
+        | { done: Promise<boolean>; signal: AbortSignal }
+        | undefined;
       let refetchAgain = false;
+      /** The connection in use; given up when it may be dead. */
+      let connection = new AbortController();
+      /** Ends the wait before the next try. */
+      let proceed = () => {};
+      /** Failures since the last snapshot, since when, and the one told. */
+      let failures = 0;
+      let failingSince = 0;
+      let told: FailureKind | undefined;
+      let blocked = false;
+      /** Tries since a connection last held, for the wait before the next. */
+      let tries = 0;
+      let hasData = false;
+      let hidden = lifecycle?.hidden() ?? false;
+      let hiddenSince = Date.now();
+
+      /** Calls the App, whose own mistakes must not end the watch. */
+      const tell = (call: () => void) => {
+        try {
+          call();
+        } catch (error) {
+          console.error('A Data Table watch callback failed:', error);
+        }
+      };
 
       const stopWatching = () => {
         abort.abort();
+        connection.abort();
         clearTimeout(timer);
         timer = undefined;
         timerDeadline = undefined;
+        proceed();
+        unsubscribe?.();
       };
 
-      const refetch = (): Promise<'success' | 'retry' | 'permanent'> => {
-        if (refetching) {
+      /** Notes a failure; ends the watch after one that no try mends. */
+      const failed = (error: unknown) => {
+        const kind = failureKind(error);
+        if (failures === 0) failingSince = Date.now();
+        failures += 1;
+        tries += 1;
+        blocked = kind === 'blocked';
+        // A short outage is no news to an App that shows data, and neither is
+        // one while nobody looks: phones cut the connections of an App in the
+        // background, and it has them again a moment after it is back.
+        const lasts =
+          !hidden &&
+          (failures >= REPORTED_FAILURES ||
+            Date.now() - failingSince >= REPORTED_OUTAGE_MS);
+        const news = kind !== 'retry' || !hasData || lasts;
+        if (kind === 'permanent') stopWatching();
+        if (news && told !== kind) {
+          told = kind;
+          tell(() => onError?.(error));
+        }
+      };
+
+      /** Reads a snapshot; whether the App has a fresh one. */
+      const refetch = (): Promise<boolean> => {
+        const { signal } = connection;
+        // One of an earlier connection was given up: it tells nothing.
+        if (refetching?.signal === signal) {
           // A change that arrives during a query must cause one more query after
           // the in-flight snapshot completes; merely sharing that promise can
           // otherwise acknowledge the event without ever reading its row.
           refetchAgain = true;
-          return refetching;
+          return refetching.done;
         }
         const pending = (async () => {
-          let outcome: 'success' | 'retry' | 'permanent' = 'retry';
           do {
             refetchAgain = false;
             const startedAfterReset = resets;
+            let result: DataQueryResult;
             try {
-              const result = await rawQuery<DataQueryResult>(
-                { ...input },
-                abort.signal,
+              result = await unlessAborted(
+                within(
+                  rawQuery<DataQueryResult>({ ...input }, signal),
+                  QUERY_TIMEOUT_MS,
+                  'The data request took too long.',
+                ),
+                signal,
               );
-              if (abort.signal.aborted) return 'retry';
-              // A query that began before a reset may carry the old, higher
-              // revision; it must not move the cursor back above the reset.
-              // The reset also asked for another query, which sets it.
-              if (startedAfterReset === resets) {
-                revision = Math.max(revision, result.revision);
-              }
-              listener(result as never);
-              outcome = 'success';
             } catch (error) {
-              if (!abort.signal.aborted) onError?.(error);
-              outcome = isPermanentRequestError(error) ? 'permanent' : 'retry';
-              if (outcome === 'permanent') stopWatching();
+              // Given up, not failed: whoever did so starts another.
+              if (!signal.aborted) failed(error);
+              return false;
             }
-          } while (
-            outcome === 'success' &&
-            refetchAgain &&
-            !abort.signal.aborted
-          );
-          return outcome;
+            if (signal.aborted) return false;
+            // A query that began before a reset may carry the old, higher
+            // revision; it must not move the cursor back above the reset.
+            // The reset also asked for another query, which sets it.
+            if (startedAfterReset === resets) {
+              revision = Math.max(revision, result.revision);
+            }
+            failures = 0;
+            told = undefined;
+            blocked = false;
+            hasData = true;
+            tell(() => listener(result as never));
+          } while (refetchAgain && !signal.aborted);
+          return !signal.aborted;
         })();
-        refetching = pending;
-        void pending.finally(() => {
-          if (refetching === pending) refetching = undefined;
+        const current = { done: pending, signal };
+        refetching = current;
+        void pending.then(() => {
+          if (refetching === current) refetching = undefined;
         });
         return pending;
       };
@@ -718,10 +907,11 @@ export function createDataClient<TSchema extends DataSchema>(
           () => {
             timer = undefined;
             timerDeadline = undefined;
-            void refetch().then((outcome) => {
-              if (outcome === 'retry' && !abort.signal.aborted) {
-                scheduleRefetch(1000);
-              }
+            const { signal } = connection;
+            void refetch().then((fresh) => {
+              // The change must still be read: connect again, which begins
+              // with a snapshot.
+              if (!fresh && !signal.aborted) connection.abort();
             });
           },
           Math.max(0, deadline - Date.now()),
@@ -734,32 +924,31 @@ export function createDataClient<TSchema extends DataSchema>(
             resolve();
             return;
           }
-          const done = () => {
+          const timeout = setTimeout(() => proceed(), delay);
+          proceed = () => {
             clearTimeout(timeout);
-            abort.signal.removeEventListener('abort', done);
+            proceed = () => {};
             resolve();
           };
-          const timeout = setTimeout(done, delay);
-          abort.signal.addEventListener('abort', done, { once: true });
         });
+      const waitAfterFailure = () =>
+        wait(
+          blocked
+            ? BLOCKED_RETRY_MS
+            : RETRY_DELAYS_MS[
+                Math.min(Math.max(tries, 1), RETRY_DELAYS_MS.length) - 1
+              ],
+        );
 
-      const stream = async () => {
-        // Do not open a stream until the initial query succeeds. Opening both
-        // retry paths after a failed query creates overlapping request loops and
-        // can subscribe with a cursor that was never rendered.
-        while (!abort.signal.aborted) {
-          const outcome = await refetch();
-          if (outcome === 'success') break;
-          if (outcome === 'permanent') return;
-          await wait(1000);
-        }
-        while (!abort.signal.aborted) {
+      /** Follows the changes over one connection, until it fails. */
+      const follow = async () => {
+        const { signal } = connection;
+        while (!signal.aborted) {
+          const opened = Date.now();
           try {
-            await transport.changes(
-              input.table,
-              revision,
-              abort.signal,
-              (event) => {
+            await unlessAborted(
+              transport.changes(input.table, revision, signal, (event) => {
+                if (signal.aborted) return;
                 if (event.reset) resets += 1;
                 if (event.revision !== undefined) {
                   revision = event.reset
@@ -767,25 +956,54 @@ export function createDataClient<TSchema extends DataSchema>(
                     : Math.max(revision, event.revision);
                 }
                 scheduleRefetch(30);
-              },
+              }),
+              signal,
             );
-            // A clean EOF is still a transport disconnect. Back off before
-            // reconnecting so a proxy returning empty streams cannot spin the
-            // browser in a tight fetch loop.
-            if (!abort.signal.aborted) await wait(1000);
           } catch (error) {
-            if (abort.signal.aborted) return;
-            onError?.(error);
-            if (isPermanentRequestError(error)) {
-              stopWatching();
-              return;
-            }
-            await wait(1000);
+            if (signal.aborted) return;
+            if (Date.now() - opened >= HELD_MS) tries = 0;
+            failed(error);
+            return;
           }
+          // A clean EOF is still a transport disconnect. Back off before
+          // reconnecting so a proxy returning empty streams cannot spin the
+          // browser in a tight fetch loop.
+          if (!signal.aborted) await wait(1000);
         }
       };
 
-      void stream();
+      const run = async () => {
+        while (!abort.signal.aborted) {
+          connection = new AbortController();
+          // Each connection begins with a snapshot: it shows that the platform
+          // answers again, and takes back an error the App may still show. No
+          // stream is opened before one succeeds, or its cursor would be one
+          // the App never rendered.
+          if (await refetch()) await follow();
+          const givenUp = connection.signal.aborted && failures === 0;
+          connection.abort();
+          if (!abort.signal.aborted && !givenUp) await waitAfterFailure();
+        }
+      };
+
+      const unsubscribe = lifecycle?.subscribe((event) => {
+        if (event === 'hidden') {
+          if (!hidden) hiddenSince = Date.now();
+          hidden = true;
+          return;
+        }
+        const away = event === 'shown' && hidden ? Date.now() - hiddenSince : 0;
+        if (event === 'shown') hidden = false;
+        // A query or a stream from before may hang on a dead connection.
+        if (event === 'online' || away >= SUSPECT_AFTER_MS) {
+          failures = 0;
+          tries = 0;
+          connection.abort();
+        }
+        proceed();
+      });
+
+      void run();
       return stopWatching;
     },
   };

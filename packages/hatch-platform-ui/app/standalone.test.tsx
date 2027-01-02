@@ -12,7 +12,11 @@ const ORIGIN = 'https://hatch.example.test';
 const USER = { id: 'u1', name: 'Avery Example', email: null };
 const OWN = { origin: ORIGIN, id: 'a1', slug: 'seed-swap', name: 'Seed swap' };
 
-type Listed = { status: string; version: number | null } | null;
+type Listed = {
+  status: string;
+  version: number | null;
+  data?: string;
+} | null;
 
 /** An instance with another App, and this one as `own` says; `null` as
  * the whole answer: out of reach. */
@@ -29,6 +33,7 @@ function network(
       status: of.status,
       view: {
         currentVersion: of.version,
+        ...(of.data ? { dataSchemaHash: of.data } : {}),
         frontend: { runtime: 'native' },
       },
     });
@@ -258,6 +263,22 @@ test('offers a newer version once, and never the one that runs', async () => {
   await app.host.send('hatch.host.link.open', { path: '/app/seed-swap' });
   await readAgain();
   await app.waitFor(offer);
+});
+
+test('loads an App whose data changed again by itself, where the user was', async () => {
+  let live = { status: 'deployed', version: 4, data: 'a' };
+  const app = await start({ own: () => live, still: true });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  await app.host.send('hatch.host.link.open', { path: '/app/seed-swap#/bed' });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
+  live = { ...live, version: 5, data: 'b' };
+  await app.clock?.runFor(30_000);
+  await app.waitFor('text:Seed swap was updated');
+  await app.clock?.runFor(8_000);
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 3);
+  expect(calls(app, 'apps.open')[2].route).toBe('/bed');
+  await app.clock?.runFor(60_000);
+  expect(calls(app, 'apps.open')).toHaveLength(3);
 });
 
 test('says at once that it opens, on an instance that takes its time', async () => {

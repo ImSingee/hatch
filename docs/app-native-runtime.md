@@ -556,6 +556,11 @@ so a shell without widgets never refuses a call from an App session.
   `@hatch/app/native` treats an empty answer that comes
   back within a second (an empty proxy response) as a dropped stream, so the
   Data Table watch backs off before polling again.
+- A page or backend of a superseded deployment keeps using the Data Tables
+  while the live schema is the one it was built for. Otherwise the data calls
+  answer 409 with `Hatch-Error-Code: ops.dataTable.clientStale`, and only
+  loading the App again helps: the desk and the platform UI do so by
+  themselves after a notice, and a page opened on its own reloads itself (SDK).
 - Events the shell sends (`player.hostEvent` on the web): `hatch.theme`
   `{ theme }`, `hatch.nav` `{ route }`, `hatch.visibility` `{ visible }`,
   `hatch.update` `{}`, and on a widget surface `hatch.widget.units`

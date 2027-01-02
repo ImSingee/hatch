@@ -39,6 +39,7 @@ import type {
   StandaloneApp,
 } from '../host/contract';
 import { appActions } from './app-actions';
+import { followUpdates } from './app-updates';
 import { Detail, viewOf } from './Apps';
 import { createApps } from './apps-state';
 import { errorText } from './context';
@@ -155,10 +156,6 @@ function createStandalone(
   /** The App opened, or the user closed what did: from then on it opens
    * when they ask. */
   let begun = false;
-  /** The live version it runs, to tell when a newer one is live. */
-  let version: number | null = null;
-  /** The toast that offers it. */
-  let offer: string | null = null;
   /** Opens what the list says is live. The list may be old, and another
    * version live since: `again` reads it first, while the App shows as
    * opening. */
@@ -179,7 +176,6 @@ function createStandalone(
     state.open(listed, route, async () => {
       if (again) await state.refresh();
       const now = untracked(app) ?? listed;
-      version = now.version;
       return { app: now, route: routeIn(now, link) };
     });
   };
@@ -198,32 +194,21 @@ function createStandalone(
   });
   const reload = async () => {
     const now = untracked(app);
-    if (offer) Toast.dismiss(offer);
     if (!now) return state.refresh();
     if (await actions.close(now, false)) await open();
     // It runs as before, where it was.
     else asked = null;
   };
-  effect(() => {
-    const now = app();
-    if (!running() || now?.version == null || version === null) return;
-    if (now.version === version) return;
-    version = now.version;
-    offer = untracked(() =>
-      Toast.show({
-        title: t('standalone.newVersion', { name: now.name }),
-        action: {
-          label: t('standalone.reload'),
-          onPress: () => {
-            toApp();
-            void reload();
-          },
-        },
-        // Later there is Reload in the menu (on a phone, behind the app's
-        // icon), or the next start.
-        duration: 30,
-      }),
-    );
+  followUpdates({
+    state,
+    shown: (appId) => appId === own.id,
+    reload: (now, route, byUser) => {
+      // Where the user is in it. Settings stays over an App that loads again
+      // by itself.
+      if (route) asked = { slug: now.slug, route };
+      if (byUser) toApp();
+      void reload();
+    },
   });
 
   const go = (link: Asked) => {
@@ -282,20 +267,24 @@ export function Standalone(props: {
   const language = createLanguage(ctx, props.showIn, props.kept);
   void language.load();
   cleanup(language.dispose);
-  // Picked on another device, or on the web: the App and what the host draws
-  // around it change at once. The desktop host follows it by itself.
-  const { themeChanged } = host;
-  if (themeChanged && !platform.desktop)
-    cleanup(
-      followPlatform(
-        { instance, token: props.token },
-        { onThemeChanged: themeChanged },
-      ),
-    );
-
   const settings = signal(false);
   const { state, actions, app, running } = createStandalone(ctx, own, () =>
     settings.set(false),
+  );
+  const { themeChanged } = host;
+  cleanup(
+    followPlatform(
+      { instance, token: props.token },
+      {
+        // Picked on another device, or on the web: the App and what the host
+        // draws around it change at once. The desktop host follows it by
+        // itself.
+        ...(themeChanged &&
+          !platform.desktop && { onThemeChanged: themeChanged }),
+        // A new version went live.
+        onAppsChanged: () => void state.refresh(),
+      },
+    ),
   );
   let welcomed = platform.desktop;
   effect(() => {

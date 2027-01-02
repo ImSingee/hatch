@@ -9,6 +9,7 @@
  * NSH does not isolate an App from the page that hosts it on the web, so the
  * page's CSP (set by the platform) and this App-scoped host are the boundary.
  */
+import { isStaleAnswer, reloadStalePage } from './data-stale.js';
 import {
   NATIVE_PACKAGE_BUILD_META,
   NATIVE_SURFACE_PROTOCOL,
@@ -189,6 +190,8 @@ export function createNativeHost(
     setRoute(route: string): void;
     /** Files, links and the clipboard; a widget has none. */
     device?: PlayerDevice;
+    /** The App's Data Tables changed since this page's deployment. */
+    stale?(): void;
   },
   fetchImpl: typeof fetch = fetch,
 ): { call(name: string, args: unknown): Promise<Answer> } {
@@ -198,6 +201,10 @@ export function createNativeHost(
   const dataHeaders = {
     'content-type': 'application/json',
     ...deploymentHeader,
+  };
+
+  const noteStale = (response: Response) => {
+    if (isStaleAnswer(response)) shell.stale?.();
   };
 
   async function rpc(args: Record<string, unknown>): Promise<Answer> {
@@ -291,6 +298,7 @@ export function createNativeHost(
     }
     const text = await response.text();
     if (!response.ok) {
+      noteStale(response);
       return refuse(
         codeForStatus(response.status),
         text || `HTTP ${response.status}`,
@@ -335,6 +343,7 @@ export function createNativeHost(
         },
       );
       if (!response.ok) {
+        noteStale(response);
         return refuse(
           codeForStatus(response.status),
           (await response.text()) || `HTTP ${response.status}`,
@@ -1009,6 +1018,9 @@ export async function startNativePlayer(): Promise<void> {
       }
       post({ type: 'route', route: next });
     },
+    // A surface loads its App again itself; `reloadStalePage` acts only in a
+    // page opened on its own.
+    stale: () => reloadStalePage(config.deploymentId),
     ...(!surfaceParam(location.search)?.startsWith('widget:') && {
       device: createPlayerDevice({
         appId: config.appId,

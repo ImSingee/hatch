@@ -34,6 +34,9 @@ export type AppSummary = {
   live: boolean;
   /** The live deployment's version; `null` without one. */
   version: number | null;
+  /** The live deployment's Data Table schema; `null` without Data Tables,
+   * left out by an instance that does not say. */
+  dataSchema?: string | null;
   /** How the live deployment's frontend runs; `null` without one, and in
    * `ListApps`' entries, which leave it out (`GetApp` has it). */
   runtime: AppRuntime | null;
@@ -129,6 +132,9 @@ function readApp(value: unknown): AppSummary | null {
     live: typeof view.currentVersion === 'number',
     version:
       typeof view.currentVersion === 'number' ? view.currentVersion : null,
+    ...(view.dataSchemaHash === null || typeof view.dataSchemaHash === 'string'
+      ? { dataSchema: view.dataSchemaHash }
+      : {}),
     runtime:
       frontend.runtime === 'native' || frontend.runtime === 'web'
         ? frontend.runtime
@@ -176,6 +182,29 @@ export function readAppDetail(value: unknown): AppSummary {
   const app = record(value) ? readApp(value.resource) : null;
   if (!app) throw new UiError('invalid_response', 'The instance sent no App.');
   return app;
+}
+
+/** What a session of an App was loaded from. */
+export type AppBuild = Pick<AppSummary, 'version' | 'dataSchema'>;
+
+/**
+ * What is live now that the `build` that runs is not: a newer `version` (or
+ * an older one again), which the user may load when they like, or other
+ * `data` tables, which refuse that build: it cannot go on without loading
+ * again. `null` while it is the one that is live, or nothing tells.
+ */
+export function updateOf(
+  build: AppBuild | undefined,
+  live: AppBuild | undefined,
+): 'version' | 'data' | null {
+  if (!build || !live || live.version === null || build.version === null)
+    return null;
+  if (live.version === build.version) return null;
+  return build.dataSchema &&
+    live.dataSchema !== undefined &&
+    live.dataSchema !== build.dataSchema
+    ? 'data'
+    : 'version';
 }
 
 const NO_IDS: ReadonlySet<string> = new Set();

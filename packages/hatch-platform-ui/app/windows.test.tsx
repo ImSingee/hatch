@@ -8,6 +8,10 @@ import type { App, StubRequest, StubResponse } from 'nsh/test';
 
 const ORIGIN = 'https://hatch.example.test';
 
+/** The live version of an App that was deployed again. */
+const versions: Record<string, number> = {};
+let sessions = 0;
+
 const app = (id: string, slug: string, name: string) => ({
   id,
   slug,
@@ -15,7 +19,7 @@ const app = (id: string, slug: string, name: string) => ({
   status: 'deployed',
   createdAt: '2026-12-07T08:00:00.000Z',
   updatedAt: '2026-12-07T09:00:00.000Z',
-  view: { currentVersion: 1, frontend: { runtime: 'native' } },
+  view: { currentVersion: versions[id] ?? 1, frontend: { runtime: 'native' } },
 });
 
 const answer = (method: string): StubResponse => {
@@ -45,8 +49,9 @@ const answer = (method: string): StubResponse => {
   }
 };
 
-const page = (address: string, width = 1400) =>
+const page = (address: string, width = 1400, clock?: object) =>
   open('./dev/web-page.tsx', {
+    clock,
     platform: 'web',
     width,
     height: 860,
@@ -70,7 +75,8 @@ const page = (address: string, width = 1400) =>
         },
         'hatch.host.session.expired': null,
         'hatch.host.apps.open': (data: unknown) => ({
-          sessionId: `s-${(data as { appId: string }).appId}`,
+          // Never one that ended.
+          sessionId: `s${++sessions}-${(data as { appId: string }).appId}`,
           presentation: 'embedded',
         }),
         'hatch.host.apps.attach': { attached: true },
@@ -134,6 +140,19 @@ test('minimizes a running App, and ends it on closing its window', async () => {
   await ui.press('label:/^Close window/');
   await ui.waitUntil(() => calls(ui, 'close').length === 1);
   await dock(ui, 'label:Beds');
+});
+
+test('has the new version of an App in its title bar', async () => {
+  versions.a1 = 1;
+  const ui = await page('/app/garden', 1400, {});
+  await ui.waitUntil(() => calls(ui, 'attach').length === 1);
+  expect(ui.shows('text:Update available')).toBe(false);
+  versions.a1 = 2;
+  await ui.clock?.runFor(30_000);
+  await ui.waitFor('text:Update available');
+  await ui.press('text:Update available');
+  await ui.waitUntil(() => calls(ui, 'open').length === 2);
+  await ui.waitUntil(() => !ui.shows('text:Update available'));
 });
 
 test('puts an App of the Dock beside the window in front', async () => {

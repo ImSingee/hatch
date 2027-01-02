@@ -574,6 +574,8 @@
     "details": "App 详情",
     "newApp": "新建 App",
     "reload": "重新加载",
+    "dataChanged": "%{name} 已更新",
+    "dataChangedBody": "它的数据结构变了，马上会重新加载。",
     "order": "排序",
     "byName": "按名称",
     "byRecent": "最近更改",
@@ -2823,7 +2825,8 @@
       "notDeployed": {
         "body": "部署这个 App 后即可在这里使用。你可以在管理页构建并部署它。",
         "title": "尚未部署"
-      }
+      },
+      "updateAvailable": "有可用更新"
     },
     "appDocs": {
       "commandCopied": "已复制命令",

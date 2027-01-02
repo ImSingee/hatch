@@ -86,6 +86,7 @@ import { createAppThemes } from './app-themes-state';
 import { pageAddress } from './page-address';
 import type { ChatRequest } from './Agent';
 import { appActions } from './app-actions';
+import { followUpdates } from './app-updates';
 import type { AppActions, BesideControl } from './app-actions';
 import { createApps } from './apps-state';
 import type { AppsState } from './apps-state';
@@ -737,6 +738,14 @@ function Signed(props: {
   });
   const appsOf = apps.get;
   cleanup(() => apps.made()?.state.dispose());
+  // An App the host runs by itself, for its server, is taken over as soon as
+  // the host names it, wherever the user is: what it was loaded from is what
+  // is live then, and a later version is told from it.
+  effect(() => {
+    const servers = ctx.host.servers?.running() ?? [];
+    if (servers.length > 0 || appsMade())
+      untracked(appsOf).state.adopt(servers);
+  });
   // `besideId` is set only once the Apps' state is made (`open` makes it
   // first; `close` belongs to it), so while it names an App, `apps.made()`
   // is that state; the computations below read `besideId` and see it.
@@ -867,6 +876,25 @@ function Signed(props: {
   const frontApp = computed(() =>
     section() === 'apps' && appsRoot() ? knownApp(frontId()) : null,
   );
+  effect(() => {
+    const made = appsMade() ? apps.made() : null;
+    if (!made) return;
+    untracked(() =>
+      followUpdates({
+        state: made.state,
+        shown: (id) =>
+          (split() !== null && besideId() === id) ||
+          (section() === 'apps' && appsRoot() && frontId() === id),
+        // A window has it in its title bar.
+        offers: () => !deskMode(),
+        serves: (sessionId) =>
+          ctx.host.servers
+            ?.running()
+            .some((server) => server.sessionId === sessionId) ?? false,
+        reload: (app, route) => void made.actions.reload(app, route),
+      }),
+    );
+  });
   const goHome = () => openLink(SECTION_PATHS.desk);
   /** Closes the window in front: back to the desk. An App ends. */
   const closeFront = () => {
@@ -892,17 +920,38 @@ function Signed(props: {
       colorKey: app.id,
     },
   });
+  /** Where the App is. */
+  const at = (app: () => AppSummary) => {
+    const session = sessionOf(
+      untracked(appsOf().state.sessions),
+      untracked(app).id,
+    );
+    return session?.kind === 'running' ? session.route : '';
+  };
   /** `app` is read on each press: what it names may have changed. */
   const appTools = (app: () => AppSummary) => {
     const { actions } = appsOf();
     return (
       <>
-        <IconButton
-          icon={IconRefresh}
-          size="sm"
-          label={t('apps.reload')}
-          onPress={() => void actions.reload(untracked(app))}
-        />
+        <If
+          when={actions.state.update(app().id) !== null}
+          else={
+            <IconButton
+              icon={IconRefresh}
+              size="sm"
+              label={t('apps.reload')}
+              onPress={() => void actions.reload(untracked(app))}
+            />
+          }
+        >
+          <Button
+            kind="tint"
+            size="sm"
+            icon={IconRefresh}
+            label={t('web.appDetail.updateAvailable')}
+            onPress={() => void actions.reload(untracked(app), at(app))}
+          />
+        </If>
         <IconButton
           icon={IconExternalLink}
           size="sm"

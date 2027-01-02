@@ -614,7 +614,18 @@ function dataError(error: unknown): unknown {
   return new DataRequestError(error.message, status);
 }
 
+/** Whether the shell shows the App, as it said last. */
+let appHidden = false;
+
 const hostDataTransport: DataTransport = {
+  lifecycle: {
+    hidden: () => appHidden,
+    subscribe: (listener) =>
+      onVisibilityChange((visible) => {
+        appHidden = !visible;
+        listener(visible ? 'shown' : 'hidden');
+      }),
+  },
   async post<T>(action: 'query' | 'mutate', body: unknown): Promise<T> {
     try {
       const answer = await callHost<{ result: T }>(`hatch.data.${action}`, {

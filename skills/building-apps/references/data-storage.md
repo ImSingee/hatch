@@ -52,7 +52,11 @@ and mutation behavior:
   returns `null` if the row no longer exists. Its raw mutation can participate
   in `data.transaction`.
 - `data.watch(query, callback)` and `useDataQuery` from `@hatch/app/data/react`
-  subscribe to realtime results.
+  subscribe to realtime results. A watch recovers by itself after a network
+  failure or time in the background: do not add timers, reload buttons or
+  restarts of your own. The listener gets fresh results on each recovery, so
+  clear any error shown there. `onError` (the third argument) hears once of an
+  outage that lasts, not of short ones; keep showing the last results.
 - A backend creates the same typed client with `HATCH_DATA_URL` and
   `HATCH_SIGNING_SECRET`.
 
