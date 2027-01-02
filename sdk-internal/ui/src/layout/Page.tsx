@@ -317,10 +317,10 @@ function FillBody(props: {
   const insets = pageInsets(currentPane());
   const how = PhonePageContext();
   const under = how.underBar === true;
-  const strip = SideStripContext();
-  /** An App beside the strip runs on to the display's end. */
+  /** An App runs on to the display's end on iOS, which tells it how far the
+   * home indicator reaches into it. */
   const whole = () =>
-    hosted() > 0 && how.iconActions === true && strip?.on() === true;
+    look === 'ios' && hosted() > 0 && how.iconActions === true;
   const hosted = signal(0);
   const hold = () => {
     hosted.set(untracked(hosted) + 1);
@@ -360,7 +360,7 @@ function FillBody(props: {
 /** Around a platform page's content: on the Desk's phone pages the sheets
  * sit 16 points in and the words 20. */
 const BODY_FRAME = deskPhone
-  ? 'w-full self-center px-4 pb-8 sm:px-6 lg:px-8'
+  ? 'w-full self-center px-4 pb-8'
   : 'w-full self-center px-5 pb-5 sm:px-6 lg:px-8';
 
 type PlatformPageProps = PageProps & { nav: PageNav | null };
@@ -877,7 +877,7 @@ function TwoParts(props: {
         {props.children}
       </View>
       <View
-        class={split() ? 'min-w-0 flex-1 pt-3.5' : 'self-stretch'}
+        class={split() ? 'min-w-0 flex-1 pt-9.5' : 'self-stretch'}
         style={{ marginLeft: split()?.gutter ?? 0 }}
       >
         {untracked(() => props.second.content())}

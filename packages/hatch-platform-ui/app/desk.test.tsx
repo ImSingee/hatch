@@ -476,6 +476,35 @@ test('stops native widgets a moment after the Desk leaves the screen', async () 
   await app.waitUntil(() => widgetOpens(app).length === 2);
 });
 
+test("leads to all widgets from a phone's dashboard with one, and puts the pins beside them on an iPad held sideways", async () => {
+  const { network } = instance({ one: true });
+  const phone = await openDesk({
+    network,
+    host: host(),
+    platform: 'ios',
+    width: 390,
+    height: 844,
+  });
+  await phone.press('text:All widgets');
+  await phone.press('text:One at a time');
+  await phone.waitFor('text:All widgets');
+  for (const [width, height, beside] of [
+    [1194, 834, true],
+    [834, 1194, false],
+  ] as const) {
+    const pad = await openDesk({
+      network: instance().network,
+      host: host(),
+      platform: 'ios',
+      width,
+      height,
+    });
+    await pad.waitFor('text:All widgets');
+    const pin = pad.layout('text:Garden beds >> nth=1')!;
+    expect(pin.y < pad.layout('text:All widgets')!.y).toBe(beside);
+  }
+});
+
 test('keeps native widgets running on a phone under an App opened from Home', async () => {
   const { network } = instance();
   const app = await openDesk({
@@ -795,8 +824,8 @@ test('runs no native widget on a host without widgets', async () => {
 test('gives native widgets the units of the width on show', async () => {
   for (const [platform, width, units] of [
     ['ios', 390, { w: 4, h: 2 }],
-    // A tablet's pane beside its sidebar.
-    ['ios', 1024, { w: 5, h: 3 }],
+    // A tablet's, in a column of their own beside the pinned Apps.
+    ['ios', 1024, { w: 4, h: 2 }],
     ['macos', 1400, { w: 6, h: 3 }],
     // The column beside the widgets comes once they keep their desktop
     // layout with it: not here yet, and there from the next width on.

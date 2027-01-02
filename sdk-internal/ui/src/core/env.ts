@@ -78,6 +78,8 @@ export const COMPACT_MAX = 600;
 export const WIDE_MIN = 960;
 /** From this width up, `AppShell` shows a sidebar. */
 export const SIDEBAR_MIN = 720;
+/** How wide that sidebar is on iOS and Android (`w-60`). */
+export const SIDEBAR_WIDTH = 240;
 
 /**
  * The room a part of the App lays out in: the surface, unless a shell that

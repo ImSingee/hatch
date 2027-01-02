@@ -592,6 +592,8 @@ platform's look.
   under the strip. Over the fold, Home has its widgets at the left and the
   pinned Apps at the right, the Agent its chats and the open one; an App takes
   the whole width.
+- iPad: a sidebar in place of the tab bar. Where the page beside it is wide
+  enough, Home has its widgets at the left and the pinned Apps at the right.
 - App tiles: 60 points, one-line names, and a dashed tile that adds one.
 - Composer: a white sheet, the field above its tools; the tools are muted
   circles and a pill without an outline.

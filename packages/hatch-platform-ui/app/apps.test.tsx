@@ -1532,6 +1532,14 @@ async function announcing(width: number, height: number): Promise<App> {
 const announce = (app: App, event: unknown = ANNOUNCED) =>
   app.host.send('hatch.host.announcements.changed', event);
 
+test("runs an open App on to the end of an iPhone's display", async () => {
+  const app = await announcing(390, 844);
+  await app.press('label:Seed swap');
+  await app.waitUntil(() => attached(app, 's1').length === 1);
+  const view = app.layout(`id:${attached(app, 's1')[0]}`)!;
+  expect(view.y + view.height).toBe(844);
+});
+
 test('shows no announcement over an open App, and shows it again on leaving the App', async () => {
   const app = await announcing(390, 844);
   await app.press('text:Seed swap');

@@ -19,6 +19,7 @@ import {
   locale,
   platform,
   untracked,
+  windowSize,
 } from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
@@ -73,6 +74,8 @@ import {
   AddIconTile,
   ThemeScope,
   currentPane,
+  SIDEBAR_WIDTH,
+  SectionsContext,
   deskPhone,
   nameWindow,
   Glyph,
@@ -171,6 +174,12 @@ const COLUMN_FROM = 1680;
  * either may be. */
 const FOLD_GAP = 16;
 const FOLD_MIN = 320;
+/** Between the two without a fold, and the page's own edge. */
+const HALVES_GAP = 20;
+const PAGE_EDGE = 20;
+/** What is above and under the widgets of an open fold, whose dots are at the
+ * display's end. */
+const AROUND_WIDGETS = 210;
 
 /** How long another width must last before the widgets are laid out anew. */
 const SETTLE_MS = 400;
@@ -1369,11 +1378,12 @@ function DeskHome(props: {
       places().length > 1,
   );
   const paged = memo(() => pageable() && column() === false);
-  /** The only widget of a dashboard on a phone: in from the edges as the ones
-   * that page, for the card to keep its place from dashboard to dashboard. */
-  const alone = memo(
+  const lone = memo(
     () => deskPhone && breakpoint() === 'mobile' && places().length === 1,
   );
+  /** The only widget of a dashboard on a phone: in from the edges as the ones
+   * that page, for the card to keep its place from dashboard to dashboard. */
+  const alone = memo(() => lone() && column() !== true);
   const dashboardDots = () => (
     <PageDots
       count={paged() ? 0 : desk.dashboards().length}
@@ -1600,11 +1610,17 @@ function DeskHome(props: {
       <Pins desk={desk} openApp={props.openApp} details={props.details} />
     </If>
   );
-  /** Over a phone's fold the widgets take one side, the pins the other. */
+  const sections = SectionsContext();
+  /** Over a phone's fold the widgets take one side, the pins the other, as
+   * they do where there is room for both. */
   const halves = memo(() => {
+    if (!deskPhone) return null;
     const fold = pane.fold();
-    return deskPhone && fold
-      ? splitAtFold(pane.width(), fold, FOLD_GAP, FOLD_MIN)
+    if (fold) return splitAtFold(pane.width(), fold, FOLD_GAP, FOLD_MIN);
+    const sidebar = sections() === 'beside' ? SIDEBAR_WIDTH : 0;
+    const part = (pane.width() - sidebar - HALVES_GAP) / 2;
+    return part >= FOLD_MIN + PAGE_EDGE
+      ? { leading: part, gutter: HALVES_GAP, trailing: part }
       : null;
   });
   const phone: PhonePage = deskPhone
@@ -1725,7 +1741,8 @@ function DeskHome(props: {
                   />
                 ) : (
                   <Stack gap="md">
-                    {desk.current()?.description ? (
+                    {/* On a phone only over all the widgets. */}
+                    {desk.current()?.description && (!deskPhone || column()) ? (
                       <View class={deskPhone ? 'px-1' : ''}>
                         <Text tone="muted">
                           {desk.current()?.description ?? ''}
@@ -1807,6 +1824,11 @@ function DeskHome(props: {
                         places={places}
                         start={deskPhone ? dashboardName : undefined}
                         showAll={() => showInColumn(true)}
+                        minHeight={
+                          deskPhone && pane.fold() && halves()
+                            ? windowSize().height - AROUND_WIDGETS
+                            : undefined
+                        }
                       >
                         {card}
                       </WidgetPages>
@@ -1848,18 +1870,28 @@ function DeskHome(props: {
                         {deskPhone ? (
                           <View class="min-w-0 shrink">{dashboardDots()}</View>
                         ) : null}
-                        {pageable() && column() ? (
-                          <Button
-                            kind="subtle"
-                            size="sm"
-                            label={t('desk.pages.one')}
-                            onPress={() => showInColumn(false)}
-                          />
-                        ) : null}
-                        {/* As wide as the name, for the dots to be centered. */}
-                        {deskPhone && !(pageable() && column()) ? (
-                          <View class="flex-1" />
-                        ) : null}
+                        {/* On a phone as wide as the name, for the dots to be
+                        centered. */}
+                        <View
+                          class={deskPhone ? 'min-w-32 flex-1 items-end' : ''}
+                        >
+                          {(pageable() || lone()) && column() ? (
+                            <Button
+                              kind="subtle"
+                              size="sm"
+                              label={t('desk.pages.one')}
+                              onPress={() => showInColumn(false)}
+                            />
+                          ) : alone() ? (
+                            <Button
+                              kind="subtle"
+                              size="sm"
+                              label={t('desk.pages.all')}
+                              iconEnd={IconChevronRight}
+                              onPress={() => showInColumn(true)}
+                            />
+                          ) : null}
+                        </View>
                       </Row>
                     ) : null}
                     {/* One row of dots at a time: the title's menu switches the

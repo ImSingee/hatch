@@ -47,6 +47,7 @@ import {
   bottomBarShown,
 } from './nav-context';
 import { SideStripContext } from './side-strip';
+import { goBack } from './back';
 import { Panels, selection } from './Tabs';
 import type { TabItem } from './Tabs';
 import { label } from '../core/labels';
@@ -262,6 +263,11 @@ type DeskShell = {
   topContent: string;
 };
 
+/** The platform's own app on an iPad. */
+const EDGE_BACK = deskPhone && look === 'ios';
+/** How far a swipe from the edge goes to lead back, in points. */
+const EDGE_SWIPE = 80;
+
 function Sidebar(props: AppShellProps & { selected: Selected }): JSX.Element {
   const pane = currentPane();
   const insets = pageInsets(pane);
@@ -282,6 +288,19 @@ function Sidebar(props: AppShellProps & { selected: Selected }): JSX.Element {
   return (
     <View
       class={`${SHELL.sidebar} ${look === 'macos' || look === 'windows' ? '' : insets.topClass()}`}
+      // The display's left edge is the sidebar's: a swipe back from there
+      // reaches no page.
+      panActivation={
+        EDGE_BACK ? { edge: 'left', direction: 'right' } : undefined
+      }
+      onPanEnd={
+        EDGE_BACK
+          ? ({ cancelled, translation, velocity }) => {
+              if (!cancelled && translation.x + velocity.x * 0.15 > EDGE_SWIPE)
+                goBack();
+            }
+          : undefined
+      }
     >
       <View class={SHELL.header} style={beside()}>
         <Text class={SHELL.title}>{props.title}</Text>

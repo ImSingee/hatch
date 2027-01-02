@@ -42,6 +42,7 @@ export type { WidgetSurfaceHost } from './core/mount';
 export { windowSides } from './core/corner';
 export {
   GroundContext,
+  SIDEBAR_WIDTH,
   SectionsContext,
   SectionsListedContext,
   currentPane,

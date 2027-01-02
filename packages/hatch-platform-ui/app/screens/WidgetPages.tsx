@@ -30,6 +30,8 @@ export function WidgetPages(props: {
   start?: () => JSX.Element;
   /** Shows all in one column. */
   showAll: () => void;
+  /** The least height of the widgets, in points: the dots stand under it. */
+  minHeight?: number;
   /** A widget's card, made once. */
   children: (entry: () => Entry) => JSX.Element;
 }) {
@@ -69,6 +71,7 @@ export function WidgetPages(props: {
             ? '-mx-4 -my-4 px-4 py-4 flex-row gap-8 items-start'
             : '-mx-4 px-4 flex-row gap-4 items-start'
         }
+        style={{ minHeight: props.minHeight }}
       >
         <Each
           of={pages()}
