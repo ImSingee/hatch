@@ -18,7 +18,7 @@ settings:
   base:
     # A release sets the version (scripts/release-version.ts), and EAS the
     # build number: one above the last it stored, the Expo app's included.
-    MARKETING_VERSION: 0.1.0
+    MARKETING_VERSION: 0.3.1
     CURRENT_PROJECT_VERSION: 4
     SWIFT_VERSION: '5.0'
     # Signing stays ad hoc or development; set DEVELOPMENT_TEAM to sign for a
