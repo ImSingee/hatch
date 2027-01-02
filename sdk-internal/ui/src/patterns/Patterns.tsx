@@ -52,6 +52,7 @@ import { BackScopeContext, closeOnBack } from '../navigation/back';
 import { NavStack, createNavStack } from '../navigation/NavStack';
 import {
   BesideListContext,
+  BottomChromeContext,
   CoversBarContext,
   DetailOriginContext,
   PageNavContext,
@@ -299,7 +300,9 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     from?.back();
   };
   const covered = () => selected() !== null || props.start?.open === true;
-  CoversBarContext()?.(() => scope.active() && !wide() && covered());
+  const chrome = BottomChromeContext();
+  const coversBar = CoversBarContext();
+  coversBar?.(() => scope.active() && !wide() && covered());
   const backScope = closeOnBack(
     () => scope.active() && (wide() ? origin() !== null : covered()),
     leaveDetail,
@@ -505,8 +508,10 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
       }}
     >
       <BackScopeContext.Provider value={backScope}>
-        {detail(shown)}
-        {start(shown)}
+        <BottomChromeContext.Provider value={() => (coversBar ? '' : chrome())}>
+          {detail(shown)}
+          {start(shown)}
+        </BottomChromeContext.Provider>
       </BackScopeContext.Provider>
     </PageNavContext.Provider>
   );

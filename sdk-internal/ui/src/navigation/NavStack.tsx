@@ -27,6 +27,7 @@ import { ShellScopeContext, normalizeRoute } from '../core/shell';
 import type { RoutePath } from '../core/shell';
 import { claimBack } from './back';
 import {
+  BottomChromeContext,
   CoversBarContext,
   PageNavContext,
   StackOriginContext,
@@ -154,7 +155,9 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
   // is gone: after its slide. One swiped away is gone already.
   const covering = signal(untracked(props.stack.routes).length > 1);
   const swiped = signal(false);
-  CoversBarContext()?.(
+  const chrome = BottomChromeContext();
+  const coversBar = CoversBarContext();
+  coversBar?.(
     () => scope.active() && (props.stack.routes().length > 1 || covering()),
   );
 
@@ -278,7 +281,11 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
                 <StackOriginContext.Provider value={() => null}>
                   {/* Made once: a page made again for what its function read
                     would lose its input and scroll position. */}
-                  {untracked(() => props.children(route))}
+                  <BottomChromeContext.Provider
+                    value={() => (coversBar && index() > 0 ? '' : chrome())}
+                  >
+                    {untracked(() => props.children(route))}
+                  </BottomChromeContext.Provider>
                 </StackOriginContext.Provider>
               </PageNavContext.Provider>
             </ShellScopeContext.Provider>

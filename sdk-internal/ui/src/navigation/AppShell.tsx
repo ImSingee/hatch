@@ -817,7 +817,7 @@ export function AppShell(props: AppShellProps): JSX.Element {
             }}
           >
             <BottomChromeContext.Provider
-              value={() => (barShown() ? 'h-20' : '')}
+              value={() => (layout() === 'bottom' ? 'h-20' : '')}
             >
               <SectionsContext.Provider value={() => AROUND[layout()]}>
                 <CoversBarContext.Provider value={coversBar}>

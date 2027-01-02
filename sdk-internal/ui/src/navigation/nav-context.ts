@@ -54,7 +54,9 @@ export const ChromeContext = context<{ inShell: boolean }>({ inShell: false });
 /** Space the shell's chrome takes over the bottom of a section, as the
  * height class of a spacer (reactive: the shell's layout follows the pane):
  * `AppShell`'s floating iOS tab bar draws over the section, so a `Page`
- * scrolls its content clear of it. */
+ * scrolls its content clear of it. A page that covers the bar
+ * (`CoversBarContext`) has none; the page under it keeps its own, or it would
+ * move while the other slides. */
 export const BottomChromeContext = context<() => string>(() => '');
 
 /** How tall the shell's bar below a section is, in points (reactive; 0
