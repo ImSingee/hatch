@@ -1,4 +1,13 @@
-import { Scroll, Text, View, computed, signal, untracked } from 'nsh';
+import {
+  Scroll,
+  Text,
+  View,
+  computed,
+  effect,
+  platform,
+  signal,
+  untracked,
+} from 'nsh';
 import type { JSX } from 'nsh';
 import { Each, If } from '../core/control';
 import {
@@ -7,6 +16,7 @@ import {
   WIDE_MIN,
   byLook,
   currentPane,
+  deskPhone,
   look,
   mobileLook,
   pageInsets,
@@ -39,11 +49,13 @@ import { Card } from '../layout/Card';
 import { Page, SidebarToggleButton } from '../layout/Page';
 import { Grid, Row } from '../layout/Stack';
 import { BackScopeContext, closeOnBack } from '../navigation/back';
+import { NavStack, createNavStack } from '../navigation/NavStack';
 import {
   BesideListContext,
   CoversBarContext,
   DetailOriginContext,
   PageNavContext,
+  StackOriginContext,
 } from '../navigation/nav-context';
 import { label } from '../core/labels';
 
@@ -157,6 +169,50 @@ const WIDE_FRAME = byLook({
 });
 /** Over a fold, the narrowest side that still takes a list or a detail. */
 const FOLD_SIDE_MIN = 260;
+
+/** The Desk's phone app on an iPhone or iPad: an item's page slides over the
+ * list, and a swipe from the left edge takes it away again. */
+const SWIPED_BACK = deskPhone && platform.os === 'ios';
+
+/** The list and the item's page of a `ListDetailPage` in one column, as the
+ * pages of a stack of the system's. What is open stays the caller's: the
+ * stack follows `open`, and tells `leave` of a page swiped away. */
+function SwipedBack<T>(props: {
+  open: () => boolean;
+  item: () => T | null;
+  list: () => JSX.Element;
+  page: (item: () => T | null) => JSX.Element;
+  leave: () => void;
+}): JSX.Element {
+  const stack = createNavStack<'list' | 'item'>(
+    untracked(props.open) ? ['list', 'item'] : ['list'],
+  );
+  // The item last shown: its page keeps it while it slides away.
+  const held = signal<T | null>(untracked(props.item), { equals: false });
+  let depth = untracked(stack.routes).length;
+  effect(() => {
+    const open = props.open();
+    const item = props.item();
+    const now = stack.routes().length;
+    const swiped = depth > 1 && now === 1;
+    depth = now;
+    untracked(() => {
+      if (open) held.set(item);
+      if (open && swiped) props.leave();
+      else if (open && now === 1) stack.push('item');
+      else if (!open && now > 1) stack.pop();
+    });
+  });
+  return (
+    <StackOriginContext.Provider value={() => null}>
+      <NavStack stack={stack}>
+        {(route) =>
+          route === 'item' ? props.page(() => held()) : props.list()
+        }
+      </NavStack>
+    </StackOriginContext.Provider>
+  );
+}
 
 /**
  * A list of records and the detail of the chosen one: side by side in a
@@ -366,9 +422,9 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
   const alone = () => !wide() && sections() !== 'beside';
   // The selected item's page, built again only when the selection moves to
   // another item, not on every change the selection reads.
-  const detail = () => (
+  const detail = (shown: () => T | null = selected) => (
     <Each
-      of={selected() === null ? [] : [selected() as T]}
+      of={shown() === null ? [] : [shown() as T]}
       key={(item) => props.getKey(item)}
     >
       {(item) => (
@@ -389,8 +445,8 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     </Each>
   );
 
-  const start = () => (
-    <If when={selected() === null && props.start !== undefined}>
+  const start = (shown: () => T | null = selected) => (
+    <If when={shown() === null && props.start !== undefined}>
       <Page
         title={props.start?.title ?? ''}
         scroll={props.detailScroll ?? true}
@@ -415,6 +471,32 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     belowTop: pane.belowTop,
   };
 
+  /** One column: the list, under the item's page while one is open. */
+  const listPage = () => (
+    <Page
+      title={props.title}
+      description={props.description ?? body?.eyebrow?.()}
+      actions={props.actions}
+      onRefresh={body?.onRefresh}
+    >
+      {list(false)}
+    </Page>
+  );
+  const itemPage = (shown?: () => T | null) => (
+    <PageNavContext.Provider
+      value={{
+        canGoBack: () => true,
+        back: leaveDetail,
+        backLabel: () => origin()?.title ?? props.title,
+      }}
+    >
+      <BackScopeContext.Provider value={backScope}>
+        {detail(shown)}
+        {start(shown)}
+      </BackScopeContext.Provider>
+    </PageNavContext.Provider>
+  );
+
   // `If`, not a ternary: a ternary would rebuild the layout (and lose the
   // search text, focus and scroll) on every pane resize, `If` only when it
   // crosses between one column and two.
@@ -423,32 +505,23 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
       <If
         when={wide()}
         else={
-          <If
-            when={covered()}
-            else={
-              <Page
-                title={props.title}
-                description={props.description ?? body?.eyebrow?.()}
-                actions={props.actions}
-                onRefresh={body?.onRefresh}
-              >
-                {list(false)}
-              </Page>
-            }
-          >
-            <PageNavContext.Provider
-              value={{
-                canGoBack: () => true,
-                back: leaveDetail,
-                backLabel: () => origin()?.title ?? props.title,
-              }}
-            >
-              <BackScopeContext.Provider value={backScope}>
-                {detail()}
-                {start()}
-              </BackScopeContext.Provider>
-            </PageNavContext.Provider>
-          </If>
+          SWIPED_BACK ? (
+            <SwipedBack
+              open={covered}
+              item={selected}
+              list={() => (
+                <PageNavContext.Provider value={nav}>
+                  {listPage()}
+                </PageNavContext.Provider>
+              )}
+              page={itemPage}
+              leave={leaveDetail}
+            />
+          ) : (
+            <If when={covered()} else={listPage()}>
+              {itemPage()}
+            </If>
+          )
         }
       >
         <ShellScopeContext.Provider value={column}>

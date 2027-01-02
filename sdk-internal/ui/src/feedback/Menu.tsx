@@ -2,7 +2,7 @@ import { Text, View, computed, signal } from 'nsh';
 import type { JSX } from 'nsh';
 import { Menu as BaseMenu, MenuItem, MenuSeparator, Submenu } from 'nsh/base';
 import { Each, If } from '../core/control';
-import { byLook, deskPhone, mobileLook, touch } from '../core/env';
+import { byLook, deskPhone, largeText, mobileLook, touch } from '../core/env';
 import { ComposerToolsContext } from '../core/surface';
 import {
   BACKDROP,
@@ -215,7 +215,7 @@ export function Menu(props: MenuProps): JSX.Element {
               />
             ) : null}
             <Text class={button().label}>{props.label}</Text>
-            <If when={props.detail}>
+            <If when={tool && largeText() ? undefined : props.detail}>
               {(detail) => <Text class={button().detail}>{detail()}</Text>}
             </If>
             <Glyph

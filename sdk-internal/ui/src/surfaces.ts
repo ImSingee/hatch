@@ -59,7 +59,7 @@ export {
   PlainRowsContext,
 } from './core/list-top';
 export type { ListBody, ListTop } from './core/list-top';
-export { deskPhone } from './core/env';
+export { deskPhone, largeText } from './core/env';
 export { CountedLabel } from './display/List';
 export { RowMenu } from './display/RowActions';
 export { ComposerToolsContext } from './core/surface';

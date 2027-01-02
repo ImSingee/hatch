@@ -16,7 +16,7 @@ import {
   TileGrid,
   memo,
 } from '@hatch/ui';
-import { deskPhone } from '@hatch/ui/surfaces';
+import { deskPhone, largeText } from '@hatch/ui/surfaces';
 import type { DeskWidget, TilePlace } from '../core/desk';
 
 /** The fewest rows a page is tall. */
@@ -50,6 +50,9 @@ export function WidgetPages(props: {
       app: widget?.appName ?? '',
     });
   };
+  /** As wide as each other, for the dots to be centered; at a large text
+   * size each as wide as its words, on lines of their own. */
+  const side = () => (largeText() ? '' : 'flex-1');
   return (
     <Carousel
       index={index()}
@@ -88,9 +91,9 @@ export function WidgetPages(props: {
           )}
         </Each>
       </CarouselContent>
-      <Row justify="between">
+      <Row justify="between" wrap={deskPhone && largeText()}>
         {props.start ? (
-          <View class="min-w-0 flex-1 items-start">{props.start()}</View>
+          <View class={`min-w-0 items-start ${side()}`}>{props.start()}</View>
         ) : null}
         <PageDots
           count={pages().length}
@@ -98,7 +101,7 @@ export function WidgetPages(props: {
           onSelect={(page) => picked.set(page)}
           pageLabel={label}
         />
-        <View class={props.start ? 'flex-1 items-end' : ''}>
+        <View class={props.start ? `items-end ${side()}` : ''}>
           <Button
             kind="subtle"
             size="sm"

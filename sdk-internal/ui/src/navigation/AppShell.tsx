@@ -278,7 +278,7 @@ function Sidebar(props: AppShellProps & { selected: Selected }): JSX.Element {
   };
   return (
     <View
-      class={`${SHELL.sidebar} ${SHELL === WEB_SHELL ? insets.topClass() : ''}`}
+      class={`${SHELL.sidebar} ${look === 'macos' || look === 'windows' ? '' : insets.topClass()}`}
     >
       <View class={SHELL.header} style={beside()}>
         <Text class={SHELL.title}>{props.title}</Text>

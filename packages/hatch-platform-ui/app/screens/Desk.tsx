@@ -1312,6 +1312,19 @@ function DeskHome(props: {
     breakpoint() === 'mobile' &&
     places().length > 1;
   const paged = () => pageable() && column() === false;
+  const dashboardDots = () => (
+    <PageDots
+      count={paged() ? 0 : desk.dashboards().length}
+      index={index()}
+      onSelect={(page) => {
+        const target = untracked(desk.dashboards)[page];
+        if (target) desk.select(target.id);
+      }}
+      pageLabel={(page) =>
+        untracked(desk.dashboards)[page]?.name || t('desk.untitled')
+      }
+    />
+  );
   const pane = currentPane();
   /** Room for the column beside the widgets, and whether there ever was. */
   const room = memo(() => pane.width() >= COLUMN_FROM);
@@ -1744,7 +1757,12 @@ function DeskHome(props: {
                 )}
                 {(deskPhone && !paged()) || (pageable() && column()) ? (
                   <Row justify={deskPhone ? 'between' : 'end'}>
-                    {deskPhone ? dashboardName() : null}
+                    {deskPhone ? (
+                      <View class="min-w-0 flex-1 items-start">
+                        {dashboardName()}
+                      </View>
+                    ) : null}
+                    {deskPhone ? dashboardDots() : null}
                     {pageable() && column() ? (
                       <Button
                         kind="subtle"
@@ -1753,21 +1771,15 @@ function DeskHome(props: {
                         onPress={() => showInColumn(false)}
                       />
                     ) : null}
+                    {/* As wide as the name, for the dots to be centered. */}
+                    {deskPhone && !(pageable() && column()) ? (
+                      <View class="flex-1" />
+                    ) : null}
                   </Row>
                 ) : null}
                 {/* One row of dots at a time: the title's menu switches the
                     dashboards too. */}
-                <PageDots
-                  count={paged() ? 0 : desk.dashboards().length}
-                  index={index()}
-                  onSelect={(page) => {
-                    const target = untracked(desk.dashboards)[page];
-                    if (target) desk.select(target.id);
-                  }}
-                  pageLabel={(page) =>
-                    untracked(desk.dashboards)[page]?.name || t('desk.untitled')
-                  }
-                />
+                {deskPhone ? null : dashboardDots()}
               </Stack>
             )}
           </View>
