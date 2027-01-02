@@ -226,7 +226,8 @@ function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
       keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled"
       onLoadMoreAtStart={older}
-      footer={under ? () => <UnderBar /> : undefined}
+      // Left out, not `undefined`: a footer takes a gap whatever it is.
+      {...(under ? { footer: () => <UnderBar /> } : {})}
       header={() => (
         <If when={props.loadingOlder === true}>
           <View class="items-center py-2">
