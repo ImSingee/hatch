@@ -519,6 +519,14 @@ test('keeps native widgets running on a phone under an App opened from Home', as
   await app.press('text:Garden beds');
   await app.waitUntil(() => calls(app, 'apps.open').length === 2);
   await app.clock?.runFor(5000);
+  // A widget the App covers leads nowhere.
+  await app.host.send('hatch.host.apps.navigate', {
+    sessionId: 'w1',
+    slug: 'seed-swap',
+    route: '',
+  });
+  await app.clock?.runFor(1000);
+  expect(calls(app, 'apps.open')).toHaveLength(2);
   // Back uncovers them as they were.
   await app.press('label:Back >> nth=0');
   await app.clock?.runFor(3000);

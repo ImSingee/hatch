@@ -392,6 +392,11 @@ export function createWidgets(host: {
       };
     },
 
+    /** Whether `sessionId` is one of these widgets. */
+    holds(sessionId: string): boolean {
+      return holderOf(untracked(sessions), sessionId) !== null;
+    },
+
     /** Whether the placement's widget refreshes, and is refreshing. */
     refreshState(placement: string): {
       supported: boolean;

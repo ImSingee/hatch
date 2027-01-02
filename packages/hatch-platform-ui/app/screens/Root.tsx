@@ -471,11 +471,21 @@ function Signed(props: {
     request.set({ ...target, at: asks.next() });
     section.set('apps');
   };
+  /** Whether a session is a widget of Home's. */
+  const homeWidgets = signal<((sessionId: string) => boolean) | null>(null);
   // An App or a widget asked to open an App (`hatch.nav.open`).
   const unlisten =
-    host.apps?.onNavigate((event) =>
-      openApp({ appId: null, slug: event.slug, route: event.route }),
-    ) ?? (() => undefined);
+    host.apps?.onNavigate((event) => {
+      // On a phone Home stays drawn under an App opened from it, so the host
+      // takes its widgets for ones the user sees: they lead nowhere then.
+      if (
+        deskPhone &&
+        section() !== 'desk' &&
+        untracked(homeWidgets)?.(event.sessionId)
+      )
+        return;
+      openApp({ appId: null, slug: event.slug, route: event.route });
+    }) ?? (() => undefined);
   cleanup(unlisten);
   /** The notification of a push the user opened, until the section shows
    * it; `null`: the section's own page, or its delivery log, from a link. */
@@ -1251,6 +1261,7 @@ function Signed(props: {
                               <GroundContext.Provider value={deskMode}>
                                 <Desk
                                   onHome={(home) => deskHome.set(home)}
+                                  onWidgets={(holds) => homeWidgets.set(holds)}
                                   beneath={() =>
                                     deskPhone && appFrom() === 'desk'
                                   }

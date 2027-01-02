@@ -784,6 +784,8 @@ export function Desk(props: {
   pins: PinsState;
   /** Whether the Desk itself shows, with no page over it. */
   onHome?: (home: boolean) => void;
+  /** Told once how to ask whether a session is one of the Desk's widgets. */
+  onWidgets?: (holds: (sessionId: string) => boolean) => void;
   /** On a phone: the App shown was opened from here. */
   beneath?: () => boolean;
   openApp: (target: AppTarget) => void;
@@ -820,6 +822,7 @@ export function Desk(props: {
   // The Desk and its Dashboards page show the same list.
   const desk = createDesk(props.ctx, props.pins);
   cleanup(() => desk.dispose());
+  props.onWidgets?.(desk.widgets.holds);
   props.ctx.holdsUnsaved(desk.anyUnsaved);
   cleanup(props.onChanged(desk.changed));
   /** The dashboard asked for, until the Desk's home shows it. One it does
