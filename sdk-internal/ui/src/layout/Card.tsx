@@ -23,7 +23,11 @@ function Header(props: {
     return (
       <View class={`${props.actions ? 'gap-2' : 'gap-1'} px-1`}>
         <View class="flex-row items-center gap-3">
-          <HeadingText level={2} class={`flex-1 ${SECTION_LABEL}`}>
+          <HeadingText
+            level={2}
+            class={`flex-1 ${SECTION_LABEL}`}
+            spoken={props.title}
+          >
             {props.title}
           </HeadingText>
           {props.actions ? (

@@ -170,6 +170,12 @@ async function openApps(options: OpenOptions): Promise<App> {
   return app;
 }
 
+/** Where the Apps section's control is: Home has a heading of that name. */
+const appsTab = (app: App) => {
+  const heading = app.accessibility('label:Apps >> nth=0')?.role === 'header';
+  return app.layout(`label:Apps >> nth=${heading ? 1 : 0}`)!;
+};
+
 test('reads the Apps again when the instance says they changed', async () => {
   let listed: readonly unknown[] = APPS;
   let changed = false;
@@ -896,7 +902,7 @@ test('lays out around a fold the host reported before the UI listened', async ()
   await app.press('text:Try again');
   await app.waitFor('label:Apps');
   // 800 points would have a sidebar; over the fold, the tab bar.
-  await app.waitUntil(() => app.layout('label:Apps')!.y > 700);
+  await app.waitUntil(() => appsTab(app).y > 700);
 });
 
 test('puts the list and the App on either side of the fold the host reports', async () => {
@@ -914,10 +920,10 @@ test('puts the list and the App on either side of the fold the host reports', as
   });
   await app.waitFor('label:Apps');
   // 800 points with no fold: a sidebar, and one column at a time.
-  expect(app.layout('label:Apps')!.y).toBeLessThan(400);
+  expect(appsTab(app).y).toBeLessThan(400);
   await app.host.send('hatch.host.window.changed', fold(430, 20));
   // Over the fold the sections take the whole width, under a tab bar.
-  await app.waitUntil(() => app.layout('label:Apps')!.y > 700);
+  await app.waitUntil(() => appsTab(app).y > 700);
   await app.press('label:Apps');
   await app.waitFor('text:Seed swap');
   await app.press('text:Seed swap');
@@ -943,7 +949,7 @@ test('puts the list and the App on either side of the fold the host reports', as
   await app.setViewport(800, 900);
   // No fold again: a sidebar.
   await app.host.send('hatch.host.window.changed', { folds: [] });
-  await app.waitUntil(() => app.layout('label:Apps')!.y < 400);
+  await app.waitUntil(() => appsTab(app).y < 400);
 
   // A host without `window` is not listened to.
   const plain = await open('./main.tsx', {
@@ -1064,7 +1070,7 @@ test('opens an App beside on either side of a fold, and keeps it until the user 
   await app.waitFor('label:Apps');
   // An inner display folded at 425 points of 785, as an iPhone Duo's.
   await app.host.send('hatch.host.window.changed', fold(415, 20));
-  await app.waitUntil(() => app.layout('label:Apps')!.y > 700);
+  await app.waitUntil(() => appsTab(app).y > 700);
   await app.press('label:Apps');
   await app.waitFor('text:Harvest log');
   await app.longPress('text:Harvest log');
@@ -1135,8 +1141,8 @@ test("keeps the sections and an App beside clear of the window's side insets", a
       host: host(capabilities, handlers),
     });
     await phone.waitFor('label:Apps');
-    expect(inside(phone.layout('label:Apps')!, width, left, right)).toBe(true);
-    expect(phone.layout('label:Apps')!.y).toBeLessThan(200);
+    expect(inside(appsTab(phone), width, left, right)).toBe(true);
+    expect(appsTab(phone).y).toBeLessThan(200);
     await phone.press('label:Apps');
     await phone.waitFor('text:Harvest log');
     await phone.longPress('text:Harvest log');
@@ -1169,7 +1175,7 @@ test("keeps the sections and an App beside clear of the window's side insets", a
     });
     await duo.waitFor('label:Apps');
     await duo.host.send('hatch.host.window.changed', fold(455.5, 40));
-    await duo.waitUntil(() => duo.layout('label:Apps')!.y > 500);
+    await duo.waitUntil(() => appsTab(duo).y > 500);
     await duo.press('label:Apps');
     await duo.waitFor('text:Seed swap');
     await duo.press('text:Seed swap');
@@ -1216,7 +1222,7 @@ test('gives the controls of an iPad window the corner, not a column', async () =
   const wide = await windowed(900);
   await wide.waitFor('label:Apps');
   expect(wide.layout('text:Hatch')!.x).toBeGreaterThanOrEqual(66);
-  expect(wide.layout('label:Apps')!.x).toBeLessThan(21);
+  expect(appsTab(wide).x).toBeLessThan(21);
   await wide.press('label:Apps');
   await wide.waitFor('text:Harvest log');
   // The page beside the sidebar is nowhere near the controls.
@@ -1224,7 +1230,7 @@ test('gives the controls of an iPad window the corner, not a column', async () =
 
   const sideways = await windowed(900, statusBarSideways);
   await sideways.waitFor('label:Apps');
-  expect(sideways.layout('label:Apps')!.x).toBeLessThan(21);
+  expect(appsTab(sideways).x).toBeLessThan(21);
 
   // Narrow: the page's bar makes room and its title goes below, at the
   // page's own margin; the tab bar has the whole width.
@@ -1271,7 +1277,7 @@ test('keeps the whole side clear where the inset is not the window controls', as
       host: host([]),
     });
     await app.waitFor('label:Apps');
-    expect(app.layout('label:Apps')!.x).toBeGreaterThanOrEqual(left);
+    expect(appsTab(app).x).toBeGreaterThanOrEqual(left);
     expect(app.layout('text:Hatch')!.x).toBe(left + 16);
   }
 });

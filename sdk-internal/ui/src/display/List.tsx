@@ -249,7 +249,11 @@ export function CountedLabel(props: {
 }): JSX.Element {
   return (
     <View class="flex-row items-center gap-2.5 self-stretch px-1">
-      <HeadingText level={2} class={`flex-1 ${SECTION_LABEL}`}>
+      <HeadingText
+        level={2}
+        class={`flex-1 ${SECTION_LABEL}`}
+        spoken={props.title}
+      >
         {props.title}
       </HeadingText>
       <Text class="text-ios-caption font-label text-muted-foreground">
@@ -400,7 +404,14 @@ export function List<T>(props: ListProps<T>): JSX.Element {
   );
   return (
     <View class="self-stretch gap-2">
-      {props.title ? <Text class={FRAME.title}>{props.title}</Text> : null}
+      {props.title ? (
+        <Text
+          class={FRAME.title}
+          accessibilityLabel={deskPhone ? props.title : undefined}
+        >
+          {props.title}
+        </Text>
+      ) : null}
       <View
         role={props.title ? 'list' : UNNAMED_LIST}
         accessibilityLabel={props.title}

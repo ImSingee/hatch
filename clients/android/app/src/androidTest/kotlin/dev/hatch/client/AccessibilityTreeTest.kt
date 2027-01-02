@@ -59,7 +59,8 @@ class AccessibilityTreeTest {
             val label = node.contentDescription?.toString()
             val text = node.text?.toString()
             when {
-                text != null -> found += text
+                // A text in capitals has the words as written in its label.
+                text != null -> found += label ?: text
                 // A control, or a view told to be one: its label is all of it.
                 label != null && (node.isClickable || node.isScreenReaderFocusable) -> {
                     found += label
