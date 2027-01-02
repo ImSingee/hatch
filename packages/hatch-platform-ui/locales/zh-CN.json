@@ -290,6 +290,7 @@
     "stepRunning": "进行中",
     "stepFailed": "失败",
     "step": {
+      "picture": "Agent 查看的图片",
       "filePath": "文件路径",
       "filePathEmpty": "（文件路径为空）",
       "fileContents": "文件内容",

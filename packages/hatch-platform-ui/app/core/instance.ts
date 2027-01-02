@@ -202,6 +202,8 @@ const EVENTS_IDLE_MS = 50_000;
 /** The largest App icon the UI shows: the instance stores them re-encoded
  * at most 256 pixels wide. */
 const MAX_ICON_BYTES = 512 * 1024;
+/** What the Agent can look at (`MAX_IMAGE_FILE_BYTES` of the platform). */
+const MAX_STEP_PICTURE_BYTES = 3_700_000;
 /** An upload's deadline: a minute for its answer, plus the time its file
  * takes at a slow connection's rate. The runtime reports no transport
  * progress (a file stream may hand over the whole file as one chunk), so a
@@ -921,6 +923,14 @@ export class Instance {
       : null;
   }
 
+  /** A picture the Agent looked at (`toolPicture`), the same way. */
+  async stepPicture(id: string, signal?: AbortSignal): Promise<string | null> {
+    return this.image(`/api/agent/attachments/${pathId(id)}`, signal, {
+      missing: null,
+      maxBytes: MAX_STEP_PICTURE_BYTES,
+    });
+  }
+
   /** Another user's picture (`Person.picture`) at 64 pixels, the same way. An
    * address outside the instance is none of ours to show. */
   async userPicture(
@@ -948,12 +958,12 @@ export class Instance {
     await this.rpc('AccountService', 'ClearAvatar', {});
   }
 
-  /** A stored image as a `data:` URL; `null` when it is not a PNG, JPEG or
-   * WebP image, or (with `missing`) when the instance has none. */
+  /** A stored image as a `data:` URL; `null` when it is not a PNG, JPEG,
+   * GIF or WebP image, or (with `missing`) when the instance has none. */
   async image(
     path: string,
     signal?: AbortSignal,
-    options: { missing?: null } = {},
+    options: { missing?: null; maxBytes?: number } = {},
   ): Promise<string | null> {
     return this.request(path, { method: 'GET', signal }, async (response) => {
       if (response.status === 404 && 'missing' in options) {
@@ -970,9 +980,11 @@ export class Instance {
         .toLowerCase();
       const bytes = new Uint8Array(await response.arrayBuffer());
       if (
-        !['image/png', 'image/jpeg', 'image/webp'].includes(type) ||
+        !['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(
+          type,
+        ) ||
         bytes.byteLength === 0 ||
-        bytes.byteLength > MAX_ICON_BYTES
+        bytes.byteLength > (options.maxBytes ?? MAX_ICON_BYTES)
       )
         return null;
       let binary = '';

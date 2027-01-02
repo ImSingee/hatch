@@ -83,7 +83,15 @@ Do not import generated files or execution modules from the manifest.
 5. In the checkout, inspect `git status`, stage only intended authored files,
    and commit. Do not push Git tags: the platform rejects tag pushes and
    creates the `deploy/*` tags itself when it deploys.
-6. Release with `timeout_seconds: 900`:
+6. When the change can be seen or operated, look at it before people get it:
+   deploy the commit to a test App (`hatch app test create`, then
+   `hatch app deploy --test-app <test-id>`), open it with `agent-browser`, use
+   it, and view the screenshots with `read_file`. Fix, commit and look again
+   until it is right. Follow
+   [Looking at the App](references/looking-at-the-app.md), which also says when
+   to skip this. A deploy without a look is allowed, but your reply must say
+   that you did not look.
+7. Release the same commit with `timeout_seconds: 900`:
 
    ```bash
    hatch app deploy --directory <path> --message 'Add tags' --json
@@ -103,13 +111,15 @@ Do not import generated files or execution modules from the manifest.
    commit on top, and redeploy. (`hatch app push` only pushes without
    releasing; deploy already pushes, so you rarely need it.)
 
-7. Run `hatch app get <id> --json` to confirm the deployed state. Then call
+8. Run `hatch app get <id> --json` to confirm the deployed state. Then call
    `report_deployed_apps` with `app_ids` listing every App this turn deployed
    successfully, whether you created it or changed it. Call it once, after the
    last deploy of the turn, and never for a failed or unconfirmed deploy: the
    chat shows these Apps with buttons to open them. Then explain how to open
-   them.
-8. After the first successful deployment of a new App, end that same reply by
+   them. Delete the
+   test App unless the user wants to try it: `hatch app test delete <test-id>
+   --yes --json`.
+9. After the first successful deployment of a new App, end that same reply by
    offering once, in one sentence, to design its icon. Do not skip this step.
    If the user agrees, follow [App icons](references/app-icon.md). Generate
    images only after the user agrees.
@@ -810,7 +820,7 @@ Read only the reference relevant to the requested capability:
 - [App icons](references/app-icon.md): design candidate icons with an image
   model and let the user choose, upload a user-supplied file, or remove the
   icon (`hatch app icon`). Read it whenever the user asks for an App icon or
-  logo, and after the user accepts the icon offer from Core workflow step 8.
+  logo, and after the user accepts the icon offer from Core workflow step 9.
 - An icon on a phone's home screen that opens the App in Hatch needs no change
   to the App: `hatch app shortcut enable <app> --json` prints an address to
   open in Safari or Chrome on the phone, which shows how to add the icon. The

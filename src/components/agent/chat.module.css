@@ -121,6 +121,28 @@
   outline-offset: -2px;
 }
 
+.stepPicture {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  margin: 2px 0 8px 30px;
+  border-radius: var(--mantine-radius-sm);
+}
+
+.stepPictureImage,
+.stepPictureOpen {
+  display: block;
+  max-width: 100%;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: inherit;
+}
+
+/* A height of its own, so that the chat does not move when it loads. */
+.stepPictureImage {
+  height: 160px;
+  object-fit: contain;
+}
+
 .messageImage {
   max-width: 240px;
   border: 1px solid var(--mantine-color-default-border);

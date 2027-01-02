@@ -15,6 +15,7 @@ import {
   useId,
   useMemo,
   useRef,
+  useState,
 } from 'react';
 import { isEditFileDetails } from '~agent/edit-file-details';
 import {
@@ -38,6 +39,7 @@ import {
   toolDetail,
   toolDisplayLabel,
   toolInputDetails,
+  toolPicture,
   toolRequestJson,
 } from './types';
 import classes from './chat.module.css';
@@ -47,6 +49,28 @@ export type ToolStatus = 'running' | 'done' | 'error';
 type Translate = ReturnType<typeof useI18n>['t'];
 
 type ToolResult = { text: string; details?: unknown; isError?: boolean };
+
+/** A picture the Agent looked at, under its step; a click shows it larger. */
+function StepPicture({ id }: { id: string }) {
+  const { t } = useI18n();
+  const [open, handlers] = useDisclosure(false);
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    <UnstyledButton
+      className={classes.stepPicture}
+      aria-expanded={open}
+      onClick={handlers.toggle}
+    >
+      <img
+        className={open ? classes.stepPictureOpen : classes.stepPictureImage}
+        src={`/api/agent/attachments/${encodeURIComponent(id)}`}
+        alt={t('agent.tool.picture')}
+        onError={() => setFailed(true)}
+      />
+    </UnstyledButton>
+  );
+}
 
 function successfulEditDetails(name: string, result?: ToolResult) {
   return name === 'edit_file' &&
@@ -214,12 +238,15 @@ function StepRow({
   label,
   detail,
   error,
+  picture,
   children,
 }: {
   icon: ReactNode;
   label: string;
   detail?: ToolDetail;
   error?: boolean;
+  /** A stored picture, shown whether or not the step is open. */
+  picture?: string;
   children?: ReactNode;
 }) {
   const [open, handlers] = useDisclosure(false);
@@ -259,6 +286,7 @@ function StepRow({
           {children}
         </Collapse>
       ) : null}
+      {picture ? <StepPicture id={picture} /> : null}
     </Box>
   );
 }
@@ -467,6 +495,7 @@ export function ToolStep({
       label={toolDisplayLabel(t, name, args)}
       detail={resolvedToolDetail(name, args, result?.details, isError, detail)}
       error={isError && !output.cancelled}
+      picture={toolPicture(name, result?.details)}
     >
       <ToolStepBody
         name={name}
@@ -574,6 +603,7 @@ export function StreamingToolStep({ tool }: { tool: StreamTool }) {
     isError: tool.isError,
   };
   const editDetails = successfulEditDetails(tool.name, result);
+  const picture = toolPicture(tool.name, tool.details);
   const inputs = resolvedToolInputs(t, tool.name, tool.args, result);
   const outputPresentationDetails = outputPresentation(
     t,
@@ -669,6 +699,7 @@ export function StreamingToolStep({ tool }: { tool: StreamTool }) {
           />
         </Collapse>
       )}
+      {picture ? <StepPicture id={picture} /> : null}
     </Box>
   );
 }

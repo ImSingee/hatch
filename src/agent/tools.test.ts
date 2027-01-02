@@ -149,6 +149,33 @@ describe('agent file tools', () => {
     await expect(read('big.png')).rejects.toThrow('Make a smaller copy');
   });
 
+  it('keeps a picture for the chat, and shows it without when that fails', async () => {
+    const { root } = await setup();
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    await writeFile(path.join(root, 'shot.png'), png);
+    const storePicture = vi
+      .fn<PlatformClient['storePicture']>()
+      .mockResolvedValueOnce('picture-1')
+      .mockRejectedValueOnce(new Error('offline'));
+    const read = createTools(new NodeExecutionEnv({ cwd: root }), {
+      platform: { storePicture } as unknown as PlatformClient,
+      sessionId: 'session-1',
+    }).find((tool) => tool.name === 'read_file')!;
+    const errors = vi.spyOn(console, 'error').mockReturnValue();
+
+    const kept = await read.execute('1', { path: 'shot.png' });
+    expect(kept.details).toMatchObject({ pictureId: 'picture-1' });
+    expect(storePicture.mock.calls[0].slice(0, 2)).toEqual([
+      'session-1',
+      { name: 'shot.png', mimeType: 'image/png', body: png },
+    ]);
+
+    const shown = await read.execute('2', { path: 'shot.png' });
+    expect(shown.content).toEqual(kept.content);
+    expect(shown.details).not.toHaveProperty('pictureId');
+    errors.mockRestore();
+  });
+
   it('returns a continuation offset when the default read is truncated', async () => {
     const firstPage = 'a'.repeat(MAX_FILE_CHARS);
     const { root, getTool } = await setup({

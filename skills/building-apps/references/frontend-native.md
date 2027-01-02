@@ -314,9 +314,9 @@ If `nsh` or `nsh.json` is missing, run `hatch app update --directory <path>
 the same checks in any case, so when a command is unavailable, deploy and fix
 what it reports.
 
-Do not write UI tests: end-to-end and screenshot tests are not supported. Keep
-unit tests to logic that is easy to get wrong, in plain `.ts` files outside
-`app/`.
+Do not write UI tests: look at the App instead
+([Looking at the App](looking-at-the-app.md)). Keep unit tests to
+logic that is easy to get wrong, in plain `.ts` files outside `app/`.
 
 ## Keyboard shortcuts
 

@@ -720,6 +720,7 @@
   "agent.tool.output.directoryEmpty": "（空目录）",
   "agent.tool.output.output": "输出",
   "agent.tool.output.outputEmpty": "（无输出）",
+  "agent.tool.picture": "Agent 查看的图片",
   "agent.tool.request": "请求",
   "agent.tool.requestUnavailable": "（请求参数不可用）",
   "agent.tool.requestNotJson": "（请求参数无法以 JSON 显示）",

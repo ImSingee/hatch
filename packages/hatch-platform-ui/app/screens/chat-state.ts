@@ -1083,6 +1083,8 @@ export function createChat(
     askDrafts,
     openSteps,
     toggleStep: (key: string) => toggleIn(openSteps, key),
+    stepPicture: (id: string, stop: AbortSignal) =>
+      ctx.instance.stepPicture(id, stop),
     openMessages,
     toggleMessage: (key: string) => toggleIn(openMessages, key),
     /** Opens a reply's work, or folds it away. */

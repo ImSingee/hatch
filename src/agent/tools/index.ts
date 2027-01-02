@@ -32,15 +32,23 @@ export function createTools(
   env: ExecutionEnv,
   options: CreateToolsOptions,
 ): AgentToolWithStreamDetails[] {
+  const { sessionId } = options;
   const shared = {
     platform: options.platform,
-    ...(options.sessionId ? { sessionId: options.sessionId } : {}),
+    ...(sessionId ? { sessionId } : {}),
   };
   const tools = [
-    ...createFileTools(
-      env,
-      options.readOnlyRoots ? { readOnlyRoots: options.readOnlyRoots } : {},
-    ),
+    ...createFileTools(env, {
+      ...(options.readOnlyRoots
+        ? { readOnlyRoots: options.readOnlyRoots }
+        : {}),
+      ...(sessionId
+        ? {
+            storePicture: (picture, signal) =>
+              options.platform.storePicture(sessionId, picture, signal),
+          }
+        : {}),
+    }),
     createCommandTool(env, options.sessionId, options.commandCredentials),
     createAttachmentTool(shared),
     createDeployedAppsTool(),

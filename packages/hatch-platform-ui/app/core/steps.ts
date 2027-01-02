@@ -514,3 +514,13 @@ export function boundedText(text: string, limit = MAX_STEP_TEXT): BoundedText {
   if (low(to)) to += 1;
   return { start: text.slice(0, from), hidden: to - from, end: text.slice(to) };
 }
+
+/** The stored picture a `read_file` call showed the Agent: its attachment id. */
+export function toolPicture(
+  name: string,
+  details: JsonValue | undefined,
+): string | undefined {
+  if (name !== 'read_file' || !record(details)) return undefined;
+  const id = details.pictureId;
+  return typeof id === 'string' && id ? id : undefined;
+}

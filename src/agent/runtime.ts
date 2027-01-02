@@ -50,7 +50,7 @@ import { loadAgentSkills } from './skills';
 import { buildSystemPrompt } from './system-prompt';
 import { createTools, type AskBridge, type EnvBridge } from './tools';
 import { isCommandResultDetails } from './tools/command';
-import { withoutToolImages } from './tools/image-file';
+import { withoutToolImages } from './image-files';
 import type {
   StreamDetailsSelector,
   StreamStartDetailsSelector,
