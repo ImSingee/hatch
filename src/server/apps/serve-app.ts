@@ -107,7 +107,7 @@ async function servePinnedFile(
 export async function serveAppAppFile(
   id: string,
   rawRel: string,
-  viewerId: string,
+  viewerId: string | null,
 ): Promise<Response> {
   // Don't serve a retired/never-deployed app's bundle from leftover build files
   // via a stale direct URL: require a live, non-archived frontend deployment.
@@ -178,7 +178,12 @@ export async function serveAppAppFile(
 /** The files of a native frontend that depend on who views the App. */
 async function viewerFile(
   data: Buffer,
-  view: { rel: string; id: string; viewerId: string; activationSeq: number },
+  view: {
+    rel: string;
+    id: string;
+    viewerId: string | null;
+    activationSeq: number;
+  },
 ): Promise<string | null> {
   if (view.rel !== 'index.html' && view.rel !== 'player.css') return null;
   const theme = await viewerNativeTheme(view.viewerId, view.id);

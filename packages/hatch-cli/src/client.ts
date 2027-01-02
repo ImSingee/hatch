@@ -2447,6 +2447,10 @@ export function cliClient(transport: Transport) {
         }) => resource(required((await apps.createTestApp(input)).resource)),
         setLifetime: async (input: { id: string; ttlSeconds: number }) =>
           resource(required((await apps.setTestAppLifetime(input)).resource)),
+        link: async (input: { id: string; platform?: string }) => {
+          const { path, expiresAt } = await apps.createTestAppLink(input);
+          return { path, expiresAt };
+        },
       },
       archive: async (input: { id: string }) =>
         appArchiveView(await apps.archiveApp(input)),

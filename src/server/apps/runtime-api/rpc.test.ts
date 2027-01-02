@@ -21,6 +21,7 @@ vi.mock('~server/auth/credentials', () => ({
   authenticateCredential: mocks.getSession,
   CredentialError: class extends Error {},
 }));
+vi.mock('~auth/server', () => ({ auth: {} }));
 vi.mock('~/db', () => ({
   db: {
     query: {

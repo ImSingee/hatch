@@ -45,6 +45,32 @@ RUN set -eu; \
   /opt/nsh/bin/nsh --version | grep -q "^nsh ${NSH_VERSION} "; \
   rm -f /tmp/nsh.tar.gz /tmp/nsh-web.tar.gz
 
+# --- agent-browser: the Agent looks at and operates test Apps with it ---------
+# One static binary, pinned by version and SHA-256. It drives the Debian
+# Chromium of the runtime image, so it downloads no browser of its own.
+FROM debian:trixie-slim AS agent-browser
+ARG TARGETARCH
+ARG AGENT_BROWSER_VERSION=0.45.1
+ARG AGENT_BROWSER_LINUX_X64_SHA256=02a8212b11c45807eea77cee4dd3cd394f5b7574106d3b7f9d289fc23b934603
+ARG AGENT_BROWSER_LINUX_ARM64_SHA256=dfb777dc8730ed24ddbb9f832265307d3027c302660a04bd6c83f60fc7dc78c3
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates curl \
+  && rm -rf /var/lib/apt/lists/*
+RUN set -eu; \
+  case "$TARGETARCH" in \
+    amd64) arch=x64; sum="$AGENT_BROWSER_LINUX_X64_SHA256" ;; \
+    arm64) arch=arm64; sum="$AGENT_BROWSER_LINUX_ARM64_SHA256" ;; \
+    *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+  esac; \
+  repo=vercel-labs/agent-browser; \
+  mkdir -p /opt/agent-browser; \
+  curl -fsSL -o /opt/agent-browser/agent-browser \
+    "https://github.com/$repo/releases/download/v${AGENT_BROWSER_VERSION}/agent-browser-linux-$arch"; \
+  echo "$sum  /opt/agent-browser/agent-browser" | sha256sum -c -; \
+  curl -fsSL -o /opt/agent-browser/LICENSE \
+    "https://raw.githubusercontent.com/$repo/v${AGENT_BROWSER_VERSION}/LICENSE"; \
+  chmod 755 /opt/agent-browser/agent-browser
+
 # --- Package signing tool (hatch-nshpkg) --------------------------------------
 # Built from the repository's source with its committed Cargo.lock, which pins
 # `nsh-package` =0.12.0 (the NSH release above) and every dependency by
@@ -110,12 +136,15 @@ ENV HATCH_PNPM_STORE_DIR=/cache/pnpm-store
 # App repos and local worktrees; the remaining tools are available to
 # model-controlled commands and deployment scripts. The fonts draw an App's
 # monogram for its home-screen icon (src/server/images/monogram.ts); without
-# them every letter, Latin ones too, comes out as a box.
+# them every letter, Latin ones too, comes out as a box. The Agent looks at
+# test Apps with the headless Chromium, emoji included.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     ca-certificates \
+    chromium-headless-shell \
     curl \
     fontconfig-config \
+    fonts-noto-color-emoji \
     fonts-wqy-microhei \
     git \
     jq \
@@ -142,6 +171,18 @@ COPY --from=deno /deno /usr/local/bin/deno
 # NSH builds native App frontends (HATCH_NSH_BIN points the platform at it).
 COPY --from=nsh /opt/nsh /opt/nsh
 ENV HATCH_NSH_BIN=/opt/nsh/bin/nsh
+COPY --from=agent-browser /opt/agent-browser /opt/agent-browser
+RUN ln -s /opt/agent-browser/agent-browser /usr/local/bin/agent-browser
+ENV AGENT_BROWSER_EXECUTABLE_PATH=/usr/bin/chromium-headless-shell
+# Both must start here: a picture of a page proves the browser, its
+# libraries and the tool that drives it.
+RUN set -eu; \
+  export HOME="$(mktemp -d)" AGENT_BROWSER_NO_VERSION_CHECK=1; \
+  agent-browser open 'data:text/html,<h1>Hatch</h1>'; \
+  agent-browser screenshot "$HOME/page.png"; \
+  test -s "$HOME/page.png"; \
+  agent-browser close; \
+  rm -rf "$HOME"
 # `hatch app deploy --build local` (the Agent's Runner without a Builder)
 # builds with the image's own esbuild, TypeScript and buf instead of
 # downloading them.

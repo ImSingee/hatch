@@ -1,23 +1,22 @@
 import path from 'node:path';
 import { appCompatibilityRuntimeMessage } from '~/app-compatibility';
 import { appBuildDir } from '~agent/paths';
-import { auth } from '~auth/server';
 import { parseAppApiPath } from './path';
 import { liveAppDeployment } from '~server/apps/access';
 import { readLiveBuildFile } from '~server/apps/build-identity';
 import { widgetRuntime } from '~server/apps/manifest';
+import { appViewer } from '~server/apps/viewer';
 
 export async function handleWidgetRequest({
   request,
 }: {
   request: Request;
 }): Promise<Response> {
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (!session) {
-    return new Response('Unauthorized', { status: 401 });
-  }
   const url = new URL(request.url);
   const parsed = parseAppApiPath(url.pathname);
+  if (!(await appViewer(request, parsed?.id ?? ''))) {
+    return new Response('Unauthorized', { status: 401 });
+  }
   const match = parsed?.rest.match(/^\/widget\/([^/]+?)(?:\.js)?$/);
   if (!parsed || !match) {
     return new Response('Not found', { status: 404 });
