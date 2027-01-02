@@ -12,6 +12,7 @@ import {
   computed,
   effect,
   locale,
+  platform,
   untracked,
 } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
@@ -89,6 +90,8 @@ const SEARCH_PAGE = 100;
 const REFRESH_MS = 10_000;
 /** The longest title the instance takes. */
 const MAX_TITLE = 200;
+/** Longer than iOS takes to slide a page away. */
+const SLIDE_MS = 700;
 
 type Row = SessionSummary & { unread: boolean };
 
@@ -559,7 +562,12 @@ export function Agent(props: {
   });
   effect(() => {
     const id = openId();
-    untracked(() => {
+    // On an iPhone the chat's page slides away with what it shows.
+    if (id === null && deskPhone && platform.os === 'ios') {
+      const gone = setTimeout(() => opened.set(null), SLIDE_MS);
+      return () => clearTimeout(gone);
+    }
+    return untracked(() => {
       if (id === null) return opened.set(null);
       const chat = createChat(
         ctx,

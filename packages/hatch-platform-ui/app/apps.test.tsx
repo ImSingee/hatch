@@ -1872,6 +1872,51 @@ test('shows an App reloaded from the list on a phone', async () => {
   await app.waitUntil(() => attached(app, 's2').length === 1);
 });
 
+test('leads back to the details an App was opened from on a phone', async () => {
+  const usual = network() as Record<
+    string,
+    (request: StubRequest) => StubResponse
+  >;
+  for (const platform of ['ios', 'android'] as const) {
+    const app = await open('./main.tsx', {
+      platform,
+      network: {
+        ...usual,
+        [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
+          const answer = usual[`POST ${ORIGIN}/*`](request);
+          if (!request.url.endsWith('/GetApp')) return answer;
+          const { resource } = answer.body as {
+            resource: { view: object };
+          };
+          const view = { ...resource.view, capabilities: ['frontend'] };
+          return { ...answer, body: { resource: { ...resource, view } } };
+        },
+      },
+      host: host(['links', 'apps.open', 'apps.attach', 'apps.close'], {
+        'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+        'hatch.host.apps.attach': { attached: true },
+        'hatch.host.apps.close': null,
+      }),
+    });
+    await app.waitFor('label:Apps');
+    await app.host.send('hatch.host.link.open', {
+      path: '/app/seed-swap/manage',
+    });
+    await app.waitFor('text:Deployed >> nth=0');
+    await app.press('label:Open');
+    await app.waitUntil(() => attached(app, 's1').length === 1);
+    await app.press('label:Back');
+    await app.waitFor('text:Deployed >> nth=0');
+    await app.press('label:Back');
+    await app.waitFor('text:Harvest log');
+    // Picked in the list, it leads back to the list.
+    await app.press('text:Harvest log');
+    await app.waitFor('label:Back');
+    await app.press('label:Back');
+    await app.waitFor('text:Harvest log');
+  }
+});
+
 test('reads the details of an App again when they are pulled down on a phone', async () => {
   for (const platform of ['ios', 'android'] as const) {
     const app = await open('./main.tsx', {

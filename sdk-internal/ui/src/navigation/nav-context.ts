@@ -35,6 +35,13 @@ export const StackOriginContext = context<() => DetailOrigin | null>(
   () => null,
 );
 
+/** Whether a `NavStack` shows the page of a route at once, without a slide:
+ * one that leads back to where the user was, or that comes with its whole
+ * section. Asked as the page is made. Never set in an App. */
+export const StillPagesContext = context<(route: unknown) => boolean>(
+  () => false,
+);
+
 /** Set by `AppShell` and pattern pages that draw their own title, so a
  * `Page` inside them does not repeat it. */
 export const ChromeContext = context<{ inShell: boolean }>({ inShell: false });

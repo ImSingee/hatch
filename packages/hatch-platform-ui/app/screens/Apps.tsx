@@ -67,6 +67,7 @@ import {
   ListBodyContext,
   SectionsContext,
   StackOriginContext,
+  StillPagesContext,
   ThemeScope,
   ThemeScopeContext,
   currentPane,
@@ -558,6 +559,7 @@ export function Apps(props: {
     if (!request) return;
     untracked(() => {
       requestedAt = request.at;
+      under.set(null);
       ask(request);
       props.onRequest?.();
     });
@@ -596,8 +598,35 @@ export function Apps(props: {
       props.onDetails?.();
     });
   });
-  const open = (app: AppSummary) => {
+  /** The pages about an App that one was opened from, on a phone: Back leads
+   * to them, over the list again. */
+  const under = signal<{ title: string; pages: Route[] } | null>(null);
+  /** Pages put back: they show at once. */
+  const putBack = new WeakSet<Route>();
+  const origin = (): DetailOrigin | null => {
+    const from = under();
+    return from
+      ? {
+          title: from.title,
+          back: () => {
+            under.set(null);
+            for (const route of from.pages) putBack.add(route);
+            nav.setRoutes([
+              ...untracked(nav.routes).slice(0, 1),
+              ...from.pages,
+            ]);
+          },
+        }
+      : props.origin();
+  };
+  const onPicked = () => {
+    under.set(null);
     props.onPicked();
+  };
+  const open = (app: AppSummary) => {
+    const pages = deskPhone ? untracked(nav.routes).slice(1) : [];
+    onPicked();
+    if (pages.length > 0) under.set({ title: app.name, pages });
     ask({ appId: app.id, slug: app.slug, route: '' });
   };
   const manage = (app: DetailsTarget & ManagePlace, leave: () => void) => {
@@ -655,7 +684,7 @@ export function Apps(props: {
         ctx={props.ctx}
         open={show}
         browseApps={() => {
-          props.onPicked();
+          onPicked();
           nav.popToRoot();
           home.set(untracked(home) + 1);
         }}
@@ -664,58 +693,64 @@ export function Apps(props: {
   };
   return (
     <StackOriginContext.Provider value={props.pagesOrigin}>
-      <NavStack stack={nav}>
-        {(route) =>
-          route.name === 'executions' ? (
-            allRuns()
-          ) : route.name === 'app' ? (
-            <OnDesk
-              desk={() => manage(route, () => nav.remove(route))}
-              else={() => (
-                <AppDetails
-                  ctx={props.ctx}
-                  appId={route.appId}
-                  slug={route.slug}
-                  onPart={(target) => nav.push({ name: 'appPart', ...target })}
-                  onGone={() => nav.remove(route)}
-                  onChanged={props.onChanged}
-                  onOpen={open}
-                  onTasks={() => show(targetOf(route), { name: 'tasks' })}
-                />
-              )}
-            />
-          ) : route.name === 'appPart' ? (
-            <OnDesk
-              desk={() =>
-                manage({ ...route, section: route.part }, () =>
-                  nav.remove(route),
-                )
-              }
-              else={() => part(route)}
-            />
-          ) : route.name === 'tasks' ? (
-            tasks(targetOf(route), route.page)
-          ) : (
-            <DetailOriginContext.Provider value={props.origin}>
-              <AppList
-                ctx={props.ctx}
-                state={shared.state}
-                actions={shared.actions}
-                beside={props.beside}
-                selected={props.selected}
-                request={wanted}
-                home={home}
-                onAppShown={(shown) => appShown.set(shown)}
-                onPicked={props.onPicked}
-                details={show}
-                executions={executions}
-                askAgent={props.askAgent}
-                onChanged={props.onChanged}
+      <StillPagesContext.Provider
+        value={(route) => putBack.has(route as Route)}
+      >
+        <NavStack stack={nav}>
+          {(route) =>
+            route.name === 'executions' ? (
+              allRuns()
+            ) : route.name === 'app' ? (
+              <OnDesk
+                desk={() => manage(route, () => nav.remove(route))}
+                else={() => (
+                  <AppDetails
+                    ctx={props.ctx}
+                    appId={route.appId}
+                    slug={route.slug}
+                    onPart={(target) =>
+                      nav.push({ name: 'appPart', ...target })
+                    }
+                    onGone={() => nav.remove(route)}
+                    onChanged={props.onChanged}
+                    onOpen={open}
+                    onTasks={() => show(targetOf(route), { name: 'tasks' })}
+                  />
+                )}
               />
-            </DetailOriginContext.Provider>
-          )
-        }
-      </NavStack>
+            ) : route.name === 'appPart' ? (
+              <OnDesk
+                desk={() =>
+                  manage({ ...route, section: route.part }, () =>
+                    nav.remove(route),
+                  )
+                }
+                else={() => part(route)}
+              />
+            ) : route.name === 'tasks' ? (
+              tasks(targetOf(route), route.page)
+            ) : (
+              <DetailOriginContext.Provider value={origin}>
+                <AppList
+                  ctx={props.ctx}
+                  state={shared.state}
+                  actions={shared.actions}
+                  beside={props.beside}
+                  selected={props.selected}
+                  request={wanted}
+                  home={home}
+                  onAppShown={(shown) => appShown.set(shown)}
+                  onPicked={onPicked}
+                  details={show}
+                  executions={executions}
+                  askAgent={props.askAgent}
+                  onChanged={props.onChanged}
+                />
+              </DetailOriginContext.Provider>
+            )
+          }
+        </NavStack>
+      </StillPagesContext.Provider>
     </StackOriginContext.Provider>
   );
 }

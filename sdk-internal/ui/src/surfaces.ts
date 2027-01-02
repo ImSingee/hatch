@@ -79,6 +79,7 @@ export { goBack } from './navigation/back';
 export {
   DetailOriginContext,
   StackOriginContext,
+  StillPagesContext,
   toggleSidebar,
 } from './navigation/nav-context';
 export type { DetailOrigin } from './navigation/nav-context';

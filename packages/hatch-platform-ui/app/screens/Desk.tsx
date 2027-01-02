@@ -1652,7 +1652,11 @@ function DeskHome(props: {
             ) : (
               <Stack gap="md">
                 {desk.current()?.description ? (
-                  <Text tone="muted">{desk.current()?.description ?? ''}</Text>
+                  <View class={deskPhone ? 'px-1' : ''}>
+                    <Text tone="muted">
+                      {desk.current()?.description ?? ''}
+                    </Text>
+                  </View>
                 ) : null}
                 {unsaved() ? (
                   <Card

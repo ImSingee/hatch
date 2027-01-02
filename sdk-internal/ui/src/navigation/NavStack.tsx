@@ -30,6 +30,7 @@ import {
   CoversBarContext,
   PageNavContext,
   StackOriginContext,
+  StillPagesContext,
 } from './nav-context';
 
 export type { NavStackState };
@@ -127,6 +128,9 @@ function afterShown<R>(stack: NavStackState<R>): {
   return { stack: given, onShown: () => shown.set(true) };
 }
 
+/** Longer than a page's slide, for one whose end is never told. */
+const SLIDE_MAX_MS = 700;
+
 /** `''` or a path starting with `/`. */
 function stackPath(path: string): RoutePath {
   const normalized = normalizeRoute(path);
@@ -146,7 +150,13 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
     () => props.stack.pop(),
   );
 
-  CoversBarContext()?.(() => scope.active() && props.stack.routes().length > 1);
+  // The last page over the first, sliding away after `pop`: the bar it covers
+  // comes back once it is gone. One swiped away is gone already.
+  const leaving = signal(false);
+  const swiped = signal(false);
+  CoversBarContext()?.(
+    () => scope.active() && (props.stack.routes().length > 1 || leaving()),
+  );
 
   const origin = StackOriginContext();
   // Whatever took the pages away: their button, a gesture, the system's or
@@ -157,6 +167,12 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
     const left = depth > 1 && now === 1;
     depth = now;
     if (left) untracked(() => origin()?.back());
+    const slides = left && uikit && !untracked(swiped);
+    swiped.set(false);
+    untracked(() => leaving.set(slides));
+    if (!slides) return;
+    const late = setTimeout(() => leaving.set(false), SLIDE_MAX_MS);
+    return () => clearTimeout(late);
   });
 
   /** The stack for `path`, keeping the pages that stay the same. */
@@ -212,46 +228,62 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
 
   const ground = GroundContext();
   const native = uikit ? afterShown(props.stack) : null;
+  const still = StillPagesContext();
 
   const pages = () => (
     <BaseNavStack
       state={native?.stack ?? props.stack}
       class="flex-1 self-stretch"
     >
-      {(route, index) => (
-        <NavPage
-          headerVisible={false}
-          class={`flex-1 ${ground() && index() === 0 ? '' : 'bg-surface-window'}`}
-          contentBackground={!(ground() && index() === 0)}
-          onTransitionEnd={native?.onShown}
-          onDismiss={native ? () => props.stack.remove(route) : undefined}
-        >
-          <ShellScopeContext.Provider
-            value={{
-              ...scope,
-              active: () =>
-                scope.active() && index() === props.stack.routes().length - 1,
+      {(route, index) => {
+        const quiet = signal(untracked(() => still(route)));
+        return (
+          <NavPage
+            animation={quiet() ? 'none' : 'default'}
+            headerVisible={false}
+            class={`flex-1 ${ground() && index() === 0 ? '' : 'bg-surface-window'}`}
+            contentBackground={!(ground() && index() === 0)}
+            onTransitionEnd={() => {
+              native?.onShown();
+              quiet.set(false);
+              leaving.set(false);
             }}
+            onDismiss={
+              native
+                ? () => {
+                    swiped.set(true);
+                    props.stack.remove(route);
+                  }
+                : undefined
+            }
           >
-            <PageNavContext.Provider
+            <ShellScopeContext.Provider
               value={{
-                canGoBack: () => index() > 0,
-                back: () => props.stack.pop(),
-                backLabel: () =>
-                  (index() === 1 ? origin()?.title : undefined) ??
-                  titles().get(index() - 1)?.(),
-                nameTitle: (title) => nameTitle(untracked(index), title),
+                ...scope,
+                active: () =>
+                  scope.active() && index() === props.stack.routes().length - 1,
               }}
             >
-              <StackOriginContext.Provider value={() => null}>
-                {/* Made once: a page made again for what its function read
+              <PageNavContext.Provider
+                value={{
+                  canGoBack: () => index() > 0,
+                  back: () => props.stack.pop(),
+                  backLabel: () =>
+                    (index() === 1 ? origin()?.title : undefined) ??
+                    titles().get(index() - 1)?.(),
+                  nameTitle: (title) => nameTitle(untracked(index), title),
+                }}
+              >
+                <StackOriginContext.Provider value={() => null}>
+                  {/* Made once: a page made again for what its function read
                     would lose its input and scroll position. */}
-                {untracked(() => props.children(route))}
-              </StackOriginContext.Provider>
-            </PageNavContext.Provider>
-          </ShellScopeContext.Provider>
-        </NavPage>
-      )}
+                  {untracked(() => props.children(route))}
+                </StackOriginContext.Provider>
+              </PageNavContext.Provider>
+            </ShellScopeContext.Provider>
+          </NavPage>
+        );
+      }}
     </BaseNavStack>
   );
   // The system's own stacks only: elsewhere a page has the window's insets.

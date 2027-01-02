@@ -159,7 +159,9 @@ const PHONE_TOOL = {
   button: {
     button: `min-w-0 shrink min-h-11 flex-row items-center gap-1.5 rounded-full bg-muted px-3 active:bg-surface-pressed ${FOCUS_RING}`,
     label: 'shrink truncate text-control font-label text-foreground',
-    detail: 'shrink-0 text-control font-strong text-muted-foreground',
+    // Gives way before the name does.
+    detail:
+      'min-w-0 shrink-999 truncate text-control font-strong text-muted-foreground',
     glyph: 'muted-foreground',
     size: 'sm',
     align: 'start',

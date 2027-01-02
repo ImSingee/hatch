@@ -721,14 +721,20 @@ function DeskPhonePage(props: PlatformPageProps): JSX.Element {
             style={{ paddingLeft: inset() }}
           >
             {pushed() && props.nav ? (
-              <IconButton
-                kind={ios ? 'default' : 'subtle'}
-                icon={ios ? IconChevronLeft : IconArrowLeft}
-                label={label('back')}
-                onPress={props.nav.back}
-              />
+              // On iOS as wide as what is at the other end, where there is
+              // room: the title stays in the middle.
+              <View class={ios ? 'flex-1 items-start' : ''}>
+                <IconButton
+                  kind={ios ? 'default' : 'subtle'}
+                  icon={ios ? IconChevronLeft : IconArrowLeft}
+                  label={label('back')}
+                  onPress={props.nav.back}
+                />
+              </View>
             ) : null}
-            <View class={`min-w-0 flex-1 ${pushed() ? '' : 'pl-3'}`}>
+            <View
+              class={`min-w-0 ${pushed() ? (ios ? 'shrink' : 'flex-1') : 'flex-1 pl-3'}`}
+            >
               {inline() ? (
                 <HeadingText
                   level={1}
@@ -742,13 +748,14 @@ function DeskPhonePage(props: PlatformPageProps): JSX.Element {
             {!ios || !pushed() ? (
               actions()
             ) : props.actions ? (
-              // One white pill behind them, as the back button has.
-              <View class="min-w-0 shrink rounded-full border border-hairline bg-card">
-                {actions()}
+              <View class="flex-1 items-end">
+                {/* One white pill behind them, as the back button has. */}
+                <View class="rounded-full border border-hairline bg-card">
+                  {actions()}
+                </View>
               </View>
             ) : (
-              // As wide as the back button: the title stays in the middle.
-              <View class="w-11" />
+              <View class="min-w-11 flex-1" />
             )}
           </View>
         </View>

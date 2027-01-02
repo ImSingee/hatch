@@ -56,6 +56,7 @@ import {
   DetailOriginContext,
   PageNavContext,
   StackOriginContext,
+  StillPagesContext,
 } from '../navigation/nav-context';
 import { label } from '../core/labels';
 
@@ -180,6 +181,9 @@ const SWIPED_BACK = deskPhone && platform.os === 'ios';
 function SwipedBack<T>(props: {
   open: () => boolean;
   item: () => T | null;
+  /** The item was opened from another page, where Back leads: it shows at
+   * once, and the list, which is not that page, stays out of sight. */
+  still: () => boolean;
   list: () => JSX.Element;
   page: (item: () => T | null) => JSX.Element;
   leave: () => void;
@@ -205,11 +209,21 @@ function SwipedBack<T>(props: {
   });
   return (
     <StackOriginContext.Provider value={() => null}>
-      <NavStack stack={stack}>
-        {(route) =>
-          route === 'item' ? props.page(() => held()) : props.list()
-        }
-      </NavStack>
+      <StillPagesContext.Provider value={props.still}>
+        <NavStack stack={stack}>
+          {(route) =>
+            route === 'item' ? (
+              props.page(() => held())
+            ) : (
+              <View
+                class={`flex-1 self-stretch ${props.still() ? 'opacity-0' : ''}`}
+              >
+                {props.list()}
+              </View>
+            )
+          }
+        </NavStack>
+      </StillPagesContext.Provider>
     </StackOriginContext.Provider>
   );
 }
@@ -509,6 +523,7 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
             <SwipedBack
               open={covered}
               item={selected}
+              still={() => cameFrom() !== null}
               list={() => (
                 <PageNavContext.Provider value={nav}>
                   {listPage()}
