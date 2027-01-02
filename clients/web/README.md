@@ -77,8 +77,9 @@ and `src/page.css` for its first paint.
   applications of single Apps. These belong to a device or an installed host.
   The UI hides what the host does not list.
 
-A running App is not told of a new deployment yet. The React UI hears of one
-through the platform's events, which the host does not follow.
+The platform UI tells the user of a new deployment of an App that runs, and
+loads one whose Data Tables changed again (`screens/app-updates.ts`); the host
+does not follow the platform's events itself.
 
 ## Tests
 

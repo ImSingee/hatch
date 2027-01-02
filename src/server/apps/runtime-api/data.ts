@@ -10,7 +10,10 @@ import {
   mutateDataTable,
   queryDataTable,
 } from '~server/apps/data-table/service';
-import { supersededDeploymentSharesDataSchema } from '~server/apps/data-table/deployment-access';
+import {
+  DATA_STALE_CODE,
+  supersededDeploymentSharesDataSchema,
+} from '~server/apps/data-table/deployment-access';
 import { subscribeDataChanges } from '~server/apps/data-table/realtime';
 import {
   HATCH_SIGNATURE_HEADER,
@@ -19,6 +22,7 @@ import {
 } from '~server/secrets';
 import { parseAppApiPath } from './path';
 import { readDeploymentCompatibility } from '../compatibility';
+import { AppError, errorResponse } from '~server/errors';
 import { readCappedText } from '~server/http-body';
 import { dataErrorResponse } from './data-errors';
 
@@ -41,34 +45,32 @@ function parse(request: Request): { id: string; action: string } | null {
   return { id: parsed.id, action: match[1] ?? '' };
 }
 
-/** Who is calling: a signed-in browser, or the App's own backend. */
+/** Whether a signed-in user's page calls, or the App's own backend. */
 async function authorize(
   request: Request,
   id: string,
   rawBody: string,
-): Promise<'session' | 'backend' | null> {
+): Promise<boolean> {
   const session = await auth.api.getSession({ headers: request.headers });
   if (session) {
     const origin = request.headers.get('origin');
     if (request.method !== 'GET' && origin) {
       const expected = new URL(request.url).origin;
-      if (origin !== expected) return null;
+      if (origin !== expected) return false;
     }
-    return 'session';
+    return true;
   }
   const app = await db.query.apps.findFirst({
     where: { id },
     columns: { signingSecret: true },
   });
-  if (!app?.signingSecret) return null;
+  if (!app?.signingSecret) return false;
   return verifyHatchSignature({
     secret: app.signingSecret,
     timestamp: request.headers.get(HATCH_TIMESTAMP_HEADER),
     signature: request.headers.get(HATCH_SIGNATURE_HEADER),
     payload: rawBody,
-  })
-    ? 'backend'
-    : null;
+  });
 }
 
 async function liveDataAppState(
@@ -95,13 +97,21 @@ async function liveDataAppState(
     !app ||
     app.status === 'archived' ||
     !app.currentDeploymentId ||
-    !app.capabilities?.dataTable
+    // A page from before the App gave its Data Tables up is stale instead.
+    (!app.capabilities?.dataTable &&
+      (!expectedDeploymentId ||
+        expectedDeploymentId === app.currentDeploymentId))
   ) {
     return 'missing';
   }
   if (app.dataActivationId) return 'activating';
   if (expectedDeploymentId !== app.currentDeploymentId) {
-    return { state: 'stale', dataSchemaHash: app.dataSchemaHash ?? null };
+    return {
+      state: 'stale',
+      dataSchemaHash: app.capabilities?.dataTable
+        ? (app.dataSchemaHash ?? null)
+        : null,
+    };
   }
   const compatibility = await readDeploymentCompatibility(
     app.currentDeploymentId,
@@ -115,7 +125,6 @@ function eventStream(
   request: Request,
   id: string,
   expectedDeploymentId: string,
-  acceptSupersededDeployment: boolean,
 ): Response {
   const url = new URL(request.url);
   const rawSince = url.searchParams.get('since');
@@ -158,7 +167,7 @@ function eventStream(
         since,
         table,
         expectedDeploymentId,
-        acceptSupersededDeployment,
+        acceptSupersededDeployment: true,
         send(event) {
           if (closed) return;
           if ('reset' in event) {
@@ -235,18 +244,6 @@ export async function handleDataRequest({
       headers: { 'retry-after': '1' },
     });
   }
-  const staleResponse = () =>
-    new Response(
-      'This Data client belongs to an inactive deployment. Reload or restart it.',
-      { status: 409 },
-    );
-  const stale = typeof state === 'object' && state.state === 'stale';
-  // Only an App backend may outlive its deployment (a retired instance
-  // finishing in-flight requests), and backends always sign. Anything else
-  // is rejected before its body is read, as before.
-  if (stale && !request.headers.has(HATCH_SIGNATURE_HEADER)) {
-    return staleResponse();
-  }
   if (typeof state === 'object' && state.state === 'unsupported') {
     return new Response(appCompatibilityRuntimeMessage(state.compatibility), {
       status: 503,
@@ -259,35 +256,33 @@ export async function handleDataRequest({
       : await readCappedText(request, DATA_REQUEST_MAX_BYTES);
   if (rawBody === null)
     return new Response('Payload too large', { status: 413 });
-  const caller = await authorize(request, parsed.id, rawBody);
-  if (!caller) {
+  if (!(await authorize(request, parsed.id, rawBody))) {
     return new Response('Unauthorized', { status: 401 });
   }
-  const acceptSupersededDeployment = caller === 'backend';
+  // A page or a backend instance from before the last deploy keeps working
+  // while the schema it was built for is the live one.
   if (
     typeof state === 'object' &&
     state.state === 'stale' &&
-    !(
-      acceptSupersededDeployment &&
-      (await supersededDeploymentSharesDataSchema(
-        parsed.id,
-        expectedDeploymentId,
-        state.dataSchemaHash,
-      ))
-    )
+    !(await supersededDeploymentSharesDataSchema(
+      parsed.id,
+      expectedDeploymentId,
+      state.dataSchemaHash,
+    ))
   ) {
-    return staleResponse();
+    return errorResponse(
+      new AppError(
+        'This Data client belongs to an inactive deployment. Reload or restart it.',
+        409,
+        { code: DATA_STALE_CODE },
+      ),
+    );
   }
-  const access = { expectedDeploymentId, acceptSupersededDeployment };
+  const access = { expectedDeploymentId, acceptSupersededDeployment: true };
 
   try {
     if (request.method === 'GET' && parsed.action === 'events') {
-      return eventStream(
-        request,
-        parsed.id,
-        expectedDeploymentId,
-        acceptSupersededDeployment,
-      );
+      return eventStream(request, parsed.id, expectedDeploymentId);
     }
     if (request.method !== 'POST') {
       return new Response('Method not allowed', { status: 405 });

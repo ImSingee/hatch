@@ -887,9 +887,6 @@ function AppList(props: {
     });
   });
 
-  effect(() => {
-    state.adopt(props.ctx.host.servers?.running() ?? []);
-  });
   /** The server the App has on this device. */
   const serverOf = (session: AppSession | null) =>
     session?.kind === 'running'

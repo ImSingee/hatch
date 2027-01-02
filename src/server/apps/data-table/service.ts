@@ -11,7 +11,10 @@ import { db } from '~/db';
 import type { JsonValue } from '~/db/schema';
 import { AppError } from '~server/errors';
 import { assertSupportedDeployment } from '../compatibility';
-import { supersededDeploymentSharesDataSchema } from './deployment-access';
+import {
+  DATA_STALE_CODE,
+  supersededDeploymentSharesDataSchema,
+} from './deployment-access';
 import { DATA_MIGRATION_LOCK_KEY } from './migrate';
 import { resolveAppDataDatabaseUrl } from './provision';
 import { parseDataRevision } from './revision';
@@ -123,9 +126,9 @@ export type DataTableAccessOptions = {
   /** Deployment expected by the calling App bundle, when known. */
   expectedDeploymentId?: string;
   /**
-   * The caller is an App backend (platform-signed), which may be a retired
-   * instance finishing in-flight requests after a deploy. Accept its
-   * superseded deployment while it was built for the live Data schema.
+   * The caller is an App's own page or backend, which may be from before the
+   * last deploy. Accept its superseded deployment while it was built for the
+   * live Data schema.
    */
   acceptSupersededDeployment?: boolean;
 };
@@ -489,6 +492,7 @@ async function assertCurrentAppState(
     throw new AppError(
       'Data Table client is stale. Reload the App before retrying.',
       409,
+      { code: DATA_STALE_CODE },
     );
   }
   if (options.expectedDeploymentId) {
