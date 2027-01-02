@@ -1602,7 +1602,7 @@ dependencies = [
 
 [[package]]
 name = "hatch-desktop"
-version = "0.2.0"
+version = "0.4.0"
 dependencies = [
  "block2",
  "dispatch2",
@@ -1646,7 +1646,7 @@ dependencies = [
 
 [[package]]
 name = "hatch-desktop-core"
-version = "0.2.0"
+version = "0.4.0"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -1675,14 +1675,14 @@ dependencies = [
 
 [[package]]
 name = "hatch-desktop-shell"
-version = "0.2.0"
+version = "0.4.0"
 dependencies = [
  "hatch-desktop",
 ]
 
 [[package]]
 name = "hatch-launcher"
-version = "0.2.0"
+version = "0.4.0"
 
 [[package]]
 name = "hex-simd"
