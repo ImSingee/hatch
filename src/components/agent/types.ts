@@ -582,3 +582,14 @@ export function successfullyDeployedAppIds(
   }
   return [...ids];
 }
+
+/** The stored picture a `read_file` call showed the Agent: its attachment id. */
+export function toolPicture(
+  name: string,
+  details: unknown,
+): string | undefined {
+  if (name !== 'read_file' || !details || typeof details !== 'object')
+    return undefined;
+  const id = 'pictureId' in details ? details.pictureId : undefined;
+  return typeof id === 'string' && id ? id : undefined;
+}

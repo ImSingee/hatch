@@ -63,6 +63,7 @@ afterAll(async () => {
 const stubPlatform = new Proxy({} as PlatformClient, {
   get(_target, prop) {
     return () => {
+      if (prop === 'storePicture') return Promise.resolve('picture-1');
       throw new Error(`Unexpected PlatformClient.${String(prop)} call.`);
     };
   },
@@ -752,6 +753,14 @@ describe('runAgentTurn terminal outcomes', () => {
     const data = png.toString('base64');
     expect(seen).toContainEqual({ type: 'image', data, mimeType: 'image/png' });
     expect(JSON.stringify(result.messages)).toContain('Read the file again');
+    // What the chat shows it by, live and afterwards.
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: 'tool_end',
+        details: expect.objectContaining({ pictureId: 'picture-1' }),
+      }),
+    );
+    expect(JSON.stringify(result.messages)).toContain('picture-1');
     expect(JSON.stringify([result.messages, events])).not.toContain(data);
   });
 

@@ -22,4 +22,10 @@ export type PlatformClient = {
     attachmentId: string,
     signal?: AbortSignal,
   ): Promise<DownloadedAttachment>;
+  /** Keep a picture the Agent looked at, for the chat to show; its id. */
+  storePicture(
+    sessionId: string,
+    picture: { name: string; mimeType: string; body: Uint8Array },
+    signal?: AbortSignal,
+  ): Promise<string>;
 };
