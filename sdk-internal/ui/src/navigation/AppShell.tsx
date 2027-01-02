@@ -1,4 +1,14 @@
-import { Scroll, Text, View, computed, effect, signal, untracked } from 'nsh';
+import {
+  Scroll,
+  Text,
+  View,
+  cleanup,
+  computed,
+  effect,
+  safeArea,
+  signal,
+  untracked,
+} from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton, Tab, Tabs as BaseTabs } from 'nsh/base';
 import { Each, If } from '../core/control';
@@ -7,6 +17,8 @@ import {
   SIDEBAR_MIN,
   byLook,
   currentPane,
+  deskPhone,
+  typed,
   BottomCoveredContext,
   SectionsContext,
   SectionsListedContext,
@@ -28,10 +40,14 @@ import type { GlyphColor, IconSize } from '../icons/Icon';
 import {
   BarBelowContext,
   BottomChromeContext,
+  CoversBarContext,
+  SectionBeneathContext,
   SidebarToggleContext,
   offerSidebar,
   bottomBarShown,
 } from './nav-context';
+import { SideStripContext } from './side-strip';
+import { goBack } from './back';
 import { Panels, selection } from './Tabs';
 import type { TabItem } from './Tabs';
 import { label } from '../core/labels';
@@ -247,6 +263,11 @@ type DeskShell = {
   topContent: string;
 };
 
+/** The platform's own app on an iPad. */
+const EDGE_BACK = deskPhone && look === 'ios';
+/** How far a swipe from the edge goes to lead back, in points. */
+const EDGE_SWIPE = 80;
+
 function Sidebar(props: AppShellProps & { selected: Selected }): JSX.Element {
   const pane = currentPane();
   const insets = pageInsets(pane);
@@ -266,7 +287,20 @@ function Sidebar(props: AppShellProps & { selected: Selected }): JSX.Element {
   };
   return (
     <View
-      class={`${SHELL.sidebar} ${SHELL === WEB_SHELL ? insets.topClass() : ''}`}
+      class={`${SHELL.sidebar} ${look === 'macos' || look === 'windows' ? '' : insets.topClass()}`}
+      // The display's left edge is the sidebar's: a swipe back from there
+      // reaches no page.
+      panActivation={
+        EDGE_BACK ? { edge: 'left', direction: 'right' } : undefined
+      }
+      onPanEnd={
+        EDGE_BACK
+          ? ({ cancelled, translation, velocity }) => {
+              if (!cancelled && translation.x + velocity.x * 0.15 > EDGE_SWIPE)
+                goBack();
+            }
+          : undefined
+      }
     >
       <View class={SHELL.header} style={beside()}>
         <Text class={SHELL.title}>{props.title}</Text>
@@ -523,7 +557,14 @@ function BottomBar(props: AppShellProps & { selected: Selected }): JSX.Element {
  */
 function IosTabBar(props: AppShellProps & { selected: Selected }): JSX.Element {
   return (
-    <View class="absolute inset-x-5 bottom-0 mb-2 pb-[env(safe-area-inset-bottom)]">
+    <View
+      class={`absolute inset-x-5 bottom-0 ${deskPhone ? '' : 'mb-2 pb-[env(safe-area-inset-bottom)]'}`}
+      // The Desk's sits as low as the system's own floating tab bar: 21
+      // points over the edge, beside the home indicator.
+      style={
+        deskPhone ? { bottom: Math.max(8, safeArea().bottom - 13) } : undefined
+      }
+    >
       <View class="h-16 flex-row items-center rounded-full border border-hairline bg-surface-dock px-1.5 shadow-dock backdrop-blur-xl">
         <BaseTabs
           accessibilityLabel={label('sections')}
@@ -552,7 +593,7 @@ function IosTabBar(props: AppShellProps & { selected: Selected }): JSX.Element {
                 />
                 <Text
                   maxFontSizeMultiplier={BAR_TEXT}
-                  class="max-w-full truncate text-ios-tab font-semibold text-muted-foreground group-selected:text-primary-strong"
+                  class={`max-w-full truncate ${typed('text-ios-tab font-semibold')} text-muted-foreground group-selected:text-primary-strong`}
                 >
                   {item().label}
                 </Text>
@@ -565,6 +606,41 @@ function IosTabBar(props: AppShellProps & { selected: Selected }): JSX.Element {
   );
 }
 
+/** The same capsule upright, in the strip beside the pages (`SideStrip`): the
+ * icons alone, as that is no wider than they are. */
+function StripTabs(props: AppShellProps & { selected: Selected }): JSX.Element {
+  return (
+    <BaseTabs
+      accessibilityLabel={label('sections')}
+      orientation="vertical"
+      class="items-center rounded-full border border-hairline bg-surface-dock p-1 shadow-dock backdrop-blur-xl"
+      indicatorClass="hidden"
+    >
+      <Each of={props.sections} key={(item) => item.id}>
+        {(item) => (
+          <Tab
+            selected={props.selected.get() === item().id}
+            disabled={item().disabled}
+            onPress={() => props.selected.set(item().id)}
+            accessibilityLabel={badgeLabel(item())}
+            class={`group h-13 w-11 items-center justify-center rounded-full active:opacity-60 disabled:opacity-40 selected:bg-surface-hover ${FOCUS_RING_INSET}`}
+          >
+            <TabIcon
+              icon={item().icon as IconData}
+              badge={item().badge}
+              color={
+                props.selected.get() === item().id
+                  ? 'primary-strong'
+                  : 'muted-foreground'
+              }
+            />
+          </Tab>
+        )}
+      </Each>
+    </BaseTabs>
+  );
+}
+
 /**
  * Material 3's navigation bar: 80 points, the selected destination's icon
  * on a 64 by 32 tinted pill.
@@ -573,7 +649,9 @@ function AndroidNavigationBar(
   props: AppShellProps & { selected: Selected },
 ): JSX.Element {
   return (
-    <View class="bg-muted pb-[env(safe-area-inset-bottom)]">
+    <View
+      class={`${deskPhone ? 'bg-surface-sunken' : 'bg-muted'} pb-[env(safe-area-inset-bottom)]`}
+    >
       <BaseTabs
         accessibilityLabel={label('sections')}
         class="h-20 flex-row"
@@ -603,7 +681,7 @@ function AndroidNavigationBar(
               </View>
               <Text
                 maxFontSizeMultiplier={BAR_TEXT}
-                class="max-w-full truncate text-m3-label-md font-medium text-muted-foreground group-selected:font-bold group-selected:text-foreground"
+                class={`max-w-full truncate ${typed('text-m3-label-md font-medium')} text-muted-foreground group-selected:text-foreground ${deskPhone ? '' : 'group-selected:font-bold'}`}
               >
                 {item().label}
               </Text>
@@ -662,6 +740,7 @@ const AROUND = {
   top: 'above',
   bottom: null,
   listed: 'above',
+  strip: null,
 } as const;
 
 /** The section id an address names: its first segment, decoded. */
@@ -753,16 +832,37 @@ export function AppShell(props: AppShellProps): JSX.Element {
   });
   const pane = currentPane();
   const listed = SectionsListedContext();
+  const strip = SideStripContext();
   const layout = (): keyof typeof AROUND => {
     if (listed()) return 'listed';
+    if (strip?.on()) return 'strip';
     // Over a fold the sections take the whole width, a part on each side
     // (`ListDetailPage`): a sidebar would leave the first part too narrow.
     if (pane.width() >= SIDEBAR_MIN && pane.fold() === null) return 'sidebar';
     return touch ? 'bottom' : 'top';
   };
+  const from = SectionBeneathContext();
+  const beneath = () =>
+    layout() === 'bottom' || layout() === 'strip' ? from() : null;
+  // On the Desk's phone pages one pushed over its section covers the bar.
+  const covers = signal<readonly (() => boolean)[]>([]);
+  const coversBar = deskPhone
+    ? (covered: () => boolean) => {
+        covers.set([...untracked(covers), covered]);
+        cleanup(() =>
+          covers.set(untracked(covers).filter((one) => one !== covered)),
+        );
+      }
+    : null;
+  const covered = () => covers().some((one) => one());
+  const barShown = computed(() => layout() === 'bottom' && !covered());
+  strip?.tabs({
+    shown: () => scope.active() && layout() === 'strip' && !covered(),
+    content: () => <StripTabs {...props} selected={selected} />,
+  });
   // Toasts rise above the bottom bar while it shows.
   effect(() => {
-    const shown = layout() === 'bottom';
+    const shown = barShown();
     bottomBarShown.set(shown);
     return () => bottomBarShown.set(false);
   });
@@ -793,16 +893,19 @@ export function AppShell(props: AppShellProps): JSX.Element {
               value={() => (layout() === 'bottom' ? 'h-20' : '')}
             >
               <SectionsContext.Provider value={() => AROUND[layout()]}>
-                <Panels
-                  items={props.sections}
-                  selected={selected.get}
-                  scope={sectionScope}
-                />
+                <CoversBarContext.Provider value={coversBar}>
+                  <Panels
+                    items={props.sections}
+                    selected={selected.get}
+                    scope={sectionScope}
+                    beneath={beneath}
+                  />
+                </CoversBarContext.Provider>
               </SectionsContext.Provider>
             </BottomChromeContext.Provider>
           </PaneContext.Provider>
         </View>
-        <If when={layout() === 'bottom'}>
+        <If when={barShown()}>
           <IosTabBar {...props} selected={selected} />
         </If>
       </View>
@@ -814,11 +917,11 @@ export function AppShell(props: AppShellProps): JSX.Element {
   // The bottom bar sits under the section: pages that fill it read its
   // height (`BarBelowContext`).
   const barHeight = signal(0);
-  const below = () => (layout() === 'bottom' ? barHeight() : 0);
+  const below = () => (barShown() ? barHeight() : 0);
   // The panels are made inside the provider: their pages read the context
   // when they are created.
   const panels = (
-    <BottomCoveredContext.Provider value={() => layout() === 'bottom'}>
+    <BottomCoveredContext.Provider value={barShown}>
       <SectionsContext.Provider
         value={() =>
           layout() === 'sidebar' && !sidebarShown() ? null : AROUND[layout()]
@@ -840,11 +943,13 @@ export function AppShell(props: AppShellProps): JSX.Element {
               />
             </SidebarToggleContext.Provider>
           ) : (
-            <Panels
-              items={props.sections}
-              selected={selected.get}
-              scope={sectionScope}
-            />
+            <CoversBarContext.Provider value={coversBar}>
+              <Panels
+                items={props.sections}
+                selected={selected.get}
+                scope={sectionScope}
+              />
+            </CoversBarContext.Provider>
           )}
         </BarBelowContext.Provider>
       </SectionsContext.Provider>
@@ -874,7 +979,7 @@ export function AppShell(props: AppShellProps): JSX.Element {
       >
         {panels}
       </View>
-      <If when={layout() === 'bottom'}>
+      <If when={barShown()}>
         <View
           class="self-stretch"
           onLayout={(event) => barHeight.set(event.bounds.size.height)}

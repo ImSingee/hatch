@@ -195,9 +195,11 @@ test('shows above the signed-in screens, which stay as they were', async () => {
   expect(app.shows('text:Avery')).toBe(true);
   await app.press('label:Update Hatch now (and 1 more)');
   await app.waitFor('text:On 1 March.');
-  // The bottom bar stays at the bottom.
-  const bar = app.layout('label:Desk')!;
-  expect(bar.y + bar.height).toBeLessThanOrEqual(844 - 34);
+  // The bottom bar stays at the bottom: over the home indicator, as low as
+  // the system's own floating tab bar.
+  const bar = app.layout('label:Home')!;
+  expect(bar.y + bar.height).toBeLessThanOrEqual(844 - 21);
+  expect(bar.y + bar.height).toBeGreaterThan(844 - 40);
 });
 
 test("follows the UI's language", async () => {

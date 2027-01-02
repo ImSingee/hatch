@@ -8,10 +8,9 @@
  * Open works for an App with nothing deployed too: Apps then says why it does
  * not run.
  */
-import { untracked } from 'nsh';
+import { Text as BaseText, View, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
-  Avatar,
   Badge,
   Button,
   Card,
@@ -37,6 +36,8 @@ import {
   Stack,
   Text,
 } from '@hatch/ui';
+import { DrawnAvatar, deskPhone } from '@hatch/ui/surfaces';
+import type { JSX } from 'nsh';
 import { managePath } from '../core/links';
 import type { AppPartPlace } from '../core/links';
 import type { AppSummary } from '../core/apps';
@@ -48,7 +49,7 @@ import {
   AppDatabasePart,
   AppStoragePart,
 } from './app-backend';
-import { AppFacts, AppIcon } from './app-basics';
+import { AppFacts, AppIcon, appStatusText } from './app-basics';
 import { AppHomeActions } from './app-home-actions';
 import { AppPartsList } from './app-parts-list';
 import { AppShortcutPart } from './app-shortcut';
@@ -107,6 +108,8 @@ export function AppDetails(props: {
   return (
     <Page
       title={app()?.name ?? t('appDetails.title')}
+      // The App's icon and name are its heading there.
+      hideTitle={deskPhone && app() !== null}
       width="narrow"
       onRefresh={refresh}
       actions={
@@ -187,37 +190,63 @@ export function AppDetails(props: {
       >
         {(current) => (
           <Stack gap="xl" align="stretch">
-            <Row gap="md" align="center">
-              <Avatar
-                name={current().name}
-                src={icon() ?? undefined}
-                colorKey={current().id}
-                shape="tile"
-                size="xl"
-                decorative
-              />
-              <Stack gap="xs" grow>
-                <Text size="lg" weight="strong">
-                  {current().name}
-                </Text>
-                <Text size="sm" tone="muted">
-                  {current().description || t('appDetails.noDescription')}
-                </Text>
-                {/* An archived App's too: no list shows it, and only this page
+            {/* No title above it on a phone: its own room under the bar. */}
+            <View class={deskPhone ? 'pt-4' : ''}>
+              <Row gap="md" align="center">
+                <DrawnAvatar
+                  name={current().name}
+                  src={icon() ?? undefined}
+                  colorKey={current().id}
+                  shape="tile"
+                  size={deskPhone ? '3xl' : 'xl'}
+                  decorative
+                />
+                <Stack gap="xs" grow>
+                  {deskPhone ? (
+                    <BaseText
+                      // oxlint-disable-next-line jsx-a11y/aria-role -- NSH's role for headings.
+                      role="header"
+                      accessibilityLevel={1}
+                      maxFontSizeMultiplier={1.6}
+                      class="line-clamp-3 text-ios-title-1 font-heading text-foreground"
+                    >
+                      {current().name}
+                    </BaseText>
+                  ) : (
+                    <Text size="lg" weight="strong">
+                      {current().name}
+                    </Text>
+                  )}
+                  <Text size="sm" tone="muted">
+                    {current().description || t('appDetails.noDescription')}
+                  </Text>
+                  {/* An archived App's too: no list shows it, and only this page
                     can take it off. */}
-                <If when={pinned()}>
-                  <Row gap="xs">
-                    <Badge label={t('appDetails.pinned')} tone="accent" />
-                  </Row>
-                </If>
-              </Stack>
-            </Row>
-            <Row gap="sm" wrap>
+                  <If when={pinned() || deskPhone}>
+                    <Row gap="xs" wrap>
+                      {deskPhone ? (
+                        <Badge
+                          label={appStatusText(current().status)}
+                          tone={current().live ? 'success' : 'neutral'}
+                          dot
+                        />
+                      ) : null}
+                      <If when={pinned()}>
+                        <Badge label={t('appDetails.pinned')} tone="accent" />
+                      </If>
+                    </Row>
+                  </If>
+                </Stack>
+              </Row>
+            </View>
+            <ActionRow>
               <If when={current().hasPage || !current().live}>
                 <Button
                   label={t('apps.open')}
                   icon={IconPlayerPlay}
                   kind="primary"
+                  size={deskPhone ? 'lg' : undefined}
+                  fullWidth={deskPhone}
                   disabled={current().status === 'archived'}
                   onPress={() => props.onOpen(current())}
                 />
@@ -225,9 +254,10 @@ export function AppDetails(props: {
               <Button
                 label={t('appDetails.editWithAgent')}
                 icon={IconSparkles}
+                fullWidth={deskPhone}
                 onPress={agent}
               />
-            </Row>
+            </ActionRow>
             <If when={failed()}>
               {(error) => (
                 <RetryNote
@@ -337,5 +367,19 @@ export function AppDetails(props: {
         )}
       </If>
     </Page>
+  );
+}
+
+/** What is done with the App: one under the other on a phone, each as wide
+ * as the page. */
+function ActionRow(props: { children: JSX.Element }) {
+  return deskPhone ? (
+    <Stack gap="sm" align="stretch">
+      {props.children}
+    </Stack>
+  ) : (
+    <Row gap="sm" wrap>
+      {props.children}
+    </Row>
   );
 }

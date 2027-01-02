@@ -123,12 +123,13 @@ const PLATFORM_RADII: Record<Exclude<Look, 'web'>, Record<string, string>> = {
  * The theme an App applies on `look`. On iOS and Android it gains the
  * platform's signature radii; on every platform look a theme without a face
  * of its own draws with the platform's font (SF Pro, Roboto, Segoe UI
- * Variable); a face the theme names stays. The web takes the theme as it
- * is.
+ * Variable); a face the theme names stays. A shell UI in the Desk's design
+ * (`deskPhone`) keeps the Desk's face. The web takes the theme as it is.
  */
 export function platformTheme<T extends ThemeDocument>(
   theme: T,
   look: Look,
+  deskPhone = false,
 ): T {
   if (look === 'web') return theme;
   const sans = theme.cssVars.theme['font-sans'];
@@ -140,7 +141,7 @@ export function platformTheme<T extends ThemeDocument>(
       theme: {
         ...theme.cssVars.theme,
         ...PLATFORM_RADII[look],
-        ...(PLATFORM_DEFAULT_FACES.includes(first)
+        ...(!deskPhone && PLATFORM_DEFAULT_FACES.includes(first)
           ? { 'font-sans': PLATFORM_SANS[look] }
           : {}),
       },

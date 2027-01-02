@@ -1,14 +1,28 @@
-import { Scroll, Text, View, computed, effect, signal, untracked } from 'nsh';
-import type { JSX } from 'nsh';
+import {
+  Scroll,
+  Text,
+  View,
+  cleanup,
+  computed,
+  createAnimatedValue,
+  effect,
+  platform,
+  signal,
+  untracked,
+  windowSize,
+} from 'nsh';
+import type { JSX, PanEvent } from 'nsh';
 import { Tab, Tabs as BaseTabs } from 'nsh/base';
 import { Each, If } from '../core/control';
-import { byLook } from '../core/env';
+import { byLook, deskPhone } from '../core/env';
 import { ShellScopeContext } from '../core/shell';
 import type { ShellScope } from '../core/shell';
-import { FOCUS_RING } from '../core/styles';
+import { BACKDROP, FOCUS_RING } from '../core/styles';
 import type { IconData } from '../core/types';
 import { Glyph } from '../icons/Icon';
 import type { GlyphColor } from '../icons/Icon';
+import { WayOutContext } from './nav-context';
+import type { WayOut } from './nav-context';
 
 /** One tab of `Tabs` or one section of `AppShell`. */
 export type TabItem = {
@@ -62,6 +76,9 @@ export function selection(props: {
   };
 }
 
+/** The Desk's phone app on an iPhone: see `WayOutContext`. */
+const SWIPED_ASIDE = deskPhone && platform.os === 'ios';
+
 /**
  * The panels of the items with `content`: each mounts the first time it is
  * selected and stays mounted, hidden while another is selected. A hidden
@@ -73,7 +90,65 @@ export function Panels(props: {
   items: readonly TabItem[];
   selected: () => string;
   scope?: (id: string, shown: () => boolean) => ShellScope;
+  /** The panel that stays drawn under the selected one. */
+  beneath?: () => string | null;
 }): JSX.Element {
+  const beneath = () => {
+    const id = props.beneath?.() ?? null;
+    return id === props.selected() ? null : id;
+  };
+  // A swipe from the left edge moves the selected panel aside, off the one
+  // beneath, where Back leads.
+  const x = createAnimatedValue(0);
+  const ways = signal<readonly WayOut[]>([]);
+  const outer = WayOutContext();
+  const waysOut =
+    SWIPED_ASIDE && props.beneath !== undefined
+      ? (way: WayOut) => {
+          ways.set([...untracked(ways), way]);
+          cleanup(() => ways.set(untracked(ways).filter((one) => one !== way)));
+          return () => beneath() !== null;
+        }
+      : outer;
+  const wayOut = computed(() =>
+    beneath() === null ? null : (ways().find((way) => way.leads()) ?? null),
+  );
+  const leaving = signal(false);
+  const release = async ({ value, velocity, cancelled }: PanEvent) => {
+    const at = value?.x ?? 0;
+    const way = untracked(wayOut);
+    const width = untracked(windowSize).width;
+    // Where the finger would have come to rest.
+    if (!way || cancelled || at + velocity.x * 0.15 < width / 2) {
+      void x.timing(0, { duration: 200 });
+      return;
+    }
+    const page = untracked(way.page);
+    leaving.set(true);
+    const { finished } = await x.timing(width, {
+      duration: Math.min(250, ((width - at) / Math.max(velocity.x, 1)) * 1000),
+    });
+    if (!finished) {
+      leaving.set(false);
+      return;
+    }
+    // A link may have opened another page meanwhile: that one stays.
+    if (untracked(wayOut) !== way || untracked(way.page) !== page) {
+      x.set(0);
+      leaving.set(false);
+      return;
+    }
+    way.back();
+    // Once the panel is out of sight.
+    setTimeout(() => {
+      x.set(0);
+      leaving.set(false);
+    }, 100);
+  };
+  effect(() => {
+    // The way back went under the finger, and its end comes to no one.
+    if (SWIPED_ASIDE && wayOut() === null && !untracked(leaving)) x.set(0);
+  });
   const parent = ShellScopeContext();
   const visited = signal<ReadonlySet<string>>(new Set([props.selected()]));
   effect(() => {
@@ -85,6 +160,8 @@ export function Panels(props: {
     <Each of={props.items} key={(item) => item.id}>
       {(item) => {
         const shown = () => props.selected() === item().id;
+        const under = () => beneath() === item().id;
+        const over = () => shown() && beneath() !== null;
         const content = computed(() => item().content);
         return (
           <If
@@ -94,8 +171,32 @@ export function Panels(props: {
           >
             <View
               class="flex-1 self-stretch"
-              classList={{ hidden: !shown() }}
+              classList={{
+                hidden: !shown() && !under(),
+                'absolute inset-0': under(),
+                'z-10': over(),
+              }}
               accessibilityElementsHidden={!shown()}
+              style={
+                SWIPED_ASIDE && over()
+                  ? {
+                      transform: [
+                        {
+                          translateX: x.interpolate({
+                            inputRange: [0, windowSize().width],
+                            outputRange: [0, windowSize().width],
+                            extrapolate: 'clamp',
+                          }),
+                        },
+                      ],
+                    }
+                  : {}
+              }
+              pan={shown() && wayOut() ? { x } : undefined}
+              panActivation={{ edge: 'left', direction: 'right' }}
+              onPanEnd={
+                shown() && wayOut() ? (event) => void release(event) : undefined
+              }
             >
               <ShellScopeContext.Provider
                 value={
@@ -108,8 +209,23 @@ export function Panels(props: {
                 {/* Made once: the App may pass new items at any update (a
                     badge's count), and a panel made again for each would
                     lose its input and scroll position. */}
-                {untracked(() => content()?.())}
+                <WayOutContext.Provider value={waysOut}>
+                  {untracked(() => content()?.())}
+                </WayOutContext.Provider>
               </ShellScopeContext.Provider>
+              <If when={under()}>
+                <View
+                  class={`absolute inset-0 ${BACKDROP}`}
+                  style={{
+                    pointerEvents: 'none',
+                    opacity: x.interpolate({
+                      inputRange: [0, windowSize().width],
+                      outputRange: [0.3, 0],
+                      extrapolate: 'clamp',
+                    }),
+                  }}
+                />
+              </If>
             </View>
           </If>
         );
@@ -126,6 +242,13 @@ export function Panels(props: {
  * item an accent line underlines.
  */
 const SEGMENTED = byLook({
+  phone: {
+    list: 'flex-row rounded-(--radius-md) bg-surface-sunken p-0.75',
+    indicator: 'inset-y-0.75 rounded-(--radius-sm) bg-card shadow-card',
+    tab: 'group min-h-9.5 flex-row items-center justify-center gap-1.5 rounded-(--radius-sm) px-3 disabled:opacity-50',
+    text: 'text-control font-label text-muted-foreground group-selected:text-foreground',
+    selectedGlyph: 'foreground' as GlyphColor,
+  },
   web: {
     list: 'flex-row gap-0.5 rounded-(--radius-md) bg-surface-sunken p-0.5',
     indicator: 'inset-y-0.5 rounded-(--radius-sm) bg-card shadow-card',

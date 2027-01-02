@@ -7,8 +7,9 @@
  * versions, the delivery log and the section's settings (this device's
  * push) on a stack.
  */
-import { View, effect, lifecycle, untracked } from 'nsh';
+import { Text as BaseText, View, effect, lifecycle, untracked } from 'nsh';
 import type { JSX } from 'nsh';
+import { Button as BaseButton } from 'nsh/base';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
@@ -48,6 +49,7 @@ import {
   onScreen,
   signal,
 } from '@hatch/ui';
+import { PhonePageContext, RowMenu, deskPhone } from '@hatch/ui/surfaces';
 import type { MenuEntry } from '@hatch/ui';
 import type { AppTarget } from '../core/apps';
 import { UiError, isCancelled } from '../core/errors';
@@ -575,110 +577,112 @@ function Stream(props: {
     });
   const findButton = titleSearch();
   return (
-    <Page
-      title={t('notifications.title')}
-      scroll={false}
-      actions={
-        <>
-          {findButton()}
-          <IconButton
-            icon={IconListCheck}
-            label={t('notifications.log.title')}
-            onPress={props.onLog}
-          />
-          <IconButton
-            icon={IconSettings}
-            label={t('notifications.settings.title')}
-            onPress={props.onSettings}
-          />
-        </>
-      }
-    >
-      <If when={unreadCount() > 0 && !jumped() && firstUnread() !== null}>
-        <Row justify="center">
-          <Button
-            kind="tint"
-            size="sm"
-            icon={IconArrowUp}
-            loading={jumping()}
-            label={
-              unreadCount() === 1
-                ? t('notifications.jump.one')
-                : t('notifications.jump.other', {
-                    count: String(unreadCount()),
-                  })
-            }
-            onPress={() => void jump()}
-          />
-        </Row>
-      </If>
-      <If when={Boolean(state.loadFailed()) && state.items().length > 0}>
-        <Card padding="sm">
-          <Row justify="between" wrap>
-            <Text size="sm" tone="danger">
-              {t('notifications.refreshFailed')}
-            </Text>
-            <Button
-              size="sm"
-              label={t('app.retry')}
-              onPress={() => void state.reload()}
+    <PhonePageContext.Provider value={deskPhone ? { underBar: true } : {}}>
+      <Page
+        title={t('notifications.title')}
+        scroll={false}
+        actions={
+          <>
+            {findButton()}
+            <IconButton
+              icon={IconListCheck}
+              label={t('notifications.log.title')}
+              onPress={props.onLog}
             />
-          </Row>
-        </Card>
-      </If>
-      <ChatThread
-        label={t('notifications.title')}
-        items={rows()}
-        getKey={(row) => row.key}
-        onLoadOlder={loadOlder}
-        loadingOlder={state.loadingEarlier()}
-        onViewable={(keys) => {
-          viewable.set(keys);
-          if (keys.includes('unread')) jumped.set(true);
-        }}
-        scrollTo={scrollTo()}
-        empty={
-          state.loading() ? (
-            <Stack gap="md" align="stretch">
-              <Skeleton />
-              <Skeleton />
-              <Skeleton />
-            </Stack>
-          ) : state.loadFailed() ? (
-            <EmptyState
-              icon={IconAlertTriangle}
-              title={t('notifications.loadFailed')}
-              description={errorText(state.loadFailed())}
-              action={{
-                label: t('app.retry'),
-                onPress: () => void state.reload(),
-              }}
+            <IconButton
+              icon={IconSettings}
+              label={t('notifications.settings.title')}
+              onPress={props.onSettings}
             />
-          ) : (
-            <EmptyState
-              icon={IconBell}
-              title={t('notifications.emptyTitle')}
-              description={t('notifications.emptyDescription')}
-            />
-          )
+          </>
         }
-        renderItem={(row) => (
-          // A row keeps its key when a notification is recalled: what it
-          // shows is built again for its new kind.
-          <Each of={[row().kind]}>
-            {(kind) => (
-              <TimelineRowView
-                kind={kind()}
-                row={row}
-                actions={actions}
-                unread={unreadCount}
-                quietOpen={quietOpen}
+      >
+        <If when={unreadCount() > 0 && !jumped() && firstUnread() !== null}>
+          <JumpPlace>
+            <Button
+              kind={deskPhone ? 'default' : 'tint'}
+              size={deskPhone ? 'md' : 'sm'}
+              icon={IconArrowUp}
+              loading={jumping()}
+              label={
+                unreadCount() === 1
+                  ? t('notifications.jump.one')
+                  : t('notifications.jump.other', {
+                      count: String(unreadCount()),
+                    })
+              }
+              onPress={() => void jump()}
+            />
+          </JumpPlace>
+        </If>
+        <If when={Boolean(state.loadFailed()) && state.items().length > 0}>
+          <Card padding="sm">
+            <Row justify="between" wrap>
+              <Text size="sm" tone="danger">
+                {t('notifications.refreshFailed')}
+              </Text>
+              <Button
+                size="sm"
+                label={t('app.retry')}
+                onPress={() => void state.reload()}
               />
-            )}
-          </Each>
-        )}
-      />
-    </Page>
+            </Row>
+          </Card>
+        </If>
+        <ChatThread
+          label={t('notifications.title')}
+          items={rows()}
+          getKey={(row) => row.key}
+          onLoadOlder={loadOlder}
+          loadingOlder={state.loadingEarlier()}
+          onViewable={(keys) => {
+            viewable.set(keys);
+            if (keys.includes('unread')) jumped.set(true);
+          }}
+          scrollTo={scrollTo()}
+          empty={
+            state.loading() ? (
+              <Stack gap="md" align="stretch">
+                <Skeleton />
+                <Skeleton />
+                <Skeleton />
+              </Stack>
+            ) : state.loadFailed() ? (
+              <EmptyState
+                icon={IconAlertTriangle}
+                title={t('notifications.loadFailed')}
+                description={errorText(state.loadFailed())}
+                action={{
+                  label: t('app.retry'),
+                  onPress: () => void state.reload(),
+                }}
+              />
+            ) : (
+              <EmptyState
+                icon={IconBell}
+                title={t('notifications.emptyTitle')}
+                description={t('notifications.emptyDescription')}
+              />
+            )
+          }
+          renderItem={(row) => (
+            // A row keeps its key when a notification is recalled: what it
+            // shows is built again for its new kind.
+            <Each of={[row().kind]}>
+              {(kind) => (
+                <TimelineRowView
+                  kind={kind()}
+                  row={row}
+                  actions={actions}
+                  unread={unreadCount}
+                  quietOpen={quietOpen}
+                />
+              )}
+            </Each>
+          )}
+        />
+      </Page>
+    </PhonePageContext.Provider>
   );
 }
 
@@ -769,6 +773,20 @@ function TimelineRowView(props: {
         </Each>
       );
   }
+}
+
+/** The way back to what is unread: over the stream on a phone, so that it
+ * does not move as the button goes. */
+function JumpPlace(props: { children: JSX.Element }) {
+  return deskPhone ? (
+    <View class="z-10 h-0 items-center self-stretch">
+      <View class="absolute top-2 rounded-(--radius-md) bg-card shadow-dock">
+        {props.children}
+      </View>
+    </View>
+  ) : (
+    <Row justify="center">{props.children}</Row>
+  );
 }
 
 function Divided(props: { accent?: boolean; children: JSX.Element }) {
@@ -899,6 +917,97 @@ function Entry(props: {
       onSelect: () => void actions.remove({ id: item.id, headline }),
     },
   ];
+  const body = () => (
+    <NotificationBody
+      shown={item}
+      answer={item.response}
+      editedAt={item.editedAt}
+      onSubmit={
+        awaiting && inline
+          ? actions.submit(item.id, item.replyRound)
+          : undefined
+      }
+      draft={draft}
+      onLinkPress={actions.openLink}
+      bubble={item.sourceType === 'user' && !item.reply && !item.url}
+    />
+  );
+  const edited = () =>
+    item.earlierVersions === 1
+      ? t('notifications.edited.one')
+      : t('notifications.edited.other', {
+          count: String(item.earlierVersions),
+        });
+  if (deskPhone)
+    return (
+      <View class="flex-row items-start gap-2.5 self-stretch">
+        <View class="mt-px">
+          <Avatar
+            size="sm"
+            name={item.sourceName || '?'}
+            shape={item.sourceType === 'user' ? 'circle' : 'tile'}
+            colorKey={item.sourceId ?? item.sourceName}
+            decorative
+          />
+        </View>
+        <View class="min-w-0 flex-1 gap-1.25">
+          {/* A card with answers and links of its own cannot be a button: the
+              line over it always opens the notification. */}
+          <BaseButton
+            accessibilityLabel={`${headline}, ${sourceLine(item)}, ${clockTime(item.activityAt)}`}
+            onPress={() => actions.open(item.id)}
+            hitSlop={8}
+            class="min-h-7 flex-row items-center gap-2 self-stretch active:opacity-60"
+          >
+            <BaseText class="min-w-0 shrink truncate text-ios-caption font-label text-foreground">
+              {sourceLine(item)}
+            </BaseText>
+            <BaseText class="text-ios-caption font-label text-muted-foreground">
+              {clockTime(item.activityAt)}
+            </BaseText>
+          </BaseButton>
+          <RowMenu entries={menu}>
+            {item.format === 'text' ? (
+              <BaseButton
+                accessibilityLabel={headline}
+                onPress={() => actions.open(item.id)}
+                class="self-stretch active:opacity-85"
+              >
+                {body()}
+              </BaseButton>
+            ) : (
+              body()
+            )}
+          </RowMenu>
+          {awaiting && !inline ? (
+            <Row>
+              <Button
+                kind="tint"
+                size="sm"
+                icon={IconMessage}
+                label={t('notifications.answer')}
+                onPress={() => actions.open(item.id)}
+              />
+            </Row>
+          ) : item.reply && item.response ? (
+            <Text size="sm" tone="success">
+              {answerText(item.reply, item.response)}
+            </Text>
+          ) : null}
+          {item.earlierVersions > 0 ? (
+            <View class="-ml-3.5 self-start">
+              <Button
+                kind="subtle"
+                size="sm"
+                icon={IconPencil}
+                label={edited()}
+                onPress={() => actions.history(item.id)}
+              />
+            </View>
+          ) : null}
+        </View>
+      </View>
+    );
   return (
     <Stack gap="sm">
       <Row gap="sm">
@@ -921,18 +1030,7 @@ function Entry(props: {
           items={menu}
         />
       </Row>
-      <NotificationBody
-        shown={item}
-        answer={item.response}
-        editedAt={item.editedAt}
-        onSubmit={
-          awaiting && inline
-            ? actions.submit(item.id, item.replyRound)
-            : undefined
-        }
-        draft={draft}
-        onLinkPress={actions.openLink}
-      />
+      {body()}
       {awaiting && !inline ? (
         <Row>
           <Button
@@ -963,13 +1061,7 @@ function Entry(props: {
             kind="subtle"
             size="sm"
             icon={IconPencil}
-            label={
-              item.earlierVersions === 1
-                ? t('notifications.edited.one')
-                : t('notifications.edited.other', {
-                    count: String(item.earlierVersions),
-                  })
-            }
+            label={edited()}
             onPress={() => actions.history(item.id)}
           />
         ) : null}

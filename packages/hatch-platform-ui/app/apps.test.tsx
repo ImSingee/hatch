@@ -170,6 +170,12 @@ async function openApps(options: OpenOptions): Promise<App> {
   return app;
 }
 
+/** Where the Apps section's control is: Home has a heading of that name. */
+const appsTab = (app: App) => {
+  const heading = app.accessibility('label:Apps >> nth=0')?.role === 'header';
+  return app.layout(`label:Apps >> nth=${heading ? 1 : 0}`)!;
+};
+
 test('reads the Apps again when the instance says they changed', async () => {
   let listed: readonly unknown[] = APPS;
   let changed = false;
@@ -896,10 +902,10 @@ test('lays out around a fold the host reported before the UI listened', async ()
   await app.press('text:Try again');
   await app.waitFor('label:Apps');
   // 800 points would have a sidebar; over the fold, the tab bar.
-  await app.waitUntil(() => app.layout('label:Apps')!.y > 700);
+  await app.waitUntil(() => appsTab(app).y > 700);
 });
 
-test('puts the list and the App on either side of the fold the host reports', async () => {
+test('gives an App the whole width over the fold the host reports', async () => {
   const handlers = {
     'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
     'hatch.host.apps.attach': { attached: true },
@@ -914,36 +920,35 @@ test('puts the list and the App on either side of the fold the host reports', as
   });
   await app.waitFor('label:Apps');
   // 800 points with no fold: a sidebar, and one column at a time.
-  expect(app.layout('label:Apps')!.y).toBeLessThan(400);
+  expect(appsTab(app).y).toBeLessThan(400);
   await app.host.send('hatch.host.window.changed', fold(430, 20));
   // Over the fold the sections take the whole width, under a tab bar.
-  await app.waitUntil(() => app.layout('label:Apps')!.y > 700);
+  await app.waitUntil(() => appsTab(app).y > 700);
   await app.press('label:Apps');
   await app.waitFor('text:Seed swap');
   await app.press('text:Seed swap');
   await app.waitUntil(() => attached(app, 's1').length === 1);
-  // The list stays left of the fold, the App right of it.
-  expect(app.shows('text:Harvest log')).toBe(true);
-  expect(app.layout('label:Search Apps')!.x).toBeLessThan(430);
-  const view = app.layout(`id:${attached(app, 's1')[0]}`)!;
-  expect(view.x).toBeGreaterThanOrEqual(450);
-  expect(view.x + view.width).toBeLessThanOrEqual(800);
-  // A fold across the display (held the other way) splits no columns: the
-  // App covers the list, and shows in the new view.
-  await app.host.send('hatch.host.window.changed', fold(440, 20, 'horizontal'));
-  await app.waitUntil(() => attached(app, 's1').length === 2);
+  // The App covers the list, on both sides of the fold.
   expect(app.shows('text:Harvest log')).toBe(false);
+  const view = app.layout(`id:${attached(app, 's1')[0]}`)!;
+  expect(view.x).toBe(0);
+  expect(view.width).toBe(800);
+  // It shows in the same view once the fold runs across the display (held
+  // the other way).
+  await app.host.send('hatch.host.window.changed', fold(440, 20, 'horizontal'));
+  expect(app.shows('text:Harvest log')).toBe(false);
+  expect(attached(app, 's1').length).toBe(1);
   // A fold too near the edge to leave the list room, on a window wide
   // enough for two columns: one column still, not two across the fold.
   await app.host.send('hatch.host.window.changed', fold(100, 20));
   await app.setViewport(1100, 900);
-  await app.waitUntil(() => app.layout('label:Me')!.y > 700);
+  await app.waitUntil(() => !app.shows('label:Me'));
   expect(app.shows('text:Harvest log')).toBe(false);
-  expect(attached(app, 's1').length).toBe(2);
+  expect(attached(app, 's1').length).toBe(1);
   await app.setViewport(800, 900);
   // No fold again: a sidebar.
   await app.host.send('hatch.host.window.changed', { folds: [] });
-  await app.waitUntil(() => app.layout('label:Apps')!.y < 400);
+  await app.waitUntil(() => appsTab(app).y < 400);
 
   // A host without `window` is not listened to.
   const plain = await open('./main.tsx', {
@@ -1000,7 +1005,9 @@ test('runs an App beside the sections with another App, and keeps it while there
   const front = app.layout(`id:${attached(app, 's2')[0]}`)!;
   expect(beside.x).toBeGreaterThan(front.x + front.width);
   expect(beside.hidden || front.hidden).toBe(false);
-  // Another section: the App beside stays.
+  // Another section, once the App that covers them is left: the App beside
+  // stays.
+  await app.press('label:Back');
   await app.press('label:Agent');
   await app.waitFor('text:No chats yet');
   expect(app.layout(`id:${attached(app, 's1')[0]}`)!.hidden).toBe(false);
@@ -1062,7 +1069,7 @@ test('opens an App beside on either side of a fold, and keeps it until the user 
   await app.waitFor('label:Apps');
   // An inner display folded at 425 points of 785, as an iPhone Duo's.
   await app.host.send('hatch.host.window.changed', fold(415, 20));
-  await app.waitUntil(() => app.layout('label:Apps')!.y > 700);
+  await app.waitUntil(() => appsTab(app).y > 700);
   await app.press('label:Apps');
   await app.waitFor('text:Harvest log');
   await app.longPress('text:Harvest log');
@@ -1082,6 +1089,8 @@ test('opens an App beside on either side of a fold, and keeps it until the user 
   });
   await app.waitFor('text:Harvest log stopped unexpectedly');
   expect(app.shows('label:Hide Harvest log')).toBe(true);
+  // The row's menu has an Open of its own, until it is gone.
+  await app.waitUntil(() => !app.shows('label:Open in browser'));
   await app.press('text:Open');
   await app.waitUntil(() => attached(app, 's2').length === 1);
   // Closed from its row in Apps: no longer beside.
@@ -1133,8 +1142,8 @@ test("keeps the sections and an App beside clear of the window's side insets", a
       host: host(capabilities, handlers),
     });
     await phone.waitFor('label:Apps');
-    expect(inside(phone.layout('label:Apps')!, width, left, right)).toBe(true);
-    expect(phone.layout('label:Apps')!.y).toBeLessThan(200);
+    expect(inside(appsTab(phone), width, left, right)).toBe(true);
+    expect(appsTab(phone).y).toBeLessThan(200);
     await phone.press('label:Apps');
     await phone.waitFor('text:Harvest log');
     await phone.longPress('text:Harvest log');
@@ -1150,36 +1159,66 @@ test("keeps the sections and an App beside clear of the window's side insets", a
     expect(half.x).toBeGreaterThan(width / 2);
     expect(inside(phone.layout('label:Me')!, width, left, right)).toBe(true);
   }
+});
 
-  // An iPhone Duo's open display, its status bar along the right side,
-  // held either way: the fold where the host reports it, in window points.
-  for (const [left, right] of [
-    [0, 84],
-    [84, 0],
-  ]) {
+test('puts the tabs and Back of an iPhone Duo in the strip under its status bar', async () => {
+  const handlers = {
+    'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+    'hatch.host.apps.attach': { attached: true },
+    'hatch.host.apps.close': null,
+  };
+  // The open display, held either way, and the closed one.
+  for (const [width, height, left, right] of [
+    [951, 669, 0, 84],
+    [951, 669, 84, 0],
+    [466, 678, 0, 84],
+  ] as const) {
+    const open_ = width > height;
     const duo = await open('./main.tsx', {
       platform: 'ios',
-      width: 951,
-      height: 669,
+      width,
+      height,
       safeArea: { left, right, bottom: 34 },
       network: network(),
-      host: host(capabilities, handlers),
+      host: host(
+        ['apps.open', 'apps.attach', 'apps.close', 'window'],
+        handlers,
+      ),
     });
+    const inStrip = ({ x, width: wide }: { x: number; width: number }) =>
+      left > 0 ? x + wide <= left : x >= width - right;
     await duo.waitFor('label:Apps');
-    await duo.host.send('hatch.host.window.changed', fold(455.5, 40));
-    await duo.waitUntil(() => duo.layout('label:Apps')!.y > 500);
+    if (open_)
+      await duo.host.send('hatch.host.window.changed', fold(455.5, 40));
+    // One under the other, each large enough for a finger.
+    expect(inStrip(appsTab(duo))).toBe(true);
+    const tab = appsTab(duo);
+    expect(duo.layout('label:Me')!.y - tab.y).toBeGreaterThanOrEqual(88);
+    expect(tab.width).toBeGreaterThanOrEqual(44);
     await duo.press('label:Apps');
     await duo.waitFor('text:Seed swap');
     await duo.press('text:Seed swap');
     await duo.waitUntil(() => attached(duo, 's1').length === 1);
-    // The list left of the fold, the App right of it, neither under an
-    // inset nor the fold.
-    const search = duo.layout('label:Search Apps')!;
-    expect(search.x).toBeGreaterThanOrEqual(left);
-    expect(search.x + search.width).toBeLessThanOrEqual(455.5);
+    // The App has the whole width beside the strip, over the fold too; Back
+    // and its own controls take the tabs' place.
     const view = duo.layout(`id:${attached(duo, 's1')[0]}`)!;
-    expect(view.x).toBeGreaterThanOrEqual(495.5);
-    expect(inside(view, 951, left, right)).toBe(true);
+    expect(view.x).toBe(left);
+    expect(view.width).toBe(width - left - right);
+    // And the whole height, without a bar.
+    expect(view.y).toBe(0);
+    expect(view.height).toBe(height);
+    expect(inStrip(duo.layout('label:Back')!)).toBe(true);
+    expect(inStrip(duo.layout('label:Reload')!)).toBe(true);
+    expect(duo.shows('label:Me')).toBe(false);
+    // Folding and unfolding leaves it running as it is.
+    await duo.host.send(
+      'hatch.host.window.changed',
+      open_ ? { folds: [] } : fold(200, 40),
+    );
+    await duo.press('label:Back');
+    await duo.waitFor('label:Me');
+    expect(attached(duo, 's1').length).toBe(1);
+    expect(duo.shows('label:Back')).toBe(false);
   }
 });
 
@@ -1214,15 +1253,15 @@ test('gives the controls of an iPad window the corner, not a column', async () =
   const wide = await windowed(900);
   await wide.waitFor('label:Apps');
   expect(wide.layout('text:Hatch')!.x).toBeGreaterThanOrEqual(66);
-  expect(wide.layout('label:Apps')!.x).toBeLessThan(21);
+  expect(appsTab(wide).x).toBeLessThan(21);
   await wide.press('label:Apps');
   await wide.waitFor('text:Harvest log');
   // The page beside the sidebar is nowhere near the controls.
-  expect(wide.layout('label:Search Apps')!.x).toBeLessThan(240 + 66);
+  expect(wide.layout('text:/^apps$/i >> nth=1')!.x).toBeLessThan(240 + 66);
 
   const sideways = await windowed(900, statusBarSideways);
   await sideways.waitFor('label:Apps');
-  expect(sideways.layout('label:Apps')!.x).toBeLessThan(21);
+  expect(appsTab(sideways).x).toBeLessThan(21);
 
   // Narrow: the page's bar makes room and its title goes below, at the
   // page's own margin; the tab bar has the whole width.
@@ -1233,19 +1272,16 @@ test('gives the controls of an iPad window the corner, not a column', async () =
   const title = narrow.layout('text:Apps >> nth=0')!;
   expect(title.x).toBeLessThan(66);
   expect(title.y).toBeGreaterThanOrEqual(43);
-  expect(narrow.layout('label:Desk')!.x).toBeLessThan(66);
+  expect(narrow.layout('label:Home')!.x).toBeLessThan(66);
   // A page above it: its back button clears the controls.
   await narrow.press('text:Harvest log');
   await narrow.waitFor('label:Back');
   expect(narrow.layout('label:Back')!.x).toBeGreaterThanOrEqual(66);
-  // Its title moves over for them rather than being cut short, and is in
-  // the middle again where it fits.
-  const titleAt = () => narrow.layout('text:Harvest log >> nth=0')!;
-  const { x, width } = titleAt();
-  expect(Math.abs(x + width / 2 - 300)).toBeLessThan(1);
-  await narrow.setViewport(360, 950);
-  await narrow.waitUntil(() => titleAt().x + titleAt().width / 2 > 180);
-  expect(titleAt().width).toBe(width);
+  // Its title is after the button.
+  const back = narrow.layout('label:Back')!;
+  expect(narrow.layout('text:Harvest log >> nth=0')!.x).toBeGreaterThanOrEqual(
+    back.x + back.width,
+  );
 });
 
 test('keeps the whole side clear where the inset is not the window controls', async () => {
@@ -1272,8 +1308,14 @@ test('keeps the whole side clear where the inset is not the window controls', as
       host: host([]),
     });
     await app.waitFor('label:Apps');
-    expect(app.layout('label:Apps')!.x).toBeGreaterThanOrEqual(left);
-    expect(app.layout('text:Hatch')!.x).toBe(left + 16);
+    if (app.shows('text:Hatch')) {
+      expect(appsTab(app).x).toBeGreaterThanOrEqual(left);
+      expect(app.layout('text:Hatch')!.x).toBe(left + 16);
+    } else {
+      // Wide enough for the tabs: they stand in it, beside the page.
+      expect(left).toBeGreaterThan(60);
+      expect(app.layout('text:APPS')!.x).toBeGreaterThanOrEqual(left);
+    }
   }
 });
 
@@ -1330,7 +1372,8 @@ test('keeps an App beside only while it shows there', async () => {
   });
   await app.waitFor('text:Harvest log stopped unexpectedly');
   listed = APPS.filter((listedApp) => listedApp.id !== 'a2');
-  await app.press('label:Refresh');
+  await app.press('label:More');
+  await app.press('text:Refresh');
   await app.waitUntil(() => !app.shows('label:Hide Harvest log'));
   failClose = false;
 });
@@ -1489,6 +1532,14 @@ async function announcing(width: number, height: number): Promise<App> {
 const announce = (app: App, event: unknown = ANNOUNCED) =>
   app.host.send('hatch.host.announcements.changed', event);
 
+test("runs an open App on to the end of an iPhone's display", async () => {
+  const app = await announcing(390, 844);
+  await app.press('label:Seed swap');
+  await app.waitUntil(() => attached(app, 's1').length === 1);
+  const view = app.layout(`id:${attached(app, 's1')[0]}`)!;
+  expect(view.y + view.height).toBe(844);
+});
+
 test('shows no announcement over an open App, and shows it again on leaving the App', async () => {
   const app = await announcing(390, 844);
   await app.press('text:Seed swap');
@@ -1496,14 +1547,11 @@ test('shows no announcement over an open App, and shows it again on leaving the 
   const place = () => app.layout(`id:${attached(app, 's1')[0]}`);
   const before = place();
   await announce(app);
-  await app.press('label:Agent');
-  await app.waitFor(STRIP);
-  await app.press('label:Apps');
-  await app.waitUntil(() => !app.shows(STRIP));
+  await app.wait(300);
+  expect(app.shows(STRIP)).toBe(false);
   // The App has all the room it had, in the view it had.
   expect(place()).toEqual(before);
   expect(attached(app, 's1').length).toBe(1);
-  await app.press('label:Apps');
   await app.press('label:Back');
   await app.waitFor(STRIP);
   expect(app.shows('text:Harvest log')).toBe(true);
@@ -1531,11 +1579,12 @@ test('keeps an announcement in the part beside an App', async () => {
   expect(withIt - list()).toBe(strip.y + strip.height - 47);
 
   // The same for an App beside the sections.
-  await app.press('label:Desk');
+  await app.press('label:Home');
   await app.press('label:Apps');
   await app.longPress('text:Harvest log');
   await app.press('label:Open beside');
   await app.waitUntil(() => attached(app, 's2').length === 1);
+  await app.press('label:Back');
   await app.press('label:Agent');
   const beside = () => app.layout(`id:${attached(app, 's2')[0]}`)!;
   const place = beside();
@@ -1641,6 +1690,29 @@ test('shows which Apps have a server on this device, and stops one', async () =>
   await app.rightClick('label:Seed swap, Running');
   await app.waitFor('text:Reload');
   expect(app.shows('text:Stop server')).toBe(false);
+});
+
+test("says what an App's server waits for on a phone, whose icons have no line for it", async () => {
+  const app = await openApps({
+    platform: 'ios',
+    width: 390,
+    height: 800,
+    host: host(['apps.open', 'apps.attach', 'apps.close', 'servers'], {
+      'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+      'hatch.host.apps.attach': { attached: true },
+    }),
+  });
+  await app.press('label:Seed swap');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  await app.press('label:Back');
+  await app.waitFor('label:Seed swap, Running');
+  await app.host.send('hatch.host.servers.changed', {
+    servers: [{ sessionId: 's1', reachable: false, reason: 'network-changed' }],
+  });
+  const waiting = 'Server paused. Open the App to go on';
+  await app.waitFor(`label:Seed swap, Running, ${waiting}`);
+  await app.longPress(`label:Seed swap, Running, ${waiting}`);
+  await app.waitFor(`text:${waiting}`);
 });
 
 test('shows an App that Hatch started again for its server', async () => {
@@ -1874,6 +1946,51 @@ test('shows an App reloaded from the list on a phone', async () => {
   await app.waitUntil(() => attached(app, 's2').length === 1);
 });
 
+test('leads back to the details an App was opened from on a phone', async () => {
+  const usual = network() as Record<
+    string,
+    (request: StubRequest) => StubResponse
+  >;
+  for (const platform of ['ios', 'android'] as const) {
+    const app = await open('./main.tsx', {
+      platform,
+      network: {
+        ...usual,
+        [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
+          const answer = usual[`POST ${ORIGIN}/*`](request);
+          if (!request.url.endsWith('/GetApp')) return answer;
+          const { resource } = answer.body as {
+            resource: { view: object };
+          };
+          const view = { ...resource.view, capabilities: ['frontend'] };
+          return { ...answer, body: { resource: { ...resource, view } } };
+        },
+      },
+      host: host(['links', 'apps.open', 'apps.attach', 'apps.close'], {
+        'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+        'hatch.host.apps.attach': { attached: true },
+        'hatch.host.apps.close': null,
+      }),
+    });
+    await app.waitFor('label:Apps');
+    await app.host.send('hatch.host.link.open', {
+      path: '/app/seed-swap/manage',
+    });
+    await app.waitFor('text:Deployed >> nth=0');
+    await app.press('label:Open');
+    await app.waitUntil(() => attached(app, 's1').length === 1);
+    await app.press('label:Back');
+    await app.waitFor('text:Deployed >> nth=0');
+    await app.press('label:Back');
+    await app.waitFor('text:Harvest log');
+    // Picked in the list, it leads back to the list.
+    await app.press('text:Harvest log');
+    await app.waitFor('label:Back');
+    await app.press('label:Back');
+    await app.waitFor('text:Harvest log');
+  }
+});
+
 test('reads the details of an App again when they are pulled down on a phone', async () => {
   for (const platform of ['ios', 'android'] as const) {
     const app = await open('./main.tsx', {
@@ -1885,12 +2002,12 @@ test('reads the details of an App again when they are pulled down on a phone', a
     await app.host.send('hatch.host.link.open', {
       path: '/app/harvest-log/manage',
     });
-    await app.waitFor('text:Deployed');
+    await app.waitFor('text:Deployed >> nth=0');
     const reads = () =>
       app.requests().filter((request) => request.url.endsWith('/GetApp'))
         .length;
     const before = reads();
-    await app.drag('text:Deployed', { y: 300 });
+    await app.drag('text:Deployed >> nth=0', { y: 300 });
     await app.waitUntil(() => reads() > before);
   }
 });

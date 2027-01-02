@@ -35,6 +35,17 @@ const MARK = {
  * the web they start flush with it, each mark in a small box, and the line
  * over the work ends in a divider. */
 const STEP = byLook({
+  phone: {
+    row: 'min-h-11 gap-2 rounded-(--radius-sm) px-1',
+    press: 'active:bg-surface-hover',
+    text: 'text-ios-footnote',
+    label: 'font-strong',
+    code: 'text-ios-caption',
+    mark: 'size-4',
+    rail: 'ml-2',
+    workRow: 'min-h-11 gap-2 rounded-(--radius-sm) px-1',
+    workEnd: '',
+  },
   web: {
     row: '-mx-1.5 min-h-7.5 gap-2 rounded-(--radius-sm) px-1.5 pointer-coarse:min-h-11',
     press: 'hover:bg-surface-hover active:bg-surface-pressed',

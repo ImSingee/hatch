@@ -57,6 +57,7 @@ const SIZE = byLook<Record<TextSize, string>>({
 });
 
 const WEIGHT = byLook<Record<TextWeight, string>>({
+  phone: { regular: 'font-body', strong: 'font-label', bold: 'font-heading' },
   web: { regular: 'font-body', strong: 'font-strong', bold: 'font-label' },
   ios: { regular: 'font-regular', strong: 'font-semibold', bold: 'font-bold' },
   android: {
@@ -207,6 +208,12 @@ export const TITLE = byLook({
   },
 });
 
+/** The small label over a group on the Desk's phone pages. iOS gives its
+ * capitals to screen readers, which may spell them: say the words as they are
+ * written in `accessibilityLabel`. Internal. */
+export const SECTION_LABEL =
+  'text-ios-footnote font-heading uppercase tracking-eyebrow text-muted-foreground';
+
 /** Body and secondary text components draw around content. Internal. */
 export const BODY = byLook({
   web: { body: 'text-body', caption: 'text-caption' },
@@ -250,6 +257,8 @@ export function HeadingText(props: {
   /** How far it grows with the user's text size (`BAR_TEXT`); an iOS title
    * as far as iOS's own, everything else without a limit. */
   maxScale?: number;
+  /** What a screen reader says, where the text shows in capitals. */
+  spoken?: string;
   children?: JSX.Element;
 }): JSX.Element {
   const paint = usePaint();
@@ -262,6 +271,7 @@ export function HeadingText(props: {
       // oxlint-disable-next-line jsx-a11y/aria-role -- NSH's role for headings.
       role="header"
       accessibilityLevel={props.level}
+      accessibilityLabel={props.spoken}
       class={paint(`font-heading tracking-heading ${props.class}`)}
     >
       {props.children}

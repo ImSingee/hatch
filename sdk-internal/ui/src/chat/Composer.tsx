@@ -17,6 +17,7 @@ import { Each, If } from '../core/control';
 import {
   UNNAMED_LIST,
   byLook,
+  deskPhone,
   keyboardHost,
   largeText,
   mobileLook,
@@ -154,6 +155,9 @@ export type ComposerProps = {
  * Material's filled bar, with the buttons beside the field, or below it when
  * there are tools. */
 const FRAME = byLook({
+  // The Desk's sheet over the ground: the words above, the tools under them.
+  phone:
+    'flex-1 flex-row items-end gap-2 rounded-(--radius-sheet) bg-card p-3 shadow-dock',
   web: 'self-stretch gap-1.5 rounded-(--radius-xl) border border-composer-border bg-card pb-2.5 pl-3.5 pr-2.5 pt-3 shadow-card focus-within:border-control-border',
   ios: 'min-h-9 flex-1 flex-row items-end gap-1 rounded-(--radius-xl) border border-hairline bg-card py-0.5 pl-3.5 pr-1',
   android:
@@ -167,6 +171,7 @@ const FRAME = byLook({
 /** The field's padding inside the frame, around the input: the input
  * itself is as tall as its text, and two lines at least on the web. */
 const FIELD_PAD = byLook({
+  phone: 'px-1.5 pb-1 pt-1.5',
   web: 'pr-1',
   ios: 'py-1.5',
   android: 'py-1.5',
@@ -178,6 +183,7 @@ const FIELD_PAD = byLook({
  * desktops, 32 in iOS's capsule (its touch area is 44), Material's
  * 40-point icon button. */
 const ROUND = byLook({
+  phone: 'size-11',
   web: 'size-8 pointer-coarse:size-10',
   ios: 'size-8',
   android: 'size-10',
@@ -206,6 +212,7 @@ const TOOLS_ROW = byLook({
 /** While there is nothing to send, the send button is a neutral circle on
  * the web, and the accent at part strength on the other looks. */
 const NEUTRAL_IDLE = byLook({
+  phone: true,
   web: true,
   ios: false,
   android: false,
@@ -435,7 +442,7 @@ export function Composer(props: ComposerProps): JSX.Element {
                 <View
                   // An icon button's space around its icon goes past the
                   // text's edge, so that the icon lines up with the text.
-                  class={`min-w-0 shrink flex-row items-center gap-1 ${stacked() ? '-ml-2 flex-1' : ''}`}
+                  class={`min-w-0 shrink flex-row items-center gap-1 ${stacked() ? `${deskPhone ? '' : '-ml-2'} flex-1` : ''}`}
                 >
                   {tools()}
                   {endTools()}

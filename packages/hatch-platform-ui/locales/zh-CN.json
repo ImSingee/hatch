@@ -88,7 +88,8 @@
       "edit": "编辑固定项",
       "editFailed": "无法保存这个固定项",
       "againTitle": "再固定一次",
-      "againDescription": "一个 App 可以有多个固定项，每个都有自己的名称和页面。"
+      "againDescription": "一个 App 可以有多个固定项，每个都有自己的名称和页面。",
+      "addShort": "添加"
     },
     "welcome": {
       "title": "欢迎使用 Hatch",
@@ -125,7 +126,8 @@
       "hours": "%{count}小时",
       "minutes": "%{count}分钟",
       "seconds": "%{count}秒"
-    }
+    },
+    "home": "首页"
   },
   "dashboards": {
     "title": "仪表盘",
@@ -230,7 +232,16 @@
     "renameFailed": "无法重命名聊天",
     "deleteFailed": "无法删除聊天",
     "deleteUnsupported": "这个实例还不能删除聊天，请先更新实例再试。",
-    "createFailed": "无法新建聊天"
+    "createFailed": "无法新建聊天",
+    "start": {
+      "title": "想做点什么？",
+      "lead": "描述一个 App、一处修改，或还没成形的想法。"
+    },
+    "count": {
+      "one": "1 个聊天",
+      "other": "%{count} 个聊天"
+    },
+    "countMore": "%{count}+ 个聊天"
   },
   "newChat": {
     "title": "你想构建什么？",
@@ -598,7 +609,10 @@
     "unpinAll": "移除它的 %{count} 个固定项",
     "pinDone": "已固定到桌面",
     "unpinDone": "已取消固定",
-    "askAgent": "继续用 Agent 修改"
+    "askAgent": "继续用 Agent 修改",
+    "alphabet": "按名称",
+    "recent": "最近",
+    "more": "更多"
   },
   "notifications": {
     "title": "通知",
@@ -957,7 +971,8 @@
     "account": "账户",
     "accountDescription": "你的昵称、头像、密码和登录方式",
     "space": "空间",
-    "status": "状态"
+    "status": "状态",
+    "tagline": "小巧的软件，长在你自己的服务器上。"
   },
   "menuBar": {
     "title": "菜单栏",
@@ -1450,7 +1465,16 @@
     "removeFailed": "无法移除实例",
     "choose": "选择实例",
     "chooseFailed": "无法显示实例列表",
-    "signedOutDescription": "选择一个实例来登录。"
+    "signedOutDescription": "选择一个实例来登录。",
+    "step": {
+      "address": "输入你的 Hatch 地址",
+      "approve": "在浏览器里批准这台手机",
+      "done": "回到这里，就登录好了"
+    },
+    "welcome": {
+      "title": "你自己的软件，装进口袋。",
+      "lead": "Hatch 运行在你自己的服务器上。把这台手机连上它，再到浏览器里批准登录。"
+    }
   },
   "webPage": {
     "title": "网页",

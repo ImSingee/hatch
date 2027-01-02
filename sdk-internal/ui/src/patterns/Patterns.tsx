@@ -1,4 +1,13 @@
-import { Scroll, Text, View, computed, signal, untracked } from 'nsh';
+import {
+  Scroll,
+  Text,
+  View,
+  computed,
+  effect,
+  platform,
+  signal,
+  untracked,
+} from 'nsh';
 import type { JSX } from 'nsh';
 import { Each, If } from '../core/control';
 import {
@@ -7,12 +16,23 @@ import {
   WIDE_MIN,
   byLook,
   currentPane,
+  deskPhone,
   look,
   mobileLook,
   pageInsets,
 } from '../core/env';
 import { splitAtFold } from '../core/fold';
-import { ListTopContext } from '../core/list-top';
+import {
+  ListBodyContext,
+  ListTopContext,
+  PhonePageContext,
+} from '../core/list-top';
+import {
+  GroundOffsetContext,
+  PhoneGround,
+  windowOffset,
+} from '../layout/Ground';
+import { SideStripContext } from '../navigation/side-strip';
 import { SurfaceContext } from '../core/surface';
 import { DetailThemeContext, ThemeScopeContext } from '../core/theme-scope';
 import { ShellScopeContext, claimTitle } from '../core/shell';
@@ -39,7 +59,17 @@ import { Card } from '../layout/Card';
 import { Page, SidebarToggleButton } from '../layout/Page';
 import { Grid, Row } from '../layout/Stack';
 import { BackScopeContext, closeOnBack } from '../navigation/back';
-import { DetailOriginContext, PageNavContext } from '../navigation/nav-context';
+import { NavStack, createNavStack } from '../navigation/NavStack';
+import {
+  BesideListContext,
+  BottomChromeContext,
+  CoversBarContext,
+  DetailOriginContext,
+  PageNavContext,
+  StackOriginContext,
+  StillPagesContext,
+  WayOutContext,
+} from '../navigation/nav-context';
 import { label } from '../core/labels';
 
 /** Every prop of a list page's row, which it passes one by one: a new
@@ -153,6 +183,85 @@ const WIDE_FRAME = byLook({
 /** Over a fold, the narrowest side that still takes a list or a detail. */
 const FOLD_SIDE_MIN = 260;
 
+/** The Desk's phone app on an iPhone or iPad: an item's page slides over the
+ * list, and a swipe from the left edge takes it away again. */
+const SWIPED_BACK = deskPhone && platform.os === 'ios';
+
+/** The list and the item's page of a `ListDetailPage` in one column, as the
+ * pages of a stack of the system's. What is open stays the caller's: the
+ * stack follows `open`, and tells `leave` of a page swiped away. */
+function SwipedBack<T>(props: {
+  open: () => boolean;
+  item: () => T | null;
+  /** The item was opened from another page, where Back leads: it shows at
+   * once, and the list, which is not that page, stays out of sight. */
+  still: () => boolean;
+  /** That page is in another section, which the shell uncovers itself. */
+  leadsOut: () => boolean;
+  /** Draws that page under the item's, where nothing else shows it. */
+  behind: () => (() => JSX.Element) | undefined;
+  list: () => JSX.Element;
+  page: (item: () => T | null) => JSX.Element;
+  leave: () => void;
+}): JSX.Element {
+  const stack = createNavStack<'list' | 'item'>(
+    untracked(props.open) ? ['list', 'item'] : ['list'],
+  );
+  // The item last shown: its page keeps it while it slides away.
+  const held = signal<T | null>(untracked(props.item), { equals: false });
+  let depth = untracked(stack.routes).length;
+  effect(() => {
+    const open = props.open();
+    const item = props.item();
+    const now = stack.routes().length;
+    const swiped = depth > 1 && now === 1;
+    depth = now;
+    untracked(() => {
+      if (open) held.set(item);
+      if (open && swiped) props.leave();
+      else if (open && now === 1) stack.push('item');
+      else if (!open && now > 1) stack.pop();
+    });
+  });
+  return (
+    <StackOriginContext.Provider value={() => null}>
+      <StillPagesContext.Provider
+        value={{
+          enters: props.still,
+          stays: (route) => route === 'item' && props.leadsOut(),
+        }}
+      >
+        <NavStack stack={stack}>
+          {(route) =>
+            route === 'item' ? (
+              props.page(() => held())
+            ) : (
+              <View
+                class="flex-1 self-stretch"
+                accessibilityElementsHidden={props.still()}
+              >
+                <View
+                  class={`flex-1 self-stretch ${props.still() ? 'opacity-0' : ''}`}
+                >
+                  {props.list()}
+                </View>
+                <If when={props.behind() !== undefined}>
+                  <View
+                    class="absolute inset-0"
+                    style={{ pointerEvents: 'none' }}
+                  >
+                    {untracked(() => props.behind()?.())}
+                  </View>
+                </If>
+              </View>
+            )
+          }
+        </NavStack>
+      </StillPagesContext.Provider>
+    </StackOriginContext.Provider>
+  );
+}
+
 /**
  * A list of records and the detail of the chosen one: side by side in a
  * wide pane, one after the other with a back button in a narrow one.
@@ -172,6 +281,7 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     const matches = props.search?.matches;
     return matches ? props.items.filter(matches) : props.items;
   });
+  const body = ListBodyContext();
   const pane = currentPane();
   const insets = pageInsets(pane);
   // Over a fold the list and the detail take a side each, however wide the
@@ -183,7 +293,9 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
   // Over a fold, two columns only on either side of it: one too near an
   // edge to leave each side room stacks them as on a phone.
   const wide = () =>
-    pane.fold() ? folded() !== null : pane.width() >= WIDE_MIN;
+    pane.fold()
+      ? folded() !== null && !body?.acrossFold
+      : pane.width() >= WIDE_MIN;
   // The empty state replaces the list, which is then not there to ask for
   // the first page: the page asks instead.
   loadFirstPage({
@@ -200,6 +312,7 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
       return props.onEndReached;
     },
   });
+  const how = PhonePageContext();
   const nav = PageNavContext();
   const top = ListTopContext();
   const topShown = () => top?.shown() ?? false;
@@ -214,6 +327,10 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
   claimTitle(column, () => props.title);
   const cameFrom = DetailOriginContext();
   const origin = () => (selected() === null ? null : cameFrom());
+  /** The sides of a phone's fold, where the list looks as the page it is
+   * while the phone is closed. */
+  const split = () => (deskPhone ? folded() : null);
+  const strip = SideStripContext();
   // One column shows the item's page over the list: Android's back closes
   // it, as the arrow in its title row does. An item opened from another page
   // leads back there.
@@ -224,6 +341,19 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     from?.back();
   };
   const covered = () => selected() !== null || props.start?.open === true;
+  let swipedAside: (() => boolean) | undefined;
+  const leadsOut = (): boolean => {
+    const from = origin();
+    return swipedAside?.() === true && from !== null && from.page === undefined;
+  };
+  swipedAside = WayOutContext()?.({
+    leads: () => scope.active() && !wide() && leadsOut(),
+    page: selectedKey,
+    back: leaveDetail,
+  });
+  const chrome = BottomChromeContext();
+  const coversBar = CoversBarContext();
+  coversBar?.(() => scope.active() && !wide() && covered());
   const backScope = closeOnBack(
     () => scope.active() && (wide() ? origin() !== null : covered()),
     leaveDetail,
@@ -247,7 +377,8 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
   // field (losing what is typed) and the list (losing its scroll) each time.
   const list = (inColumn: boolean) => (
     <>
-      <If when={props.search !== undefined}>
+      {body?.top?.()}
+      <If when={props.search !== undefined && !body?.noSearch?.()}>
         <TextField
           label={searchLabel()}
           labelHidden
@@ -294,51 +425,57 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
           props.empty !== undefined
         }
         else={
-          <List
-            items={rows()}
-            getKey={props.getKey}
-            group={props.group}
-            loading={props.loading}
-            onEndReached={props.onEndReached}
-            loadingMore={props.loadingMore}
-            renderItem={(item) => {
-              // A row stays while its item changes (`getKey`): each prop
-              // reads the item's latest row, which a spread would not.
-              const row = computed(() => props.renderItem(item()));
-              // A control stays the element it was first given while the
-              // row keeps one: a new element for each change would replace
-              // the mounted one, and a focused field and its typed text
-              // with it. A control that follows its item reads live state
-              // of its own. A row that gains or drops its control shows so.
-              let kept: JSX.Element | undefined;
-              const control = computed(() => {
-                const next = row().control;
-                kept =
-                  next === undefined || next === null || next === false
-                    ? undefined
-                    : (kept ?? next);
-                return kept;
-              });
-              return (
-                <ListItem
-                  title={row().title}
-                  description={row().description}
-                  icon={row().icon}
-                  avatar={row().avatar}
-                  value={row().value}
-                  badge={row().badge}
-                  control={control()}
-                  disabled={row().disabled}
-                  actions={row().actions}
-                  status={row().status}
-                  swipeActions={row().swipeActions}
-                  menu={row().menu}
-                  selected={inColumn && selectedKey() === props.getKey(item())}
-                  onPress={() => select(props.getKey(item()))}
-                />
-              );
-            }}
-          />
+          body?.rows && props.loading !== true ? (
+            body.rows()
+          ) : (
+            <List
+              items={rows()}
+              getKey={props.getKey}
+              group={props.group}
+              loading={props.loading}
+              onEndReached={props.onEndReached}
+              loadingMore={props.loadingMore}
+              renderItem={(item) => {
+                // A row stays while its item changes (`getKey`): each prop
+                // reads the item's latest row, which a spread would not.
+                const row = computed(() => props.renderItem(item()));
+                // A control stays the element it was first given while the
+                // row keeps one: a new element for each change would replace
+                // the mounted one, and a focused field and its typed text
+                // with it. A control that follows its item reads live state
+                // of its own. A row that gains or drops its control shows so.
+                let kept: JSX.Element | undefined;
+                const control = computed(() => {
+                  const next = row().control;
+                  kept =
+                    next === undefined || next === null || next === false
+                      ? undefined
+                      : (kept ?? next);
+                  return kept;
+                });
+                return (
+                  <ListItem
+                    title={row().title}
+                    description={row().description}
+                    icon={row().icon}
+                    avatar={row().avatar}
+                    value={row().value}
+                    badge={row().badge}
+                    control={control()}
+                    disabled={row().disabled}
+                    actions={row().actions}
+                    status={row().status}
+                    swipeActions={row().swipeActions}
+                    menu={row().menu}
+                    selected={
+                      inColumn && selectedKey() === props.getKey(item())
+                    }
+                    onPress={() => select(props.getKey(item()))}
+                  />
+                );
+              }}
+            />
+          )
         }
       >
         <EmptyState {...(props.empty as EmptyStateProps)} />
@@ -352,9 +489,9 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
   const alone = () => !wide() && sections() !== 'beside';
   // The selected item's page, built again only when the selection moves to
   // another item, not on every change the selection reads.
-  const detail = () => (
+  const detail = (shown: () => T | null = selected) => (
     <Each
-      of={selected() === null ? [] : [selected() as T]}
+      of={shown() === null ? [] : [shown() as T]}
       key={(item) => props.getKey(item)}
     >
       {(item) => (
@@ -365,6 +502,7 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
         >
           <Page
             title={props.detailTitle(item())}
+            actions={body?.itemActions?.(props.getKey(item()))}
             scroll={props.detailScroll ?? true}
           >
             {untracked(() => props.renderDetail(item))}
@@ -374,8 +512,8 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     </Each>
   );
 
-  const start = () => (
-    <If when={selected() === null && props.start !== undefined}>
+  const start = (shown: () => T | null = selected) => (
+    <If when={shown() === null && props.start !== undefined}>
       <Page
         title={props.start?.title ?? ''}
         scroll={props.detailScroll ?? true}
@@ -400,6 +538,38 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     belowTop: pane.belowTop,
   };
 
+  /** One column: the list, under the item's page while one is open. */
+  const listPage = () => (
+    <Page
+      title={props.title}
+      description={props.description ?? body?.eyebrow?.()}
+      actions={props.actions}
+      onRefresh={body?.onRefresh}
+    >
+      {list(false)}
+    </Page>
+  );
+  const itemPage = (shown?: () => T | null) => (
+    <PageNavContext.Provider
+      value={{
+        canGoBack: () => true,
+        back: leaveDetail,
+        backLabel: () => origin()?.title ?? props.title,
+      }}
+    >
+      <BackScopeContext.Provider value={backScope}>
+        <BottomChromeContext.Provider value={() => (coversBar ? '' : chrome())}>
+          <PhonePageContext.Provider
+            value={{ ...how, iconActions: body?.itemActions !== undefined }}
+          >
+            {detail(shown)}
+          </PhonePageContext.Provider>
+          {start(shown)}
+        </BottomChromeContext.Provider>
+      </BackScopeContext.Provider>
+    </PageNavContext.Provider>
+  );
+
   // `If`, not a ternary: a ternary would rebuild the layout (and lose the
   // search text, focus and scroll) on every pane resize, `If` only when it
   // crosses between one column and two.
@@ -408,37 +578,49 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
       <If
         when={wide()}
         else={
-          <If
-            when={covered()}
-            else={
-              <Page
-                title={props.title}
-                description={props.description}
-                actions={props.actions}
-              >
-                {list(false)}
-              </Page>
-            }
-          >
-            <PageNavContext.Provider
-              value={{
-                canGoBack: () => true,
-                back: leaveDetail,
-                backLabel: () => origin()?.title ?? props.title,
-              }}
-            >
-              <BackScopeContext.Provider value={backScope}>
-                {detail()}
-                {start()}
-              </BackScopeContext.Provider>
-            </PageNavContext.Provider>
-          </If>
+          SWIPED_BACK ? (
+            <SwipedBack
+              open={covered}
+              item={selected}
+              still={() => cameFrom() !== null}
+              leadsOut={leadsOut}
+              behind={() => cameFrom()?.page}
+              list={() => (
+                <PageNavContext.Provider value={nav}>
+                  {listPage()}
+                </PageNavContext.Provider>
+              )}
+              page={itemPage}
+              leave={leaveDetail}
+            />
+          ) : (
+            <If when={covered()} else={listPage()}>
+              {itemPage()}
+            </If>
+          )
         }
       >
         <ShellScopeContext.Provider value={column}>
           <View class={WIDE_FRAME}>
+            {/* On a phone that folds, the list's ground ends on the fold. */}
+            <If when={split() !== null}>
+              <View
+                class="absolute inset-y-0 left-0 border-r border-hairline"
+                style={{
+                  width: (split()?.leading ?? 0) + (split()?.gutter ?? 0) / 2,
+                }}
+              >
+                <PhoneGround
+                  offset={() => (strip?.on() ? windowOffset(0) : null)}
+                />
+              </View>
+            </If>
             <View
-              class={`border-r border-hairline ${folded() ? '' : 'w-90'}`}
+              class={
+                split()
+                  ? ''
+                  : `border-r border-hairline ${folded() ? '' : 'w-90'}`
+              }
               style={folded() ? { width: folded()?.leading } : undefined}
             >
               <PaneContext.Provider value={listPane}>
@@ -476,10 +658,17 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
                           />
                         </View>
                       ) : null}
-                      <View class="flex-1 gap-1 pt-1">
+                      <View class={`flex-1 gap-1 ${split() ? '' : 'pt-1'}`}>
+                        <If when={split() ? body?.eyebrow?.() : undefined}>
+                          {(line) => (
+                            <Text class="text-ios-footnote font-body text-muted-foreground">
+                              {line()}
+                            </Text>
+                          )}
+                        </If>
                         <HeadingText
                           level={1}
-                          class={`${TITLE.section} text-foreground`}
+                          class={`${split() ? 'text-ios-large-title' : TITLE.section} text-foreground`}
                         >
                           {props.title}
                         </HeadingText>
@@ -505,41 +694,51 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
               style={folded() ? { marginLeft: folded()?.gutter } : undefined}
             >
               <PaneContext.Provider value={detailPane}>
-                <PageNavContext.Provider
-                  value={{
-                    ...nav,
-                    canGoBack: () =>
-                      origin() !== null || nav?.canGoBack() === true,
-                    back: () =>
-                      untracked(origin) ? leaveDetail() : nav?.back(),
-                    backLabel: () => origin()?.title ?? nav?.backLabel?.(),
-                  }}
-                >
-                  <BackScopeContext.Provider value={wideScope}>
-                    {detail()}
-                  </BackScopeContext.Provider>
-                </PageNavContext.Provider>
-                <If
-                  when={selected() === null && props.detailLoading === true}
-                  else={
-                    <If
-                      when={selected() === null && props.start === undefined}
-                      else={start()}
-                    >
-                      <View class="flex-1 items-center justify-center">
-                        <EmptyState
-                          title={label('nothingSelected')}
-                          description={label('nothingSelectedDescription')}
-                          compact
-                        />
-                      </View>
-                    </If>
+                <GroundOffsetContext.Provider
+                  value={() =>
+                    (folded()?.leading ?? 360) + (folded()?.gutter ?? 0)
                   }
                 >
-                  <View class="flex-1 items-center justify-center">
-                    <Spinner size="lg" color="muted-foreground" />
-                  </View>
-                </If>
+                  <BesideListContext.Provider value>
+                    <PageNavContext.Provider
+                      value={{
+                        ...nav,
+                        canGoBack: () =>
+                          origin() !== null || nav?.canGoBack() === true,
+                        back: () =>
+                          untracked(origin) ? leaveDetail() : nav?.back(),
+                        backLabel: () => origin()?.title ?? nav?.backLabel?.(),
+                      }}
+                    >
+                      <BackScopeContext.Provider value={wideScope}>
+                        {detail()}
+                      </BackScopeContext.Provider>
+                    </PageNavContext.Provider>
+                    <If
+                      when={selected() === null && props.detailLoading === true}
+                      else={
+                        <If
+                          when={
+                            selected() === null && props.start === undefined
+                          }
+                          else={start()}
+                        >
+                          <View class="flex-1 items-center justify-center">
+                            <EmptyState
+                              title={label('nothingSelected')}
+                              description={label('nothingSelectedDescription')}
+                              compact
+                            />
+                          </View>
+                        </If>
+                      }
+                    >
+                      <View class="flex-1 items-center justify-center">
+                        <Spinner size="lg" color="muted-foreground" />
+                      </View>
+                    </If>
+                  </BesideListContext.Provider>
+                </GroundOffsetContext.Provider>
               </PaneContext.Provider>
             </View>
           </View>

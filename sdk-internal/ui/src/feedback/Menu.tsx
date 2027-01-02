@@ -2,7 +2,8 @@ import { Text, View, computed, signal } from 'nsh';
 import type { JSX } from 'nsh';
 import { Menu as BaseMenu, MenuItem, MenuSeparator, Submenu } from 'nsh/base';
 import { Each, If } from '../core/control';
-import { byLook, mobileLook, touch } from '../core/env';
+import { byLook, deskPhone, largeText, mobileLook, touch } from '../core/env';
+import { ComposerToolsContext } from '../core/surface';
 import {
   BACKDROP,
   FOCUS_RING,
@@ -15,7 +16,7 @@ import {
 import type { IconData } from '../core/types';
 import type { GlyphColor } from '../icons/Icon';
 import { Glyph } from '../icons/Icon';
-import { IconChevronDown, IconDots } from '../icons/icons.gen';
+import { IconChevronDown, IconDots, IconSelector } from '../icons/icons.gen';
 import { SearchedEntries } from './SearchedEntries';
 import type { MenuSearch } from './SearchedEntries';
 import { TooltipBubble } from './Tooltip';
@@ -62,6 +63,13 @@ export type MenuProps = {
  * Android's 48-point circle and outlined pill, the desktops' pull-down
  * buttons (28 points on macOS, 32 on Windows). */
 const TRIGGER = byLook({
+  phone: {
+    icon: `size-11 items-center justify-center rounded-full active:bg-surface-hover aria-expanded:bg-surface-hover ${FOCUS_RING}`,
+    button: `min-w-0 shrink min-h-11 py-2 flex-row items-center gap-2 rounded-(--radius-md) border border-hairline bg-card px-4 active:bg-muted ${FOCUS_RING}`,
+    label: 'shrink truncate text-control font-label text-foreground',
+    glyph: 'muted-foreground' as GlyphColor,
+    buttonGlyph: 'muted-foreground' as GlyphColor,
+  },
   web: {
     icon: `size-9 items-center justify-center rounded-(--radius-md) hover:bg-surface-hover aria-expanded:bg-surface-pressed pointer-coarse:size-11 ${FOCUS_RING}`,
     button: `min-w-0 shrink min-h-9 py-1 flex-row items-center gap-2 rounded-(--radius-md) border border-hairline bg-card px-4 hover:bg-surface-hover aria-expanded:bg-surface-pressed pointer-coarse:min-h-11 ${FOCUS_RING}`,
@@ -118,8 +126,17 @@ const PLAIN: ButtonTrigger = {
   align: 'start',
 };
 
-/** A `quiet` button trigger. Only the web has one. */
+/** A `quiet` button trigger. Only the web and the Desk's phone pages have
+ * one. */
 const QUIET = byLook<ButtonTrigger>({
+  phone: {
+    button: `min-w-0 shrink min-h-11 flex-row items-center gap-1 rounded-(--radius-sm) px-1 active:opacity-60 ${FOCUS_RING}`,
+    label: 'shrink truncate text-ios-footnote font-label text-muted-foreground',
+    detail: 'shrink-0 text-ios-footnote font-strong text-muted-foreground',
+    glyph: 'muted-foreground',
+    size: 'sm',
+    align: 'start',
+  },
   web: {
     button: `min-w-0 shrink min-h-8 flex-row items-center gap-1.5 rounded-(--radius-sm) px-2 hover:bg-surface-hover aria-expanded:bg-surface-pressed pointer-coarse:min-h-11 ${FOCUS_RING}`,
     label: 'shrink truncate text-control-sm font-label text-foreground',
@@ -135,6 +152,20 @@ const QUIET = byLook<ButtonTrigger>({
   windows: PLAIN,
 });
 
+/** On the Desk's phone pages, a menu among a composer's tools: a gray circle,
+ * and a pill with what it picks. */
+const PHONE_TOOL = {
+  icon: `size-11 items-center justify-center rounded-full bg-surface-sunken active:bg-surface-pressed ${FOCUS_RING}`,
+  button: {
+    button: `min-w-0 shrink min-h-11 flex-row items-center gap-1.5 rounded-full bg-muted px-3 active:bg-surface-pressed ${FOCUS_RING}`,
+    label: 'shrink truncate text-control font-label text-foreground',
+    detail: 'text-control font-strong text-muted-foreground',
+    glyph: 'muted-foreground',
+    size: 'sm',
+    align: 'start',
+  } satisfies ButtonTrigger,
+};
+
 /**
  * Actions behind a button: a popup on desktops and wide touch screens (a
  * tablet, an unfolded phone), a sheet on phones. Use it for secondary
@@ -143,7 +174,9 @@ const QUIET = byLook<ButtonTrigger>({
 export function Menu(props: MenuProps): JSX.Element {
   const asButton = () => props.trigger === 'button';
   const open = signal(false);
-  const button = () => (props.quiet ? QUIET : PLAIN);
+  const tool = deskPhone && ComposerToolsContext();
+  const button = () =>
+    !props.quiet ? PLAIN : tool ? PHONE_TOOL.button : QUIET;
   const clearSearch = () => {
     if (props.search?.value) props.search.onChange('');
   };
@@ -175,28 +208,46 @@ export function Menu(props: MenuProps): JSX.Element {
               .join(', ')}
           >
             {props.icon ? (
-              <Glyph icon={props.icon} size="md" color={button().glyph} />
+              <Glyph
+                icon={props.icon}
+                size="md"
+                color={tool ? 'primary-strong' : button().glyph}
+              />
             ) : null}
-            <Text class={button().label}>{props.label}</Text>
-            <If when={props.detail}>
-              {(detail) => <Text class={button().detail}>{detail()}</Text>}
-            </If>
+            {tool ? (
+              // One line of text: what is cut first is its end, the detail.
+              <Text class={button().label}>
+                {props.label}
+                <If when={largeText() ? undefined : props.detail}>
+                  {(detail) => (
+                    <Text class={button().detail}>{`  ${detail()}`}</Text>
+                  )}
+                </If>
+              </Text>
+            ) : (
+              <>
+                <Text class={button().label}>{props.label}</Text>
+                <If when={props.detail}>
+                  {(detail) => <Text class={button().detail}>{detail()}</Text>}
+                </If>
+              </>
+            )}
             <Glyph
-              icon={IconChevronDown}
+              icon={tool ? IconSelector : IconChevronDown}
               size={button().size}
               color={button().glyph}
             />
           </View>
         ) : (
           <View
-            class={TRIGGER.icon}
+            class={tool ? PHONE_TOOL.icon : TRIGGER.icon}
             accessibilityLabel={props.label}
             tooltip={touch ? undefined : <TooltipBubble label={props.label} />}
           >
             <Glyph
               icon={props.icon ?? IconDots}
               size={mobileLook ? '2xl' : 'md'}
-              color={TRIGGER.glyph}
+              color={tool ? 'foreground' : TRIGGER.glyph}
             />
           </View>
         )

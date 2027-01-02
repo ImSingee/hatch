@@ -27,6 +27,7 @@ import {
   IconArchive,
   IconBolt,
   IconButton,
+  IconDots,
   IconExternalLink,
   IconInfoCircle,
   IconLayoutGrid,
@@ -42,6 +43,7 @@ import {
   IconSettings,
   IconSortDescending,
   IconSparkles,
+  IconTileGrid,
   IconX,
   If,
   ListDetailPage,
@@ -50,6 +52,8 @@ import {
   Page,
   Row,
   Skeleton,
+  Stack,
+  Tabs,
   Toast,
   createNavStack,
   onScreen,
@@ -57,14 +61,20 @@ import {
 } from '@hatch/ui';
 import { IconServerBolt } from './desk/icons';
 import {
+  CountedLabel,
   DetailOriginContext,
+  PageNavContext,
   DetailThemeContext,
+  ListBodyContext,
   SectionsContext,
   StackOriginContext,
+  StillPagesContext,
   ThemeScope,
   ThemeScopeContext,
   currentPane,
+  deskPhone,
   usePaint,
+  StatusTile,
 } from '@hatch/ui/surfaces';
 import type { DetailOrigin } from '@hatch/ui/surfaces';
 import type {
@@ -73,6 +83,7 @@ import type {
   EmptyStateProps,
   ListItemProps,
   MenuEntry,
+  Tone,
 } from '@hatch/ui';
 import { UiError, isCancelled } from '../core/errors';
 import { sessionOf } from '../core/app-sessions';
@@ -101,6 +112,16 @@ import { DeskModeContext } from './desk-mode';
 import { Empty } from './desk/kit';
 import { AllApps } from './desk/AllApps';
 import { createRead } from './read';
+
+/** The dot on an App's icon while it runs, by tone. */
+const DOT: Record<Tone, string> = {
+  neutral: 'bg-neutral-strong',
+  accent: 'bg-primary',
+  info: 'bg-info',
+  success: 'bg-success',
+  warning: 'bg-warning',
+  danger: 'bg-danger',
+};
 
 function stateBadge(app: AppSummary): BadgeProps | undefined {
   if (app.live) return undefined;
@@ -415,6 +436,8 @@ function ListedApp(props: {
   themes: AppThemes;
   /** In a window of its own, whose title bar closes it. */
   framed?: boolean;
+  /** The page's bar closes it. */
+  bare?: boolean;
 }) {
   const page = ThemeScopeContext();
   const seen = onScreen();
@@ -430,7 +453,7 @@ function ListedApp(props: {
     <Detail
       app={props.app}
       actions={props.actions}
-      bare={props.framed}
+      bare={props.framed || props.bare}
       centered={props.framed}
       theme={() => props.themes.of(props.app().id)}
     />
@@ -537,6 +560,7 @@ export function Apps(props: {
     if (!request) return;
     untracked(() => {
       requestedAt = request.at;
+      under.set(null);
       ask(request);
       props.onRequest?.();
     });
@@ -554,6 +578,8 @@ export function Apps(props: {
       // A newer link: an App asked for while the list was still read does
       // not open once it is.
       wanted.set(null);
+      under.set(null);
+      replaced.set([]);
       nav.popToRoot();
       if (request.appId !== null) {
         const app = { appId: request.appId, slug: request.appId };
@@ -575,10 +601,71 @@ export function Apps(props: {
       props.onDetails?.();
     });
   });
-  const open = (app: AppSummary) => {
-    props.onPicked();
-    ask({ appId: app.id, slug: app.slug, route: '' });
+  /** The pages about an App that one was opened from, on a phone: Back leads
+   * to them, over the list again. */
+  const under = signal<{ title: string; pages: Route[] } | null>(null);
+  /** Pages put back: they show at once. */
+  const putBack = new WeakSet<Route>();
+  /** The pages an App takes the place of: they go at once. */
+  const replaced = signal<readonly Route[]>([]);
+  /** An App's details once more, under the App opened from them: what a swipe
+   * back uncovers until the page itself is there again. */
+  const pageBehind = (route: Route | undefined) =>
+    route?.name === 'app' ? (
+      <PageNavContext.Provider
+        value={{ canGoBack: () => true, back: () => undefined }}
+      >
+        {details(route)}
+      </PageNavContext.Provider>
+    ) : null;
+  const origin = (): DetailOrigin | null => {
+    const from = under();
+    return from
+      ? {
+          title: from.title,
+          page: () => pageBehind(from.pages.at(-1)),
+          back: () => {
+            under.set(null);
+            replaced.set([]);
+            for (const route of from.pages) putBack.add(route);
+            nav.setRoutes([
+              ...untracked(nav.routes).slice(0, 1),
+              ...from.pages,
+            ]);
+          },
+        }
+      : props.origin();
   };
+  const onPicked = () => {
+    under.set(null);
+    props.onPicked();
+  };
+  const open = (app: AppSummary) => {
+    const pages = deskPhone ? untracked(nav.routes).slice(1) : [];
+    onPicked();
+    const target = { appId: app.id, slug: app.slug, route: '' };
+    if (pages.length === 0) return ask(target);
+    const from = { title: app.name, pages };
+    under.set(from);
+    replaced.set(pages);
+    // Once the pages know that they do not slide, unless a link or another
+    // App came in between.
+    setTimeout(() => {
+      if (untracked(under) === from) ask(target);
+    }, 0);
+  };
+  const details = (route: Extract<Route, { name: 'app' }>) => (
+    <AppDetails
+      ctx={props.ctx}
+      appId={route.appId}
+      slug={route.slug}
+      onPart={(target) => nav.push({ name: 'appPart', ...target })}
+      onGone={() => nav.remove(route)}
+      onChanged={props.onChanged}
+      onOpen={open}
+      onTasks={() => show(targetOf(route), { name: 'tasks' })}
+    />
+  );
   const manage = (app: DetailsTarget & ManagePlace, leave: () => void) => {
     // Here too, not in the page alone: its file may still be on its way.
     props.ctx.showsAt(() => managePlace(app.appId, app.slug, app.section));
@@ -634,7 +721,7 @@ export function Apps(props: {
         ctx={props.ctx}
         open={show}
         browseApps={() => {
-          props.onPicked();
+          onPicked();
           nav.popToRoot();
           home.set(untracked(home) + 1);
         }}
@@ -643,58 +730,54 @@ export function Apps(props: {
   };
   return (
     <StackOriginContext.Provider value={props.pagesOrigin}>
-      <NavStack stack={nav}>
-        {(route) =>
-          route.name === 'executions' ? (
-            allRuns()
-          ) : route.name === 'app' ? (
-            <OnDesk
-              desk={() => manage(route, () => nav.remove(route))}
-              else={() => (
-                <AppDetails
-                  ctx={props.ctx}
-                  appId={route.appId}
-                  slug={route.slug}
-                  onPart={(target) => nav.push({ name: 'appPart', ...target })}
-                  onGone={() => nav.remove(route)}
-                  onChanged={props.onChanged}
-                  onOpen={open}
-                  onTasks={() => show(targetOf(route), { name: 'tasks' })}
-                />
-              )}
-            />
-          ) : route.name === 'appPart' ? (
-            <OnDesk
-              desk={() =>
-                manage({ ...route, section: route.part }, () =>
-                  nav.remove(route),
-                )
-              }
-              else={() => part(route)}
-            />
-          ) : route.name === 'tasks' ? (
-            tasks(targetOf(route), route.page)
-          ) : (
-            <DetailOriginContext.Provider value={props.origin}>
-              <AppList
-                ctx={props.ctx}
-                state={shared.state}
-                actions={shared.actions}
-                beside={props.beside}
-                selected={props.selected}
-                request={wanted}
-                home={home}
-                onAppShown={(shown) => appShown.set(shown)}
-                onPicked={props.onPicked}
-                details={show}
-                executions={executions}
-                askAgent={props.askAgent}
-                onChanged={props.onChanged}
+      <StillPagesContext.Provider
+        value={{
+          enters: (route) => putBack.has(route as Route),
+          leaves: (route) => replaced().some((page) => page === route),
+        }}
+      >
+        <NavStack stack={nav}>
+          {(route) =>
+            route.name === 'executions' ? (
+              allRuns()
+            ) : route.name === 'app' ? (
+              <OnDesk
+                desk={() => manage(route, () => nav.remove(route))}
+                else={() => details(route)}
               />
-            </DetailOriginContext.Provider>
-          )
-        }
-      </NavStack>
+            ) : route.name === 'appPart' ? (
+              <OnDesk
+                desk={() =>
+                  manage({ ...route, section: route.part }, () =>
+                    nav.remove(route),
+                  )
+                }
+                else={() => part(route)}
+              />
+            ) : route.name === 'tasks' ? (
+              tasks(targetOf(route), route.page)
+            ) : (
+              <DetailOriginContext.Provider value={origin}>
+                <AppList
+                  ctx={props.ctx}
+                  state={shared.state}
+                  actions={shared.actions}
+                  beside={props.beside}
+                  selected={props.selected}
+                  request={wanted}
+                  home={home}
+                  onAppShown={(shown) => appShown.set(shown)}
+                  onPicked={onPicked}
+                  details={show}
+                  executions={executions}
+                  askAgent={props.askAgent}
+                  onChanged={props.onChanged}
+                />
+              </DetailOriginContext.Provider>
+            )
+          }
+        </NavStack>
+      </StillPagesContext.Provider>
     </StackOriginContext.Provider>
   );
 }
@@ -875,6 +958,8 @@ function AppList(props: {
           return;
       }
       unreached.set(failure !== null);
+      // No App came of it: nothing leads back to where it was asked for.
+      if (failure === null && before === null) props.onPicked();
       // Said once, not at each read that fails.
       if (failure !== null && again) return;
       Toast.error(
@@ -1087,6 +1172,14 @@ function AppList(props: {
     }
   };
   const selectedApp = () => shown().find((one) => one.id === selected());
+  const cameFrom = DetailOriginContext();
+  /** Where the App shown was opened from, or the one still looked for: once
+   * none is found the list is what shows, and it was opened from nowhere. */
+  const origin = () => {
+    const at = props.request()?.at ?? 0;
+    const awaited = at > handled() || (at > settled() && looking());
+    return awaited || selectedApp() ? cameFrom() : null;
+  };
   effect(() => {
     const app = selectedApp();
     props.onAppShown(!!app && viewOf(state, app).startsWith('embedded:'));
@@ -1099,11 +1192,42 @@ function AppList(props: {
     return { path: appPath(app.slug, route), of: `app:${app.id}` };
   });
 
+  /** An open App's, in the bar of its page on a phone. */
+  const itemActions = (id: string) => {
+    // One that left the list runs on until it is closed.
+    const app = [...apps(), ...departed()].find((one) => one.id === id);
+    if (!app || !viewOf(state, app).startsWith('embedded:')) return undefined;
+    return (
+      <>
+        <IconButton
+          icon={IconRefresh}
+          label={t('apps.reload')}
+          onPress={() => void actions.reload(app)}
+        />
+        <IconButton
+          icon={IconX}
+          label={t('apps.close')}
+          onPress={() => void actions.close(app)}
+        />
+      </>
+    );
+  };
+
   const { appThemes } = props.ctx;
   const findButton = titleSearch();
   const tools = () => (
     <Row gap="xs">
       {findButton()}
+      {deskPhone ? phoneTools() : wideTools()}
+      <IconButton
+        icon={IconPlus}
+        label={t('apps.newApp')}
+        onPress={() => props.askAgent()}
+      />
+    </Row>
+  );
+  const wideTools = () => (
+    <>
       <IconButton
         icon={IconRefresh}
         label={t('apps.refresh')}
@@ -1130,12 +1254,27 @@ function AppList(props: {
         label={t('executions.title')}
         onPress={props.executions}
       />
-      <IconButton
-        icon={IconPlus}
-        label={t('apps.newApp')}
-        onPress={() => props.askAgent()}
-      />
-    </Row>
+    </>
+  );
+  /** On a phone the order is a pair of tabs over the grid, and the list is
+   * pulled to refresh it: the rest is in a menu. */
+  const phoneTools = () => (
+    <Menu
+      label={t('apps.more')}
+      icon={IconDots}
+      items={[
+        {
+          label: t('apps.refresh'),
+          icon: IconRefresh,
+          onSelect: () => void refresh(),
+        },
+        {
+          label: t('executions.title'),
+          icon: IconActivity,
+          onSelect: props.executions,
+        },
+      ]}
+    />
   );
   const notice = () =>
     // Whenever rows show: an App kept while it runs is one too.
@@ -1202,6 +1341,82 @@ function AppList(props: {
       askAgent={props.askAgent}
     />
   );
+  /** An icon has no line for what the server does: its menu says it first. */
+  const tileMenu = (
+    app: AppSummary,
+    session: AppSession | null,
+  ): readonly MenuEntry[] => {
+    const menu = rowActions(app, session).menu ?? [];
+    const server = serverText(session);
+    return server === undefined ? menu : [{ heading: server }, ...menu];
+  };
+  const tile = (app: () => AppSummary) => {
+    const session = () => sessionOf(sessions(), app().id);
+    const mark = () => status(session());
+    return (
+      <View class={app().status === 'archived' ? 'opacity-60' : ''}>
+        <StatusTile
+          label={app().name}
+          status={
+            [mark()?.label, serverText(session())].filter(Boolean).join(', ') ||
+            undefined
+          }
+          icon={picture(app())}
+          onPress={() => {
+            const now = untracked(app);
+            // Nothing of it runs yet: what there is to say is in its details.
+            if (!now.live && untracked(session) === null)
+              props.details({ appId: now.id, slug: now.slug });
+            else select(now.id);
+          }}
+          menu={tileMenu(app(), session())}
+        />
+        <If when={mark()}>
+          {(now) => (
+            <View class="pointer-events-none absolute -top-0.5 left-0 right-0 items-center">
+              <View class="w-15 items-end">
+                <View
+                  class={`size-3.5 rounded-full border-2 border-background ${DOT[now().tone ?? 'neutral']}`}
+                />
+              </View>
+            </View>
+          )}
+        </If>
+      </View>
+    );
+  };
+  /** A phone's list: the Apps as icons, by name or the last changed first. */
+  const tiles = () => {
+    const group = (title: string, apps: () => AppSummary[]) => (
+      <If when={apps().length > 0}>
+        <Stack gap="md" align="stretch">
+          <CountedLabel title={title} count={apps().length} />
+          <IconTileGrid>
+            <Each of={apps()} key={(app) => app.id}>
+              {tile}
+            </Each>
+          </IconTileGrid>
+        </Stack>
+      </If>
+    );
+    const archived = (app: AppSummary) => app.status === 'archived';
+    return (
+      <Stack gap="xl" align="stretch">
+        <Tabs
+          label={t('apps.order')}
+          fullWidth
+          items={[
+            { id: 'name', label: t('apps.alphabet') },
+            { id: 'recent', label: t('apps.recent') },
+          ]}
+          value={order()}
+          onChange={(id) => order.set(id as AppOrder)}
+        />
+        {group(t('apps.title'), () => shown().filter((app) => !archived(app)))}
+        {group(t('apps.archived'), () => shown().filter(archived))}
+      </Stack>
+    );
+  };
   /** In a window of its own: one App, or all of them. */
   const framed = () => {
     const what = () =>
@@ -1241,39 +1456,59 @@ function AppList(props: {
         // With an App beside the sections, no App has the whole window.
         value={(id) => (beside.shown() ? null : appThemes.of(id))}
       >
-        <ListDetailPage
-          title={t('apps.title')}
-          actions={tools()}
-          search={{
-            value: query(),
-            onChange: (value) => query.set(value),
-            label: t('apps.search'),
-          }}
-          items={shown()}
-          getKey={(app) => app.id}
-          group={heading}
-          loading={loading()}
-          notice={notice()}
-          selectedKey={selected()}
-          onSelect={select}
-          empty={empty()}
-          renderItem={(app) => {
-            const session = sessionOf(sessions(), app.id);
-            return {
-              title: app.name,
-              description: serverText(session),
-              avatar: { ...picture(app), shape: 'tile' },
-              status: status(session),
-              badge: stateBadge(app),
-              ...rowActions(app, session),
-            };
-          }}
-          detailTitle={(app) => app.name}
-          detailScroll={false}
-          renderDetail={(app) => (
-            <ListedApp app={app} actions={actions} themes={appThemes} />
-          )}
-        />
+        <ListBodyContext.Provider
+          value={
+            deskPhone
+              ? {
+                  rows: tiles,
+                  onRefresh: refresh,
+                  itemActions,
+                  acrossFold: true,
+                }
+              : null
+          }
+        >
+          <DetailOriginContext.Provider value={origin}>
+            <ListDetailPage
+              title={t('apps.title')}
+              actions={tools()}
+              search={{
+                value: query(),
+                onChange: (value) => query.set(value),
+                label: t('apps.search'),
+              }}
+              items={shown()}
+              getKey={(app) => app.id}
+              group={heading}
+              loading={loading()}
+              notice={notice()}
+              selectedKey={selected()}
+              onSelect={select}
+              empty={empty()}
+              renderItem={(app) => {
+                const session = sessionOf(sessions(), app.id);
+                return {
+                  title: app.name,
+                  description: serverText(session),
+                  avatar: { ...picture(app), shape: 'tile' },
+                  status: status(session),
+                  badge: stateBadge(app),
+                  ...rowActions(app, session),
+                };
+              }}
+              detailTitle={(app) => app.name}
+              detailScroll={false}
+              renderDetail={(app) => (
+                <ListedApp
+                  app={app}
+                  actions={actions}
+                  themes={appThemes}
+                  bare={deskPhone}
+                />
+              )}
+            />
+          </DetailOriginContext.Provider>
+        </ListBodyContext.Provider>
       </DetailThemeContext.Provider>
     </If>
   );

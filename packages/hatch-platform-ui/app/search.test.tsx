@@ -97,7 +97,7 @@ const start = async (
   });
   // A wide browser window has a menu bar, the others the sidebar or tabs.
   await shown.waitUntil(
-    () => shown.shows('label:Desk') || shown.shows('text:Desk'),
+    () => shown.shows('label:/^(Desk|Home)$/') || shown.shows('text:Desk'),
   );
   return shown;
 };

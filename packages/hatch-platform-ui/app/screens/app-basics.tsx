@@ -16,6 +16,7 @@ import {
   Text,
   Toast,
 } from '@hatch/ui';
+import { deskPhone } from '@hatch/ui/surfaces';
 import {
   MAX_APP_PICTURE_BYTES,
   SLUG_MAX_LENGTH,
@@ -184,7 +185,7 @@ export function AppIcon(props: {
     });
   return (
     <Section title={t('appDetails.icon.title')}>
-      <Row gap="md" align="center">
+      <Row gap="md" align={deskPhone ? 'start' : 'center'}>
         <Avatar
           name={app().name}
           src={props.icon() ?? undefined}
@@ -209,7 +210,7 @@ export function AppIcon(props: {
             <If when={app().iconPath}>
               <Button
                 label={t('appDetails.icon.remove')}
-                kind="subtle"
+                kind={deskPhone ? 'default' : 'subtle'}
                 loading={managed.busy() === 'icon:remove'}
                 disabled={managed.busy() !== null}
                 onPress={() => void remove()}

@@ -9,12 +9,13 @@
  * The host keeps the instances and their sessions; this engine never sees
  * a token. Once the host switches, it stops this engine.
  */
-import { cleanup } from 'nsh';
+import { Text as BaseText, View, cleanup } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
   Button,
   Card,
+  Each,
   IconExternalLink,
   IconLogin,
   IconPlus,
@@ -33,6 +34,7 @@ import {
   createNavStack,
   signal,
 } from '@hatch/ui';
+import { deskPhone, PhonePageContext } from '@hatch/ui/surfaces';
 import { instanceLabel, typedAddress } from '../core/instances';
 import type { HostApi, HostInstances } from '../host/api';
 import type {
@@ -45,6 +47,7 @@ import { createInstanceList } from './instances-state';
 import type { InstanceList } from './instances-state';
 import { createSignIn } from './sign-in-state';
 import type { Note } from './sign-in-state';
+import { Wordmark } from './Wordmark';
 
 type Route =
   | { name: 'list' }
@@ -338,6 +341,61 @@ function InstanceList(props: {
   );
 }
 
+/** The top of the pages that connect a phone to an instance: what Hatch is,
+ * and where in its three steps the user is. */
+function Welcome(props: { step: number }) {
+  const steps = [
+    () => t('instances.step.address'),
+    () => t('instances.step.approve'),
+    () => t('instances.step.done'),
+  ];
+  return (
+    <View class="gap-6 px-1 pt-6">
+      <Wordmark />
+      <View class="gap-2.5">
+        <BaseText
+          // oxlint-disable-next-line jsx-a11y/aria-role -- NSH's role for headings.
+          role="header"
+          accessibilityLevel={1}
+          maxFontSizeMultiplier={1.6}
+          class="text-ios-large-title font-heading text-foreground"
+        >
+          {t('instances.welcome.title')}
+        </BaseText>
+        <BaseText class="text-body-lg font-body text-muted-foreground">
+          {t('instances.welcome.lead')}
+        </BaseText>
+      </View>
+      <View class="gap-2.5">
+        <Each of={steps}>
+          {(step, index) => {
+            const now = () => index() === props.step;
+            return (
+              <View class="flex-row items-center gap-3">
+                <View
+                  class={`size-6 items-center justify-center rounded-full ${now() ? 'bg-primary' : 'bg-surface-hover'}`}
+                >
+                  <BaseText
+                    maxFontSizeMultiplier={1.2}
+                    class={`text-ios-caption font-label ${now() ? 'text-primary-foreground' : 'text-muted-foreground'}`}
+                  >
+                    {String(index() + 1)}
+                  </BaseText>
+                </View>
+                <BaseText
+                  class={`min-w-0 flex-1 text-control ${now() ? 'font-label text-foreground' : 'font-body text-muted-foreground'}`}
+                >
+                  {step()()}
+                </BaseText>
+              </View>
+            );
+          }}
+        </Each>
+      </View>
+    </View>
+  );
+}
+
 function AddInstance(props: {
   instances: HostInstances;
   onAdded: (instance: SavedInstance) => void;
@@ -416,46 +474,57 @@ function AddInstance(props: {
   };
 
   return (
-    <Page title={t('instances.addTitle')} width="narrow">
-      <Stack gap="lg" align="stretch">
-        <Text tone="muted">{t('instances.addDescription')}</Text>
-        <TextField
-          label={t('instances.address')}
-          kind="url"
-          placeholder="https://hatch.example.com"
-          value={address()}
-          onChange={(value) => {
-            address.set(value);
-            invalid.set(null);
-          }}
-          onSubmit={() => void submit()}
-          error={
-            invalid() === 'insecure'
-              ? t('instances.insecureAddress')
-              : invalid() === 'invalid'
-                ? t('instances.invalidAddress')
-                : undefined
-          }
-          disabled={checking()}
-        />
-        <If when={problem()}>
-          {(shown) => (
-            <Problem
-              title={shown().title}
-              body={shown().body}
-              hint={shown().hint}
-            />
+    <PhonePageContext.Provider value={{ plain: true }}>
+      <Page
+        title={t('instances.addTitle')}
+        width="narrow"
+        hideTitle={deskPhone}
+      >
+        <Stack gap={deskPhone ? 'xl' : 'lg'} align="stretch">
+          {deskPhone ? (
+            <Welcome step={0} />
+          ) : (
+            <Text tone="muted">{t('instances.addDescription')}</Text>
           )}
-        </If>
-        <Button
-          label={t('instances.continue')}
-          kind="primary"
-          loading={checking()}
-          disabled={address().trim() === ''}
-          onPress={() => void submit()}
-        />
-      </Stack>
-    </Page>
+          <TextField
+            label={t('instances.address')}
+            kind="url"
+            placeholder="https://hatch.example.com"
+            value={address()}
+            onChange={(value) => {
+              address.set(value);
+              invalid.set(null);
+            }}
+            onSubmit={() => void submit()}
+            error={
+              invalid() === 'insecure'
+                ? t('instances.insecureAddress')
+                : invalid() === 'invalid'
+                  ? t('instances.invalidAddress')
+                  : undefined
+            }
+            disabled={checking()}
+          />
+          <If when={problem()}>
+            {(shown) => (
+              <Problem
+                title={shown().title}
+                body={shown().body}
+                hint={shown().hint}
+              />
+            )}
+          </If>
+          <Button
+            label={t('instances.continue')}
+            kind="primary"
+            size={deskPhone ? 'lg' : undefined}
+            loading={checking()}
+            disabled={address().trim() === ''}
+            onPress={() => void submit()}
+          />
+        </Stack>
+      </Page>
+    </PhonePageContext.Provider>
   );
 }
 
@@ -500,73 +569,91 @@ export function SignIn(props: {
   };
 
   return (
-    <Page title={props.title ?? t('instances.signInTitle')} width="narrow">
-      <Stack gap="lg" align="stretch">
-        <Stack gap="xs">
-          <Text size="lg" weight="strong">
-            {label}
-          </Text>
-          <Text tone="muted">{t('instances.signInDescription')}</Text>
-        </Stack>
-        <If
-          when={
-            phase().kind === 'idle' &&
-            note() === null &&
-            props.saved()?.expired === true
-          }
-        >
-          <Problem
-            title={t('instances.sessionEndedTitle')}
-            body={t('instances.sessionEndedBody', { instance: label })}
-          />
-        </If>
-        <If when={note()}>
-          {(shown) => <Problem title={shown().title} body={shown().body} />}
-        </If>
-        <If when={waiting()}>
-          {(attempt) => (
-            <Card title={t('instances.codeTitle')} padding="md">
-              <Stack gap="md" align="stretch">
-                <Text size="lg" weight="bold" mono selectable>
-                  {attempt().userCode}
-                </Text>
-                <Text size="sm" tone="muted">
-                  {t('instances.codeDescription')}
-                </Text>
-                <Button
-                  label={t('instances.reopen')}
-                  icon={IconExternalLink}
-                  onPress={() => openPage(attempt())}
-                />
-                <Button label={t('instances.cancel')} onPress={cancel} />
-              </Stack>
-            </Card>
-          )}
-        </If>
-        <If when={phase().kind === 'signedIn'}>
-          <Stack gap="sm" align="stretch">
-            <Text weight="strong">
-              {t('instances.signedIn', { instance: label })}
+    <PhonePageContext.Provider value={{ plain: true }}>
+      <Page
+        title={props.title ?? t('instances.signInTitle')}
+        width="narrow"
+        hideTitle={deskPhone && props.title === undefined}
+      >
+        <Stack gap="lg" align="stretch">
+          {deskPhone && props.title === undefined ? (
+            <Welcome step={phase().kind === 'signedIn' ? 2 : 1} />
+          ) : null}
+          <Stack gap="xs">
+            <Text size="lg" weight="strong">
+              {label}
             </Text>
-            <Skeleton />
+            <Text tone="muted">{t('instances.signInDescription')}</Text>
           </Stack>
-        </If>
-        <If when={phase().kind === 'idle' || phase().kind === 'starting'}>
-          <Button
-            label={t('instances.signInWithBrowser')}
-            kind="primary"
-            icon={IconLogin}
-            loading={phase().kind === 'starting'}
-            onPress={() => void begin()}
-          />
-        </If>
-        <If when={phase().kind === 'idle' && note() !== null}>
-          <Text size="sm" tone="muted">
-            {t('instances.tryAgain')}
-          </Text>
-        </If>
-      </Stack>
-    </Page>
+          <If
+            when={
+              phase().kind === 'idle' &&
+              note() === null &&
+              props.saved()?.expired === true
+            }
+          >
+            <Problem
+              title={t('instances.sessionEndedTitle')}
+              body={t('instances.sessionEndedBody', { instance: label })}
+            />
+          </If>
+          <If when={note()}>
+            {(shown) => <Problem title={shown().title} body={shown().body} />}
+          </If>
+          <If when={waiting()}>
+            {(attempt) => (
+              <Card title={t('instances.codeTitle')} padding="md">
+                <Stack gap="md" align="stretch">
+                  {deskPhone ? (
+                    <View selectable>
+                      <BaseText class="text-ios-large-title font-mono font-label tracking-widest text-foreground">
+                        {attempt().userCode}
+                      </BaseText>
+                    </View>
+                  ) : (
+                    <Text size="lg" weight="bold" mono selectable>
+                      {attempt().userCode}
+                    </Text>
+                  )}
+                  <Text size="sm" tone="muted">
+                    {t('instances.codeDescription')}
+                  </Text>
+                  <Button
+                    label={t('instances.reopen')}
+                    icon={IconExternalLink}
+                    onPress={() => openPage(attempt())}
+                  />
+                  <Button label={t('instances.cancel')} onPress={cancel} />
+                </Stack>
+              </Card>
+            )}
+          </If>
+          <If when={phase().kind === 'signedIn'}>
+            <Stack gap="sm" align="stretch">
+              <Text weight="strong">
+                {t('instances.signedIn', { instance: label })}
+              </Text>
+              <Skeleton />
+            </Stack>
+          </If>
+          <If when={phase().kind === 'idle' || phase().kind === 'starting'}>
+            <Button
+              label={t('instances.signInWithBrowser')}
+              kind="primary"
+              size={deskPhone ? 'lg' : undefined}
+              icon={IconLogin}
+              loading={phase().kind === 'starting'}
+              onPress={() => void begin()}
+            />
+          </If>
+          <If when={phase().kind === 'idle' && note() !== null}>
+            <Text size="sm" tone="muted">
+              {t('instances.tryAgain')}
+            </Text>
+          </If>
+        </Stack>
+      </Page>
+    </PhonePageContext.Provider>
   );
 }
 

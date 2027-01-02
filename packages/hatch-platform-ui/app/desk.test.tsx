@@ -476,6 +476,121 @@ test('stops native widgets a moment after the Desk leaves the screen', async () 
   await app.waitUntil(() => widgetOpens(app).length === 2);
 });
 
+test("leads to all widgets from a phone's dashboard with one, and puts the pins beside them on an iPad held sideways", async () => {
+  const { network } = instance({ one: true });
+  const phone = await openDesk({
+    network,
+    host: host(),
+    platform: 'ios',
+    width: 390,
+    height: 844,
+  });
+  await phone.press('text:All widgets');
+  await phone.press('text:One at a time');
+  await phone.waitFor('text:All widgets');
+  for (const [width, height, beside] of [
+    [1194, 834, true],
+    [834, 1194, false],
+  ] as const) {
+    const pad = await openDesk({
+      network: instance().network,
+      host: host(),
+      platform: 'ios',
+      width,
+      height,
+    });
+    await pad.waitFor('text:All widgets');
+    const pin = pad.layout('text:Garden beds >> nth=1')!;
+    expect(pin.y < pad.layout('text:All widgets')!.y).toBe(beside);
+  }
+});
+
+test('keeps native widgets running on a phone under an App opened from Home', async () => {
+  const { network } = instance();
+  const app = await openDesk({
+    network,
+    host: host(),
+    clock: {},
+    platform: 'ios',
+    width: 390,
+    height: 844,
+  });
+  await app.waitUntil(() => widgetOpens(app).length === 1);
+  await app.press('text:Garden beds');
+  await app.waitUntil(() => calls(app, 'apps.open').length === 2);
+  await app.clock?.runFor(5000);
+  // A widget the App covers leads nowhere.
+  await app.host.send('hatch.host.apps.navigate', {
+    sessionId: 'w1',
+    slug: 'seed-swap',
+    route: '',
+  });
+  await app.clock?.runFor(1000);
+  expect(calls(app, 'apps.open')).toHaveLength(2);
+  // Back uncovers them as they were.
+  await app.press('label:Back >> nth=0');
+  await app.clock?.runFor(3000);
+  expect(widgetOpens(app)).toHaveLength(1);
+  // In the view they were in, also once the dashboard was read again.
+  expect(
+    calls(app, 'apps.attach').filter(
+      (call) => (call.data as { sessionId: string }).sessionId === 'w1',
+    ),
+  ).toHaveLength(1);
+  expect(calls(app, 'apps.close')).toEqual([]);
+  // In another section they stop as ever.
+  await app.press('label:Agent');
+  await app.clock?.runFor(1600);
+  expect(calls(app, 'apps.close').map((call) => call.data)).toEqual([
+    { sessionId: 'w1' },
+  ]);
+});
+
+test("puts the widgets and the pins on either side of a phone's fold, and keeps both as it folds", async () => {
+  for (const right of [84, 0]) {
+    const { network } = instance();
+    const app = await open('./main.tsx', {
+      platform: 'ios',
+      width: 466,
+      height: 678,
+      // The insets of an iPhone Duo; none, as before they are known.
+      safeArea: { right, bottom: 34 },
+      network,
+      host: host([...ALL, 'window']),
+    });
+    await app.waitUntil(() => widgetOpens(app).length === 1);
+    const view = () => {
+      const [attach] = calls(app, 'apps.attach');
+      return app.layout(`id:${(attach.data as { viewId: string }).viewId}`)!;
+    };
+    const pin = () => app.layout('text:Garden beds')!;
+    await app.waitUntil(
+      () => calls(app, 'apps.attach').length === 1 && view() !== null,
+    );
+    expect(pin().y).toBeGreaterThan(view().y + view().height);
+    await app.setViewport(951, 669);
+    await app.host.send('hatch.host.window.changed', {
+      folds: [
+        {
+          orientation: 'vertical',
+          bounds: { x: 455.5, y: 0, width: 40, height: 669 },
+          state: 'flat',
+          occludes: false,
+        },
+      ],
+    });
+    await app.waitUntil(() => pin().x > 495);
+    expect(pin().y).toBeLessThan(view().y);
+    expect(view().x + view().width).toBeLessThanOrEqual(455.5);
+    await app.host.send('hatch.host.window.changed', { folds: [] });
+    await app.setViewport(466, 678);
+    await app.waitUntil(() => pin().x < 466);
+    // The widget ran on, in the view it was in.
+    expect(widgetOpens(app)).toHaveLength(1);
+    expect(calls(app, 'apps.attach')).toHaveLength(1);
+  }
+});
+
 test("stops native widgets while an App's details cover the Desk, and runs them again on the way back", async () => {
   const { network } = instance();
   const app = await openDesk({ network, host: host(), clock: {} });
@@ -717,8 +832,8 @@ test('runs no native widget on a host without widgets', async () => {
 test('gives native widgets the units of the width on show', async () => {
   for (const [platform, width, units] of [
     ['ios', 390, { w: 4, h: 2 }],
-    // A tablet's pane beside its sidebar.
-    ['ios', 1024, { w: 5, h: 3 }],
+    // A tablet's, in a column of their own beside the pinned Apps.
+    ['ios', 1024, { w: 4, h: 2 }],
     ['macos', 1400, { w: 6, h: 3 }],
     // The column beside the widgets comes once they keep their desktop
     // layout with it: not here yet, and there from the next width on.
@@ -1250,8 +1365,7 @@ test('shows a widget a page on a phone in a browser, and all when asked', async 
   await again.press('label:One at a time');
   await again.waitFor('label:All widgets');
 
-  // A native client's phone has them in one column.
+  // The phone apps show them so too.
   const native = await openDesk({ ...phone, platform: 'ios', host: host() });
-  expect(native.shows('label:All widgets')).toBe(false);
-  expect(native.shows('label:Greenhouse')).toBe(true);
+  await native.waitFor('label:All widgets');
 });

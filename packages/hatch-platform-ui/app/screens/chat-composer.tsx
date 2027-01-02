@@ -26,6 +26,7 @@ import type { Ctx } from './context';
 import { DeskModeContext } from './desk-mode';
 import { waits } from './uploads-state';
 import type { Upload } from './uploads-state';
+import { ComposerToolsContext } from '@hatch/ui/surfaces';
 
 /** The web has the model beside the send button, the clients beside the
  * attachments. */
@@ -187,7 +188,7 @@ export function ChatComposer(props: {
       onPasteFiles={platform.desktop ? (files) => take(chat, files) : undefined}
       disabled={props.disabled}
       tools={
-        <>
+        <ComposerToolsContext.Provider value>
           <Menu
             label={t('chat.attach')}
             icon={IconPaperclip}
@@ -198,9 +199,15 @@ export function ChatComposer(props: {
             }))}
           />
           {WEB ? null : <ModelMenu ctx={props.ctx} chat={chat} />}
-        </>
+        </ComposerToolsContext.Provider>
       }
-      endTools={WEB ? <ModelMenu ctx={props.ctx} chat={chat} /> : undefined}
+      endTools={
+        WEB ? (
+          <ComposerToolsContext.Provider value>
+            <ModelMenu ctx={props.ctx} chat={chat} />
+          </ComposerToolsContext.Provider>
+        ) : undefined
+      }
       onSend={(text: string, mentions: ComposerMention[]) =>
         send(text, mentions)
       }

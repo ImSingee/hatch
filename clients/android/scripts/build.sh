@@ -37,12 +37,13 @@ if [ "${1:-}" != build ]; then
   node "$native/scripts/fetch-nsh-sdk.mjs" android
   node "$native/scripts/fetch-nsh-sdk.mjs" cli
 
-  # The built-in platform UI: its bytecode and the grant it runs under, in
-  # the asset folder the app loads it from.
+  # The built-in platform UI: its bytecode, the grant it runs under and its
+  # fonts, in the asset folder the app loads it from.
   (cd "$repo" && pnpm --silent exec tsx clients/android/scripts/build-platform-ui.ts \
     "$android/build/assets/platform-ui")
 
-  # The open source notices of what the app bundles: the NSH engine. (The
+  # The open source notices of what the app bundles: the NSH engine and the
+  # platform UI's font. (The
   # platform UI and the host are Hatch's own code, under its own license.)
   mkdir -p "$android/build/assets/notices"
   {
@@ -51,6 +52,12 @@ if [ "${1:-}" != build ]; then
     echo
     cat "$native/cli/nsh/LICENSE-APACHE"
   } > "$android/build/assets/notices/nativeshell.txt"
+  {
+    echo "Nunito"
+    echo "https://github.com/googlefonts/nunito"
+    echo
+    cat "$repo/node_modules/@expo-google-fonts/nunito/LICENSE_FONT"
+  } > "$android/build/assets/notices/nunito.txt"
 fi
 [ "${1:-}" = prepare ] && exit 0
 

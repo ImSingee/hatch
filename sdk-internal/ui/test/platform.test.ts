@@ -16,6 +16,7 @@ import {
   platformTheme,
   resolvePlatform,
 } from '../src/core/platform.ts';
+import { DESK_ON_PHONES } from '../src/core/desk-phone.ts';
 import { buildAppTheme } from '../theme/build.ts';
 
 describe('the platform an App runs on', () => {
@@ -274,5 +275,11 @@ describe('desktop looks on their selections and materials', () => {
         .map(([pair]) => `${name}: ${pair}`);
     });
     expect(failing).toEqual([]);
+  });
+});
+
+describe("the Desk's design on a phone", () => {
+  it("is off in the library, so Apps keep their platform's look", () => {
+    expect(DESK_ON_PHONES).toBe(false);
   });
 });

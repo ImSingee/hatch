@@ -11,6 +11,7 @@
 import {
   Scroll,
   Storage,
+  Text as BaseText,
   View,
   cleanup,
   effect,
@@ -18,8 +19,10 @@ import {
   locale,
   platform,
   untracked,
+  windowSize,
 } from 'nsh';
 import type { JSX } from 'nsh';
+import { Button as BaseButton } from 'nsh/base';
 import { t } from 'nsh/i18n';
 import {
   Button,
@@ -64,9 +67,24 @@ import {
   memo,
   onScreen,
   signal,
+  Avatar,
+  IconChevronRight,
 } from '@hatch/ui';
-import { ThemeScope, currentPane, nameWindow } from '@hatch/ui/surfaces';
-import type { MenuEntry } from '@hatch/ui';
+import {
+  AddIconTile,
+  ThemeScope,
+  currentPane,
+  SIDEBAR_WIDTH,
+  SectionsContext,
+  deskPhone,
+  nameWindow,
+  Glyph,
+  PhonePageContext,
+  RowMenu,
+  splitAtFold,
+} from '@hatch/ui/surfaces';
+import type { PhonePage } from '@hatch/ui/surfaces';
+import type { MenuEntry, IconTileIcon } from '@hatch/ui';
 import type { AppSummary, AppTarget } from '../core/apps';
 import { managePlace } from '../core/links';
 import type { TasksPage } from '../core/links';
@@ -151,6 +169,33 @@ const EDITED_EDGE = 14;
  * (`breakpointOf`), and some to spare. React waits for 1920, with a column
  * for each. */
 const COLUMN_FROM = 1680;
+
+/** The room between the widgets and the pins over a fold, and the narrowest
+ * either may be. */
+const FOLD_GAP = 16;
+const FOLD_MIN = 320;
+/** Between the two without a fold, and the page's own edge. */
+const HALVES_GAP = 20;
+const PAGE_EDGE = 20;
+/** What is above and under the widgets of an open fold, whose dots are at the
+ * display's end. */
+const AROUND_WIDGETS = 210;
+
+/** How long another width must last before the widgets are laid out anew. */
+const SETTLE_MS = 400;
+
+/** One thing to do later: the last one asked for. */
+function latest() {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => clearTimeout(timer);
+  return {
+    stop,
+    after(ms: number, run: () => void) {
+      stop();
+      timer = setTimeout(run, ms);
+    },
+  };
+}
 
 /** The greeting for the hour, as the Mobile home has it. */
 function greeting(hour: number): string {
@@ -286,6 +331,62 @@ function HostedWidget(props: { desk: DeskState; widget: DeskWidget }) {
 
 /** One widget's card: its name, its App, and what it shows. The card is
  * made for a placement and the way its App draws it; names follow reads. */
+/** A widget's head on a phone: its App's icon, its name, and the App it is
+ * from, which a press anywhere on it opens. Holding it offers a refresh of
+ * this widget alone. */
+function PhoneWidgetHead(props: {
+  name: string;
+  app: string;
+  icon: IconTileIcon;
+  refresh: (() => void) | null;
+  open: () => void;
+}) {
+  return (
+    <RowMenu
+      entries={[
+        {
+          label: t('desk.widget.open', { app: props.app }),
+          icon: IconExternalLink,
+          onSelect: props.open,
+        },
+        {
+          label: t('desk.widget.refresh', { name: props.name }),
+          icon: IconRefresh,
+          disabled: props.refresh === null,
+          onSelect: () => props.refresh?.(),
+        },
+      ]}
+    >
+      <BaseButton
+        class="min-h-9 flex-row items-center gap-2.5 self-stretch rounded-(--radius-sm) px-1.5 active:opacity-60"
+        accessibilityLabel={t('desk.widget.open', { app: props.app })}
+        onPress={() => props.open()}
+      >
+        <Avatar
+          name={props.icon.name}
+          src={props.icon.src}
+          colorKey={props.icon.colorKey}
+          shape="tile"
+          size="sm"
+          decorative
+        />
+        <BaseText
+          // oxlint-disable-next-line jsx-a11y/aria-role -- NSH's role for headings.
+          role="header"
+          accessibilityLevel={2}
+          class="min-w-0 flex-1 truncate text-control font-heading text-foreground"
+        >
+          {props.name}
+        </BaseText>
+        <BaseText class="min-w-0 max-w-[45%] truncate text-ios-footnote font-label text-muted-foreground">
+          {props.app}
+        </BaseText>
+        <Glyph icon={IconChevronRight} size="sm" color="muted-foreground" />
+      </BaseButton>
+    </RowMenu>
+  );
+}
+
 function WidgetCard(props: {
   desk: DeskState;
   ctx: Ctx;
@@ -381,6 +482,21 @@ function WidgetCard(props: {
         >
           {content()}
         </WidgetPanel>
+      ) : deskPhone ? (
+        <Card padding="sm" gap="sm">
+          <PhoneWidgetHead
+            name={name()}
+            app={appName()}
+            icon={{
+              name: appName(),
+              src: (iconPath() && desk.icons()[iconPath()!]) || undefined,
+              colorKey: widget.appId,
+            }}
+            refresh={state().supported && !state().busy ? refresh : null}
+            open={open}
+          />
+          {content()}
+        </Card>
       ) : (
         <Card
           title={name()}
@@ -490,13 +606,15 @@ function Pins(props: {
   );
   return (
     <Section
-      title={t('desk.pins.title')}
+      title={deskPhone ? t('apps.title') : t('desk.pins.title')}
       actions={
-        <IconButton
-          icon={IconPlus}
-          label={t('desk.pins.add')}
-          onPress={() => adding.set(true)}
-        />
+        deskPhone ? undefined : (
+          <IconButton
+            icon={IconPlus}
+            label={t('desk.pins.add')}
+            onPress={() => adding.set(true)}
+          />
+        )
       }
     >
       {desk.pinsFailed() && desk.pins() === null ? (
@@ -511,7 +629,7 @@ function Pins(props: {
         />
       ) : desk.pins() === null ? (
         <Skeleton lines={2} />
-      ) : (desk.pins() ?? []).length === 0 ? (
+      ) : (desk.pins() ?? []).length === 0 && !deskPhone ? (
         <EmptyState
           icon={IconPin}
           title={t('desk.pins.emptyTitle')}
@@ -596,6 +714,13 @@ function Pins(props: {
                   );
                 }}
               </Each>
+              {deskPhone ? (
+                <AddIconTile
+                  label={t('desk.pins.addShort')}
+                  name={t('desk.pins.add')}
+                  onPress={() => adding.set(true)}
+                />
+              ) : null}
             </IconTileGrid>
           )}
         </MovableTiles>
@@ -659,6 +784,10 @@ export function Desk(props: {
   pins: PinsState;
   /** Whether the Desk itself shows, with no page over it. */
   onHome?: (home: boolean) => void;
+  /** Told once how to ask whether a session is one of the Desk's widgets. */
+  onWidgets?: (holds: (sessionId: string) => boolean) => void;
+  /** On a phone: the App shown was opened from here. */
+  beneath?: () => boolean;
   openApp: (target: AppTarget) => void;
   /** Shows the tasks of the App `app` (its id or slug), or a page about
    * them, in Apps. */
@@ -693,6 +822,7 @@ export function Desk(props: {
   // The Desk and its Dashboards page show the same list.
   const desk = createDesk(props.ctx, props.pins);
   cleanup(() => desk.dispose());
+  props.onWidgets?.(desk.widgets.holds);
   props.ctx.holdsUnsaved(desk.anyUnsaved);
   cleanup(props.onChanged(desk.changed));
   /** The dashboard asked for, until the Desk's home shows it. One it does
@@ -813,6 +943,7 @@ export function Desk(props: {
             }}
             wanted={wanted}
             onWanted={() => wanted.set(null)}
+            beneath={() => props.beneath?.() === true}
           />
         )
       }
@@ -871,6 +1002,7 @@ function DeskHome(props: {
   /** A dashboard to show, from a link. */
   wanted: () => string | null;
   onWanted: () => void;
+  beneath: () => boolean;
 }) {
   const { ctx, desk } = props;
   const dialogs = createDashboardDialogs(desk);
@@ -900,16 +1032,26 @@ function DeskHome(props: {
   /** Widgets run while this holds: it turns off a moment after the Desk
    * leaves the screen. */
   const awake = signal(untracked(visible));
+  /** Under an App opened from it, where Back uncovers it: its widgets run on. */
+  const beneath = () =>
+    props.beneath() && !ctx.host.covered() && lifecycle() !== 'background';
+  let away = !untracked(awake);
   let sleep: ReturnType<typeof setTimeout> | undefined;
   effect(() => {
     clearTimeout(sleep);
     if (visible()) {
-      if (!untracked(awake)) {
-        awake.set(true);
-        // Back on screen: what changed elsewhere meanwhile shows.
-        void desk.refresh();
-      }
-    } else sleep = setTimeout(() => awake.set(false), OFF_SCREEN_STOP_MS);
+      awake.set(true);
+      // Back on screen: what changed elsewhere meanwhile shows.
+      if (away) void desk.refresh();
+      away = false;
+      return;
+    }
+    const runsOn = beneath();
+    if (runsOn) awake.set(true);
+    sleep = setTimeout(() => {
+      away = true;
+      awake.set(runsOn);
+    }, OFF_SCREEN_STOP_MS);
   });
   cleanup(() => clearTimeout(sleep));
   void desk.refresh();
@@ -917,6 +1059,22 @@ function DeskHome(props: {
   /** The grid's width, once laid out: the breakpoint follows the pane. */
   const width = signal(0);
   const breakpoint = memo(() => breakpointOf(width()));
+  const settling = latest();
+  /** The grid is `next` wide. On a phone another layout waits until that
+   * lasts: as a display unfolds, the window grows before its insets and its
+   * fold are known, and a layout for the widths in between would start every
+   * widget again. */
+  const laidOut = (next: number) => {
+    settling.stop();
+    // Off screen the pane may be laid out at no width: the grid keeps the
+    // last, so leaving the Desk does not stop widgets at once.
+    if (next <= 0) return;
+    const now = untracked(width);
+    if (deskPhone && now > 0 && breakpointOf(next) !== breakpointOf(now))
+      settling.after(SETTLE_MS, () => width.set(next));
+    else width.set(next);
+  };
+  cleanup(settling.stop);
   const shown = memo(() => {
     const current = desk.current();
     const read = desk.detail();
@@ -1122,6 +1280,36 @@ function DeskHome(props: {
       0,
       desk.dashboards().findIndex((entry) => entry.id === desk.current()?.id),
     );
+  /** The dashboards and what changes them. */
+  const dashboardItems = (): MenuEntry[] => [
+    ...desk.dashboards().map((entry) => ({
+      label: entry.name || t('desk.untitled'),
+      checked: entry.id === desk.current()?.id,
+      onSelect: () => desk.select(entry.id),
+    })),
+    'separator' as const,
+    {
+      label: t('dashboardEditor.edit'),
+      icon: IconPencil,
+      disabled: shown() === null,
+      onSelect: () => edit(false),
+    },
+    { label: t('dashboards.new'), icon: IconPlus, onSelect: make },
+    {
+      label: t('dashboards.manage'),
+      icon: IconSettings,
+      onSelect: props.manage,
+    },
+  ];
+  /** On a phone the dashboard's name is under its widgets, not by the title. */
+  const dashboardName = () => (
+    <Menu
+      label={desk.current()?.name || t('desk.untitled')}
+      trigger="button"
+      quiet
+      items={dashboardItems()}
+    />
+  );
   const today = () =>
     new Intl.DateTimeFormat(locale(), {
       weekday: 'long',
@@ -1183,11 +1371,35 @@ function DeskHome(props: {
         : Storage.removeItem(IN_COLUMN_KEY)
     ).catch(() => undefined);
   };
-  /** One widget a page, on a phone's width in a browser. The native clients
-   * keep the column. */
-  const pageable = () =>
-    platform.os === 'web' && breakpoint() === 'mobile' && places().length > 1;
-  const paged = () => pageable() && column() === false;
+  /** One widget a page, on a phone's width in a browser and in the phone
+   * apps. The desktop clients keep the column. Memos, as every read brings
+   * new places: what follows these would make each widget again. */
+  const pageable = memo(
+    () =>
+      (platform.os === 'web' || deskPhone) &&
+      breakpoint() === 'mobile' &&
+      places().length > 1,
+  );
+  const paged = memo(() => pageable() && column() === false);
+  const lone = memo(
+    () => deskPhone && breakpoint() === 'mobile' && places().length === 1,
+  );
+  /** The only widget of a dashboard on a phone: in from the edges as the ones
+   * that page, for the card to keep its place from dashboard to dashboard. */
+  const alone = memo(() => lone() && column() !== true);
+  const dashboardDots = () => (
+    <PageDots
+      count={paged() ? 0 : desk.dashboards().length}
+      index={index()}
+      onSelect={(page) => {
+        const target = untracked(desk.dashboards)[page];
+        if (target) desk.select(target.id);
+      }}
+      pageLabel={(page) =>
+        untracked(desk.dashboards)[page]?.name || t('desk.untitled')
+      }
+    />
+  );
   const pane = currentPane();
   /** Room for the column beside the widgets, and whether there ever was. */
   const room = memo(() => pane.width() >= COLUMN_FROM);
@@ -1304,10 +1516,7 @@ function DeskHome(props: {
     >
       <View
         class="self-stretch"
-        onLayout={(event) => {
-          const next = event.bounds.size.width;
-          if (next > 0) width.set(next);
-        }}
+        onLayout={(event) => laidOut(event.bounds.size.width)}
       >
         {body() === 'loadFailed' || (body() === 'desk' && grid() === 'none') ? (
           <View class={`py-4 ${PANEL}`}>
@@ -1398,6 +1607,28 @@ function DeskHome(props: {
       </View>
     </DeskLayout>
   );
+  // On a desk the Dock has them.
+  const pinned = () => (
+    <If when={!windows() && (!noApps() || (desk.pins()?.length ?? 0) > 0)}>
+      <Pins desk={desk} openApp={props.openApp} details={props.details} />
+    </If>
+  );
+  const sections = SectionsContext();
+  /** Over a phone's fold the widgets take one side, the pins the other, as
+   * they do where there is room for both. */
+  const halves = memo(() => {
+    if (!deskPhone) return null;
+    const fold = pane.fold();
+    if (fold) return splitAtFold(pane.width(), fold, FOLD_GAP, FOLD_MIN);
+    const sidebar = sections() === 'beside' ? SIDEBAR_WIDTH : 0;
+    const part = (pane.width() - sidebar - HALVES_GAP) / 2;
+    return part >= FOLD_MIN + PAGE_EDGE
+      ? { leading: part, gutter: HALVES_GAP, trailing: part }
+      : null;
+  });
+  const phone: PhonePage = deskPhone
+    ? { second: { split: halves, content: pinned } }
+    : {};
   nameWindow(() => desk.current()?.name || t('desk.title'));
   return windows() ? (
     <>
@@ -1405,247 +1636,279 @@ function DeskHome(props: {
       {dialogs.dialog()}
     </>
   ) : (
-    <Page
-      title={greeting(desk.now().getHours())}
-      description={today()}
-      width="full"
-      onRefresh={refreshAll}
-      actions={
-        <>
-          {findButton()}
-          <IconButton
-            icon={IconRefresh}
-            label={t('desk.refresh')}
-            onPress={refreshAll}
-          />
-          <Menu
-            label={seconds() > 0 ? intervalText(seconds()) : t('desk.interval')}
-            icon={IconClock}
-            items={desk.current() ? intervals() : []}
-          />
-          {desk.dashboards().length > 0 ? (
-            <Menu
-              label={desk.current()?.name || t('desk.untitled')}
-              trigger="button"
-              icon={IconDashboard}
-              items={[
-                ...desk.dashboards().map((entry) => ({
-                  label: entry.name || t('desk.untitled'),
-                  checked: entry.id === desk.current()?.id,
-                  onSelect: () => desk.select(entry.id),
-                })),
-                'separator' as const,
-                {
-                  label: t('dashboardEditor.edit'),
-                  icon: IconPencil,
-                  disabled: shown() === null,
-                  onSelect: () => edit(false),
-                },
-                {
-                  label: t('dashboards.new'),
-                  icon: IconPlus,
-                  onSelect: make,
-                },
-                {
-                  label: t('dashboards.manage'),
-                  icon: IconSettings,
-                  onSelect: props.manage,
-                },
-              ]}
-            />
-          ) : null}
-        </>
-      }
-    >
-      <View class="flex-row items-start gap-6 self-stretch">
-        {/* Once there it stays, for what is written in it. */}
-        <If when={hadRoom()}>
-          <View class={room() ? 'w-90 shrink-0 gap-6' : 'hidden'}>
-            <props.QuickChat
-              ctx={ctx}
-              shown={room}
-              openChat={props.openChat}
-              taken={props.takenChat}
-            />
-            <If when={room() && !noApps()}>
-              <TodayRuns
-                ctx={ctx}
-                openTasks={props.openTasks}
-                openExecutions={props.openExecutions}
-              />
-            </If>
-          </View>
-        </If>
-        <View class="min-w-0 flex-1 gap-6">
-          <View
-            class="self-stretch"
-            onLayout={(event) => {
-              // Off screen the pane may be laid out at no width: the grid keeps
-              // the last, so leaving the Desk does not stop widgets at once.
-              const next = event.bounds.size.width;
-              if (next > 0) width.set(next);
-            }}
-          >
-            {body() === 'loadFailed' ? (
-              <EmptyState
-                icon={IconAlertTriangle}
-                title={t('desk.loadFailed')}
-                description={errorText(desk.loadFailed())}
-                action={{ label: t('app.retry'), onPress: refreshAll }}
-              />
-            ) : body() === 'loading' ? (
-              <Skeleton lines={3} />
-            ) : body() === 'empty' && waiting() ? (
-              <Skeleton lines={3} />
-            ) : body() === 'empty' && noApps() ? (
-              <Welcome askAgent={props.askAgent} />
-            ) : body() === 'empty' ? (
-              <EmptyState
-                icon={IconDashboard}
-                title={t('desk.emptyTitle')}
-                description={t('desk.emptyDescription')}
-                action={{ label: t('dashboards.new'), onPress: make }}
-              />
-            ) : (
-              <Stack gap="md">
-                {desk.current()?.description ? (
-                  <Text tone="muted">{desk.current()?.description ?? ''}</Text>
-                ) : null}
-                {unsaved() ? (
-                  <Card
-                    title={t('dashboardEditor.unsavedTitle')}
-                    description={t('dashboardEditor.unsavedDescription')}
-                    padding="sm"
-                    actions={
-                      <Row gap="xs">
-                        <Button
-                          label={t('dashboardEditor.discard')}
-                          disabled={!unsaved()?.discardable()}
-                          onPress={() => {
-                            const editor = untracked(unsaved);
-                            if (editor) desk.endEdit(editor.id);
-                          }}
-                        />
-                        <Button
-                          label={t('dashboardEditor.continue')}
-                          kind="primary"
-                          onPress={() => edit(false)}
-                        />
-                      </Row>
-                    }
+    <>
+      <PhonePageContext.Provider value={phone}>
+        <Page
+          title={greeting(desk.now().getHours())}
+          description={today()}
+          width="full"
+          onRefresh={refreshAll}
+          actions={
+            <>
+              {findButton()}
+              {deskPhone ? (
+                <View class="rounded-full bg-card shadow-card">
+                  <Menu
+                    label={t('desk.refresh')}
+                    icon={IconRefresh}
+                    items={[
+                      {
+                        label: t('desk.refresh'),
+                        icon: IconRefresh,
+                        onSelect: () => void refreshAll(),
+                      },
+                      {
+                        label: t('desk.interval'),
+                        note:
+                          seconds() > 0
+                            ? intervalText(seconds())
+                            : t('desk.intervalOff'),
+                        disabled: desk.current() === null,
+                        items: intervals(),
+                      },
+                    ]}
                   />
-                ) : null}
-                {desk.detailFailed()?.id === desk.current()?.id &&
-                desk.detailFailed() ? (
+                </View>
+              ) : (
+                <>
+                  <IconButton
+                    icon={IconRefresh}
+                    label={t('desk.refresh')}
+                    onPress={refreshAll}
+                  />
+                  <Menu
+                    label={
+                      seconds() > 0
+                        ? intervalText(seconds())
+                        : t('desk.interval')
+                    }
+                    icon={IconClock}
+                    items={desk.current() ? intervals() : []}
+                  />
+                  {desk.dashboards().length > 0 ? (
+                    <Menu
+                      label={desk.current()?.name || t('desk.untitled')}
+                      trigger="button"
+                      icon={IconDashboard}
+                      items={dashboardItems()}
+                    />
+                  ) : null}
+                </>
+              )}
+            </>
+          }
+        >
+          <View class="flex-row items-start gap-6 self-stretch">
+            {/* Once there it stays, for what is written in it. */}
+            <If when={hadRoom()}>
+              <View class={room() ? 'w-90 shrink-0 gap-6' : 'hidden'}>
+                <props.QuickChat
+                  ctx={ctx}
+                  shown={room}
+                  openChat={props.openChat}
+                  taken={props.takenChat}
+                />
+                <If when={room() && !noApps()}>
+                  <TodayRuns
+                    ctx={ctx}
+                    openTasks={props.openTasks}
+                    openExecutions={props.openExecutions}
+                  />
+                </If>
+              </View>
+            </If>
+            <View class="min-w-0 flex-1 gap-6">
+              <View
+                class="self-stretch"
+                onLayout={(event) => laidOut(event.bounds.size.width)}
+              >
+                {body() === 'loadFailed' ? (
                   <EmptyState
                     icon={IconAlertTriangle}
-                    title={t('desk.dashboardFailed')}
-                    description={errorText(desk.detailFailed()?.error)}
-                    action={{
-                      label: t('app.retry'),
-                      onPress: () => void desk.readDetail(),
-                    }}
+                    title={t('desk.loadFailed')}
+                    description={errorText(desk.loadFailed())}
+                    action={{ label: t('app.retry'), onPress: refreshAll }}
                   />
-                ) : null}
-                {grid() === 'none' ? null : grid() === 'loading' ? (
+                ) : body() === 'loading' ? (
                   <Skeleton lines={3} />
-                ) : grid() === 'empty' && start() === 'loading' ? (
+                ) : body() === 'empty' && waiting() ? (
                   <Skeleton lines={3} />
-                ) : grid() === 'empty' && start() === 'welcome' ? (
+                ) : body() === 'empty' && noApps() ? (
                   <Welcome askAgent={props.askAgent} />
-                ) : grid() === 'empty' && start() === 'none' ? (
+                ) : body() === 'empty' ? (
                   <EmptyState
                     icon={IconDashboard}
-                    title={t('desk.nothingToAddTitle')}
-                    description={t('desk.nothingToAddDescription')}
-                    action={{
-                      label: t('desk.askForWidget'),
-                      onPress: () =>
-                        props.askAgent(t('desk.askForWidgetPrompt')),
-                    }}
-                    secondaryAction={{
-                      label: t('desk.browseApps'),
-                      onPress: props.browseApps,
-                    }}
+                    title={t('desk.emptyTitle')}
+                    description={t('desk.emptyDescription')}
+                    action={{ label: t('dashboards.new'), onPress: make }}
                   />
-                ) : grid() === 'empty' ? (
-                  <EmptyState
-                    icon={IconDashboard}
-                    title={t('desk.noWidgetsTitle')}
-                    description={t('desk.noWidgetsDescription')}
-                    action={{
-                      label: t('dashboardEditor.add'),
-                      onPress: () => edit(true),
-                    }}
-                  />
-                ) : pageable() && column() === null ? (
-                  // Drawn once it is known how, so no widget starts twice.
-                  <Skeleton lines={3} />
-                ) : paged() ? (
-                  <WidgetPages
-                    places={places}
-                    showAll={() => showInColumn(true)}
-                  >
-                    {card}
-                  </WidgetPages>
                 ) : (
-                  <TileGrid columns={COLUMNS[breakpoint()]}>
-                    {/* A card is kept across reads, and made again when
+                  <Stack gap="md">
+                    {/* On a phone only over all the widgets. */}
+                    {desk.current()?.description && (!deskPhone || column()) ? (
+                      <View class={deskPhone ? 'px-1' : ''}>
+                        <Text tone="muted">
+                          {desk.current()?.description ?? ''}
+                        </Text>
+                      </View>
+                    ) : null}
+                    {unsaved() ? (
+                      <Card
+                        title={t('dashboardEditor.unsavedTitle')}
+                        description={t('dashboardEditor.unsavedDescription')}
+                        padding="sm"
+                        actions={
+                          <Row gap="xs">
+                            <Button
+                              label={t('dashboardEditor.discard')}
+                              disabled={!unsaved()?.discardable()}
+                              onPress={() => {
+                                const editor = untracked(unsaved);
+                                if (editor) desk.endEdit(editor.id);
+                              }}
+                            />
+                            <Button
+                              label={t('dashboardEditor.continue')}
+                              kind="primary"
+                              onPress={() => edit(false)}
+                            />
+                          </Row>
+                        }
+                      />
+                    ) : null}
+                    {desk.detailFailed()?.id === desk.current()?.id &&
+                    desk.detailFailed() ? (
+                      <EmptyState
+                        icon={IconAlertTriangle}
+                        title={t('desk.dashboardFailed')}
+                        description={errorText(desk.detailFailed()?.error)}
+                        action={{
+                          label: t('app.retry'),
+                          onPress: () => void desk.readDetail(),
+                        }}
+                      />
+                    ) : null}
+                    {grid() === 'none' ? null : grid() === 'loading' ? (
+                      <Skeleton lines={3} />
+                    ) : grid() === 'empty' && start() === 'loading' ? (
+                      <Skeleton lines={3} />
+                    ) : grid() === 'empty' && start() === 'welcome' ? (
+                      <Welcome askAgent={props.askAgent} />
+                    ) : grid() === 'empty' && start() === 'none' ? (
+                      <EmptyState
+                        icon={IconDashboard}
+                        title={t('desk.nothingToAddTitle')}
+                        description={t('desk.nothingToAddDescription')}
+                        action={{
+                          label: t('desk.askForWidget'),
+                          onPress: () =>
+                            props.askAgent(t('desk.askForWidgetPrompt')),
+                        }}
+                        secondaryAction={{
+                          label: t('desk.browseApps'),
+                          onPress: props.browseApps,
+                        }}
+                      />
+                    ) : grid() === 'empty' ? (
+                      <EmptyState
+                        icon={IconDashboard}
+                        title={t('desk.noWidgetsTitle')}
+                        description={t('desk.noWidgetsDescription')}
+                        action={{
+                          label: t('dashboardEditor.add'),
+                          onPress: () => edit(true),
+                        }}
+                      />
+                    ) : pageable() && column() === null ? (
+                      // Drawn once it is known how, so no widget starts twice.
+                      <Skeleton lines={3} />
+                    ) : paged() ? (
+                      <WidgetPages
+                        places={places}
+                        start={deskPhone ? dashboardName : undefined}
+                        showAll={() => showInColumn(true)}
+                        minHeight={
+                          deskPhone && pane.fold() && halves()
+                            ? windowSize().height - AROUND_WIDGETS
+                            : undefined
+                        }
+                      >
+                        {card}
+                      </WidgetPages>
+                    ) : (
+                      <View
+                        class={`self-stretch ${alone() ? 'px-3.5 pb-2' : ''}`}
+                      >
+                        <TileGrid columns={COLUMNS[breakpoint()]}>
+                          {/* A card is kept across reads, and made again when
                     its App draws the widget another way. */}
-                    <Each
-                      of={places()}
-                      key={(entry) =>
-                        `${entry.widget.id}/${entry.widget.runtime}`
-                      }
-                    >
-                      {(entry) => (
-                        <Tile
-                          x={entry().place.x}
-                          y={entry().place.y}
-                          w={entry().place.w}
-                          h={entry().place.h}
+                          <Each
+                            of={places()}
+                            key={(entry) =>
+                              `${entry.widget.id}/${entry.widget.runtime}`
+                            }
+                          >
+                            {(entry) => (
+                              <Tile
+                                x={entry().place.x}
+                                y={entry().place.y}
+                                w={entry().place.w}
+                                h={entry().place.h}
+                              >
+                                {card(entry)}
+                              </Tile>
+                            )}
+                          </Each>
+                        </TileGrid>
+                      </View>
+                    )}
+                    {(deskPhone && !paged()) || (pageable() && column()) ? (
+                      <Row justify={deskPhone ? 'between' : 'end'}>
+                        {deskPhone ? (
+                          <View class="min-w-20 flex-1 items-start">
+                            {dashboardName()}
+                          </View>
+                        ) : null}
+                        {/* More dots than fit scroll beside the name. */}
+                        {deskPhone ? (
+                          <View class="min-w-0 shrink">{dashboardDots()}</View>
+                        ) : null}
+                        {/* On a phone as wide as the name, for the dots to be
+                        centered. */}
+                        <View
+                          class={deskPhone ? 'min-w-32 flex-1 items-end' : ''}
                         >
-                          {card(entry)}
-                        </Tile>
-                      )}
-                    </Each>
-                  </TileGrid>
-                )}
-                {pageable() && column() ? (
-                  <Row justify="end">
-                    <Button
-                      kind="subtle"
-                      size="sm"
-                      label={t('desk.pages.one')}
-                      onPress={() => showInColumn(false)}
-                    />
-                  </Row>
-                ) : null}
-                {/* One row of dots at a time: the title's menu switches the
+                          {(pageable() || lone()) && column() ? (
+                            <Button
+                              kind="subtle"
+                              size="sm"
+                              label={t('desk.pages.one')}
+                              onPress={() => showInColumn(false)}
+                            />
+                          ) : alone() ? (
+                            <Button
+                              kind="subtle"
+                              size="sm"
+                              label={t('desk.pages.all')}
+                              iconEnd={IconChevronRight}
+                              onPress={() => showInColumn(true)}
+                            />
+                          ) : null}
+                        </View>
+                      </Row>
+                    ) : null}
+                    {/* One row of dots at a time: the title's menu switches the
                     dashboards too. */}
-                <PageDots
-                  count={paged() ? 0 : desk.dashboards().length}
-                  index={index()}
-                  onSelect={(page) => {
-                    const target = untracked(desk.dashboards)[page];
-                    if (target) desk.select(target.id);
-                  }}
-                  pageLabel={(page) =>
-                    untracked(desk.dashboards)[page]?.name || t('desk.untitled')
-                  }
-                />
-              </Stack>
-            )}
+                    {deskPhone ? null : dashboardDots()}
+                  </Stack>
+                )}
+              </View>
+              {deskPhone ? null : pinned()}
+            </View>
           </View>
-          {/* On a desk the Dock has them. */}
-          <If
-            when={!windows() && (!noApps() || (desk.pins()?.length ?? 0) > 0)}
-          >
-            <Pins desk={desk} openApp={props.openApp} details={props.details} />
-          </If>
-        </View>
-      </View>
+        </Page>
+      </PhonePageContext.Provider>
       {dialogs.dialog()}
-    </Page>
+    </>
   );
 }

@@ -5,7 +5,7 @@ import type { IconData } from '../core/types';
 import { Glyph } from '../icons/Icon';
 import { IconEye, IconEyeOff, IconMinus, IconPlus } from '../icons/icons.gen';
 import { If } from '../core/control';
-import { look, touch } from '../core/env';
+import { deskPhone, look, touch } from '../core/env';
 import { fieldLabel } from '../core/labels';
 import {
   Field,
@@ -143,7 +143,7 @@ export function TextField(props: TextFieldProps): JSX.Element {
     >
       <View
         class={
-          props.labelHidden && look === 'ios'
+          props.labelHidden && (look === 'ios' || deskPhone)
             ? SEARCH_WELL
             : `${WELL} ${WELL_HEIGHT} ${wellState(error() !== undefined, disabled())}`
         }

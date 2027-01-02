@@ -19,6 +19,7 @@ import {
   Stack,
   Text,
 } from '@hatch/ui';
+import { Glyph, deskPhone } from '@hatch/ui/surfaces';
 import { IconPlugConnected } from './desk/icons';
 import { ChatComposer, ComposerDrop } from './chat-composer';
 import { ChatProblem } from './chat-parts';
@@ -152,34 +153,64 @@ export function NewChat(props: {
     >
       <Scroll
         class="flex-1 self-stretch"
-        contentClass="grow justify-center px-4 py-6"
+        contentClass={`grow px-4 ${deskPhone ? 'pt-9 pb-6' : 'justify-center py-6'}`}
         keyboardShouldPersistTaps="handled"
       >
         <View class="w-full max-w-3xl gap-6 self-center">
-          <Stack gap="sm">
-            <Heading level={2}>{t('newChat.title')}</Heading>
-            <Text tone="muted">{t('newChat.lead')}</Text>
+          <Stack gap={deskPhone ? 'md' : 'sm'}>
+            <Heading level={deskPhone ? 1 : 2}>
+              {deskPhone ? t('agent.start.title') : t('newChat.title')}
+            </Heading>
+            <Text tone="muted">
+              {deskPhone ? t('agent.start.lead') : t('newChat.lead')}
+            </Text>
           </Stack>
           <If
             when={noModels()}
             else={
-              <Section title={t('newChat.ideas.title')} gap="sm">
-                <List>
+              deskPhone ? (
+                <View class="gap-2">
                   <Each of={IDEAS}>
                     {(idea) => (
-                      <ListItem
-                        icon={idea().icon}
-                        title={idea().text()}
+                      <BaseButton
+                        class="min-h-11 flex-row items-center gap-3 rounded-(--radius-lg) bg-card px-4 py-2.5 active:bg-muted"
                         disabled={chat.sending()}
                         onPress={() => {
                           chat.write(untracked(idea).text());
                           picked.set(picked() + 1);
                         }}
-                      />
+                      >
+                        <Glyph
+                          icon={idea().icon}
+                          size="sm"
+                          color="primary-strong"
+                        />
+                        <BaseText class="min-w-0 flex-1 text-control font-strong text-foreground">
+                          {idea().text()}
+                        </BaseText>
+                      </BaseButton>
                     )}
                   </Each>
-                </List>
-              </Section>
+                </View>
+              ) : (
+                <Section title={t('newChat.ideas.title')} gap="sm">
+                  <List>
+                    <Each of={IDEAS}>
+                      {(idea) => (
+                        <ListItem
+                          icon={idea().icon}
+                          title={idea().text()}
+                          disabled={chat.sending()}
+                          onPress={() => {
+                            chat.write(untracked(idea).text());
+                            picked.set(picked() + 1);
+                          }}
+                        />
+                      )}
+                    </Each>
+                  </List>
+                </Section>
+              )
             }
           >
             <EmptyState

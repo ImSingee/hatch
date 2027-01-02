@@ -1433,12 +1433,32 @@ test('leaves the page a push opened over a notification deleted under it', async
 });
 
 test('shows earlier versions with what changed', async () => {
-  const server = instance();
-  const app = await openNotifications(server);
-  await app.press('text:Edited once · View history');
-  await app.waitFor('text:Original');
-  expect(app.shows('text:Bed 3 has 14 ripe tomatoes.')).toBe(true);
-  expect(app.shows('text:Changed from the version before: Text')).toBe(true);
+  for (const options of [{}, { platform: 'ios', width: 390, height: 844 }]) {
+    const server = instance();
+    server.revisions = () => ({
+      body: {
+        revisions: [
+          {
+            revision: 1,
+            format: 'text',
+            title: 'Tomatoes are nearly ripe',
+            body: 'Bed 3 has 14 ripe tomatoes.',
+            activityAt: at(0),
+            replacedAt: at(4),
+          },
+        ],
+      },
+    });
+    const app = await openNotifications(server, options as OpenOptions);
+    await app.press('text:Edited once · View history');
+    await app.waitFor('text:Original');
+    expect(app.shows('text:Bed 3 has 14 ripe tomatoes.')).toBe(true);
+    // Its own title: the page names only the current version's.
+    expect(app.shows('text:Tomatoes are nearly ripe')).toBe(true);
+    expect(app.shows('text:/^Changed from the version before: .*Text/i')).toBe(
+      true,
+    );
+  }
 });
 
 test('draws the current version again when the sender edits it', async () => {
@@ -2083,7 +2103,7 @@ test('says push is not available where the host has none', async () => {
   await app.waitFor('label:Notifications, 3');
   await app.press('label:Notifications, 3');
   await app.press('label:Notification settings');
-  await app.waitFor("text:Push isn't available here");
+  await app.waitFor("text:/^Push isn't available here$/i");
 });
 
 test('says on a computer that notifications show while the app runs', async () => {

@@ -116,13 +116,13 @@ test('starts at the homepage, and makes nothing of the Desk', async () => {
     const { network, answerNow } = instance('/agent', true);
     const app = await start(network, [], platform);
     await app.waitUntil(() => asks(app, 'GetHomepage') === 1);
-    expect(app.shows('label:Desk')).toBe(false);
+    expect(app.shows('label:/^(Desk|Home)$/')).toBe(false);
     answerNow();
     await app.waitUntil(() => asks(app, 'ListSessions') > 0);
     await app.wait(300);
     expect(asks(app, 'ListDashboards')).toBe(0);
     // The Desk is one press away.
-    await app.press('label:Desk');
+    await app.press('label:/^(Desk|Home)$/');
     await onDesk(app);
   }
 });

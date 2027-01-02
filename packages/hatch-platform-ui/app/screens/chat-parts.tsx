@@ -38,7 +38,12 @@ import {
   TextField,
 } from '@hatch/ui';
 import type { ComposerMention, ComposerMentions, MenuEntry } from '@hatch/ui';
-import { MentionField, onlyMentions, trimMentioned } from '@hatch/ui/surfaces';
+import {
+  MentionField,
+  onlyMentions,
+  trimMentioned,
+  deskPhone,
+} from '@hatch/ui/surfaces';
 import { UiError } from '../core/errors';
 import { MAX_MENTIONS, readParts } from '../core/mentions';
 import type { AppMention } from '../core/mentions';
@@ -54,6 +59,7 @@ import { DeskModeContext } from './desk-mode';
 import { chatErrorText } from './context';
 import type { Ctx } from './context';
 import { levelOf, sameModel, searchModels } from './models-state';
+import { IconCpu } from './desk/icons';
 
 type EnvItem = Extract<ChatItem, { kind: 'env' }>;
 
@@ -653,8 +659,9 @@ export function ModelMenu(props: {
     const { level } = current();
     return level ? LEVEL_LABEL[level]() : undefined;
   };
-  // The web sets the level apart by its colour, the clients by a dot.
-  const web = platform.os === 'web';
+  // The web and the phones set the level apart by its colour, the desktop
+  // clients by a dot.
+  const web = platform.os === 'web' || deskPhone;
   const label = () => {
     const level = thinking();
     return level && !web
@@ -784,6 +791,7 @@ export function ModelMenu(props: {
       <Menu
         trigger="button"
         quiet
+        icon={deskPhone ? IconCpu : undefined}
         label={label()}
         detail={web ? thinking() : undefined}
         items={items()}

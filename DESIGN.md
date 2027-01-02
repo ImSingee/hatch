@@ -568,6 +568,36 @@ desk.
 The platform looks (iOS, Android, macOS, Windows) keep the accent bubble and
 their own composer.
 
+### Phone app
+
+Hatch's own UI on iOS and Android is the Desk on a phone: the phone's
+structure and gestures, drawn with the Desk's tokens. Apps keep the
+platform's look.
+
+- Ground: the page background with the three ground shapes behind a section
+  or a detail page; chats and sign-in have none.
+- Type: Nunito, in the steps of the system text styles so it follows the
+  reader's text size. A section's title is Large title / 800 under a muted
+  line that says the date or a count; a group's label is small capitals.
+- Cards: white, radius 20, `card` shadow, no border. Buttons are as wide as
+  their page when they are its main action.
+- Bar of an opened page: on iOS a white round Back button, the title in the
+  middle and the actions in one white pill; on Android Material's arrow with
+  the title beside it. An opened page covers the tab bar.
+- Tab bar: on iOS a floating white pill with the selected tab on a muted
+  pill; on Android Material's bar.
+- iPhone Duo: its status bar stands along a side, so the tab bar is an upright
+  pill of icons in that strip, and an opened page's Back (with an App's own
+  controls) takes its place from below the status icons. The ground runs on
+  under the strip. Over the fold, Home has its widgets at the left and the
+  pinned Apps at the right, the Agent its chats and the open one; an App takes
+  the whole width.
+- iPad: a sidebar in place of the tab bar. Where the page beside it is wide
+  enough, Home has its widgets at the left and the pinned Apps at the right.
+- App tiles: 60 points, one-line names, and a dashed tile that adds one.
+- Composer: a white sheet, the field above its tools; the tools are muted
+  circles and a pill without an outline.
+
 ### Menu, popover, tooltip
 
 Menu and popover: white, hairline border, radius 16, `dock` shadow, padding 6;

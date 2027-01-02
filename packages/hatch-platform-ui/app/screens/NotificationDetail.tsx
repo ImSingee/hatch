@@ -55,6 +55,7 @@ import {
   statusBadge,
 } from './notification-parts';
 import { RetryNote } from './RetryNote';
+import { PhonePageContext, deskPhone } from '@hatch/ui/surfaces';
 
 /** One notification as it is read, kept current until the component that
  * made this is gone. */
@@ -126,69 +127,71 @@ export function NotificationDetail(props: {
   };
 
   return (
-    <Page
-      title={title()}
-      description={detail() ? sourceLine(detail()!) : undefined}
-      width="narrow"
-      actions={
-        <If when={gone() ? null : detail()}>
-          {(item) => (
-            <IconButton
-              icon={IconTrash}
-              label={t('notifications.delete')}
-              disabled={deleting()}
-              onPress={() => void remove(item())}
-            />
-          )}
-        </If>
-      }
-    >
-      <If
-        when={!gone()}
-        else={
-          <EmptyState
-            icon={IconBell}
-            title={t('notifications.notFoundTitle')}
-            description={t('notifications.notFoundDescription')}
-          />
+    <PhonePageContext.Provider value={{ eyebrow: true }}>
+      <Page
+        title={title()}
+        description={detail() ? sourceLine(detail()!) : undefined}
+        width="narrow"
+        actions={
+          <If when={gone() ? null : detail()}>
+            {(item) => (
+              <IconButton
+                icon={IconTrash}
+                label={t('notifications.delete')}
+                disabled={deleting()}
+                onPress={() => void remove(item())}
+              />
+            )}
+          </If>
         }
       >
         <If
-          when={detail()}
+          when={!gone()}
           else={
-            failed() ? (
-              <EmptyState
-                icon={IconAlertTriangle}
-                title={t('notifications.detailFailed')}
-                description={errorText(failed())}
-                action={{ label: t('app.retry'), onPress: () => void load() }}
-              />
-            ) : (
-              <Stack gap="md" align="stretch">
-                <Skeleton lines={2} />
-                <Skeleton shape="block" />
-              </Stack>
-            )
+            <EmptyState
+              icon={IconBell}
+              title={t('notifications.notFoundTitle')}
+              description={t('notifications.notFoundDescription')}
+            />
           }
         >
-          {(item) => (
-            <Stack gap="lg" align="stretch">
-              {/* Read again and failed: what was read stays, under it. */}
-              <If when={failed()}>
-                {(error) => (
-                  <RetryNote
-                    title={t('notifications.detailRefreshFailed')}
-                    description={errorText(error())}
-                    onRetry={() => void load()}
-                  />
-                )}
-              </If>
-              <Body item={item} actions={actions} />
-            </Stack>
-          )}
+          <If
+            when={detail()}
+            else={
+              failed() ? (
+                <EmptyState
+                  icon={IconAlertTriangle}
+                  title={t('notifications.detailFailed')}
+                  description={errorText(failed())}
+                  action={{ label: t('app.retry'), onPress: () => void load() }}
+                />
+              ) : (
+                <Stack gap="md" align="stretch">
+                  <Skeleton lines={2} />
+                  <Skeleton shape="block" />
+                </Stack>
+              )
+            }
+          >
+            {(item) => (
+              <Stack gap="lg" align="stretch">
+                {/* Read again and failed: what was read stays, under it. */}
+                <If when={failed()}>
+                  {(error) => (
+                    <RetryNote
+                      title={t('notifications.detailRefreshFailed')}
+                      description={errorText(error())}
+                      onRetry={() => void load()}
+                    />
+                  )}
+                </If>
+                <Body item={item} actions={actions} />
+              </Stack>
+            )}
+          </If>
         </If>
-      </If>
-    </Page>
+      </Page>
+    </PhonePageContext.Provider>
   );
 }
 
@@ -239,7 +242,7 @@ function Body(props: { item: () => Detail; actions: NotificationActions }) {
     ].filter((fact) => fact.value);
   };
   return (
-    <Stack gap="lg" align="stretch">
+    <Stack gap={deskPhone ? '2xl' : 'lg'} align="stretch">
       <Stack gap="sm" align="stretch">
         <Row gap="xs" wrap>
           <Badge {...statusBadge(item().status)} />
@@ -434,6 +437,7 @@ function Content(props: { item: Detail; actions: NotificationActions }) {
         draft={inline ? draft : undefined}
         onLinkPress={actions.openLink}
         selectable
+        titled
       />
       {item.reply && item.response ? (
         <Card>

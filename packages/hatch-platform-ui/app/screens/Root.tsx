@@ -16,6 +16,7 @@ import {
   IconBell,
   IconButton,
   IconDashboard,
+  IconHome,
   IconInfoCircle,
   IconLogin,
   IconMessages,
@@ -29,8 +30,10 @@ import {
   Toast,
   setLabels,
   signal,
+  IconLayoutGrid,
+  IconSparkles,
 } from '@hatch/ui';
-import type { AppShortcuts, LibraryLabels } from '@hatch/ui';
+import type { AppSection, AppShortcuts, LibraryLabels } from '@hatch/ui';
 import { Button as BaseButton } from 'nsh/base';
 import {
   Text,
@@ -49,9 +52,12 @@ import {
   GroundContext,
   OverPage,
   PaneLayout,
+  SectionBeneathContext,
   SectionsListedContext,
+  SideStripFrame,
   currentPane,
   defineTheme,
+  deskPhone,
   goBack,
   overlayShown,
   showLanguage,
@@ -90,7 +96,13 @@ import { followUpdates } from './app-updates';
 import type { AppActions, BesideControl } from './app-actions';
 import { createApps } from './apps-state';
 import type { AppsState } from './apps-state';
-import { BesideLayout, besideSplit, deskSplit, surfaceFold } from './Beside';
+import {
+  BesideLayout,
+  besideSplit,
+  deskSplit,
+  openingFold,
+  surfaceFold,
+} from './Beside';
 import { createAccount } from './account-state';
 import {
   DESK_MIN,
@@ -420,6 +432,11 @@ function Signed(props: {
         };
   const appOrigin = () => originOf(appFrom());
   const pagesOrigin = () => originOf(pagesFrom());
+  /** On iPhone it stays drawn under the App, for a swipe back to uncover. */
+  const beneath = () =>
+    deskPhone && platform.os === 'ios' && section() === 'apps'
+      ? (appFrom() ?? pagesFrom())
+      : null;
   /** Asks for pages over the list. Over others, Back leads to where those
    * were opened. */
   const openPages = (
@@ -454,11 +471,21 @@ function Signed(props: {
     request.set({ ...target, at: asks.next() });
     section.set('apps');
   };
+  /** Whether a session is a widget of Home's. */
+  const homeWidgets = signal<((sessionId: string) => boolean) | null>(null);
   // An App or a widget asked to open an App (`hatch.nav.open`).
   const unlisten =
-    host.apps?.onNavigate((event) =>
-      openApp({ appId: null, slug: event.slug, route: event.route }),
-    ) ?? (() => undefined);
+    host.apps?.onNavigate((event) => {
+      // On a phone Home stays drawn under an App opened from it, so the host
+      // takes its widgets for ones the user sees: they lead nowhere then.
+      if (
+        deskPhone &&
+        section() !== 'desk' &&
+        untracked(homeWidgets)?.(event.sessionId)
+      )
+        return;
+      openApp({ appId: null, slug: event.slug, route: event.route });
+    }) ?? (() => undefined);
   cleanup(unlisten);
   /** The notification of a push the user opened, until the section shows
    * it; `null`: the section's own page, or its delivery log, from a link. */
@@ -1210,147 +1237,155 @@ function Signed(props: {
                     <Opening />
                   </If>
                   <If when={!startup?.waiting()}>
-                    <AppShell
-                      title={t('app.name')}
-                      value={section()}
-                      defaultValue={first()}
-                      onChange={(id) => section.set(id)}
-                      actions={
-                        <>
-                          <SearchButton search={search} />
-                          <If when={runnerOffline()}>
-                            <RunnerWarning onPress={openRunner} />
-                          </If>
-                        </>
-                      }
-                      shortcuts={shortcuts()}
-                      sections={[
-                        {
-                          id: 'desk',
-                          label: t('desk.title'),
-                          icon: IconDashboard,
-                          content: () => (
-                            <GroundContext.Provider value={deskMode}>
-                              <Desk
-                                onHome={(home) => deskHome.set(home)}
+                    <SectionBeneathContext.Provider value={beneath}>
+                      <AppShell
+                        title={t('app.name')}
+                        value={section()}
+                        defaultValue={first()}
+                        onChange={(id) => section.set(id)}
+                        actions={
+                          <>
+                            <SearchButton search={search} />
+                            <If when={runnerOffline()}>
+                              <RunnerWarning onPress={openRunner} />
+                            </If>
+                          </>
+                        }
+                        shortcuts={shortcuts()}
+                        sections={inOrder([
+                          {
+                            id: 'desk',
+                            label: deskPhone ? t('desk.home') : t('desk.title'),
+                            icon: deskPhone ? IconHome : IconDashboard,
+                            content: () => (
+                              <GroundContext.Provider value={deskMode}>
+                                <Desk
+                                  onHome={(home) => deskHome.set(home)}
+                                  onWidgets={(holds) => homeWidgets.set(holds)}
+                                  beneath={() =>
+                                    deskPhone && appFrom() === 'desk'
+                                  }
+                                  ctx={ctx}
+                                  AppMarkdown={props.screens.AppMarkdown}
+                                  AppPart={props.screens.AppPart}
+                                  ManageApp={props.screens.ManageApp}
+                                  pins={pins}
+                                  openApp={openApp}
+                                  askAgent={(prompt) => newChat({ prompt })}
+                                  QuickChat={props.screens.QuickChat}
+                                  openChat={(id) =>
+                                    openLink(
+                                      id === null
+                                        ? SECTION_PATHS.agent
+                                        : `/agent/${encodeURIComponent(id)}`,
+                                    )
+                                  }
+                                  takenChat={chatTaken}
+                                  browseApps={() =>
+                                    openLink(SECTION_PATHS.apps)
+                                  }
+                                  openTasks={(app, page = { name: 'tasks' }) =>
+                                    openLink(tasksPath(app, page))
+                                  }
+                                  openExecutions={() => openLink('/executions')}
+                                  opening={dashboardOpening}
+                                  onOpening={() => dashboardOpening.set(null)}
+                                  onChanged={onDeskChanged}
+                                />
+                              </GroundContext.Provider>
+                            ),
+                          },
+                          {
+                            id: 'agent',
+                            label: t('agent.title'),
+                            icon: deskPhone ? IconSparkles : IconMessages,
+                            content: () => (
+                              <Agent
+                                ctx={ctx}
+                                Chat={props.screens.Chat}
+                                NewChat={props.screens.NewChat}
+                                openApp={openApp}
+                                runnerOffline={runnerOffline}
+                                openRunner={openRunner}
+                                opening={chatOpening}
+                                onOpening={() => chatOpening.set(null)}
+                                onTaken={(id) => chatTaken.set(id)}
+                              />
+                            ),
+                          },
+                          {
+                            id: 'apps',
+                            label: t('apps.title'),
+                            icon: deskPhone ? IconLayoutGrid : IconApps,
+                            content: () => (
+                              <Apps
                                 ctx={ctx}
                                 AppMarkdown={props.screens.AppMarkdown}
                                 AppPart={props.screens.AppPart}
                                 ManageApp={props.screens.ManageApp}
-                                pins={pins}
-                                openApp={openApp}
-                                askAgent={(prompt) => newChat({ prompt })}
-                                QuickChat={props.screens.QuickChat}
-                                openChat={(id) =>
-                                  openLink(
-                                    id === null
-                                      ? SECTION_PATHS.agent
-                                      : `/agent/${encodeURIComponent(id)}`,
-                                  )
-                                }
-                                takenChat={chatTaken}
-                                browseApps={() => openLink(SECTION_PATHS.apps)}
-                                openTasks={(app, page = { name: 'tasks' }) =>
-                                  openLink(tasksPath(app, page))
-                                }
-                                openExecutions={() => openLink('/executions')}
-                                opening={dashboardOpening}
-                                onOpening={() => dashboardOpening.set(null)}
+                                apps={appsOf}
+                                beside={beside}
+                                selected={frontId}
+                                onRoot={(root) => appsRoot.set(root)}
+                                Tasks={props.screens.Tasks}
+                                Executions={props.screens.Executions}
+                                onAppShown={(shown) => appShown.set(shown)}
+                                origin={appOrigin}
+                                pagesOrigin={pagesOrigin}
+                                onPicked={() => {
+                                  appFrom.set(null);
+                                  pagesFrom.set(null);
+                                }}
+                                request={request}
+                                onRequest={() => requested.set(false)}
+                                details={appDetails}
+                                onDetails={() => appDetails.set(null)}
+                                askAgent={(appId) => newChat({ appId })}
                                 onChanged={onDeskChanged}
                               />
-                            </GroundContext.Provider>
-                          ),
-                        },
-                        {
-                          id: 'agent',
-                          label: t('agent.title'),
-                          icon: IconMessages,
-                          content: () => (
-                            <Agent
-                              ctx={ctx}
-                              Chat={props.screens.Chat}
-                              NewChat={props.screens.NewChat}
-                              openApp={openApp}
-                              runnerOffline={runnerOffline}
-                              openRunner={openRunner}
-                              opening={chatOpening}
-                              onOpening={() => chatOpening.set(null)}
-                              onTaken={(id) => chatTaken.set(id)}
-                            />
-                          ),
-                        },
-                        {
-                          id: 'apps',
-                          label: t('apps.title'),
-                          icon: IconApps,
-                          content: () => (
-                            <Apps
-                              ctx={ctx}
-                              AppMarkdown={props.screens.AppMarkdown}
-                              AppPart={props.screens.AppPart}
-                              ManageApp={props.screens.ManageApp}
-                              apps={appsOf}
-                              beside={beside}
-                              selected={frontId}
-                              onRoot={(root) => appsRoot.set(root)}
-                              Tasks={props.screens.Tasks}
-                              Executions={props.screens.Executions}
-                              onAppShown={(shown) => appShown.set(shown)}
-                              origin={appOrigin}
-                              pagesOrigin={pagesOrigin}
-                              onPicked={() => {
-                                appFrom.set(null);
-                                pagesFrom.set(null);
-                              }}
-                              request={request}
-                              onRequest={() => requested.set(false)}
-                              details={appDetails}
-                              onDetails={() => appDetails.set(null)}
-                              askAgent={(appId) => newChat({ appId })}
-                              onChanged={onDeskChanged}
-                            />
-                          ),
-                        },
-                        {
-                          id: 'notifications',
-                          label: t('notifications.title'),
-                          icon: IconBell,
-                          // The count every device shares; more than 99 shows as 99+.
-                          badge:
-                            unread() > 99
-                              ? '99+'
-                              : unread() > 0
-                                ? String(unread())
-                                : undefined,
-                          content: () => (
-                            <Notifications
-                              ctx={ctx}
-                              Settings={props.screens.DeliverySettings}
-                              state={notifications}
-                              openApp={openApp}
-                              opening={pushOpened}
-                              onOpening={() => pushOpened.set(null)}
-                            />
-                          ),
-                        },
-                        {
-                          id: 'me',
-                          label: t('me.title'),
-                          icon: IconUser,
-                          content: () => (
-                            <Me
-                              ctx={ctx}
-                              account={account.get()}
-                              language={language}
-                              screens={props.screens}
-                              opening={settingsOpening}
-                              onOpening={() => settingsOpening.set(null)}
-                              openLink={openLink}
-                            />
-                          ),
-                        },
-                      ]}
-                    />
+                            ),
+                          },
+                          {
+                            id: 'notifications',
+                            label: t('notifications.title'),
+                            icon: IconBell,
+                            // The count every device shares; more than 99 shows as 99+.
+                            badge:
+                              unread() > 99
+                                ? '99+'
+                                : unread() > 0
+                                  ? String(unread())
+                                  : undefined,
+                            content: () => (
+                              <Notifications
+                                ctx={ctx}
+                                Settings={props.screens.DeliverySettings}
+                                state={notifications}
+                                openApp={openApp}
+                                opening={pushOpened}
+                                onOpening={() => pushOpened.set(null)}
+                              />
+                            ),
+                          },
+                          {
+                            id: 'me',
+                            label: t('me.title'),
+                            icon: IconUser,
+                            content: () => (
+                              <Me
+                                ctx={ctx}
+                                account={account.get()}
+                                language={language}
+                                screens={props.screens}
+                                opening={settingsOpening}
+                                onOpening={() => settingsOpening.set(null)}
+                                openLink={openLink}
+                              />
+                            ),
+                          },
+                        ])}
+                      />
+                    </SectionBeneathContext.Provider>
                   </If>
                 </SearchContext.Provider>
               </OverPage>
@@ -1362,6 +1397,15 @@ function Signed(props: {
       </WindowsContext.Provider>
     </DeskModeContext.Provider>
   );
+}
+
+/** The phone apps' tabs, in their order; the rest go by the web's. */
+const PHONE_ORDER = ['desk', 'apps', 'agent', 'notifications', 'me'];
+
+function inOrder(sections: AppSection[]): AppSection[] {
+  return deskPhone
+    ? PHONE_ORDER.flatMap((id) => sections.filter((one) => one.id === id))
+    : sections;
 }
 
 export function Root(props: {
@@ -1432,7 +1476,11 @@ export function Root(props: {
   const sides = computed(windowSides);
   const width = () =>
     Math.max(0, windowSize().width - sides().left - sides().right);
-  const fold = computed(() => surfaceFold(folds(), width(), sides().left));
+  const fold = computed(
+    () =>
+      surfaceFold(folds(), width(), sides().left) ??
+      openingFold(windowSize().width, width(), sides()),
+  );
   /** Stops the current attempt: its session listener, and its answers. */
   const attempt = { stop: () => undefined as void };
   /**
@@ -1543,136 +1591,140 @@ export function Root(props: {
       class="flex-1 self-stretch bg-background"
       style={{ paddingLeft: sides().left, paddingRight: sides().right }}
     >
-      {/* One `Signed` per user and instance, built once: a function child
+      <SideStripFrame>
+        {/* One `Signed` per user and instance, built once: a function child
           of `If` without a parameter is live content, rebuilt by every
           signal its build reads. */}
-      <Each of={identity() === null ? [] : [identity() as string]}>
-        {() =>
-          untracked(() => {
-            const current = signedIn();
-            if (!current) return undefined;
-            const { host, session } = current;
-            const token = () => {
-              // A new token for the same user and instance only: once the
-              // host switches, this instance never sees another's.
-              const now = signedIn()?.session;
-              return now &&
-                now.origin === session.origin &&
-                now.user.id === session.user.id
-                ? now.token
-                : session.token;
-            };
-            const expired = reportTogether((refused) =>
-              host.sessionExpired({ origin: session.origin, token: refused }),
-            );
-            return host.hello.app ? (
-              <Standalone
-                host={host}
-                session={session}
-                app={host.hello.app}
-                token={token}
-                expired={expired}
-                showIn={showIn}
-                kept={keptLanguage(host)}
-              />
-            ) : (
-              <Signed
-                host={host}
-                session={session}
-                width={width}
-                fold={fold}
-                announcements={announcements}
-                openUrl={openUrl}
-                languages={languages}
-                showIn={showIn}
-                kept={keptLanguage(host)}
-                screens={props.screens}
-                token={token}
-                expired={expired}
-              />
-            );
-          })
-        }
-      </Each>
-      {/* The other screens, in one frame while no one is signed in. */}
-      <If when={identity() === null}>
-        <PaneLayout width={width} fold={fold} corner>
-          <BelowAnnouncements
-            announcements={announcements}
-            Texts={props.screens.AnnouncementTexts}
-            openUrl={openUrl}
-            languages={languages}
-          >
-            <If when={state().kind === 'connecting'}>
-              <Opening />
-            </If>
-            {/* Signed out: the instance picker where the host started this
+        <Each of={identity() === null ? [] : [identity() as string]}>
+          {() =>
+            untracked(() => {
+              const current = signedIn();
+              if (!current) return undefined;
+              const { host, session } = current;
+              const token = () => {
+                // A new token for the same user and instance only: once the
+                // host switches, this instance never sees another's.
+                const now = signedIn()?.session;
+                return now &&
+                  now.origin === session.origin &&
+                  now.user.id === session.user.id
+                  ? now.token
+                  : session.token;
+              };
+              const expired = reportTogether((refused) =>
+                host.sessionExpired({ origin: session.origin, token: refused }),
+              );
+              return host.hello.app ? (
+                <Standalone
+                  host={host}
+                  session={session}
+                  app={host.hello.app}
+                  token={token}
+                  expired={expired}
+                  showIn={showIn}
+                  kept={keptLanguage(host)}
+                />
+              ) : (
+                <Signed
+                  host={host}
+                  session={session}
+                  width={width}
+                  fold={fold}
+                  announcements={announcements}
+                  openUrl={openUrl}
+                  languages={languages}
+                  showIn={showIn}
+                  kept={keptLanguage(host)}
+                  screens={props.screens}
+                  token={token}
+                  expired={expired}
+                />
+              );
+            })
+          }
+        </Each>
+        {/* The other screens, in one frame while no one is signed in. */}
+        <If when={identity() === null}>
+          <PaneLayout width={width} fold={fold} corner>
+            <BelowAnnouncements
+              announcements={announcements}
+              Texts={props.screens.AnnouncementTexts}
+              openUrl={openUrl}
+              languages={languages}
+            >
+              <If when={state().kind === 'connecting'}>
+                <Opening />
+              </If>
+              {/* Signed out: the instance picker where the host started this
           engine for it, else the way to it, else a note. Built once
           per answer, as the signed-in screens are. */}
-            <Each of={signedOut() ? ['signed-out'] : []}>
-              {() =>
-                untracked(() => {
-                  const host = signedOut();
-                  if (!host) return undefined;
-                  if (host.hello.app && host.instances)
+              <Each of={signedOut() ? ['signed-out'] : []}>
+                {() =>
+                  untracked(() => {
+                    const host = signedOut();
+                    if (!host) return undefined;
+                    if (host.hello.app && host.instances)
+                      return (
+                        <StandaloneSignIn
+                          host={host}
+                          instances={host.instances}
+                          app={host.hello.app}
+                        />
+                      );
+                    if (host.instances)
+                      return (
+                        <Instances host={host} instances={host.instances} />
+                      );
+                    if (host.chooseInstance)
+                      return <ChooseInstance choose={host.chooseInstance} />;
                     return (
-                      <StandaloneSignIn
-                        host={host}
-                        instances={host.instances}
-                        app={host.hello.app}
-                      />
+                      <Page title={t('app.signedOutTitle')} hideTitle>
+                        <EmptyState
+                          icon={IconLogin}
+                          title={t('app.signedOutTitle')}
+                          description={t('app.signedOutDescription')}
+                        />
+                      </Page>
                     );
-                  if (host.instances)
-                    return <Instances host={host} instances={host.instances} />;
-                  if (host.chooseInstance)
-                    return <ChooseInstance choose={host.chooseInstance} />;
-                  return (
-                    <Page title={t('app.signedOutTitle')} hideTitle>
-                      <EmptyState
-                        icon={IconLogin}
-                        title={t('app.signedOutTitle')}
-                        description={t('app.signedOutDescription')}
-                      />
-                    </Page>
-                  );
-                })
-              }
-            </Each>
-            <If
-              when={
-                state().kind === 'incompatible' || state().kind === 'failed'
-              }
-            >
-              <Page title={t('app.hostErrorTitle')} hideTitle>
-                <EmptyState
-                  icon={IconAlertTriangle}
-                  title={
-                    state().kind === 'incompatible'
-                      ? t('app.incompatibleTitle')
-                      : t('app.hostErrorTitle')
-                  }
-                  description={
-                    state().kind === 'incompatible'
-                      ? t('app.incompatibleDescription')
-                      : browser
-                        ? t('app.hostErrorPageDescription')
-                        : t('app.hostErrorDescription')
-                  }
-                  action={{ label: t('app.retry'), onPress: connect }}
-                  secondaryAction={
-                    browser
-                      ? {
-                          label: t('app.openClassic'),
-                          onPress: browser.openClassic,
-                        }
-                      : undefined
-                  }
-                />
-              </Page>
-            </If>
-          </BelowAnnouncements>
-        </PaneLayout>
-      </If>
+                  })
+                }
+              </Each>
+              <If
+                when={
+                  state().kind === 'incompatible' || state().kind === 'failed'
+                }
+              >
+                <Page title={t('app.hostErrorTitle')} hideTitle>
+                  <EmptyState
+                    icon={IconAlertTriangle}
+                    title={
+                      state().kind === 'incompatible'
+                        ? t('app.incompatibleTitle')
+                        : t('app.hostErrorTitle')
+                    }
+                    description={
+                      state().kind === 'incompatible'
+                        ? t('app.incompatibleDescription')
+                        : browser
+                          ? t('app.hostErrorPageDescription')
+                          : t('app.hostErrorDescription')
+                    }
+                    action={{ label: t('app.retry'), onPress: connect }}
+                    secondaryAction={
+                      browser
+                        ? {
+                            label: t('app.openClassic'),
+                            onPress: browser.openClassic,
+                          }
+                        : undefined
+                    }
+                  />
+                </Page>
+              </If>
+            </BelowAnnouncements>
+          </PaneLayout>
+        </If>
+      </SideStripFrame>
     </View>
   );
 }

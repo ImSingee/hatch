@@ -26,7 +26,14 @@ import type { StackInsets } from '../core/env';
 import { ShellScopeContext, normalizeRoute } from '../core/shell';
 import type { RoutePath } from '../core/shell';
 import { claimBack } from './back';
-import { PageNavContext, StackOriginContext } from './nav-context';
+import {
+  BottomChromeContext,
+  CoversBarContext,
+  PageNavContext,
+  StackOriginContext,
+  StillPagesContext,
+  WayOutContext,
+} from './nav-context';
 
 export type { NavStackState };
 
@@ -123,6 +130,9 @@ function afterShown<R>(stack: NavStackState<R>): {
   return { stack: given, onShown: () => shown.set(true) };
 }
 
+/** Longer than a page's slide, for one whose end is never told. */
+const SLIDE_MAX_MS = 700;
+
 /** `''` or a path starting with `/`. */
 function stackPath(path: string): RoutePath {
   const normalized = normalizeRoute(path);
@@ -142,6 +152,16 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
     () => props.stack.pop(),
   );
 
+  // The bar that pages over the first cover comes back once the last of them
+  // is gone: after its slide. One swiped away is gone already.
+  const covering = signal(untracked(props.stack.routes).length > 1);
+  const swiped = signal(false);
+  const chrome = BottomChromeContext();
+  const coversBar = CoversBarContext();
+  coversBar?.(
+    () => scope.active() && (props.stack.routes().length > 1 || covering()),
+  );
+
   const origin = StackOriginContext();
   // Whatever took the pages away: their button, a gesture, the system's or
   // the browser's back.
@@ -151,6 +171,12 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
     const left = depth > 1 && now === 1;
     depth = now;
     if (left) untracked(() => origin()?.back());
+    const slides = left && uikit && !untracked(swiped);
+    swiped.set(false);
+    untracked(() => covering.set(now > 1 || slides));
+    if (!slides) return;
+    const late = setTimeout(() => covering.set(false), SLIDE_MAX_MS);
+    return () => clearTimeout(late);
   });
 
   /** The stack for `path`, keeping the pages that stay the same. */
@@ -206,46 +232,78 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
 
   const ground = GroundContext();
   const native = uikit ? afterShown(props.stack) : null;
+  const still = StillPagesContext();
+  let swipedAside: (() => boolean) | undefined;
+  const leadsOut = (): boolean =>
+    swipedAside?.() === true &&
+    props.stack.routes().length === 2 &&
+    origin() !== null;
+  swipedAside = WayOutContext()?.({
+    leads: () => scope.active() && leadsOut(),
+    page: () => props.stack.routes().at(-1),
+    back: () => props.stack.pop(),
+  });
 
   const pages = () => (
     <BaseNavStack
       state={native?.stack ?? props.stack}
       class="flex-1 self-stretch"
     >
-      {(route, index) => (
-        <NavPage
-          headerVisible={false}
-          class={`flex-1 ${ground() && index() === 0 ? '' : 'bg-surface-window'}`}
-          contentBackground={!(ground() && index() === 0)}
-          onTransitionEnd={native?.onShown}
-          onDismiss={native ? () => props.stack.remove(route) : undefined}
-        >
-          <ShellScopeContext.Provider
-            value={{
-              ...scope,
-              active: () =>
-                scope.active() && index() === props.stack.routes().length - 1,
+      {(route, index) => {
+        const quiet = signal(untracked(() => still.enters(route)));
+        return (
+          <NavPage
+            animation={quiet() || still.leaves?.(route) ? 'none' : 'default'}
+            headerVisible={false}
+            popOnSwipe={!leadsOut() && still.stays?.(route) !== true}
+            class={`flex-1 ${ground() && index() === 0 ? '' : 'bg-surface-window'}`}
+            contentBackground={!(ground() && index() === 0)}
+            onTransitionEnd={() => {
+              native?.onShown();
+              quiet.set(false);
+              if (untracked(props.stack.routes).length === 1)
+                covering.set(false);
             }}
+            onDismiss={
+              native
+                ? () => {
+                    swiped.set(true);
+                    props.stack.remove(route);
+                  }
+                : undefined
+            }
           >
-            <PageNavContext.Provider
+            <ShellScopeContext.Provider
               value={{
-                canGoBack: () => index() > 0,
-                back: () => props.stack.pop(),
-                backLabel: () =>
-                  (index() === 1 ? origin()?.title : undefined) ??
-                  titles().get(index() - 1)?.(),
-                nameTitle: (title) => nameTitle(untracked(index), title),
+                ...scope,
+                active: () =>
+                  scope.active() && index() === props.stack.routes().length - 1,
               }}
             >
-              <StackOriginContext.Provider value={() => null}>
-                {/* Made once: a page made again for what its function read
+              <PageNavContext.Provider
+                value={{
+                  canGoBack: () => index() > 0,
+                  back: () => props.stack.pop(),
+                  backLabel: () =>
+                    (index() === 1 ? origin()?.title : undefined) ??
+                    titles().get(index() - 1)?.(),
+                  nameTitle: (title) => nameTitle(untracked(index), title),
+                }}
+              >
+                <StackOriginContext.Provider value={() => null}>
+                  {/* Made once: a page made again for what its function read
                     would lose its input and scroll position. */}
-                {untracked(() => props.children(route))}
-              </StackOriginContext.Provider>
-            </PageNavContext.Provider>
-          </ShellScopeContext.Provider>
-        </NavPage>
-      )}
+                  <BottomChromeContext.Provider
+                    value={() => (coversBar && index() > 0 ? '' : chrome())}
+                  >
+                    {untracked(() => props.children(route))}
+                  </BottomChromeContext.Provider>
+                </StackOriginContext.Provider>
+              </PageNavContext.Provider>
+            </ShellScopeContext.Provider>
+          </NavPage>
+        );
+      }}
     </BaseNavStack>
   );
   // The system's own stacks only: elsewhere a page has the window's insets.

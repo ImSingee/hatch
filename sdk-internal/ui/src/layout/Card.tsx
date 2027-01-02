@@ -1,20 +1,52 @@
 import { Text, View, computed } from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
-import { byLook } from '../core/env';
+import { byLook, deskPhone } from '../core/env';
 import { FOCUS_RING, GAP } from '../core/styles';
 import { SurfaceContext } from '../core/surface';
 import { usePaint } from '../core/theme-scope';
-import { BODY, HeadingText, TITLE } from '../display/Text';
+import { BODY, HeadingText, SECTION_LABEL, TITLE } from '../display/Text';
 import type { Space } from '../core/types';
 
 /** Title, description and actions above a card's or section's content. */
 function Header(props: {
+  /** The heading of a part of a page, not of a card: on the Desk's phone
+   * pages a small label over it. */
+  section?: boolean;
   title?: string;
   description?: string;
   actions?: JSX.Element;
 }): JSX.Element {
   const paint = usePaint();
+  // Under its label and actions, over the whole width.
+  if (props.section && deskPhone)
+    return (
+      <View class={`${props.actions ? 'gap-2' : 'gap-1'} px-1`}>
+        <View class="flex-row items-center gap-3">
+          <HeadingText
+            level={2}
+            class={`flex-1 ${SECTION_LABEL}`}
+            spoken={props.title}
+          >
+            {props.title}
+          </HeadingText>
+          {props.actions ? (
+            <View class="-my-1 flex-row items-center gap-2">
+              {props.actions}
+            </View>
+          ) : null}
+        </View>
+        {props.description ? (
+          <Text
+            class={paint(
+              'text-ios-footnote font-body text-muted-foreground text-pretty',
+            )}
+          >
+            {props.description}
+          </Text>
+        ) : null}
+      </View>
+    );
   return (
     <View class="flex-row items-start gap-3">
       <View class="flex-1 gap-0.5">
@@ -24,7 +56,11 @@ function Header(props: {
           </HeadingText>
         ) : null}
         {props.description ? (
-          <Text class={paint(`${BODY.body} text-muted-foreground text-pretty`)}>
+          <Text
+            class={paint(
+              `${deskPhone ? BODY.caption : BODY.body} text-muted-foreground text-pretty`,
+            )}
+          >
             {props.description}
           </Text>
         ) : null}
@@ -54,13 +90,14 @@ export type CardProps = {
 const PADDING: Record<NonNullable<CardProps['padding']>, string> = {
   none: 'p-0',
   sm: 'p-3',
-  md: 'p-4',
+  md: deskPhone ? 'p-4.5' : 'p-4',
   lg: 'p-6',
 };
 
 /** On iOS and Android a card sits on the page's ground without an edge;
  * on Windows it takes Fluent's smaller card corner. */
 const SURFACE = byLook({
+  phone: 'self-stretch rounded-(--radius-xl) bg-card shadow-card',
   web: 'self-stretch rounded-(--radius-lg) border border-hairline bg-card overflow-hidden',
   ios: 'self-stretch rounded-(--radius-lg) bg-card overflow-hidden',
   android: 'self-stretch rounded-(--radius-lg) bg-card overflow-hidden',
@@ -72,6 +109,7 @@ const SURFACE = byLook({
 
 /** How a pressable card answers a press. */
 const PRESS = byLook({
+  phone: 'transition-colors active:bg-muted',
   web: 'transition hover:shadow-dock hover:-translate-y-px active:translate-y-0',
   ios: 'transition-opacity active:opacity-60',
   android: 'transition-colors active:bg-muted',
@@ -135,6 +173,7 @@ export function Section(props: SectionProps): JSX.Element {
     <View class={`self-stretch flex-col ${GAP[props.gap ?? 'md']}`}>
       {props.title || props.description || props.actions ? (
         <Header
+          section
           title={props.title}
           description={props.description}
           actions={props.actions}

@@ -3,6 +3,7 @@ import {
   Text,
   View,
   batch,
+  cleanup,
   effect,
   signal,
   untracked,
@@ -10,7 +11,15 @@ import {
 import type { JSX, ListRef } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { Each, If } from '../core/control';
-import { byLook, mobileLook } from '../core/env';
+import {
+  byLook,
+  currentPane,
+  deskPhone,
+  mobileLook,
+  pageInsets,
+} from '../core/env';
+import { BottomChromeContext } from '../navigation/nav-context';
+import { PhonePageContext } from '../core/list-top';
 import { CHAT_FOLLOW_THRESHOLD } from '../core/metrics';
 import { heldLoad } from '../display/List';
 import { Spinner } from '../display/Spinner';
@@ -20,6 +29,8 @@ import { IconChevronDown, IconChevronUp } from '../icons/icons.gen';
 import { Button } from '../input/Button';
 import { KeepPlaceContext } from './keep-place';
 import { ChatMarkdown } from './Markdown';
+import { ThreadPlaceContext } from './thread-place';
+import type { ThreadPlace } from './thread-place';
 import { mentionText, splitMentions } from './mentions';
 import type { ComposerMention } from './mentions';
 
@@ -87,6 +98,7 @@ const THREAD_SPACE = 16;
 function listHandle() {
   let list: ListRef | null = null;
   let height = 0;
+  let extent = 0;
   /**
    * Room above the messages, in points, part of what scrolls. Messages
    * shorter than the thread rest at its bottom, where a row that grows
@@ -147,6 +159,7 @@ function listHandle() {
     /** The content's height changed. One that fits the thread rests at its
      * bottom without the room. */
     measured(content: number) {
+      extent = content;
       if (untracked(room) && content <= height) room.set(0);
     },
     /** A scroll came to rest at `offset`: the room out of view is let go
@@ -154,10 +167,65 @@ function listHandle() {
     rested(offset: number) {
       if (offset > 0 && untracked(room)) keepPlace(() => undefined);
     },
+    /** The item at the top and how far into it, `null` at the end, where the
+     * thread follows what arrives. */
+    async placeAt(offset: number) {
+      return offset >= extent - height - CHAT_FOLLOW_THRESHOLD ? null : place();
+    },
+    goTo({ index, offset }: { index: number; offset: number }) {
+      list?.scrollToIndex({ index, viewOffset: -offset, animated: false });
+    },
     scrollTo(index: number, animated: boolean) {
       list?.scrollToIndex({ index, animated });
     },
   };
+}
+
+/** Keeps in `kept` where the reader is, and leads a list made again around the
+ * same messages, whose keys `keys` says, back there. */
+function readerPlace(
+  kept: { place: ThreadPlace | null } | null,
+  list: ReturnType<typeof listHandle>,
+  keys: () => readonly string[],
+) {
+  let back = kept?.place ?? null;
+  let replaced = false;
+  cleanup(() => (replaced = true));
+  const index = () => (back ? untracked(keys).indexOf(back.key) : -1);
+  const start = index();
+  return {
+    opening:
+      start < 0 ? { initialScrollAtEnd: true } : { initialScrollIndex: start },
+    /** Once the content has its height, `extent`. */
+    restore(extent: number) {
+      if (!back || extent <= 0) return;
+      const at = index();
+      if (at >= 0) list.goTo({ index: at, offset: back.offset });
+      back = null;
+    },
+    /** A scroll came to rest at `offset`. */
+    keep(offset: number) {
+      if (!kept) return;
+      void list.placeAt(offset).then((at) => {
+        // The list that took its place says it from then on.
+        if (replaced) return;
+        const key = at ? untracked(keys)[at.index] : undefined;
+        kept.place =
+          at && key !== undefined ? { key, offset: at.offset } : null;
+      });
+    },
+  };
+}
+
+/** The room of the tab bar the messages run on under (`PhonePage`). */
+function UnderBar(): JSX.Element {
+  const bottom = BottomChromeContext();
+  const insets = pageInsets(currentPane());
+  return (
+    <View class={insets.bottomClass()} style={insets.bottomStyle()}>
+      <View class={bottom()} />
+    </View>
+  );
 }
 
 function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
@@ -166,6 +234,11 @@ function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
     () => props.onLoadOlder?.(),
   );
   const list = listHandle();
+  const under = PhonePageContext().underBar === true;
+  // Built again around the messages it had, it opens where the reader was.
+  const reader = readerPlace(ThreadPlaceContext(), list, () =>
+    props.items.map((item) => props.getKey(item)),
+  );
   // The request handled last: one waits until its message is listed.
   let handled: { key: string } | null = null;
   effect(() => {
@@ -193,19 +266,27 @@ function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
       class="flex-1 self-stretch"
       contentClass="gap-4 py-4"
       onLayout={(event) => list.resized(event.bounds.size.height)}
-      onContentSizeChange={(event) => list.measured(event.size.height)}
-      onScrollEnd={(event) => list.rested(event.offset.y)}
+      onContentSizeChange={(event) => {
+        list.measured(event.size.height);
+        reader.restore(event.size.height);
+      }}
+      onScrollEnd={(event) => {
+        list.rested(event.offset.y);
+        reader.keep(event.offset.y);
+      }}
       contentStyle={list.contentStyle()}
       each={props.items}
       keyExtractor={(item) => props.getKey(item)}
       alignment={untracked(() => props.rest) === 'start' ? 'top' : 'bottom'}
-      initialScrollAtEnd
+      {...reader.opening}
       maintainVisibleContentPosition={{
         autoscrollToBottomThreshold: CHAT_FOLLOW_THRESHOLD,
       }}
       keyboardDismissMode="interactive"
       keyboardShouldPersistTaps="handled"
       onLoadMoreAtStart={older}
+      // Left out, not `undefined`: a footer takes a gap whatever it is.
+      {...(under ? { footer: () => <UnderBar /> } : {})}
       header={() => (
         <If when={props.loadingOlder === true}>
           <View class="items-center py-2">
@@ -305,6 +386,12 @@ const ON_ACCENT = {
  * accent, with one tight corner toward its sender's side (iMessage and
  * Material alike). `glyph` and `focus` are for the button in it. */
 const BUBBLE = byLook({
+  phone: {
+    shape:
+      'rounded-(--radius-xl) rounded-br-(--radius-xs) px-4 py-3 bg-primary',
+    text: 'text-body-lg font-body text-primary-foreground',
+    ...ON_ACCENT,
+  },
   web: {
     shape: 'rounded-(--radius-lg) px-3.5 py-2 bg-surface-bubble',
     text: 'text-body text-foreground',
@@ -336,6 +423,12 @@ const BUBBLE = byLook({
     ...ON_ACCENT,
   },
 });
+
+/** On the Desk's phone pages the Agent answers in a white bubble, its tight
+ * corner toward the Agent's side. */
+const REPLY_BUBBLE = deskPhone
+  ? 'max-w-[94%] self-start rounded-(--radius-xl) rounded-bl-(--radius-xs) bg-card px-4 py-3'
+  : 'self-stretch';
 
 /** The Agent's reply reads as the page's own text, in the look's body
  * size. */
@@ -370,22 +463,24 @@ export function ChatMessage(props: ChatMessageProps): JSX.Element {
       when={props.role === 'user'}
       else={
         <View class="self-stretch items-start gap-2">
-          <ChatMarkdown
-            class="self-stretch"
-            markdown={props.text}
-            root={REPLY.root}
-            streaming={props.streaming === true}
-            selectable
-            streamingCaret={
-              props.streaming ? (
-                <View
-                  class="ml-1 size-2.5 rounded-full bg-muted-foreground animate-pulse motion-reduce:animate-none"
-                  importantForAccessibility="no-hide-descendants"
-                />
-              ) : undefined
-            }
-            onLinkPress={props.onLinkPress}
-          />
+          <View class={REPLY_BUBBLE}>
+            <ChatMarkdown
+              class="self-stretch"
+              markdown={props.text}
+              root={REPLY.root}
+              streaming={props.streaming === true}
+              selectable
+              streamingCaret={
+                props.streaming ? (
+                  <View
+                    class="ml-1 size-2.5 rounded-full bg-muted-foreground animate-pulse motion-reduce:animate-none"
+                    importantForAccessibility="no-hide-descendants"
+                  />
+                ) : undefined
+              }
+              onLinkPress={props.onLinkPress}
+            />
+          </View>
           {props.children}
           <Meta text={props.meta} />
         </View>
@@ -435,7 +530,10 @@ function Folded(props: {
   const closed = () => props.fold !== undefined && !props.fold.open;
   return (
     <>
-      <View class={`max-w-[80%] ${BUBBLE.shape}`} selectable>
+      <View
+        class={`${deskPhone ? 'max-w-[88%]' : 'max-w-[80%]'} ${BUBBLE.shape}`}
+        selectable
+      >
         <View class={closed() ? 'max-h-45 overflow-hidden' : ''}>
           <View
             // Its own height, whatever of it shows.

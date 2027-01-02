@@ -217,7 +217,7 @@ async function openManage(
   });
   await app.waitFor('label:Apps');
   await app.host.send('hatch.host.link.open', { path: '/app/garden/manage' });
-  await app.waitFor('text:At a glance');
+  await app.waitFor('text:/^At a glance$/i');
   return app;
 }
 
@@ -294,10 +294,10 @@ test('keeps the home-screen page of an App without a page while it is on', async
   const server = instance();
   server.state.view.capabilities = ['backend'];
   const app = await openManage(server);
-  await app.waitFor('text:Home screen');
+  await app.waitFor('text:/^Home screen$/i');
   app.onDialog(() => 'Turn off');
   await app.press('label:Page to add the icon from');
-  await app.waitUntil(() => !app.shows('text:Home screen'));
+  await app.waitUntil(() => !app.shows('text:/^Home screen$/i'));
 });
 
 test('shows the state of the backend and stops it', async () => {
@@ -397,7 +397,7 @@ test('deletes the App once that is confirmed, and leaves its page', async () => 
   await app.waitFor('text:Deleted Garden');
   expect(server.asked('DeleteApp')).toEqual([{ id: 'a1' }]);
   // The list behind it lets go of it too.
-  await app.waitUntil(() => !app.shows('text:At a glance'));
+  await app.waitUntil(() => !app.shows('text:/^At a glance$/i'));
   await app.waitUntil(() => !app.shows('text:Garden'));
 });
 
@@ -409,7 +409,7 @@ test('takes an App for deleted that is gone although the answer was lost', async
   await openMenu(app);
   await app.press('label:Delete App');
   await app.waitFor('text:Deleted Garden');
-  await app.waitUntil(() => !app.shows('text:At a glance'));
+  await app.waitUntil(() => !app.shows('text:/^At a glance$/i'));
 });
 
 test('says that a deletion without an answer may still be under way', async () => {
@@ -421,7 +421,7 @@ test('says that a deletion without an answer may still be under way', async () =
   await app.press('label:Delete App');
   await app.waitFor('text:/may still be under way/');
   expect(app.shows('text:Could not delete the App')).toBe(false);
-  expect(app.shows('text:At a glance')).toBe(true);
+  expect(app.shows('text:/^At a glance$/i')).toBe(true);
 });
 
 test('says what may be left when the instance fails after it archived, restored or deleted', async () => {
@@ -440,7 +440,7 @@ test('says what may be left when the instance fails after it archived, restored 
   await openMenu(app);
   await app.press('label:Delete App');
   await app.waitFor('text:/may not have removed all of its files/');
-  await app.waitUntil(() => !app.shows('text:At a glance'));
+  await app.waitUntil(() => !app.shows('text:/^At a glance$/i'));
 });
 
 test('says that the instance could not delete an App that is still there', async () => {
@@ -480,7 +480,7 @@ test('follows an App that is archived and deleted elsewhere', async () => {
   server.state.gone = true;
   server.state.events = event;
   await app.waitFor('text:Could not load this App');
-  expect(app.shows('text:At a glance')).toBe(false);
+  expect(app.shows('text:/^At a glance$/i')).toBe(false);
 });
 
 test('says how many pins it removes', async () => {
@@ -518,7 +518,7 @@ test('keeps the page when the App could not be deleted', async () => {
   await openMenu(app);
   await app.press('label:Delete App');
   await app.waitFor('text:Could not delete the App');
-  expect(app.shows('text:At a glance')).toBe(true);
+  expect(app.shows('text:/^At a glance$/i')).toBe(true);
 });
 
 test('says why an App built for an older platform does not run', async () => {
@@ -533,7 +533,7 @@ test('says why an App built for an older platform does not run', async () => {
   const app = await openManage(server);
   await app.waitFor('text:Update this App');
   await app.press('label:Open the Agent');
-  await app.waitUntil(() => !app.shows('text:At a glance'));
+  await app.waitUntil(() => !app.shows('text:/^At a glance$/i'));
 });
 
 test('says what a test App tests and when it is deleted', async () => {

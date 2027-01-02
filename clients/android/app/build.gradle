@@ -228,7 +228,7 @@ dependencies {
 // release: a build without it would ship an app that cannot start.
 tasks.named('preBuild') {
     doFirst {
-        for (name in ['platform-ui/bundle.nshc', 'platform-ui/capabilities.json', 'platform-ui/app.json']) {
+        for (name in ['platform-ui/bundle.nshc', 'platform-ui/capabilities.json', 'platform-ui/app.json', 'platform-ui/assets/app/fonts/nunito-500.ttf']) {
             if (!new File(assets, name).isFile()) {
                 throw new GradleException("No built-in platform UI ($name): run clients/android/scripts/build.sh prepare first.")
             }

@@ -24,7 +24,13 @@
  * opened from (`DetailOriginContext`), and how a shell that has windows of its
  * own on a desk lists the sections itself (`SectionsListedContext`), shows a
  * page on the desk's ground (`GroundContext`), opens a menu from anything
- * it draws (`TriggerMenu`) and draws an icon on a colour (`Glyph`). Not for App source.
+ * it draws (`TriggerMenu`) and draws an icon on a colour (`Glyph`), and how the
+ * platform UI on a phone (`deskPhone`) draws in the Desk's design: a page's
+ * bar and ground (`PhonePageContext`), rows outside a card
+ * (`PlainRowsContext`), a composer's tools (`ComposerToolsContext`) and App
+ * tiles that say their state (`StatusTile`, `AddIconTile`), and where a
+ * display has its status bar along a side (`SideStripFrame`). Not for App
+ * source.
  */
 export {
   applyHostTheme,
@@ -36,6 +42,7 @@ export type { WidgetSurfaceHost } from './core/mount';
 export { windowSides } from './core/corner';
 export {
   GroundContext,
+  SIDEBAR_WIDTH,
   SectionsContext,
   SectionsListedContext,
   currentPane,
@@ -47,22 +54,39 @@ export { showLanguage } from './core/language';
 export { nameWindow } from './core/shell';
 export { WrapLabelsContext, overlayShown } from './core/overlay';
 export { holdsHostedView } from './core/hosted-view';
-export { ListTopContext } from './core/list-top';
-export type { ListTop } from './core/list-top';
+export {
+  ListBodyContext,
+  ListTopContext,
+  PhonePageContext,
+  PlainRowsContext,
+} from './core/list-top';
+export type { ListBody, ListTop, PhonePage } from './core/list-top';
+export { deskPhone, largeText } from './core/env';
+export { CountedLabel } from './display/List';
+export { RowMenu } from './display/RowActions';
+export { ComposerToolsContext } from './core/surface';
+export { AddIconTile, StatusTile } from './display/IconTile';
+export { PhoneGround } from './layout/Ground';
 export { PaneLayout } from './core/pane';
 export type { PaneLayoutProps } from './core/pane';
 export { MentionField } from './chat/MentionField';
 export type { MentionFieldProps } from './chat/MentionField';
+export { ThreadPlaceContext } from './chat/thread-place';
+export type { ThreadPlace } from './chat/thread-place';
 export { onlyMentions, trimMentioned } from './chat/mentions';
 export { markdownAsCopied } from './chat/Markdown';
 export { StepDiff, StepRow, StepText, WorkLine } from './chat/Steps';
 export type { StepMark } from './chat/Steps';
 export { MarkdownDocument } from './card/card';
+export { SideStripFrame, sideStripOn } from './navigation/side-strip';
 export { OverPage } from './navigation/OverPage';
 export { goBack } from './navigation/back';
 export {
   DetailOriginContext,
+  PageNavContext,
+  SectionBeneathContext,
   StackOriginContext,
+  StillPagesContext,
   toggleSidebar,
 } from './navigation/nav-context';
 export type { DetailOrigin } from './navigation/nav-context';
@@ -78,3 +102,4 @@ export {
 export { splitAtFold } from './core/fold';
 export type { PaneFold, PaneSplit } from './core/fold';
 export { Spinner } from './display/Spinner';
+export { DrawnAvatar } from './display/Display';

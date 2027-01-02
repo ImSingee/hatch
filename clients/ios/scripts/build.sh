@@ -44,17 +44,19 @@ if [ "${1:-}" = "" ] || [ "$1" = prepare ]; then
   node "$native/scripts/fetch-nsh-sdk.mjs" cli
   nsh="$native/cli/nsh/bin/nsh"
 
-  # The built-in platform UI: its bytecode and the grant it runs under.
+  # The built-in platform UI: its bytecode, the grant it runs under and its
+  # fonts, which the engine reads from `assets` beside the bytecode.
   (cd "$repo" && pnpm --silent platform-ui:prepare)
   out="$ios/build/platform-ui-out"
   rm -rf "$out" "$ios/build/PlatformUI" "$ios/build/Notices"
   (cd "$repo/packages/hatch-platform-ui" && "$nsh" build app/main.tsx --out "$out")
   mkdir -p "$ios/build/PlatformUI" "$ios/build/Notices"
   cp "$out/bundle.nshc" "$out/capabilities.json" "$out/app.json" "$ios/build/PlatformUI/"
+  cp -R "$out/assets" "$ios/build/PlatformUI/assets"
   rm -rf "$out"
 
-  # The open source notices of what the app bundles: the NSH engine and the
-  # HTTP parser. (The platform UI and the host are Hatch's own code, under its
+  # The open source notices of what the app bundles: the NSH engine, the
+  # platform UI's font and the HTTP parser. (The platform UI and the host are Hatch's own code, under its
   # own license.)
   {
     echo "NativeShell (NSH) $(node -p 'require(process.argv[1]).version' "$native/nsh-sdk.json")"
@@ -62,6 +64,12 @@ if [ "${1:-}" = "" ] || [ "$1" = prepare ]; then
     echo
     cat "$native/cli/nsh/LICENSE-APACHE"
   } > "$ios/build/Notices/nativeshell.txt"
+  {
+    echo "Nunito"
+    echo "https://github.com/googlefonts/nunito"
+    echo
+    cat "$repo/node_modules/@expo-google-fonts/nunito/LICENSE_FONT"
+  } > "$ios/build/Notices/nunito.txt"
   llhttp="$ios/HatchShellCore/Sources/CLLHTTP"
   {
     echo "llhttp $(sed -nE 's/^#define LLHTTP_VERSION_(MAJOR|MINOR|PATCH) //p' "$llhttp/include/llhttp.h" | paste -sd. -)"
