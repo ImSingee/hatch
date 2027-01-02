@@ -226,10 +226,10 @@ const NEUTRAL_IDLE = byLook({
  * The Desk's tools bring their touch area with them; the buttons keep 6
  * points around them for theirs, so that Stop's and Send's do not meet. */
 const TOUCH_ROW = byLook({
-  phone: { row: '', lead: '', buttons: 'flex-row gap-3 p-1.5' },
+  phone: { row: '', lead: '', buttons: 'shrink-0 flex-row gap-3 p-1.5' },
   web: { row: '', lead: '', buttons: '' },
-  ios: { row: 'gap-1', lead: '-ml-2', buttons: 'flex-row gap-1' },
-  android: { row: 'gap-1', lead: '-ml-2', buttons: 'flex-row gap-1' },
+  ios: { row: 'gap-1', lead: '-ml-2', buttons: 'shrink-0 flex-row gap-1' },
+  android: { row: 'gap-1', lead: '-ml-2', buttons: 'shrink-0 flex-row gap-1' },
   macos: { row: '', lead: '', buttons: '' },
   windows: { row: '', lead: '', buttons: '' },
 });
