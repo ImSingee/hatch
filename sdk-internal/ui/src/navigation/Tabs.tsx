@@ -163,9 +163,9 @@ export function Panels(props: {
                       transform: [
                         {
                           translateX: x.interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [0, 1],
-                            extrapolateLeft: 'clamp',
+                            inputRange: [0, windowSize().width],
+                            outputRange: [0, windowSize().width],
+                            extrapolate: 'clamp',
                           }),
                         },
                       ],
