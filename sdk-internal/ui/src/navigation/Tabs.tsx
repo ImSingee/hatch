@@ -11,7 +11,7 @@ import {
   untracked,
   windowSize,
 } from 'nsh';
-import type { JSX } from 'nsh';
+import type { JSX, PanEvent } from 'nsh';
 import { Tab, Tabs as BaseTabs } from 'nsh/base';
 import { Each, If } from '../core/control';
 import { byLook, deskPhone } from '../core/env';
@@ -113,28 +113,42 @@ export function Panels(props: {
   const wayOut = computed(() =>
     beneath() === null ? null : (ways().find((way) => way.leads()) ?? null),
   );
-  const release = async (at: number, velocity: number) => {
+  const leaving = signal(false);
+  const release = async ({ value, velocity, cancelled }: PanEvent) => {
+    const at = value?.x ?? 0;
     const way = untracked(wayOut);
     const width = untracked(windowSize).width;
     // Where the finger would have come to rest.
-    if (!way || at + velocity * 0.15 < width / 2) {
+    if (!way || cancelled || at + velocity.x * 0.15 < width / 2) {
       void x.timing(0, { duration: 200 });
       return;
     }
     const page = untracked(way.page);
+    leaving.set(true);
     const { finished } = await x.timing(width, {
-      duration: Math.min(250, ((width - at) / Math.max(velocity, 1)) * 1000),
+      duration: Math.min(250, ((width - at) / Math.max(velocity.x, 1)) * 1000),
     });
-    if (!finished) return;
+    if (!finished) {
+      leaving.set(false);
+      return;
+    }
     // A link may have opened another page meanwhile: that one stays.
     if (untracked(wayOut) !== way || untracked(way.page) !== page) {
       x.set(0);
+      leaving.set(false);
       return;
     }
     way.back();
     // Once the panel is out of sight.
-    setTimeout(() => x.set(0), 100);
+    setTimeout(() => {
+      x.set(0);
+      leaving.set(false);
+    }, 100);
   };
+  effect(() => {
+    // The way back went under the finger, and its end comes to no one.
+    if (SWIPED_ASIDE && wayOut() === null && !untracked(leaving)) x.set(0);
+  });
   const parent = ShellScopeContext();
   const visited = signal<ReadonlySet<string>>(new Set([props.selected()]));
   effect(() => {
@@ -181,10 +195,7 @@ export function Panels(props: {
               pan={shown() && wayOut() ? { x } : undefined}
               panActivation={{ edge: 'left', direction: 'right' }}
               onPanEnd={
-                shown() && wayOut()
-                  ? (event) =>
-                      void release(event.value?.x ?? 0, event.velocity.x)
-                  : undefined
+                shown() && wayOut() ? (event) => void release(event) : undefined
               }
             >
               <ShellScopeContext.Provider
