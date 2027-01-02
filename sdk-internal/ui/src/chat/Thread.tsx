@@ -3,6 +3,7 @@ import {
   Text,
   View,
   batch,
+  cleanup,
   effect,
   signal,
   untracked,
@@ -188,6 +189,8 @@ function readerPlace(
   keys: () => readonly string[],
 ) {
   let back = kept?.place ?? null;
+  let replaced = false;
+  cleanup(() => (replaced = true));
   const index = () => (back ? untracked(keys).indexOf(back.key) : -1);
   const start = index();
   return {
@@ -204,6 +207,8 @@ function readerPlace(
     keep(offset: number) {
       if (!kept) return;
       void list.placeAt(offset).then((at) => {
+        // The list that took its place says it from then on.
+        if (replaced) return;
         const key = at ? untracked(keys)[at.index] : undefined;
         kept.place =
           at && key !== undefined ? { key, offset: at.offset } : null;

@@ -1684,6 +1684,29 @@ test('shows which Apps have a server on this device, and stops one', async () =>
   expect(app.shows('text:Stop server')).toBe(false);
 });
 
+test("says what an App's server waits for on a phone, whose icons have no line for it", async () => {
+  const app = await openApps({
+    platform: 'ios',
+    width: 390,
+    height: 800,
+    host: host(['apps.open', 'apps.attach', 'apps.close', 'servers'], {
+      'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+      'hatch.host.apps.attach': { attached: true },
+    }),
+  });
+  await app.press('label:Seed swap');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  await app.press('label:Back');
+  await app.waitFor('label:Seed swap, Running');
+  await app.host.send('hatch.host.servers.changed', {
+    servers: [{ sessionId: 's1', reachable: false, reason: 'network-changed' }],
+  });
+  const waiting = 'Server paused. Open the App to go on';
+  await app.waitFor(`label:Seed swap, Running, ${waiting}`);
+  await app.longPress(`label:Seed swap, Running, ${waiting}`);
+  await app.waitFor(`text:${waiting}`);
+});
+
 test('shows an App that Hatch started again for its server', async () => {
   let close: (() => void) | undefined;
   const app = await openApps({

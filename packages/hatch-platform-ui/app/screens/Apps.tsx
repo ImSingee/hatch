@@ -958,6 +958,8 @@ function AppList(props: {
           return;
       }
       unreached.set(failure !== null);
+      // No App came of it: nothing leads back to where it was asked for.
+      if (failure === null && before === null) props.onPicked();
       // Said once, not at each read that fails.
       if (failure !== null && again) return;
       Toast.error(
@@ -1339,6 +1341,15 @@ function AppList(props: {
       askAgent={props.askAgent}
     />
   );
+  /** An icon has no line for what the server does: its menu says it first. */
+  const tileMenu = (
+    app: AppSummary,
+    session: AppSession | null,
+  ): readonly MenuEntry[] => {
+    const menu = rowActions(app, session).menu ?? [];
+    const server = serverText(session);
+    return server === undefined ? menu : [{ heading: server }, ...menu];
+  };
   const tile = (app: () => AppSummary) => {
     const session = () => sessionOf(sessions(), app().id);
     const mark = () => status(session());
@@ -1346,7 +1357,10 @@ function AppList(props: {
       <View class={app().status === 'archived' ? 'opacity-60' : ''}>
         <StatusTile
           label={app().name}
-          status={mark()?.label}
+          status={
+            [mark()?.label, serverText(session())].filter(Boolean).join(', ') ||
+            undefined
+          }
           icon={picture(app())}
           onPress={() => {
             const now = untracked(app);
@@ -1355,7 +1369,7 @@ function AppList(props: {
               props.details({ appId: now.id, slug: now.slug });
             else select(now.id);
           }}
-          menu={rowActions(app(), session()).menu}
+          menu={tileMenu(app(), session())}
         />
         <If when={mark()}>
           {(now) => (
