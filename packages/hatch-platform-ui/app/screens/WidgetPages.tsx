@@ -94,15 +94,18 @@ export function WidgetPages(props: {
       </CarouselContent>
       <Row justify="between" wrap={deskPhone && largeText()}>
         {props.start ? (
-          <View class={`min-w-0 items-start ${side()}`}>{props.start()}</View>
+          <View class={`min-w-20 items-start ${side()}`}>{props.start()}</View>
         ) : null}
-        <PageDots
-          count={pages().length}
-          index={index()}
-          onSelect={(page) => picked.set(page)}
-          pageLabel={label}
-        />
-        <View class={props.start ? `items-end ${side()}` : ''}>
+        {/* More dots than fit scroll between the two. */}
+        <View class="min-w-0 shrink">
+          <PageDots
+            count={pages().length}
+            index={index()}
+            onSelect={(page) => picked.set(page)}
+            pageLabel={label}
+          />
+        </View>
+        <View class={props.start ? `min-w-32 items-end ${side()}` : ''}>
           <Button
             kind="subtle"
             size="sm"

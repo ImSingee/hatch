@@ -437,6 +437,7 @@ function Content(props: { item: Detail; actions: NotificationActions }) {
         draft={inline ? draft : undefined}
         onLinkPress={actions.openLink}
         selectable
+        titled
       />
       {item.reply && item.response ? (
         <Card>

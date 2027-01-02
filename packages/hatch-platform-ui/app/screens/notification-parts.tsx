@@ -306,6 +306,8 @@ export function NotificationBody(props: {
   onLinkPress: (href: string) => void;
   /** The text can be selected and copied (the detail). */
   selectable?: boolean;
+  /** The page that shows it has its title, on a phone. */
+  titled?: boolean;
   /** What shows it has the frame. */
   bare?: boolean;
   /** On a phone's stream: a person's message, as a chat shows one. */
@@ -345,11 +347,10 @@ export function NotificationBody(props: {
     );
   }
   const text = shown.body ?? shown.text;
-  // The page has the title.
-  if (deskPhone && props.selectable && shown.title && text)
+  if (deskPhone && props.titled && shown.title && text)
     return (
       <Card>
-        <Text selectable>{text}</Text>
+        <Text selectable={props.selectable}>{text}</Text>
       </Card>
     );
   const words = (

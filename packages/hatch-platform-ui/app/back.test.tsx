@@ -331,3 +331,53 @@ test("leads back with Android's own Back, and with the bar's on an iPhone", asyn
   await ios.press('label:Back');
   await ios.waitFor(LIST);
 });
+
+test('shows the list on an iPhone once no App is over it, wherever the last came from', async () => {
+  let listed = ANSWERS.ListApps;
+  let gone = false;
+  let emptied = false;
+  const app = await start({
+    platform: 'ios',
+    width: 390,
+    height: 844,
+    network: {
+      [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
+        const call = /\/(\w+)$/.exec(request.url)?.[1] ?? '';
+        if (gone && call === 'GetApp')
+          return { status: 404, body: { code: 'not_found', message: '' } };
+        if (call === 'ListApps') emptied = listed !== ANSWERS.ListApps;
+        return {
+          body: call === 'ListApps' ? listed : (ANSWERS[call] ?? {}),
+        };
+      },
+      [`GET ${ORIGIN}/*`]: { status: 404, body: '' },
+    },
+  });
+  /** The list is in sight, not only drawn under a page. */
+  const reachable = () =>
+    app.viewStyle('label:New App')?.effectiveOpacity === 1;
+  // An App opened from its details, and then a link to the list.
+  await link(app, '/app/shed/manage');
+  await app.press('text:Open');
+  await shown(app);
+  await link(app, '/apps');
+  await app.waitUntil(reachable);
+  await app.waitUntil(() => !app.shows('text:Open'));
+  // An App that is not there, asked for from another section.
+  gone = true;
+  await app.press('label:Agent');
+  await link(app, '/app/nowhere');
+  await app.waitFor('text:/nowhere/');
+  await app.waitUntil(reachable);
+  // One deleted elsewhere while it runs can still be closed from its page.
+  await link(app, '/app/garden');
+  await shown(app, 2);
+  listed = { resources: [] };
+  await link(app, '/app/nowhere');
+  await app.waitUntil(() => emptied);
+  await app.wait(500);
+  await app.press('label:Close');
+  await app.waitUntil(() =>
+    app.host.calls().some((call) => call.name === 'hatch.host.apps.close'),
+  );
+});

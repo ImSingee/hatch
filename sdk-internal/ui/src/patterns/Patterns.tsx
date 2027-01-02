@@ -330,6 +330,7 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
   };
   swipedAside = WayOutContext()?.({
     leads: () => scope.active() && !wide() && leadsOut(),
+    page: selectedKey,
     back: leaveDetail,
   });
   const chrome = BottomChromeContext();

@@ -62,6 +62,8 @@ export const SectionBeneathContext = context<() => string | null>(() => null);
 export type WayOut = {
   /** Whether it shows, and Back leads there (reactive). */
   leads: () => boolean;
+  /** What it shows now, by identity: another page may take its place. */
+  page: () => unknown;
   back: () => void;
 };
 

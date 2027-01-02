@@ -240,6 +240,7 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
     origin() !== null;
   swipedAside = WayOutContext()?.({
     leads: () => scope.active() && leadsOut(),
+    page: () => props.stack.routes().at(-1),
     back: () => props.stack.pop(),
   });
 

@@ -578,6 +578,8 @@ export function Apps(props: {
       // A newer link: an App asked for while the list was still read does
       // not open once it is.
       wanted.set(null);
+      under.set(null);
+      replaced.set([]);
       nav.popToRoot();
       if (request.appId !== null) {
         const app = { appId: request.appId, slug: request.appId };
@@ -1164,6 +1166,14 @@ function AppList(props: {
     }
   };
   const selectedApp = () => shown().find((one) => one.id === selected());
+  const cameFrom = DetailOriginContext();
+  /** Where the App shown was opened from, or the one still looked for: once
+   * none is found the list is what shows, and it was opened from nowhere. */
+  const origin = () => {
+    const at = props.request()?.at ?? 0;
+    const awaited = at > handled() || (at > settled() && looking());
+    return awaited || selectedApp() ? cameFrom() : null;
+  };
   effect(() => {
     const app = selectedApp();
     props.onAppShown(!!app && viewOf(state, app).startsWith('embedded:'));
@@ -1178,7 +1188,8 @@ function AppList(props: {
 
   /** An open App's, in the bar of its page on a phone. */
   const itemActions = (id: string) => {
-    const app = apps().find((one) => one.id === id);
+    // One that left the list runs on until it is closed.
+    const app = [...apps(), ...departed()].find((one) => one.id === id);
     if (!app || !viewOf(state, app).startsWith('embedded:')) return undefined;
     return (
       <>
@@ -1432,44 +1443,46 @@ function AppList(props: {
             deskPhone ? { rows: tiles, onRefresh: refresh, itemActions } : null
           }
         >
-          <ListDetailPage
-            title={t('apps.title')}
-            actions={tools()}
-            search={{
-              value: query(),
-              onChange: (value) => query.set(value),
-              label: t('apps.search'),
-            }}
-            items={shown()}
-            getKey={(app) => app.id}
-            group={heading}
-            loading={loading()}
-            notice={notice()}
-            selectedKey={selected()}
-            onSelect={select}
-            empty={empty()}
-            renderItem={(app) => {
-              const session = sessionOf(sessions(), app.id);
-              return {
-                title: app.name,
-                description: serverText(session),
-                avatar: { ...picture(app), shape: 'tile' },
-                status: status(session),
-                badge: stateBadge(app),
-                ...rowActions(app, session),
-              };
-            }}
-            detailTitle={(app) => app.name}
-            detailScroll={false}
-            renderDetail={(app) => (
-              <ListedApp
-                app={app}
-                actions={actions}
-                themes={appThemes}
-                bare={deskPhone}
-              />
-            )}
-          />
+          <DetailOriginContext.Provider value={origin}>
+            <ListDetailPage
+              title={t('apps.title')}
+              actions={tools()}
+              search={{
+                value: query(),
+                onChange: (value) => query.set(value),
+                label: t('apps.search'),
+              }}
+              items={shown()}
+              getKey={(app) => app.id}
+              group={heading}
+              loading={loading()}
+              notice={notice()}
+              selectedKey={selected()}
+              onSelect={select}
+              empty={empty()}
+              renderItem={(app) => {
+                const session = sessionOf(sessions(), app.id);
+                return {
+                  title: app.name,
+                  description: serverText(session),
+                  avatar: { ...picture(app), shape: 'tile' },
+                  status: status(session),
+                  badge: stateBadge(app),
+                  ...rowActions(app, session),
+                };
+              }}
+              detailTitle={(app) => app.name}
+              detailScroll={false}
+              renderDetail={(app) => (
+                <ListedApp
+                  app={app}
+                  actions={actions}
+                  themes={appThemes}
+                  bare={deskPhone}
+                />
+              )}
+            />
+          </DetailOriginContext.Provider>
         </ListBodyContext.Provider>
       </DetailThemeContext.Provider>
     </If>

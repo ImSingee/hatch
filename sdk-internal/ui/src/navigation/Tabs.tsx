@@ -121,10 +121,16 @@ export function Panels(props: {
       void x.timing(0, { duration: 200 });
       return;
     }
+    const page = untracked(way.page);
     const { finished } = await x.timing(width, {
       duration: Math.min(250, ((width - at) / Math.max(velocity, 1)) * 1000),
     });
     if (!finished) return;
+    // A link may have opened another page meanwhile: that one stays.
+    if (untracked(wayOut) !== way || untracked(way.page) !== page) {
+      x.set(0);
+      return;
+    }
     way.back();
     // Once the panel is out of sight.
     setTimeout(() => x.set(0), 100);
