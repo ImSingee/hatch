@@ -6,9 +6,13 @@ its user would, and look at it.
 
 ## When
 
-Look at every change people can see or operate: a new App, a screen, a widget's
-or a page's layout, a form, a flow, a fix for something that looked or behaved
-wrong. Look again after fixing what you found.
+Look at every change people can see or operate: a new App, a screen, a page's
+layout, a form, a flow, a fix for something that looked or behaved wrong. Look
+again after fixing what you found.
+
+Widgets are the exception: the link below opens the App's page, not the
+dashboards and Home Screens that draw widgets. Say in your reply that you did
+not see the widget; a picture of the App's page says nothing about it.
 
 You may deploy without looking when there is nothing to see (a backend, a cron
 job, a schema with no screen over it) or the user asks you to skip it. Then say
@@ -36,8 +40,9 @@ and other Apps can only be read. Outbound requests and AI calls are made as
 the manifest says: do not press what orders, pays, posts or sends something
 outside unless the user agreed.
 
-One test App serves the whole chat: `hatch app test list <id> --json` finds one
-made earlier. It is deleted by itself after 24 hours.
+Make one test App for each App you change and keep using it for the whole chat:
+`hatch app test list <id> --json` finds the one made earlier for that App. It
+takes no other App's code, and is deleted by itself after 24 hours.
 
 Commit in the App's checkout, then deploy that commit to the test App. The
 manifest keeps the App's own id:

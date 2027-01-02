@@ -20,8 +20,8 @@ export function createDeployedAppsTool(): AgentTool {
     description:
       'Show the user the Apps you deployed in this turn. Call it once after ' +
       'your last successful `hatch app deploy` (for a new or an existing ' +
-      'App), passing the id of every App deployed in this turn. It does not ' +
-      'deploy or check anything itself.',
+      'App), passing the id of every App deployed in this turn except test ' +
+      'Apps. It does not deploy or check anything itself.',
     executionMode: 'sequential',
     parameters: z.object({
       app_ids: z
@@ -30,7 +30,8 @@ export function createDeployedAppsTool(): AgentTool {
         .max(MAX_REPORTED_APPS)
         .describe(
           'Ids of the Apps successfully deployed in this turn, as printed ' +
-            'in the `id` field of `hatch app deploy --json`.',
+            'in the `id` field of `hatch app deploy --json`. Leave out test ' +
+            'Apps (`--test-app`).',
         ),
     }),
     execute: async (_id, params) => {
