@@ -1,15 +1,28 @@
-import { Scroll, Text, View, computed, effect, signal, untracked } from 'nsh';
+import {
+  Scroll,
+  Text,
+  View,
+  cleanup,
+  computed,
+  createAnimatedValue,
+  effect,
+  platform,
+  signal,
+  untracked,
+  windowSize,
+} from 'nsh';
 import type { JSX } from 'nsh';
 import { Tab, Tabs as BaseTabs } from 'nsh/base';
 import { Each, If } from '../core/control';
-import { byLook } from '../core/env';
-import { SeenThroughContext } from './nav-context';
+import { byLook, deskPhone } from '../core/env';
 import { ShellScopeContext } from '../core/shell';
 import type { ShellScope } from '../core/shell';
 import { FOCUS_RING } from '../core/styles';
 import type { IconData } from '../core/types';
 import { Glyph } from '../icons/Icon';
 import type { GlyphColor } from '../icons/Icon';
+import { WayOutContext } from './nav-context';
+import type { WayOut } from './nav-context';
 
 /** One tab of `Tabs` or one section of `AppShell`. */
 export type TabItem = {
@@ -63,6 +76,9 @@ export function selection(props: {
   };
 }
 
+/** The Desk's phone app on an iPhone: see `WayOutContext`. */
+const SWIPED_ASIDE = deskPhone && platform.os === 'ios';
+
 /**
  * The panels of the items with `content`: each mounts the first time it is
  * selected and stays mounted, hidden while another is selected. A hidden
@@ -80,6 +96,38 @@ export function Panels(props: {
   const beneath = () => {
     const id = props.beneath?.() ?? null;
     return id === props.selected() ? null : id;
+  };
+  // A swipe from the left edge moves the selected panel aside, off the one
+  // beneath, where Back leads.
+  const x = createAnimatedValue(0);
+  const ways = signal<readonly WayOut[]>([]);
+  const outer = WayOutContext();
+  const waysOut =
+    SWIPED_ASIDE && props.beneath !== undefined
+      ? (way: WayOut) => {
+          ways.set([...untracked(ways), way]);
+          cleanup(() => ways.set(untracked(ways).filter((one) => one !== way)));
+          return () => beneath() !== null;
+        }
+      : outer;
+  const wayOut = computed(() =>
+    beneath() === null ? null : (ways().find((way) => way.leads()) ?? null),
+  );
+  const release = async (at: number, velocity: number) => {
+    const way = untracked(wayOut);
+    const width = untracked(windowSize).width;
+    // Where the finger would have come to rest.
+    if (!way || at + velocity * 0.15 < width / 2) {
+      void x.timing(0, { duration: 200 });
+      return;
+    }
+    const { finished } = await x.timing(width, {
+      duration: Math.min(250, ((width - at) / Math.max(velocity, 1)) * 1000),
+    });
+    if (!finished) return;
+    way.back();
+    // Once the panel is out of sight.
+    setTimeout(() => x.set(0), 100);
   };
   const parent = ShellScopeContext();
   const visited = signal<ReadonlySet<string>>(new Set([props.selected()]));
@@ -109,6 +157,29 @@ export function Panels(props: {
                 'z-10': over(),
               }}
               accessibilityElementsHidden={!shown()}
+              style={
+                SWIPED_ASIDE && over()
+                  ? {
+                      transform: [
+                        {
+                          translateX: x.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0, 1],
+                            extrapolateLeft: 'clamp',
+                          }),
+                        },
+                      ],
+                    }
+                  : {}
+              }
+              pan={shown() && wayOut() ? { x } : undefined}
+              panActivation={{ edge: 'left', direction: 'right' }}
+              onPanEnd={
+                shown() && wayOut()
+                  ? (event) =>
+                      void release(event.value?.x ?? 0, event.velocity.x)
+                  : undefined
+              }
             >
               <ShellScopeContext.Provider
                 value={
@@ -121,10 +192,23 @@ export function Panels(props: {
                 {/* Made once: the App may pass new items at any update (a
                     badge's count), and a panel made again for each would
                     lose its input and scroll position. */}
-                <SeenThroughContext.Provider value={over}>
+                <WayOutContext.Provider value={waysOut}>
                   {untracked(() => content()?.())}
-                </SeenThroughContext.Provider>
+                </WayOutContext.Provider>
               </ShellScopeContext.Provider>
+              <If when={under()}>
+                <View
+                  class="absolute inset-0 bg-black"
+                  style={{
+                    pointerEvents: 'none',
+                    opacity: x.interpolate({
+                      inputRange: [0, windowSize().width],
+                      outputRange: [0.1, 0],
+                      extrapolate: 'clamp',
+                    }),
+                  }}
+                />
+              </If>
             </View>
           </If>
         );

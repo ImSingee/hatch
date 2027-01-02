@@ -47,6 +47,8 @@ export type StillPages = {
   enters: (route: unknown) => boolean;
   /** One that another page takes the place of (reactive). */
   leaves?: (route: unknown) => boolean;
+  /** One that UIKit's swipe back leaves where it is (`WayOutContext`). */
+  stays?: (route: unknown) => boolean;
 };
 
 export const StillPagesContext = context<StillPages>({ enters: () => false });
@@ -56,9 +58,20 @@ export const StillPagesContext = context<StillPages>({ enters: () => false });
  * App. */
 export const SectionBeneathContext = context<() => string | null>(() => null);
 
-/** Whether the section around is the one over that: its first pages then leave
- * their ground out. */
-export const SeenThroughContext = context<() => boolean>(() => false);
+/** A page that leads back to that section. */
+export type WayOut = {
+  /** Whether it shows, and Back leads there (reactive). */
+  leads: () => boolean;
+  back: () => void;
+};
+
+/** Where an `AppShell` hears of them, until their caller goes: it moves the
+ * whole section aside as the finger does, while the function it answers says
+ * so. UIKit's own swipe moves a page
+ * inside its stack, which is opaque, so it would uncover nothing. */
+export const WayOutContext = context<((way: WayOut) => () => boolean) | null>(
+  null,
+);
 
 /** Set by `AppShell` and pattern pages that draw their own title, so a
  * `Page` inside them does not repeat it. */

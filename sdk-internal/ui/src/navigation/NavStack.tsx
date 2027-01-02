@@ -30,9 +30,9 @@ import {
   BottomChromeContext,
   CoversBarContext,
   PageNavContext,
-  SeenThroughContext,
   StackOriginContext,
   StillPagesContext,
+  WayOutContext,
 } from './nav-context';
 
 export type { NavStackState };
@@ -233,11 +233,15 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
   const ground = GroundContext();
   const native = uikit ? afterShown(props.stack) : null;
   const still = StillPagesContext();
-  const seenThrough = SeenThroughContext();
-  // Under pages opened from another section the first one is not what Back
-  // leads to: it makes way for that section, which a swipe uncovers.
-  const away = () =>
-    seenThrough() && props.stack.routes().length > 1 && origin() !== null;
+  let swipedAside: (() => boolean) | undefined;
+  const leadsOut = (): boolean =>
+    swipedAside?.() === true &&
+    props.stack.routes().length === 2 &&
+    origin() !== null;
+  swipedAside = WayOutContext()?.({
+    leads: () => scope.active() && leadsOut(),
+    back: () => props.stack.pop(),
+  });
 
   const pages = () => (
     <BaseNavStack
@@ -250,7 +254,8 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
           <NavPage
             animation={quiet() || still.leaves?.(route) ? 'none' : 'default'}
             headerVisible={false}
-            class={`flex-1 ${index() === 0 && (ground() || seenThrough()) ? '' : 'bg-surface-window'} ${index() === 0 && away() ? 'opacity-0' : ''}`}
+            popOnSwipe={!leadsOut() && still.stays?.(route) !== true}
+            class={`flex-1 ${ground() && index() === 0 ? '' : 'bg-surface-window'}`}
             contentBackground={!(ground() && index() === 0)}
             onTransitionEnd={() => {
               native?.onShown();

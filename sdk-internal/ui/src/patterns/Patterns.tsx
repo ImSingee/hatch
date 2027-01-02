@@ -58,6 +58,7 @@ import {
   PageNavContext,
   StackOriginContext,
   StillPagesContext,
+  WayOutContext,
 } from '../navigation/nav-context';
 import { label } from '../core/labels';
 
@@ -185,6 +186,8 @@ function SwipedBack<T>(props: {
   /** The item was opened from another page, where Back leads: it shows at
    * once, and the list, which is not that page, stays out of sight. */
   still: () => boolean;
+  /** That page is in another section, which the shell uncovers itself. */
+  leadsOut: () => boolean;
   /** Draws that page under the item's, where nothing else shows it. */
   behind: () => (() => JSX.Element) | undefined;
   list: () => JSX.Element;
@@ -212,7 +215,12 @@ function SwipedBack<T>(props: {
   });
   return (
     <StackOriginContext.Provider value={() => null}>
-      <StillPagesContext.Provider value={{ enters: props.still }}>
+      <StillPagesContext.Provider
+        value={{
+          enters: props.still,
+          stays: (route) => route === 'item' && props.leadsOut(),
+        }}
+      >
         <NavStack stack={stack}>
           {(route) =>
             route === 'item' ? (
@@ -315,6 +323,15 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     from?.back();
   };
   const covered = () => selected() !== null || props.start?.open === true;
+  let swipedAside: (() => boolean) | undefined;
+  const leadsOut = (): boolean => {
+    const from = origin();
+    return swipedAside?.() === true && from !== null && from.page === undefined;
+  };
+  swipedAside = WayOutContext()?.({
+    leads: () => scope.active() && !wide() && leadsOut(),
+    back: leaveDetail,
+  });
   const chrome = BottomChromeContext();
   const coversBar = CoversBarContext();
   coversBar?.(() => scope.active() && !wide() && covered());
@@ -544,6 +561,7 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
               open={covered}
               item={selected}
               still={() => cameFrom() !== null}
+              leadsOut={leadsOut}
               behind={() => cameFrom()?.page}
               list={() => (
                 <PageNavContext.Provider value={nav}>
