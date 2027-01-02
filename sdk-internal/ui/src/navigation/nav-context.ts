@@ -35,12 +35,17 @@ export const StackOriginContext = context<() => DetailOrigin | null>(
   () => null,
 );
 
-/** Whether a `NavStack` shows the page of a route at once, without a slide:
- * one that leads back to where the user was, or that comes with its whole
- * section. Asked as the page is made. Never set in an App. */
-export const StillPagesContext = context<(route: unknown) => boolean>(
-  () => false,
-);
+/** The pages of a `NavStack` that come or go at once, without a slide. Never
+ * set in an App. */
+export type StillPages = {
+  /** One that leads back to where the user was, or that comes with its whole
+   * section. Asked as the page is made. */
+  enters: (route: unknown) => boolean;
+  /** One that another page takes the place of (reactive). */
+  leaves?: (route: unknown) => boolean;
+};
+
+export const StillPagesContext = context<StillPages>({ enters: () => false });
 
 /** Set by `AppShell` and pattern pages that draw their own title, so a
  * `Page` inside them does not repeat it. */

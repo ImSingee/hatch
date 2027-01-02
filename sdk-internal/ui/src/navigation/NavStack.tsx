@@ -150,12 +150,12 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
     () => props.stack.pop(),
   );
 
-  // The last page over the first, sliding away after `pop`: the bar it covers
-  // comes back once it is gone. One swiped away is gone already.
-  const leaving = signal(false);
+  // The bar that pages over the first cover comes back once the last of them
+  // is gone: after its slide. One swiped away is gone already.
+  const covering = signal(untracked(props.stack.routes).length > 1);
   const swiped = signal(false);
   CoversBarContext()?.(
-    () => scope.active() && (props.stack.routes().length > 1 || leaving()),
+    () => scope.active() && (props.stack.routes().length > 1 || covering()),
   );
 
   const origin = StackOriginContext();
@@ -169,9 +169,9 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
     if (left) untracked(() => origin()?.back());
     const slides = left && uikit && !untracked(swiped);
     swiped.set(false);
-    untracked(() => leaving.set(slides));
+    untracked(() => covering.set(now > 1 || slides));
     if (!slides) return;
-    const late = setTimeout(() => leaving.set(false), SLIDE_MAX_MS);
+    const late = setTimeout(() => covering.set(false), SLIDE_MAX_MS);
     return () => clearTimeout(late);
   });
 
@@ -236,17 +236,18 @@ export function NavStack<R>(props: NavStackProps<R>): JSX.Element {
       class="flex-1 self-stretch"
     >
       {(route, index) => {
-        const quiet = signal(untracked(() => still(route)));
+        const quiet = signal(untracked(() => still.enters(route)));
         return (
           <NavPage
-            animation={quiet() ? 'none' : 'default'}
+            animation={quiet() || still.leaves?.(route) ? 'none' : 'default'}
             headerVisible={false}
             class={`flex-1 ${ground() && index() === 0 ? '' : 'bg-surface-window'}`}
             contentBackground={!(ground() && index() === 0)}
             onTransitionEnd={() => {
               native?.onShown();
               quiet.set(false);
-              leaving.set(false);
+              if (untracked(props.stack.routes).length === 1)
+                covering.set(false);
             }}
             onDismiss={
               native

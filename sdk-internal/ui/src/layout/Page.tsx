@@ -683,6 +683,8 @@ function DeskPhonePage(props: PlatformPageProps): JSX.Element {
     !pushed() &&
     Boolean(props.actions) &&
     props.title.split(/\s/).some((word) => word.length > 11);
+  /** How wide the actions in the bar are: a long title ends before them. */
+  const pill = signal(0);
   const masthead = () => (
     <View
       class={`flex-row items-end gap-3 px-1 ${pushed() ? 'pt-1' : 'pt-3.5'}`}
@@ -723,7 +725,7 @@ function DeskPhonePage(props: PlatformPageProps): JSX.Element {
             {pushed() && props.nav ? (
               // On iOS as wide as what is at the other end, where there is
               // room: the title stays in the middle.
-              <View class={ios ? 'flex-1 items-start' : ''}>
+              <View class={ios ? 'min-w-11 flex-1 items-start' : ''}>
                 <IconButton
                   kind={ios ? 'default' : 'subtle'}
                   icon={ios ? IconChevronLeft : IconArrowLeft}
@@ -748,9 +750,15 @@ function DeskPhonePage(props: PlatformPageProps): JSX.Element {
             {!ios || !pushed() ? (
               actions()
             ) : props.actions ? (
-              <View class="flex-1 items-end">
+              <View
+                class="flex-1 items-end"
+                style={{ minWidth: pill() || undefined }}
+              >
                 {/* One white pill behind them, as the back button has. */}
-                <View class="rounded-full border border-hairline bg-card">
+                <View
+                  class="shrink-0 rounded-full border border-hairline bg-card"
+                  onLayout={(event) => pill.set(event.bounds.size.width)}
+                >
                   {actions()}
                 </View>
               </View>

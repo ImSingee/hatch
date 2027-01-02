@@ -209,7 +209,7 @@ function SwipedBack<T>(props: {
   });
   return (
     <StackOriginContext.Provider value={() => null}>
-      <StillPagesContext.Provider value={props.still}>
+      <StillPagesContext.Provider value={{ enters: props.still }}>
         <NavStack stack={stack}>
           {(route) =>
             route === 'item' ? (

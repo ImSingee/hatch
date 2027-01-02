@@ -603,6 +603,8 @@ export function Apps(props: {
   const under = signal<{ title: string; pages: Route[] } | null>(null);
   /** Pages put back: they show at once. */
   const putBack = new WeakSet<Route>();
+  /** The pages an App takes the place of: they go at once. */
+  const replaced = signal<readonly Route[]>([]);
   const origin = (): DetailOrigin | null => {
     const from = under();
     return from
@@ -610,6 +612,7 @@ export function Apps(props: {
           title: from.title,
           back: () => {
             under.set(null);
+            replaced.set([]);
             for (const route of from.pages) putBack.add(route);
             nav.setRoutes([
               ...untracked(nav.routes).slice(0, 1),
@@ -626,8 +629,12 @@ export function Apps(props: {
   const open = (app: AppSummary) => {
     const pages = deskPhone ? untracked(nav.routes).slice(1) : [];
     onPicked();
-    if (pages.length > 0) under.set({ title: app.name, pages });
-    ask({ appId: app.id, slug: app.slug, route: '' });
+    const target = { appId: app.id, slug: app.slug, route: '' };
+    if (pages.length === 0) return ask(target);
+    under.set({ title: app.name, pages });
+    replaced.set(pages);
+    // Once the pages know that they do not slide.
+    setTimeout(() => ask(target), 0);
   };
   const manage = (app: DetailsTarget & ManagePlace, leave: () => void) => {
     // Here too, not in the page alone: its file may still be on its way.
@@ -694,7 +701,10 @@ export function Apps(props: {
   return (
     <StackOriginContext.Provider value={props.pagesOrigin}>
       <StillPagesContext.Provider
-        value={(route) => putBack.has(route as Route)}
+        value={{
+          enters: (route) => putBack.has(route as Route),
+          leaves: (route) => replaced().some((page) => page === route),
+        }}
       >
         <NavStack stack={nav}>
           {(route) =>
