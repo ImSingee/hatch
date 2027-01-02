@@ -153,17 +153,17 @@ const QUIET = byLook<ButtonTrigger>({
 });
 
 /** On the Desk's phone pages, a menu among a composer's tools: a quiet icon,
- * and the words of what it picks. They are 32 points tall in a touch area of
+ * and the words of what it picks. They are 26 points tall in a touch area of
  * 44, which the trigger is; a press shows on the part inside. */
 const PHONE_TOOL = {
   icon: `group size-11 items-center justify-center rounded-full ${FOCUS_RING}`,
   iconShape:
-    'size-8 items-center justify-center rounded-full group-active:bg-surface-pressed',
+    'size-6.5 items-center justify-center rounded-full group-active:bg-surface-pressed',
   button: `group min-w-0 shrink min-h-11 flex-row items-center rounded-full ${FOCUS_RING}`,
   buttonShape:
-    'min-w-0 shrink min-h-8 flex-row items-center gap-1 rounded-full px-1.5 group-active:bg-surface-pressed',
-  label: 'shrink truncate text-control-sm font-label text-foreground',
-  detail: 'text-control-sm font-strong text-muted-foreground',
+    'min-w-0 shrink min-h-6.5 flex-row items-center gap-0.5 rounded-full px-1 group-active:bg-surface-pressed',
+  label: 'shrink truncate text-ios-caption font-label text-foreground',
+  detail: 'text-ios-caption font-strong text-muted-foreground',
 };
 
 /**
@@ -220,7 +220,7 @@ export function Menu(props: MenuProps): JSX.Element {
                 </Text>
                 <Glyph
                   icon={IconChevronDown}
-                  size="sm"
+                  size="xs"
                   color="muted-foreground"
                 />
               </View>
@@ -251,7 +251,7 @@ export function Menu(props: MenuProps): JSX.Element {
               <View class={PHONE_TOOL.iconShape}>
                 <Glyph
                   icon={props.icon ?? IconDots}
-                  size="xl"
+                  size="md"
                   color="muted-foreground"
                 />
               </View>
