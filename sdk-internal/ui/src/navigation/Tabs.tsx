@@ -17,7 +17,7 @@ import { Each, If } from '../core/control';
 import { byLook, deskPhone } from '../core/env';
 import { ShellScopeContext } from '../core/shell';
 import type { ShellScope } from '../core/shell';
-import { FOCUS_RING } from '../core/styles';
+import { BACKDROP, FOCUS_RING } from '../core/styles';
 import type { IconData } from '../core/types';
 import { Glyph } from '../icons/Icon';
 import type { GlyphColor } from '../icons/Icon';
@@ -204,12 +204,12 @@ export function Panels(props: {
               </ShellScopeContext.Provider>
               <If when={under()}>
                 <View
-                  class="absolute inset-0 bg-black"
+                  class={`absolute inset-0 ${BACKDROP}`}
                   style={{
                     pointerEvents: 'none',
                     opacity: x.interpolate({
                       inputRange: [0, windowSize().width],
-                      outputRange: [0.1, 0],
+                      outputRange: [0.3, 0],
                       extrapolate: 'clamp',
                     }),
                   }}
