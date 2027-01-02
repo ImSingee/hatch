@@ -220,7 +220,7 @@ export function Menu(props: MenuProps): JSX.Element {
                 </Text>
                 <Glyph
                   icon={IconChevronDown}
-                  size="xs"
+                  size={largeText() ? 'md' : 'xs'}
                   color="muted-foreground"
                 />
               </View>

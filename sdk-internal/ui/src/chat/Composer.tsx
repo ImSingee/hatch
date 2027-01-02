@@ -417,7 +417,7 @@ export function Composer(props: ComposerProps): JSX.Element {
     <>
       <If when={attachments().length > 0}>
         <ChipRow
-          inset={deskPhone ? 'px-1.5' : ''}
+          inset={deskPhone ? 'px-4.5' : ''}
           attachments={attachments()}
           onRemove={props.onRemoveAttachment}
           removeLabel={props.labels?.remove}
@@ -428,7 +428,7 @@ export function Composer(props: ComposerProps): JSX.Element {
           changes in a live region; out of the flow until then. */}
       <View
         class={
-          held() ? `self-stretch ${deskPhone ? 'px-3.5' : 'px-1'}` : 'absolute'
+          held() ? `self-stretch ${deskPhone ? 'px-4.5' : 'px-1'}` : 'absolute'
         }
         accessibilityLiveRegion="polite"
       >
@@ -456,9 +456,12 @@ export function Composer(props: ComposerProps): JSX.Element {
               }
             >
               {field.list}
-              {/* On the Desk's sheet the files are part of the message. */}
+              {/* On the Desk's sheet the files are part of the message: in
+                  line with its text, and scrolling to the sheet's edges. */}
               <If when={deskPhone && (attachments().length > 0 || held())}>
-                <View class="w-full gap-1.5 pb-2">{strip}</View>
+                <View class="-mx-1 -mt-2.5 w-full grow gap-1.5 overflow-hidden rounded-t-(--radius-sheet) pb-2 pt-3">
+                  {strip}
+                </View>
               </If>
               {input}
               <View
