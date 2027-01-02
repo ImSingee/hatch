@@ -10,7 +10,8 @@ import { configPath, resolveCredential } from './config';
 import { type ResourceView, platformClient } from './client';
 import { CliError, argumentsError, withDeadline } from './error';
 
-const OPERATIONS = ['create', 'list', 'extend', 'delete'] as const;
+const OPERATIONS = ['create', 'list', 'link', 'extend', 'delete'] as const;
+const PLATFORMS = ['web', 'ios', 'android', 'macos', 'windows'];
 type Operation = (typeof OPERATIONS)[number];
 
 export type TestAppCommand = {
@@ -21,6 +22,8 @@ export type TestAppCommand = {
   ttlSeconds?: number;
   limit: number;
   cursor?: string;
+  /** The platform whose look a link's page takes. */
+  platform?: string;
   json: boolean;
   timeoutMs: number;
   config?: string;
@@ -55,7 +58,7 @@ export function parseTestAppCommand(
   const operation = args[offset + 2] as Operation;
   if (!OPERATIONS.includes(operation))
     throw invalid(
-      'Use app test create, app test list, app test extend or app test delete.',
+      'Use app test create, app test list, app test link, app test extend or app test delete.',
     );
   let parsed;
   try {
@@ -74,6 +77,7 @@ export function parseTestAppCommand(
         ...(operation === 'list'
           ? { limit: { type: 'string' }, cursor: { type: 'string' } }
           : {}),
+        ...(operation === 'link' ? { platform: { type: 'string' } } : {}),
         ...(operation === 'delete' ? { yes: { type: 'boolean' } } : {}),
       } as const,
       allowPositionals: true,
@@ -99,6 +103,9 @@ export function parseTestAppCommand(
         '--slug must be lowercase letters, digits and hyphens, starting with a letter or digit.',
       );
   }
+  const platform = text('platform');
+  if (platform !== undefined && !PLATFORMS.includes(platform))
+    throw invalid(`--platform must be one of ${PLATFORMS.join(', ')}.`);
   const expiresIn = text('expires-in');
   if (operation === 'extend' && expiresIn === undefined)
     throw invalid('--expires-in is required: how long it lives from now.');
@@ -138,6 +145,7 @@ export function parseTestAppCommand(
     ttlSeconds: expiresIn === undefined ? undefined : lifetime(expiresIn),
     limit: Number(limit),
     cursor,
+    platform,
     json: v.json === true,
     timeoutMs: Math.ceil(seconds * 1000),
     config: text('config'),
@@ -173,6 +181,20 @@ export function testAppPage<T extends { id: string }>(
   };
 }
 
+/**
+ * A link on the address this CLI uses, which its machine can reach. In an
+ * Agent Run the browser may know that address by another name.
+ */
+export function linkUrl(
+  path: string,
+  platformUrl: string,
+  env: NodeJS.ProcessEnv = process.env,
+): string {
+  const browserUrl =
+    platformUrl === env.HATCH_CLI_URL ? env.HATCH_CLI_BROWSER_URL : undefined;
+  return new URL(path, browserUrl || platformUrl).href;
+}
+
 export async function runTestApp(
   args: readonly string[],
   offset: number,
@@ -202,6 +224,13 @@ export async function runTestApp(
         ttlSeconds: command.ttlSeconds ?? 0,
       });
       print(view, testAppText(view));
+    } else if (command.operation === 'link') {
+      const { path, expiresAt } = await apps.test.link({
+        id,
+        platform: command.platform,
+      });
+      const link = { url: linkUrl(path, credential.url), expiresAt };
+      print(link, `${link.url}\nOpens until ${link.expiresAt}.`);
     } else if (command.operation === 'list') {
       const source = command.id ? await apps.get({ id: command.id }) : null;
       const found = (await apps.list({})).filter((view) => {

@@ -4,6 +4,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import type { CommandCredentials } from '~agent/command-credentials';
+import { agentBrowserEnv } from './browser-env';
 
 const credentialSchema = z.object({
   token: z.string().min(1).max(8192).regex(/^\S+$/),
@@ -171,6 +172,7 @@ export function createCommandCredentials(options: {
             HATCH_CLI_TOKEN: initial.token,
             HATCH_CLI_RUN_ENDPOINT: `http://127.0.0.1:${address.port}/credential`,
             HATCH_CLI_RUN_SECRET: key,
+            ...agentBrowserEnv(options.cliUrl),
           },
           redact,
           stream: (emit) => {

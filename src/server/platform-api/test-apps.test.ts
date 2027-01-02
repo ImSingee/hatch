@@ -6,7 +6,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { isNotNull } from 'drizzle-orm';
+import { eq, isNotNull } from 'drizzle-orm';
 import type { PublicApiContext } from './auth';
 
 const fixture = vi.hoisted(() => ({
@@ -158,6 +158,31 @@ describe('test Apps', () => {
       ).toBe(200);
       expect((await expiry()) - Date.now()).toBeGreaterThan(86_000_000);
 
+      await db
+        .update(schema.apps)
+        .set({
+          status: 'deployed',
+          currentDeploymentId: 'd1',
+          capabilities: {
+            database: false,
+            frontend: true,
+            widgets: false,
+            backend: true,
+            cron: false,
+            webhook: false,
+            kv: false,
+          },
+        })
+        .where(eq(schema.apps.id, id));
+      expect(
+        await call('CreateTestAppLink', { id, platform: 'ios' }),
+      ).toMatchObject({
+        status: 200,
+        data: {
+          path: expect.stringMatching(/^\/api\/app-preview\/.+\?platform=ios$/),
+        },
+      });
+
       const listed = (await call('ListApps', {})).data.resources as {
         id: string;
         view: { test: unknown };
@@ -184,6 +209,10 @@ describe('test Apps', () => {
       failure(
         await call('SetTestAppLifetime', { id: 'ledger', ttlSeconds: 3600 }),
       ),
+    ).toMatchObject({ status: 409, code: 'CONFLICT' });
+    // A link never opens the App people use.
+    expect(
+      failure(await call('CreateTestAppLink', { id: 'ledger' })),
     ).toMatchObject({ status: 409, code: 'CONFLICT' });
   });
 });

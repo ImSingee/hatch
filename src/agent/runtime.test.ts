@@ -728,6 +728,33 @@ describe('runAgentTurn terminal outcomes', () => {
     expect(toolResult?.details?.appIds).toEqual(appIds);
   });
 
+  it('shows the model a picture it reads and stores the run without it', async () => {
+    const sessionId = 'picture-in-transcript';
+    const cwd = agentWorkDir(sessionId);
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    await mkdir(cwd, { recursive: true });
+    await writeFile(path.join(cwd, 'shot.png'), png);
+    const events: AgentStreamEvent[] = [];
+    let seen: unknown;
+
+    const result = await runWithResponses(
+      [
+        fauxAssistantMessage(fauxToolCall('read_file', { path: 'shot.png' })),
+        (context) => {
+          seen = context.messages.at(-1)?.content;
+          return fauxAssistantMessage('I see it.');
+        },
+      ],
+      sessionId,
+      (event) => events.push(event),
+    );
+
+    const data = png.toString('base64');
+    expect(seen).toContainEqual({ type: 'image', data, mimeType: 'image/png' });
+    expect(JSON.stringify(result.messages)).toContain('Read the file again');
+    expect(JSON.stringify([result.messages, events])).not.toContain(data);
+  });
+
   it('registers web search, clips its event, and bounds each result field', async () => {
     const sessionId = 'web-search-output';
     const events: AgentStreamEvent[] = [];

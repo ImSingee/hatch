@@ -8,6 +8,7 @@ import { isEditFileDetails } from '../edit-file-details';
 import { type FilePathDetails, isFilePathDetails } from '../file-path-details';
 import { isWriteFileDetails } from '../write-file-details';
 import { generateEditFileDetails } from './edit-diff';
+import { imageMimeType, MAX_IMAGE_FILE_BYTES } from './image-file';
 import { MAX_FILE_CHARS, text, tool, unwrap } from './shared';
 
 function isInsidePath(root: string, target: string): boolean {
@@ -346,7 +347,9 @@ export function createFileTools(
     description:
       'Read a page of a UTF-8 text file in the workspace, or an absolute file ' +
       'under a read-only resource root referenced by the system prompt. When ' +
-      'the result is truncated, call again with the returned offset.',
+      'the result is truncated, call again with the returned offset. A PNG, ' +
+      'JPEG, WebP or GIF file, such as a screenshot, is shown to you as a ' +
+      'picture; offset and limit do not apply to it.',
     executionMode: 'sequential',
     selectStreamStartDetails: (args) =>
       inputFilePathDetails(env, args.path, readOnlyRoots),
@@ -377,6 +380,35 @@ export function createFileTools(
         'file',
         signal,
       );
+      if (/\.(png|jpe?g|webp|gif)$/i.test(resolved.canonicalPath)) {
+        const { size } = unwrap(
+          await env.fileInfo(resolved.canonicalPath, signal),
+        );
+        if (size > MAX_IMAGE_FILE_BYTES)
+          throw new Error(
+            `${params.path} is ${size} bytes; a picture can be at most ${MAX_IMAGE_FILE_BYTES}. Make a smaller copy and read that.`,
+          );
+        const bytes = Buffer.from(
+          unwrap(await env.readBinaryFile(resolved.canonicalPath, signal)),
+        );
+        const mimeType = imageMimeType(bytes);
+        if (mimeType)
+          return {
+            content: [
+              {
+                type: 'text',
+                text: `${resolved.displayPath} (${mimeType}, ${bytes.length} bytes)`,
+              },
+              { type: 'image', data: bytes.toString('base64'), mimeType },
+            ],
+            details: {
+              path: resolved.displayPath,
+              relativePath: resolved.relativePath,
+              absolutePath: resolved.canonicalPath,
+              mimeType,
+            },
+          };
+      }
       const content = unwrap(
         await env.readTextFile(resolved.canonicalPath, signal),
       );

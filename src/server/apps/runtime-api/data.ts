@@ -3,7 +3,6 @@ import {
   appCompatibilityRuntimeMessage,
   type AppCompatibility,
 } from '~/app-compatibility';
-import { auth } from '~auth/server';
 import { db } from '~/db';
 import {
   DATA_REQUEST_MAX_BYTES,
@@ -20,6 +19,7 @@ import {
   HATCH_TIMESTAMP_HEADER,
   verifyHatchSignature,
 } from '~server/secrets';
+import { appViewer, fromOwnPage } from '~server/apps/viewer';
 import { parseAppApiPath } from './path';
 import { readDeploymentCompatibility } from '../compatibility';
 import { AppError, errorResponse } from '~server/errors';
@@ -45,20 +45,14 @@ function parse(request: Request): { id: string; action: string } | null {
   return { id: parsed.id, action: match[1] ?? '' };
 }
 
-/** Whether a signed-in user's page calls, or the App's own backend. */
+/** Whether a browser that may view the App calls, or its own backend. */
 async function authorize(
   request: Request,
   id: string,
   rawBody: string,
 ): Promise<boolean> {
-  const session = await auth.api.getSession({ headers: request.headers });
-  if (session) {
-    const origin = request.headers.get('origin');
-    if (request.method !== 'GET' && origin) {
-      const expected = new URL(request.url).origin;
-      if (origin !== expected) return false;
-    }
-    return true;
+  if (await appViewer(request, id)) {
+    return request.method === 'GET' || fromOwnPage(request);
   }
   const app = await db.query.apps.findFirst({
     where: { id },

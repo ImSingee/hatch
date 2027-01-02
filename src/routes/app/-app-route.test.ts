@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('~auth/server', () => ({
   auth: { api: { getSession: mocks.getSession } },
 }));
+vi.mock('~/db', () => ({ db: {} }));
 vi.mock('~server/apps/access', () => ({
   appIdForSlug: mocks.appIdForSlug,
 }));

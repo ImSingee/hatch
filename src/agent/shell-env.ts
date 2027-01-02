@@ -118,6 +118,8 @@ const ALLOWLIST: ReadonlySet<string> = new Set([
   // The platform's own build toolchain (the image's /app): a local deploy
   // build in a Run uses it instead of downloading a copy per session.
   'HATCH_BUILD_TOOLCHAIN_DIR',
+  // The image's browser, for agent-browser.
+  'AGENT_BROWSER_EXECUTABLE_PATH',
   // TLS trust so network tooling behaves like the host.
   'NODE_EXTRA_CA_CERTS',
   'SSL_CERT_FILE',
