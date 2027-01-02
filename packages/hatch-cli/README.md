@@ -361,7 +361,9 @@ hatch app test delete notes-try --yes --json
 - **Opens without a login.** `test link` prints `{url,expiresAt}`: a link that
   opens the test App's page in any browser for two hours, so an agent can look
   at the App and operate it. That browser reaches the page, the App's RPC
-  methods and its Data Tables, and nothing else of the platform. Anyone with
+  methods and its Data Tables, and nothing else of the platform;
+  what the App reads of other Apps' Data Tables through its `appAccess` shows
+  there too. Anyone with
   the link can use it. A browser keeps one preview at a time: a link of another
   test App ends the one before. `--platform` picks the look of a native frontend: `web`,
   `ios`, `android`, `macos` or `windows`. Any other App, and a test App with no
